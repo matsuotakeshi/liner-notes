@@ -391,11 +391,7 @@ $('#dialog').addEventListener('cancel', (e) => {
   e.preventDefault();
   closeDialog();
 });
-function dialogue(text = '') {
-  $('#main > .dialogue')?.remove();
-  if (!state.secret && !state.input && !state.confirmation && !state.gather && !state.pager) return;
-  const secret = !!state.secret;
-  const challenge = secretChallenge;
+function dialogueField(secret) {
   const mode = String.fromCharCode(state.password_mode || 0);
   const newPassword = 'cpvwg'.includes(mode);
   const passwordLabels = {
@@ -414,6 +410,15 @@ function dialogue(text = '') {
     autocomplete: secret ? (newPassword ? 'new-password' : 'current-password') : 'off',
     'aria-label': label,
   });
+  return { label, input };
+}
+
+function dialogue(text = '') {
+  $('#main > .dialogue')?.remove();
+  if (!state.secret && !state.input && !state.confirmation && !state.gather && !state.pager) return;
+  const secret = !!state.secret;
+  const challenge = secretChallenge;
+  const { label, input } = dialogueField(secret);
   const submit = el('button', { class: 'primary-button', type: 'submit' }, t('input'));
   const send = async (cancel) => {
     submit.disabled = true;
@@ -427,8 +432,7 @@ function dialogue(text = '') {
         $('#main > .dialogue')?.remove();
         showRegistration(result.registration);
         if (state.user) {
-          await loadBoards();
-          await navigate(view, true);
+          await refreshMemberView();
         }
       } else await handleResult(result);
     } finally {
@@ -520,7 +524,39 @@ function authFeedback(alert, login, password, ownsDialog) {
       field.removeAttribute('aria-errormessage');
     }
   }
-  return { reset, showError, showValidation };
+  function showRejection(result) {
+    const rejected = result.text?.match(/^ERR .+/m);
+    if (!state.user && !state.input && !state.secret && rejected) {
+      const message = rejected[0].trim();
+      showValidation(
+        message === 'ERR authentication'
+          ? lang === 'ja'
+            ? 'ログイン名とパスワードを確認してください。'
+            : 'Check the login name and password.'
+          : message,
+      );
+      return true;
+    }
+    return false;
+  }
+  return { reset, showError, showRejection };
+}
+
+function showLoginGreeting() {
+  // Keep the live greeting translatable without interpreting the member name.
+  toast(
+    el(
+      'span',
+      {},
+      el('span', { 'data-i18n': 'loginGreeting' }, t('loginGreeting')),
+      state.username,
+    ),
+  );
+}
+
+async function refreshMemberView() {
+  await loadBoards();
+  await navigate(view, true);
 }
 
 function authDialog(register = false) {
@@ -560,36 +596,15 @@ function authDialog(register = false) {
     if (register && r.registration) {
       if (ownsDialog()) showRegistration(r.registration);
       if (state.user) {
-        await loadBoards();
-        await navigate(view, true);
+        await refreshMemberView();
       }
       return;
     }
-    const rejected = r.text?.match(/^ERR .+/m);
-    if (!state.user && !state.input && !state.secret && rejected) {
-      const message = rejected[0].trim();
-      feedback.showValidation(
-        message === 'ERR authentication'
-          ? lang === 'ja'
-            ? 'ログイン名とパスワードを確認してください。'
-            : 'Check the login name and password.'
-          : message,
-      );
-      return;
-    }
+    if (feedback.showRejection(r)) return;
     if (ownsDialog()) dialog.close();
     if (state.user) {
-      // Keep the live greeting translatable without interpreting the member name.
-      toast(
-        el(
-          'span',
-          {},
-          el('span', { 'data-i18n': 'loginGreeting' }, t('loginGreeting')),
-          state.username,
-        ),
-      );
-      await loadBoards();
-      await navigate(view, true);
+      showLoginGreeting();
+      await refreshMemberView();
     } else await handleResult(r);
   };
   showDialog(register ? t('register') : t('login'), form);
