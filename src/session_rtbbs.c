@@ -263,13 +263,7 @@ void session_rtbbs_count_notice(Session *s, MessageId id, uint32_t count, uint32
     }
 }
 
-void session_rtbbs_tick(Session *s, uint64_t now) {
-    if (check_traversal_auto_ready(&rtbbs(s)->reading.check, rtbbs(s)->presentation.page[0] != 0,
-                                   s->core.pending, s->core.closing, 1) &&
-        session_output_drained(s)) {
-        session_impl_extended_command(s, "CHECK DONE");
-        return;
-    }
+static void advance_auto_reader(Session *s) {
     if (rtbbs(s)->reading.reader.automatic && s->core.active && !s->core.pending) {
         if (rtbbs(s)->reading.reader.active && rtbbs(s)->reading.scan.cursor) {
             session_rtbbs_submit_scan(s, &rtbbs(s)->reading.scan);
@@ -278,7 +272,9 @@ void session_rtbbs_tick(Session *s, uint64_t now) {
             session_impl_prompt(s);
         }
     }
-    s->core.now = now;
+}
+
+static void expire_editor_upload(Session *s, uint64_t now) {
     if (rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_upload &&
         now >= rtbbs(s)->editor.editor_deadline && !s->core.pending) {
         rtbbs(s)->editor.editor_upload = 0;
@@ -292,6 +288,9 @@ void session_rtbbs_tick(Session *s, uint64_t now) {
         }
         session_impl_prompt(s);
     }
+}
+
+static void deliver_deferred_notifications(Session *s) {
     NotificationAudience audience = session_rtbbs_notification_audience(s);
     const char *announcement =
         notification_announcement_peek(&rtbbs(s)->conversation.notifications, &audience);
@@ -310,6 +309,19 @@ void session_rtbbs_tick(Session *s, uint64_t now) {
         rtbbs(s)->conversation.chat_prompting = 0;
         rtbbs(s)->conversation.chat_notice = 0;
     }
+}
+
+void session_rtbbs_tick(Session *s, uint64_t now) {
+    if (check_traversal_auto_ready(&rtbbs(s)->reading.check, rtbbs(s)->presentation.page[0] != 0,
+                                   s->core.pending, s->core.closing, 1) &&
+        session_output_drained(s)) {
+        session_impl_extended_command(s, "CHECK DONE");
+        return;
+    }
+    advance_auto_reader(s);
+    s->core.now = now;
+    expire_editor_upload(s, now);
+    deliver_deferred_notifications(s);
     if (s->core.active && s->core.wake && now >= s->core.wake) {
         s->core.wake = 0;
         session_impl_emit(s, "AWAKE\r\n");
