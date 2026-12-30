@@ -129,7 +129,7 @@
   "scripts/release_manifest.py": "ae838612356609e3ad9b4f3ea5a47c28122ec6e2170888fdad473113f9d6d88a",
   "scripts/verify_release_set.py": "5671b004ea81744fe4f00af8b1d437aa59f78dba64f62b4570b9d0ec34922f7d",
   "tests/test_release_manifest.py": "d7ffc2ec27c1db870cc83ee9accec8ca5d9916d1baaef99873c498c8a5d014e7",
-  "tests/test_verify_release_set.py": "9d1c849dffbc675d4b06705f91805646d92ecff6eb2abc667d4067fd3b307292",
+  "tests/test_verify_release_set.py": "c762543c5d0622935984de1f4d29dc41bbb95c6b1ae54c97957233e1509079d3",
   "ci/freebsd_fixture_libraries.py": "bc2fb81b7494ae2eec66ba8c440312f29d7900f09a002a7224453261c9161c32",
   "ci/test-freebsd-package-upgrade.py": "da9e88af8fd2f1200843a8fce4b45cf117a57e3a0850335688ac82ec39124cd1",
   ".github/workflows/freebsd-package-lint.yml": "476bd19d0f20fd674c2b2e98fa3711c2b54a99ee3275b9a0fc909bb46ad89870",
