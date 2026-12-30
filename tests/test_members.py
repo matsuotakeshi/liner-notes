@@ -104,11 +104,7 @@ def check_unread_indexes(alice, bob):
     _, rows, _ = page(alice, 'NOTES')
     assert rows[0].startswith(b'#1 ') and b' unread=0 ' in rows[0]
     header, rows, _ = page(bob, 'NOTES UNREAD')
-    assert (
-        header == b'NOTES UNREAD 12'
-        and rows[0].startswith(b'#1 ')
-        and b' unread=2 ' in rows[0]
-    )
+    assert header == b'NOTES UNREAD 12' and rows[0].startswith(b'#1 ') and b' unread=2 ' in rows[0]
     mark(alice, 1, False)
     assert unread(alice, 1) == [1]
 
@@ -190,8 +186,7 @@ def check_stored_password(members):
     assert PASSWORD.encode() not in members.read_bytes()
     account = members.read_bytes()[8:136]
     assert (
-        hashlib.pbkdf2_hmac('sha256', PASSWORD.encode(), account[40:56], 600000)
-        == account[56:88]
+        hashlib.pbkdf2_hmac('sha256', PASSWORD.encode(), account[40:56], 600000) == account[56:88]
     )
 
 
