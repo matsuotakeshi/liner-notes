@@ -1,5 +1,6 @@
 """Operating quotas preserve old data; checkpoints follow displayed results."""
 
+from contextlib import closing
 from pathlib import Path
 import sys
 import tempfile
@@ -85,14 +86,14 @@ def run(binary, ctl):
             c.cmd('CHECK ARTICLES HERE', b'[Enter/Q/OFF]> ')
             c.cmd('Q')
             time.sleep(0.2)
-            with sqlite3.connect(db) as sql:
+            with closing(sqlite3.connect(db)) as sql, sql:
                 assert sql.execute('select count(*) from news_scoped where user=2').fetchone() == (
                     0,
                 )
             c.cmd('PAGER OFF')
             c.cmd('CHECK ARTICLES HERE')
             time.sleep(0.3)
-            with sqlite3.connect(db) as sql:
+            with closing(sqlite3.connect(db)) as sql, sql:
                 row = sql.execute('select scope,stamp from news_scoped where user=2').fetchall()
                 assert len(row) == 1 and row[0][0] == '1:0' and row[0][1] > 0, row
         finally:
