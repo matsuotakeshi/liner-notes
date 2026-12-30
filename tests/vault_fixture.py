@@ -9,13 +9,14 @@ from test_runtime import Client
 
 
 def vault_cli(ctl, *, timeout):
-    def cli(*args, ok=True):
+    def cli(*args, ok=True, preexec_fn=None):
         r = subprocess.run(
             [ctl, *map(str, args)],
             capture_output=True,
             text=True,
             encoding='utf-8',
             timeout=timeout,
+            preexec_fn=preexec_fn,
         )
         assert (r.returncode == 0) == ok, (args, r.stdout, r.stderr)
         return r.stdout
