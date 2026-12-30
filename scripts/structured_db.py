@@ -50,8 +50,9 @@ def vault_encode(row):
         or created > 0x7FFFFFFFFFFFFFFF
     ):
         raise ValueError('Invalid vault fields')
-    entry = chr(event) in 'ADRar'
-    if not entry and chr(event) not in 'BnoijkpvCHPXESFOTNQ':
+    tag = chr(event)
+    entry = tag in 'ADRar'
+    if not entry and tag not in 'BnoijkpvCHPXESFOTNQ':
         raise ValueError('Invalid vault event')
     if (
         not isinstance(digest, bytes)
@@ -69,20 +70,19 @@ def vault_encode(row):
     if entry:
         struct.pack_into('<I', r, 8, size)
         r[20:52] = digest
-    for i, (value, at, length_at, maximum) in enumerate(
-        zip(
-            (name, description, publisher, category, actor, text),
-            (60, 188, 444, 532, 24, 104),
-            (52, 56, 524, 528, 16, 20),
-            (100, 240, 79, 48, 79, 240),
-        )
+    # The entry and activity layouts overlap. Validate even unused columns
+    # but write lengths and bytes only for the fields owned by this event.
+    for value, used, at, length_at, maximum in (
+        (name, entry, 60, 52, 100),
+        (description, entry, 188, 56, 240),
+        (publisher, entry, 444, 524, 79),
+        (category, tag in 'ar', 532, 528, 48),
+        (actor, not entry, 24, 16, 79),
+        (text, not entry, 104, 20, 240),
     ):
         if not isinstance(value, str):
             raise ValueError('Invalid vault text type')
         value = value.encode('utf8')
-        used = i < 4 if entry else i >= 4
-        if i == 3 and chr(event) not in 'ar':
-            used = False
         if len(value) > maximum or b'\0' in value or (not used and value):
             raise ValueError('Invalid vault text')
         if used:
