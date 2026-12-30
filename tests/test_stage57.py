@@ -92,9 +92,7 @@ def check_gather_retention(alice, bob):
     gather(alice, '新' * 70)
     alice.send(b'GATHER\n')
     out = through(alice, b'GATHER END')
-    assert b'old-one' not in out and out.index(b'keep-two') < out.index(
-        ('新' * 70).encode()
-    )
+    assert b'old-one' not in out and out.index(b'keep-two') < out.index(('新' * 70).encode())
     alice.line()
     alice.send(('新' * 71 + '\n').encode())
     assert b'70 characters' in alice.line()
@@ -162,9 +160,7 @@ def check_connections_and_disconnect(alice, visitor):
     assert len(rows) == 3 and {row[2] for row in rows} == {b'alice', b'bob', b'guest'}, out
     for row in rows:
         assert len(row) == 13 and row[3] == b'BBS' and row[4] == b'RAW', row
-        assert row[5].startswith(b'127.0.0.1:') and all(
-            field.isdigit() for field in row[6:]
-        ), row
+        assert row[5].startswith(b'127.0.0.1:') and all(field.isdigit() for field in row[6:]), row
         assert int(row[7]) <= int(row[6]) and int(row[11]) > 0 and int(row[12]) > 0, row
     assert cmd(alice, f'DISCONNECT {guest} CONFIRM') == f'DISCONNECTED {guest}'.encode()
     assert not visitor.sock.recv(1)
