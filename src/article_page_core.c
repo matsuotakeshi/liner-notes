@@ -615,6 +615,28 @@ ArticleOutcome article_flat_neighbour(const ArticleActor *actor, uint32_t board,
     return result;
 }
 
+/* The total and first unread ID cover the entire selection, including
+ * matches before the requested start and after the page fills. */
+static void add_unread_match(ArticleUnreadPage *out, uint32_t start, uint32_t id,
+                             const ArticleMetadata *article) {
+    out->total++;
+    if (!out->first) {
+        out->first = id;
+    }
+    if (id < start) {
+        return;
+    }
+    if (out->count == sizeof(out->rows) / sizeof(out->rows[0])) {
+        if (!out->next) {
+            out->next = id;
+        }
+        return;
+    }
+    ArticleUnreadRow *row = &out->rows[out->count++];
+    article_copy_summary(&row->summary, id, article);
+    row->root = article->root;
+}
+
 static ArticleOutcome unread_articles(const ArticleActor *actor, uint32_t board, uint32_t thread,
                                       uint32_t start, ArticleUnreadPage *out) {
     ArticleOutcome result = article_check_board(actor, ARTICLE_MEMBER_ONLY, board);
@@ -653,22 +675,7 @@ static ArticleOutcome unread_articles(const ArticleActor *actor, uint32_t board,
         if (seen) {
             continue;
         }
-        out->total++;
-        if (!out->first) {
-            out->first = id;
-        }
-        if (id < start) {
-            continue;
-        }
-        if (out->count == sizeof(out->rows) / sizeof(out->rows[0])) {
-            if (!out->next) {
-                out->next = id;
-            }
-            continue;
-        }
-        ArticleUnreadRow *row = &out->rows[out->count++];
-        article_copy_summary(&row->summary, id, &article);
-        row->root = article.root;
+        add_unread_match(out, start, id, &article);
     }
     return ARTICLE_OK;
 }
