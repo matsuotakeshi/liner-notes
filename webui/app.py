@@ -12,12 +12,13 @@ import re
 import secrets
 import tempfile
 import time
-from urllib.parse import urlsplit, quote
+from urllib.parse import quote
 
 from aiohttp import web, WSMsgType
 from .bridge import Bridge, BridgeError, empty_view, response_data
 from .commands import COMMANDS, visible
 from .composition import Composition
+from .http_boundary import HttpBoundary, SiteFiles, object_body
 from .identity import SessionIdentity
 from .operations import FormAction, UpdateRequest, ViewRequest, parse_query, validate_link_action
 from .presentation import Presentation
@@ -35,10 +36,6 @@ from .transfers import (
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger(__name__)
 MAX_EVENT_STREAMS = 4
-
-
-class TemplateError(Exception):
-    pass
 
 
 @dataclass
@@ -462,66 +459,16 @@ class BrowserSessions:
 def create_app(config):
     cfg = config['web']
     upstream = config['bbs']
-    origin = cfg['origin'].rstrip('/')
-    parsed = urlsplit(origin)
-    if (
-        parsed.scheme not in ('http', 'https')
-        or not parsed.netloc
-        or parsed.path
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise ValueError('origin must be an exact http(s) origin')
-    base = cfg.get('base_path', '/notes/')
-    if not re.fullmatch(r'/(?:[A-Za-z0-9_-]+/)*', base):
-        raise ValueError('Invalid base_path')
-    secure = cfg.get('secure_cookies', True)
-    if not secure and cfg.get('listen', '127.0.0.1') not in ('127.0.0.1', '::1'):
-        raise ValueError('Insecure development mode must bind loopback')
-    cookie = 'liner_notes_web_' + hashlib.sha256(base.encode()).hexdigest()[:12]
+    boundary = HttpBoundary(cfg, LOG)
+    base = boundary.base
+    site = SiteFiles(cfg)
     presentation = Presentation(
         cfg.get('messages', str(ROOT / 'messages')), cfg.get('timezone', 'Asia/Tokyo')
     )
-    browser = BrowserSessions(cfg, upstream, cookie, base, secure)
+    browser = BrowserSessions(cfg, upstream, boundary.cookie, base, boundary.secure)
     uploads = UploadManager(cfg, upstream)
 
-    @web.middleware
-    async def boundary(request, handler):
-        if request.host != parsed.netloc:
-            raise web.HTTPForbidden(text='Unexpected Host')
-        if request.method not in ('GET', 'HEAD') or request.path.endswith(('/events', '/terminal')):
-            if request.headers.get('Origin') != origin:
-                raise web.HTTPForbidden(text='Origin rejected')
-        try:
-            response = await handler(request)
-        except BridgeError as error:
-            response = web.json_response({'error': str(error)}, status=409)
-        except TemplateError:
-            LOG.exception('Web template could not be loaded')
-            response = web.json_response(
-                {'error': 'Web template unavailable; check template files and permissions'},
-                status=500,
-            )
-        except (ValueError, KeyError, TypeError, UnicodeError) as error:
-            response = web.json_response(
-                {'error': 'Invalid request: ' + str(error)[:160]}, status=400
-            )
-        except (ConnectionError, asyncio.TimeoutError):
-            response = web.json_response({'error': 'BBS connection unavailable'}, status=503)
-        except OSError:
-            LOG.exception('Web file operation failed')
-            response = web.json_response(
-                {'error': 'Web file access failed; check service logs and permissions'}, status=500
-            )
-        response.headers['X-Content-Type-Options'] = 'nosniff'
-        response.headers['Referrer-Policy'] = 'same-origin'
-        response.headers['Content-Security-Policy'] = (
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
-        )
-        response.headers['Cache-Control'] = 'no-store'
-        return response
-
-    app = web.Application(middlewares=[boundary, browser.identity.check], client_max_size=400000)
+    app = web.Application(middlewares=[boundary.check, browser.identity.check], client_max_size=400000)
     app['sessions'] = browser.sessions
     current = browser.current
     response = browser.response
@@ -577,12 +524,6 @@ def create_app(config):
             finally:
                 writer.close()
                 await writer.wait_closed()
-
-    async def object_body(request):
-        value = await request.json()
-        if not isinstance(value, dict):
-            raise ValueError('Expected a JSON object')
-        return value
 
     async def authenticate(request):
         session = current(request, mutate=True)
@@ -848,7 +789,7 @@ def create_app(config):
         return response(session, result)
 
     async def messages(request):
-        session = browser.sessions.get(request.cookies.get(cookie, ''))
+        session = browser.sessions.get(request.cookies.get(boundary.cookie, ''))
         handle = session.bridge.state.get('username', '') if session else ''
         return web.json_response(presentation.read(request.query.get('lang', 'ja'), handle))
 
@@ -994,38 +935,6 @@ def create_app(config):
                 raise
             return response_stream
 
-    async def index(request):
-        directory = Path(cfg.get('templates', str(ROOT / 'templates')))
-
-        def template(name):
-            path = directory / name
-            try:
-                try:
-                    return path.read_text(encoding='utf-8')
-                except FileNotFoundError:
-                    return (ROOT / 'templates' / name).read_text(encoding='utf-8')
-            except (OSError, UnicodeError) as error:
-                raise TemplateError(name) from error
-
-        return web.Response(
-            text=template('index.html').replace('{{components}}', template('components.html')),
-            content_type='text/html',
-        )
-
-    async def asset(request):
-        name = request.match_info['name']
-        if name not in (
-            'app.js',
-            'reports-ui.js',
-            'style.css',
-            'xterm.js',
-            'xterm-fit.js',
-            'xterm.css',
-            'terminal-ui.js',
-        ):
-            raise web.HTTPNotFound()
-        return web.FileResponse(ROOT / 'static' / name)
-
     async def lifetime(app):
         async def sweep():
             while True:
@@ -1041,8 +950,8 @@ def create_app(config):
         await browser.shutdown()
 
     app.cleanup_ctx.append(lifetime)
-    app.router.add_get(base, index)
-    app.router.add_get(base + 'assets/{name}', asset)
+    app.router.add_get(base, site.index)
+    app.router.add_get(base + 'assets/{name}', site.asset)
     for path, handler in [
         ('session', browser.new_session),
         ('logout', browser.logout),
