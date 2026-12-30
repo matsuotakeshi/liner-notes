@@ -84,12 +84,8 @@ class Broker:
         self.leases = {key: value for key, value in self.leases.items() if value[0].active}
         self.generations = {key: value for key, value in self.generations.items() if now < value[1]}
 
-    def open(self, member, door, session, generation, *, scope=None, sequence=None):
-        member = positive(member, 999999)
-        door = positive(door, 86400)
-        session = identity(session)
-        generation = auth_generation(generation)
-        self.sweep()
+    @staticmethod
+    def _replay_position(session, generation, scope, sequence):
         # Legacy issuers retain session/generation replay semantics. The current
         # supervisor supplies a stable incarnation+slot scope and a parent-owned
         # monotonic launch sequence, while public claims keep the BBS identity.
@@ -101,6 +97,10 @@ class Broker:
             version = positive(sequence)
         else:
             raise Denied('invalid replay scope')
+        return replay_key, version
+
+    def _check_launch(self, session, door, replay_key, version):
+        """Check replay, capacity and assignment before replacing a live session."""
         previous = self.generations.get(replay_key)
         if previous and version <= previous[0]:
             raise Denied('stale generation')
@@ -118,6 +118,16 @@ class Broker:
             raise Denied('capacity reached')
         if not any(door in doors for doors in self.consumers.values()):
             raise Denied('door not authorized')
+        return old
+
+    def open(self, member, door, session, generation, *, scope=None, sequence=None):
+        member = positive(member, 999999)
+        door = positive(door, 86400)
+        session = identity(session)
+        generation = auth_generation(generation)
+        self.sweep()
+        replay_key, version = self._replay_position(session, generation, scope, sequence)
+        old = self._check_launch(session, door, replay_key, version)
         if old:
             self.close(old)
         active = Session(
