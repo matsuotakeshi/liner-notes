@@ -44,14 +44,10 @@ def interrupt_and_resume(server, source, directory, payload):
 
     args = ('127.0.0.1', server.port, 'alice', PASSWORD, source, directory / 'state.json')
     fails(
-        lambda: uploader.upload(
-            *args, connector_factory=BinaryConnector, progress=interrupted
-        ),
+        lambda: uploader.upload(*args, connector_factory=BinaryConnector, progress=interrupted),
         'interrupted',
     )
-    ident, size, digest = uploader.upload(
-        *args, connector_factory=BinaryConnector, resume=True
-    )
+    ident, size, digest = uploader.upload(*args, connector_factory=BinaryConnector, resume=True)
     assert size == len(payload) and digest == hashlib.sha256(payload).hexdigest()
     return ident, size, digest
 
@@ -158,7 +154,6 @@ def run(binary, ctl):
             server = start_transfer_server(binary, data, users, vault, telnet)
             payload, source = write_binary_source(directory)
             try:
-
                 ident, size, digest = interrupt_and_resume(server, source, directory, payload)
                 check_binary_download(server, ident, size, digest, payload)
                 check_buffered_ping(server)
