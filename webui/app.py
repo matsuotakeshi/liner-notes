@@ -134,6 +134,174 @@ class StagedUpload:
         self.progress.status['completed'] = time.monotonic()
 
 
+class UploadManager:
+    """Own one application's spool reservations, progress and registration tasks."""
+
+    def __init__(self, cfg, upstream):
+        spool = Path(cfg['spool'])
+        spool.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if spool.is_symlink():
+            raise ValueError('Spool directory must not be a symlink')
+        self.spool = spool
+        self.upload_limit = min(int(cfg.get('max_upload_bytes', 1073741824)), 1073741824)
+        self.spool_limit = int(cfg.get('max_spool_bytes', 17179869184))
+        self.entries = {}
+        self.tasks = set()
+        self.resumes = ResumeRecords(spool, upstream)
+        self.transfer_timeout = max(30, min(600, int(upstream.get("transfer_timeout", 120))))
+
+    def progress(self, session):
+        return [item.status for item in self.entries.values() if item.owner is session]
+
+    def status(self, session, token):
+        item = self.entries.get(token)
+        if not item or item.owner is not session:
+            raise web.HTTPNotFound()
+        return item.status
+
+    def resume_list(self, session):
+        rows = self.resumes.list(session.bridge.state)
+        for row in rows:
+            row['active'] = any(t.active_resume(session, row) for t in self.entries.values())
+        return rows
+
+    def check_admission(self, session):
+        if sum(not t.status['done'] and t.owner is session for t in self.entries.values()) >= 2:
+            raise BridgeError('Two uploads are already active')
+
+    async def receive(self, request, session, metadata, private):
+        """Reserve capacity before yielding. Registration owns the file only after a full read."""
+        total = request.content_length
+        if total is None or not 0 <= total <= self.upload_limit:
+            raise web.HTTPRequestEntityTooLarge(max_size=self.upload_limit, actual_size=total or 0)
+        used = sum(x.stat().st_size for x in self.spool.iterdir() if x.is_file())
+        reserved = sum(t.reserved_bytes() for t in self.entries.values())
+        if used + reserved + total > self.spool_limit:
+            raise BridgeError('Web transfer spool capacity reached')
+        token = secrets.token_urlsafe(24)
+        status = {
+            'name': metadata.name,
+            'kind': 'mail' if private else 'public',
+            'expected': total,
+            'received': 0,
+            'sent': 0,
+            'done': False,
+            'id': 0,
+            'phase': 'receiving',
+        }
+        digest = hashlib.sha256()
+        fd, temp = tempfile.mkstemp(prefix='upload-', dir=self.spool)
+        entry = UploadProgress(session, status)
+        self.entries[token] = entry
+        try:
+            with os.fdopen(fd, 'wb') as stream:
+                async for chunk in request.content.iter_chunked(65536):
+                    status['received'] += len(chunk)
+                    if status['received'] > total:
+                        raise ValueError('Upload exceeds declared size')
+                    stream.write(chunk)
+                    digest.update(chunk)
+            if status['received'] != total:
+                raise ValueError('Incomplete HTTP upload')
+        except BaseException:
+            Path(temp).unlink(missing_ok=True)
+            self.entries.pop(token, None)
+            raise
+        return StagedUpload(token, metadata, Path(temp), digest.hexdigest(), entry)
+
+    async def register(self, staged, disconnected=None):
+        """Serialize the entire BBS exchange, releasing the spool even on task cancellation."""
+        status = staged.progress.status
+        bridge = staged.progress.owner.bridge
+        total = status['expected']
+        private = status['kind'] == 'mail'
+        try:
+            status['phase'] = 'waiting'
+            async with bridge.lock:
+                position = await begin_upload(
+                    bridge, staged.metadata, total, staged.digest, private=private
+                )
+                ident = position.ident
+                if position.committed:
+                    self.resumes.remove(bridge.state, status['kind'], ident)
+                    return web.json_response(
+                        {
+                            'id': ident,
+                            'size': total,
+                            'sha256': staged.digest,
+                            'already_committed': True,
+                        }
+                    )
+                status['sent'] = position.received
+                status['id'] = ident
+                status['phase'] = 'sending'
+                self.resumes.save(bridge.state, staged.resume_record())
+                await send_upload(
+                    bridge,
+                    staged.path,
+                    status,
+                    staged.digest,
+                    timeout=self.transfer_timeout,
+                    disconnected=disconnected,
+                )
+            status['done'] = True
+            self.resumes.remove(bridge.state, status['kind'], ident)
+            return web.json_response(
+                {'id': ident, 'size': total, 'sha256': staged.digest, 'transfer': staged.token}
+            )
+        except (BridgeError, OSError, asyncio.TimeoutError) as error:
+            return web.json_response(
+                {
+                    'error': str(error) or 'Transfer interrupted',
+                    'resume_id': status['id'],
+                    'name': staged.metadata.name,
+                    'kind': status['kind'],
+                    'sent': status['sent'],
+                    'expected': total,
+                    'phase': status['phase'],
+                },
+                status=409,
+            )
+        finally:
+            staged.complete()
+
+    async def _background(self, staged):
+        """Keep the pollable result without retaining the initiating HTTP request."""
+        status = staged.progress.status
+        try:
+            result = await self.register(staged)
+            status['result'] = json.loads(result.body)
+            status['http_status'] = result.status
+        except asyncio.CancelledError:
+            status['result'] = {
+                'error': 'Registration interrupted; check resume records',
+                'resume_id': status['id'],
+            }
+            status['http_status'] = 409
+            raise
+        except Exception:
+            status['result'] = {
+                'error': 'Registration failed; check resume records',
+                'resume_id': status['id'],
+            }
+            status['http_status'] = 503
+
+    def start(self, staged):
+        task = asyncio.create_task(self._background(staged))
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+
+    def expire(self):
+        for token, item in list(self.entries.items()):
+            if item.expired():
+                self.entries.pop(token, None)
+
+    async def shutdown(self):
+        for transfer in list(self.tasks):
+            transfer.cancel()
+        await asyncio.gather(*self.tasks, return_exceptions=True)
+
+
 def create_app(config):
     cfg = config['web']
     upstream = config['bbs']
@@ -159,16 +327,7 @@ def create_app(config):
     )
     sessions = {}
     opening = asyncio.Lock()
-    spool = Path(cfg['spool'])
-    spool.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if spool.is_symlink():
-        raise ValueError('Spool directory must not be a symlink')
-    upload_limit = min(int(cfg.get('max_upload_bytes', 1073741824)), 1073741824)
-    spool_limit = int(cfg.get('max_spool_bytes', 17179869184))
-    transfers = {}
-    transfer_tasks = set()
-    resumes = ResumeRecords(spool, upstream)
-    transfer_timeout = max(30, min(600, int(upstream.get("transfer_timeout", 120))))
+    uploads = UploadManager(cfg, upstream)
 
     @web.middleware
     async def boundary(request, handler):
@@ -404,7 +563,7 @@ def create_app(config):
         if update.key in ('file.upload_cancel', 'mail.upload_cancel') and result['mutation']['ok']:
             try:
                 kind = 'mail' if update.key.startswith('mail.') else 'public'
-                resumes.remove(bridge.state, kind, update.fields['id'])
+                uploads.resumes.remove(bridge.state, kind, update.fields['id'])
             except OSError:
                 LOG.warning('Upload cancelled but its Web resume record could not be removed')
         return result
@@ -716,161 +875,35 @@ def create_app(config):
     async def progress(request):
         session = current(request)
         return web.json_response(
-            {'transfers': [item.status for item in transfers.values() if item.owner is session]}
+            {'transfers': uploads.progress(session)}
         )
-
-    async def receive_upload(request, session, metadata, private):
-        """Reserve capacity before yielding. Registration owns the file only after a full read."""
-        total = request.content_length
-        if total is None or not 0 <= total <= upload_limit:
-            raise web.HTTPRequestEntityTooLarge(max_size=upload_limit, actual_size=total or 0)
-        used = sum(x.stat().st_size for x in spool.iterdir() if x.is_file())
-        reserved = sum(t.reserved_bytes() for t in transfers.values())
-        if used + reserved + total > spool_limit:
-            raise BridgeError('Web transfer spool capacity reached')
-        token = secrets.token_urlsafe(24)
-        status = {
-            'name': metadata.name,
-            'kind': 'mail' if private else 'public',
-            'expected': total,
-            'received': 0,
-            'sent': 0,
-            'done': False,
-            'id': 0,
-            'phase': 'receiving',
-        }
-        digest = hashlib.sha256()
-        fd, temp = tempfile.mkstemp(prefix='upload-', dir=spool)
-        entry = UploadProgress(session, status)
-        transfers[token] = entry
-        try:
-            with os.fdopen(fd, 'wb') as stream:
-                async for chunk in request.content.iter_chunked(65536):
-                    status['received'] += len(chunk)
-                    if status['received'] > total:
-                        raise ValueError('Upload exceeds declared size')
-                    stream.write(chunk)
-                    digest.update(chunk)
-            if status['received'] != total:
-                raise ValueError('Incomplete HTTP upload')
-        except BaseException:
-            Path(temp).unlink(missing_ok=True)
-            transfers.pop(token, None)
-            raise
-        return StagedUpload(token, metadata, Path(temp), digest.hexdigest(), entry)
-
-    async def register_upload(staged, disconnected=None):
-        """Serialize the entire BBS exchange, releasing the spool even on task cancellation."""
-        status = staged.progress.status
-        bridge = staged.progress.owner.bridge
-        total = status['expected']
-        private = status['kind'] == 'mail'
-        try:
-            status['phase'] = 'waiting'
-            async with bridge.lock:
-                position = await begin_upload(
-                    bridge, staged.metadata, total, staged.digest, private=private
-                )
-                ident = position.ident
-                if position.committed:
-                    resumes.remove(bridge.state, status['kind'], ident)
-                    return web.json_response(
-                        {
-                            'id': ident,
-                            'size': total,
-                            'sha256': staged.digest,
-                            'already_committed': True,
-                        }
-                    )
-                status['sent'] = position.received
-                status['id'] = ident
-                status['phase'] = 'sending'
-                resumes.save(bridge.state, staged.resume_record())
-                await send_upload(
-                    bridge,
-                    staged.path,
-                    status,
-                    staged.digest,
-                    timeout=transfer_timeout,
-                    disconnected=disconnected,
-                )
-            status['done'] = True
-            resumes.remove(bridge.state, status['kind'], ident)
-            return web.json_response(
-                {'id': ident, 'size': total, 'sha256': staged.digest, 'transfer': staged.token}
-            )
-        except (BridgeError, OSError, asyncio.TimeoutError) as error:
-            return web.json_response(
-                {
-                    'error': str(error) or 'Transfer interrupted',
-                    'resume_id': status['id'],
-                    'name': staged.metadata.name,
-                    'kind': status['kind'],
-                    'sent': status['sent'],
-                    'expected': total,
-                    'phase': status['phase'],
-                },
-                status=409,
-            )
-        finally:
-            staged.complete()
-
-    async def background_upload(staged):
-        """Keep the pollable result without retaining the initiating HTTP request."""
-        status = staged.progress.status
-        try:
-            result = await register_upload(staged)
-            status['result'] = json.loads(result.body)
-            status['http_status'] = result.status
-        except asyncio.CancelledError:
-            status['result'] = {
-                'error': 'Registration interrupted; check resume records',
-                'resume_id': status['id'],
-            }
-            status['http_status'] = 409
-            raise
-        except Exception:
-            status['result'] = {
-                'error': 'Registration failed; check resume records',
-                'resume_id': status['id'],
-            }
-            status['http_status'] = 503
 
     async def upload(request):
         session = current(request, mutate=True)
         if not session.bridge.state.get('user'):
             raise web.HTTPForbidden()
-        if sum(not t.status['done'] and t.owner is session for t in transfers.values()) >= 2:
-            raise BridgeError('Two uploads are already active')
+        uploads.check_admission(session)
         asynchronous = request.headers.get('X-Upload-Async') == '1'
         private = request.query.get('kind') == 'mail'
         metadata = UploadMetadata.from_headers(request.headers)
-        staged = await receive_upload(request, session, metadata, private)
+        staged = await uploads.receive(request, session, metadata, private)
 
         def disconnected():
             return request.transport is None or request.transport.is_closing()
 
         if not asynchronous:
-            return await register_upload(staged, disconnected)
+            return await uploads.register(staged, disconnected)
 
-        task = asyncio.create_task(background_upload(staged))
-        transfer_tasks.add(task)
-        task.add_done_callback(transfer_tasks.discard)
+        uploads.start(staged)
         return web.json_response({'transfer': staged.token, 'accepted': True}, status=202)
 
     async def transfer_status(request):
         session = current(request)
-        item = transfers.get(request.match_info['token'])
-        if not item or item.owner is not session:
-            raise web.HTTPNotFound()
-        return web.json_response(item.status)
+        return web.json_response(uploads.status(session, request.match_info['token']))
 
     async def resume_list(request):
         session = current(request)
-        rows = resumes.list(session.bridge.state)
-        for row in rows:
-            row['active'] = any(t.active_resume(session, row) for t in transfers.values())
-        return web.json_response({'uploads': rows})
+        return web.json_response({'uploads': uploads.resume_list(session)})
 
     async def download_ticket(request):
         session = current(request, mutate=True)
@@ -965,9 +998,7 @@ def create_app(config):
         async def sweep():
             while True:
                 await asyncio.sleep(15)
-                for token, item in list(transfers.items()):
-                    if item.expired():
-                        transfers.pop(token, None)
+                uploads.expire()
                 for ident, session in list(sessions.items()):
                     if (
                         session.bridge.closed
@@ -983,9 +1014,7 @@ def create_app(config):
         yield
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
-        for transfer in list(transfer_tasks):
-            transfer.cancel()
-        await asyncio.gather(*transfer_tasks, return_exceptions=True)
+        await uploads.shutdown()
         await asyncio.gather(
             *(s.terminal_ws.close() for s in sessions.values() if s.terminal_ws),
             return_exceptions=True,
