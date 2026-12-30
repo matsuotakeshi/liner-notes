@@ -253,6 +253,85 @@ def unit():
         )
 
 
+def seed_public_download(workspace, root, ctl, vault):
+    source = workspace / 'public.txt'
+    source.write_bytes(b'public download\r\n')
+    subprocess.run(
+        [ctl, 'import', str(vault), str(source), 'public.txt', 'description'],
+        check=True,
+        capture_output=True,
+    )
+    (root / 'empty-spool').mkdir()
+    (root / 'banner.txt').write_text('Liner notes\n')
+    return source
+
+
+def check_exclusive_backup_lock(binary, root, archive):
+    original_add = tarfile.TarFile.addfile
+    attempted = []
+
+    def restart_during_backup(archive_obj, entry, fileobj=None):
+        original_add(archive_obj, entry, fileobj)
+        if not attempted:
+            attempted.append(True)
+            blocked = subprocess.run(
+                [binary, '0', str(root / 'notes'), str(root / 'members')],
+                capture_output=True,
+                timeout=10,
+            )
+            assert (
+                blocked.returncode != 0
+                and b'members: cannot open/lock/validate' in blocked.stderr
+            )
+
+    with patch.object(tarfile.TarFile, 'addfile', restart_during_backup):
+        tool.backup(root, 'notes', 'members', archive)
+    assert attempted
+
+
+def check_restored_copies(archive, workspace, root, before):
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    tool.restore(archive, workspace / 'restored')
+    assert hashes(workspace / 'restored') == before
+    result = tool.restore(
+        archive,
+        workspace / 'compacted',
+        compact=True,
+        log_paths=['members.userlog', 'notes.activity', 'notes.boardaccess'],
+        keep_days=90,
+    )
+    assert (
+        len([c for c in result['changes'] if c.get('operation') != 'drop-rebuildable-index'])
+        == 5
+    )
+    assert b'deleted mail secret' not in (workspace / 'compacted' / 'members.mail').read_bytes()
+    assert any(item.get('saved_bytes', 0) > 0 for item in result['changes'])
+    assert hashes(root) == before and hashlib.sha256(archive.read_bytes()).hexdigest() == digest
+
+
+def compact_all_stores(workspace, memberctl, ctl, archive, labels):
+    helpers = workspace / 'helpers'
+    helpers.mkdir()
+    for name, helper_source in [('memberctl', memberctl), ('vaultctl', ctl)]:
+        shutil.copy2(helper_source, helpers / (name + ('.exe' if os.name == 'nt' else '')))
+    tool.restore(
+        archive,
+        workspace / 'all-compacted',
+        compact=True,
+        all_stores=True,
+        tools_dir=helpers,
+        log_paths=['members.userlog', 'notes.activity', 'notes.boardaccess'],
+        keep_days=90,
+    )
+    labels.append('all-compacted')
+
+
+def check_restored_files(target, source, ident, payload):
+    assert (target / 'empty-spool').is_dir()
+    assert (target / 'vault' / '00000001.bin').read_bytes() == source.read_bytes()
+    assert (target / 'members.mailfiles' / f'{ident:08}.bin').read_bytes() == payload
+
+
 def integration(binary, ctl, memberctl=None):
     from test_board import Server, post, read
     from test_runtime import Client
@@ -263,21 +342,13 @@ def integration(binary, ctl, memberctl=None):
 
     binary, ctl = str(Path(binary).resolve()), str(Path(ctl).resolve())
     with tempfile.TemporaryDirectory(prefix='maintenance-runtime-') as directory:
-        p = Path(directory)
-        root = p / 'live'
+        workspace = Path(directory)
+        root = workspace / 'live'
         root.mkdir()
         vault = root / 'vault'
         subprocess.run([ctl, 'init', str(vault)], check=True, capture_output=True)
         payload = b'private attachment\0\xff' * 20
-        source = p / 'public.txt'
-        source.write_bytes(b'public download\r\n')
-        subprocess.run(
-            [ctl, 'import', str(vault), str(source), 'public.txt', 'description'],
-            check=True,
-            capture_output=True,
-        )
-        (root / 'empty-spool').mkdir()
-        (root / 'banner.txt').write_text('Liner notes\n')
+        source = seed_public_download(workspace, root, ctl, vault)
 
         def start(where, admin=True):
             return Server(
@@ -288,163 +359,124 @@ def integration(binary, ctl, memberctl=None):
                 admins=where / 'admins' if admin else None,
             )
 
-        server = start(root, False)
-        try:
-            for name in ('admin', 'alice', 'bob'):
-                c = Client(server.port)
-                auth(c, name, True)
-                c.close()
-        finally:
-            server.close()
-        (root / 'admins').write_text('1\n')
-        server = start(root)
-        a = Client(server.port)
-        b = Client(server.port)
-        admin = Client(server.port)
-        connector = None
-        try:
-            auth(a, 'alice')
-            auth(b, 'bob')
+        def login_accounts(alice, bob, admin):
+            auth(alice, 'alice')
+            auth(bob, 'bob')
             auth(admin, 'admin')
-            assert post(a, 'original', 'original body') == 1
-            assert post(a, 'reply', 'reply body', 1) == 2
-            assert cmd(admin, 'BOARDSET 2|1|all|member|Moved|guide') == b'BOARD UPDATED 2'
-            assert cmd(admin, 'MOVE 1 2 CONFIRM') == b'THREAD MOVED 1 2'
-            assert cmd(a, 'BOARD 2').startswith(b'BOARD 2')
-            assert post(a, 'after move', 'moved reply', 2) == 3
-            assert cmd(a, 'PROFILESET REALNAME Private Person') == b'PROFILE SAVED'
-            assert cmd(a, 'GROUP 2 100') == b'ERR admin required'
-            assert cmd(admin, 'GROUP 2 100').startswith(b'RIGHTS 2')
-            a.close()
-            a = Client(server.port)
-            auth(a, 'alice')
-            connector = MailConnector('127.0.0.1', server.port, 'alice', PASSWORD)
-            ident = connector.begin(
-                len(payload), hashlib.sha256(payload).hexdigest(), 'private.bin', 'private'
-            )
-            connector.write(ident, 0, payload)
-            connector.finish(ident)
-            assert cmd(a, 'MAIL SEND bob attachment').startswith(b'MAIL EDIT')
-            assert cmd(a, f'/ATTACH {ident}').startswith(b'MAIL ATTACHMENT')
-            a.send(b'private mail body\n.\n')
-            assert a.line() == b'MAIL SENT 1'
-            assert send(a, 'bob', 'deleted', 'deleted mail secret') == 2
-            assert cmd(a, 'MAIL DELETE 2').startswith(b'MAIL DELETE CONFIRM')
-            assert cmd(a, 'Y') == b'MAIL DELETED 2'
-            assert cmd(a, 'MAIL SEND bob draft').startswith(b'MAIL EDIT')
-            a.send(b'draft body\n')
-            assert cmd(a, '/SAVE') == b'MAIL DRAFT SAVED'
-            assert cmd(a, 'MAIL 0') == b'MAIL CLOSED'
-            rejected(lambda: tool.backup(root, 'notes', 'members', p / 'busy.tar.gz'))
-            assert not (p / 'busy.tar.gz').exists()
-        finally:
-            if connector:
-                connector.close()
-            a.close()
-            b.close()
-            admin.close()
-            server.close()
-        before = hashes(root)
-        archive = p / 'backup.tar.gz'
-        original_add = tarfile.TarFile.addfile
-        attempted = []
 
-        def restart_during_backup(archive_obj, entry, fileobj=None):
-            original_add(archive_obj, entry, fileobj)
-            if not attempted:
-                attempted.append(True)
-                blocked = subprocess.run(
-                    [binary, '0', str(root / 'notes'), str(root / 'members')],
-                    capture_output=True,
-                    timeout=10,
-                )
-                assert (
-                    blocked.returncode != 0
-                    and b'members: cannot open/lock/validate' in blocked.stderr
-                )
-
-        with patch.object(tarfile.TarFile, 'addfile', restart_during_backup):
-            tool.backup(root, 'notes', 'members', archive)
-        assert attempted
-        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-        tool.restore(archive, p / 'restored')
-        assert hashes(p / 'restored') == before
-        result = tool.restore(
-            archive,
-            p / 'compacted',
-            compact=True,
-            log_paths=['members.userlog', 'notes.activity', 'notes.boardaccess'],
-            keep_days=90,
-        )
-        assert (
-            len([c for c in result['changes'] if c.get('operation') != 'drop-rebuildable-index'])
-            == 5
-        )
-        assert b'deleted mail secret' not in (p / 'compacted' / 'members.mail').read_bytes()
-        assert any(item.get('saved_bytes', 0) > 0 for item in result['changes'])
-        assert hashes(root) == before and hashlib.sha256(archive.read_bytes()).hexdigest() == digest
-        labels = ['restored', 'compacted']
-        if memberctl:
-            helpers = p / 'helpers'
-            helpers.mkdir()
-            for name, helper_source in [('memberctl', memberctl), ('vaultctl', ctl)]:
-                shutil.copy2(helper_source, helpers / (name + ('.exe' if os.name == 'nt' else '')))
-            tool.restore(
-                archive,
-                p / 'all-compacted',
-                compact=True,
-                all_stores=True,
-                tools_dir=helpers,
-                log_paths=['members.userlog', 'notes.activity', 'notes.boardaccess'],
-                keep_days=90,
-            )
-            labels.append('all-compacted')
-        for label in labels:
-            target = p / label
-            assert (target / 'empty-spool').is_dir()
-            assert (target / 'vault' / '00000001.bin').read_bytes() == source.read_bytes()
-            assert (target / 'members.mailfiles' / f'{ident:08}.bin').read_bytes() == payload
-            server = start(target)
-            a = Client(server.port)
-            b = Client(server.port)
-            admin = Client(server.port)
-            ca = cb = cc = None
+        def register_accounts(root):
+            server = start(root, False)
             try:
-                auth(a, 'alice')
-                auth(b, 'bob')
-                auth(admin, 'admin')
-                assert cmd(a, 'BOARD 2').startswith(b'BOARD 2')
-                assert read(a, 1)[2] == 'original body\r\n'
-                assert read(a, 3)[0] == 2
-                assert post(a, 'new', 'still monotonic', 3) == 4
-                assert b'private mail body' in mail_read(b, 1)
-                assert mail_read(b, 2) == b'MAIL ERROR unavailable'
-                assert cmd(a, 'MAIL RESUME').startswith(b'MAIL DRAFT')
-                assert cmd(a, '.') == b'MAIL SENT 3'
-                assert b'Private Person' not in b'\n'.join(rows(b, 'PROFILEID 2', b'END PROFILE'))
-                assert b'Private Person' in b'\n'.join(rows(a, 'PROFILEID 2', b'END PROFILE'))
+                for name in ('admin', 'alice', 'bob'):
+                    c = Client(server.port)
+                    auth(c, name, True)
+                    c.close()
+            finally:
+                server.close()
+            (root / 'admins').write_text('1\n')
+
+        def prepare_live_data(root, workspace, payload):
+            server = start(root)
+            alice = Client(server.port)
+            bob = Client(server.port)
+            admin = Client(server.port)
+            connector = None
+            try:
+                login_accounts(alice, bob, admin)
+                assert post(alice, 'original', 'original body') == 1
+                assert post(alice, 'reply', 'reply body', 1) == 2
+                assert cmd(admin, 'BOARDSET 2|1|all|member|Moved|guide') == b'BOARD UPDATED 2'
+                assert cmd(admin, 'MOVE 1 2 CONFIRM') == b'THREAD MOVED 1 2'
+                assert cmd(alice, 'BOARD 2').startswith(b'BOARD 2')
+                assert post(alice, 'after move', 'moved reply', 2) == 3
+                assert cmd(alice, 'PROFILESET REALNAME Private Person') == b'PROFILE SAVED'
+                assert cmd(alice, 'GROUP 2 100') == b'ERR admin required'
+                assert cmd(admin, 'GROUP 2 100').startswith(b'RIGHTS 2')
+                alice.close()
+                alice = Client(server.port)
+                auth(alice, 'alice')
+                connector = MailConnector('127.0.0.1', server.port, 'alice', PASSWORD)
+                ident = connector.begin(
+                    len(payload), hashlib.sha256(payload).hexdigest(), 'private.bin', 'private'
+                )
+                connector.write(ident, 0, payload)
+                connector.finish(ident)
+                assert cmd(alice, 'MAIL SEND bob attachment').startswith(b'MAIL EDIT')
+                assert cmd(alice, f'/ATTACH {ident}').startswith(b'MAIL ATTACHMENT')
+                alice.send(b'private mail body\n.\n')
+                assert alice.line() == b'MAIL SENT 1'
+                assert send(alice, 'bob', 'deleted', 'deleted mail secret') == 2
+                assert cmd(alice, 'MAIL DELETE 2').startswith(b'MAIL DELETE CONFIRM')
+                assert cmd(alice, 'Y') == b'MAIL DELETED 2'
+                assert cmd(alice, 'MAIL SEND bob draft').startswith(b'MAIL EDIT')
+                alice.send(b'draft body\n')
+                assert cmd(alice, '/SAVE') == b'MAIL DRAFT SAVED'
+                assert cmd(alice, 'MAIL 0') == b'MAIL CLOSED'
+                rejected(lambda: tool.backup(root, 'notes', 'members', workspace / 'busy.tar.gz'))
+                assert not (workspace / 'busy.tar.gz').exists()
+            finally:
+                if connector:
+                    connector.close()
+                alice.close()
+                bob.close()
+                admin.close()
+                server.close()
+            return ident
+
+        def check_live_restore(target, ident, payload):
+            server = start(target)
+            alice = Client(server.port)
+            bob = Client(server.port)
+            admin = Client(server.port)
+            sender = recipient = sysop = None
+            try:
+                login_accounts(alice, bob, admin)
+                assert cmd(alice, 'BOARD 2').startswith(b'BOARD 2')
+                assert read(alice, 1)[2] == 'original body\r\n'
+                assert read(alice, 3)[0] == 2
+                assert post(alice, 'new', 'still monotonic', 3) == 4
+                assert b'private mail body' in mail_read(bob, 1)
+                assert mail_read(bob, 2) == b'MAIL ERROR unavailable'
+                assert cmd(alice, 'MAIL RESUME').startswith(b'MAIL DRAFT')
+                assert cmd(alice, '.') == b'MAIL SENT 3'
+                assert b'Private Person' not in b'\n'.join(rows(bob, 'PROFILEID 2', b'END PROFILE'))
+                assert b'Private Person' in b'\n'.join(rows(alice, 'PROFILEID 2', b'END PROFILE'))
                 assert any(x.startswith(b'2 ') for x in rows(admin, 'PROFILEFIND GROUP 100'))
-                ca, cb, cc = [
+                sender, recipient, sysop = [
                     MailConnector('127.0.0.1', server.port, name, PASSWORD)
                     for name in ('alice', 'bob', 'admin')
                 ]
-                assert cb.read(ident, 0) == payload
+                assert recipient.read(ident, 0) == payload
                 try:
-                    cc.read(ident, 0)
+                    sysop.read(ident, 0)
                 except RemoteError:
                     pass
                 else:
                     raise AssertionError('SYSOP gained private attachment access')
-                new_id = ca.begin(0, hashlib.sha256(b'').hexdigest(), 'new.bin', '')
+                new_id = sender.begin(0, hashlib.sha256(b'').hexdigest(), 'new.bin', '')
                 assert new_id > ident
             finally:
-                for conn in (ca, cb, cc):
+                for conn in (sender, recipient, sysop):
                     if conn:
                         conn.close()
-                a.close()
-                b.close()
+                alice.close()
+                bob.close()
                 admin.close()
                 server.close()
+
+        register_accounts(root)
+        ident = prepare_live_data(root, workspace, payload)
+        before = hashes(root)
+        archive = workspace / 'backup.tar.gz'
+        check_exclusive_backup_lock(binary, root, archive)
+        check_restored_copies(archive, workspace, root, before)
+        labels = ['restored', 'compacted']
+        if memberctl:
+            compact_all_stores(workspace, memberctl, ctl, archive, labels)
+        for label in labels:
+            target = workspace / label
+            check_restored_files(target, source, ident, payload)
+            check_live_restore(target, ident, payload)
         assert hashes(root) == before
         print(
             'PASS maintenance runtime: restore + compact restart, moved replies, monotonic IDs, deleted mail, draft, group100, private profile/attachment, public vault, original unchanged'
