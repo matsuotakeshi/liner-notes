@@ -1011,6 +1011,7 @@
         "scripts/maintenance.py",
         "scripts/state_compact.py",
         "scripts/notes_compact.py",
+        "scripts/log-retain.py",
         "src/members.c",
         "src/member_record.c",
         "src/member_record.h",

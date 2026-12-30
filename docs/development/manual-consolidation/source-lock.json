@@ -870,5 +870,6 @@
   "scripts/link_store.py": "729697fa4287f3b5f60306854c88571fb1b9af32133666548f0d190cdf2c7531",
   "scripts/transfer_connectors.py": "ee99e39dd01238235bc362b587265fa5d4c7084984ea294c078b2209f0864d43",
   "scripts/notes_compact.py": "093e8969c43914fc1583fce38d4bc823151b722b131a84e59cddfabac2d5cc15",
-  "webui/terminal.py": "f795034651c1548af10d40e746c7139ebbbcc809e689fb8c940ec1fab6ecd211"
+  "webui/terminal.py": "f795034651c1548af10d40e746c7139ebbbcc809e689fb8c940ec1fab6ecd211",
+  "scripts/log-retain.py": "2c9c5c731aa9146e201bab58b6d33f68a09c2a6d1a896c336356452bae69737e"
 }
