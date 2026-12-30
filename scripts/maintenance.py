@@ -168,6 +168,44 @@ def _reject_authoritative_databases(root, files, scratch_dir):
                     )
 
 
+def _lock_backup_sources(stack, root, files, board, members):
+    # The runtime locks members before opening its sidecars. Holding both
+    # anchors blocks a restart, as well as rejecting an already running BBS.
+    # Read these through the SAME descriptors: on POSIX closing another
+    # descriptor for that inode would release our process's record lock.
+    anchors = [members, board]
+    anchors += [
+        n
+        for n in files
+        if n not in anchors
+        and (n.endswith('.userlog.lock') or PurePosixPath(n).name == 'index.dat')
+    ]
+    locked = {}
+    for name in anchors:
+        try:
+            locked[name] = stack.enter_context(notes_compact.locked(root / name))
+        except OSError as error:
+            raise ValueError(
+                'Cannot lock '
+                + name
+                + '; stop the BBS, transfer workers and other maintenance tools first'
+            ) from error
+    need(locked[members].read(8) == b'RTMEMB01', 'Not a members journal')
+    board_header = locked[board].read(8)
+    need(
+        board_header in (b'RTBOARD1', b'RTBOARD2', b'RTBOARD3', b'RTBOARD4', b'RTBOARD5'),
+        'Not a board store',
+    )
+    if board_header == b'RTBOARD5':
+        need(
+            all(
+                board + s in files for s in ('.boardpolicy', '.boardmoves', '.boardaccess')
+            ),
+            'Missing required board sidecar',
+        )
+    return locked
+
+
 def backup(root, board, members, destination):
     root = Path(root).absolute()
     need(not root.is_symlink(), 'Root must not be a symlink')
@@ -186,40 +224,7 @@ def backup(root, board, members, destination):
     temporary = None
     try:
         with contextlib.ExitStack() as stack:
-            # The runtime locks members before opening its sidecars. Holding both
-            # anchors blocks a restart, as well as rejecting an already running BBS.
-            # Read these through the SAME descriptors: on POSIX closing another
-            # descriptor for that inode would release our process's record lock.
-            anchors = [members, board]
-            anchors += [
-                n
-                for n in files
-                if n not in anchors
-                and (n.endswith('.userlog.lock') or PurePosixPath(n).name == 'index.dat')
-            ]
-            locked = {}
-            for name in anchors:
-                try:
-                    locked[name] = stack.enter_context(notes_compact.locked(root / name))
-                except OSError as error:
-                    raise ValueError(
-                        'Cannot lock '
-                        + name
-                        + '; stop the BBS, transfer workers and other maintenance tools first'
-                    ) from error
-            need(locked[members].read(8) == b'RTMEMB01', 'Not a members journal')
-            board_header = locked[board].read(8)
-            need(
-                board_header in (b'RTBOARD1', b'RTBOARD2', b'RTBOARD3', b'RTBOARD4', b'RTBOARD5'),
-                'Not a board store',
-            )
-            if board_header == b'RTBOARD5':
-                need(
-                    all(
-                        board + s in files for s in ('.boardpolicy', '.boardmoves', '.boardaccess')
-                    ),
-                    'Missing required board sidecar',
-                )
+            locked = _lock_backup_sources(stack, root, files, board, members)
             fd, temporary = tempfile.mkstemp(prefix='.liner-backup-', dir=destination.parent)
             manifest = dict(
                 format=FORMAT,
