@@ -541,7 +541,7 @@
   "src/board_link.c": "5931f3473a8dacb312aaf0f0fa8d14ba0ac5d8943e8be2249f6494d85cd9daa5",
   "src/board_feature_store.h": "c84a3af6dd78e67301af3470687f63c5c50cbeeb51c35d9cb002af44cd53ea77",
   "src/board_deletions.c": "4a88b5590806d6fadfddc32c5c9b7f422d363b305877f07d7395d8f72c23fcf0",
-  "tests/test_stage65_delete_recovery.py": "7805aa10faa04a67ec343074e325da51042ac1d55b5948c796d714f758a75409",
+  "tests/test_stage65_delete_recovery.py": "028b849760368cca5c9486f13865f0556ee505bcc760054066338f27d75c075a",
   "tests/test_catalog_group_store.c": "8b18186655f8ea82c71d1cd5a57f92a2f8aaa897f8ae40e2584111a9cea519f4",
   "src/application_store.c": "941237d1587a0f9e89044aca4f2c18c38f2885e64563f4688f42a765d86d5895",
   "tests/test_application_review.py": "41e55a322a692df5bc06917833c64ccae1227d80a5257d82bb7c9fd9dbae041d",
