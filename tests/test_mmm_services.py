@@ -189,9 +189,7 @@ def send_from_draft(alice):
     alice.cmd(".", b"Editor>> ")
     assert b"Mail draft saved" in alice.cmd("s", b"Editor>> ")
     alice.cmd("q", MAIL)
-    assert b"private text" in alice.cmd("resume", b"Editor>> ") + alice.cmd(
-        "p", b"Editor>> "
-    )
+    assert b"private text" in alice.cmd("resume", b"Editor>> ") + alice.cmd("p", b"Editor>> ")
     assert b"Mail sent" in alice.cmd("w", MAIL)
     assert b"MMM mail" in alice.cmd("sent", MAIL)
 
@@ -233,10 +231,7 @@ def check_filer(alice):
     assert b"File selected" in alice.cmd("add 1", FILER)
     if os.name == "posix":
         transferred = alice.cmd("get 1", FILER)
-        assert (
-            b"HELPER=send:1:alice" in transferred
-            and b"Transfer complete" in transferred
-        )
+        assert b"HELPER=send:1:alice" in transferred and b"Transfer complete" in transferred
     assert b"Protocol: xmodem-1k" in alice.cmd("protocol xmodem-1k", FILER)
     assert b"one file" in alice.cmd("batch", FILER)
     assert b"requires ZMODEM" in alice.cmd("resume", FILER)
@@ -271,9 +266,7 @@ def check_profile_and_terminal(alice, bob):
     assert b"Alice-synth" in alice.cmd("findfield handle Alice-synth", TERM)
     assert b"Profile saved" in alice.cmd("set interests PrivateHobby", TERM)
     assert b"Profile saved" in alice.cmd("privacy interests private", TERM)
-    assert b"Invalid command or argument" in alice.cmd(
-        "privacy interests MEMBERS", TERM
-    )
+    assert b"Invalid command or argument" in alice.cmd("privacy interests MEMBERS", TERM)
     bob.cmd("term", TERM)
     assert b"PrivateHobby" not in bob.cmd("profile alice", TERM)
     assert b"No matching profiles" in bob.cmd("find PrivateHobby", TERM)
@@ -380,16 +373,13 @@ def run(binary, vaultctl, profile="mmm"):
                 check_unread_retraction(alice, bob)
 
                 check_personal_file(bob)
-
                 check_filer(alice)
 
                 check_chat_and_wire(alice, bob, profile)
-
                 check_profile_and_terminal(alice, bob)
-
                 check_door_menu(bob, profile)
-                check_news_without_saving(bob, checkpoints)
 
+                check_news_without_saving(bob, checkpoints)
                 saved = save_news_position(alice, checkpoints)
         check_restart(start, saved, checkpoints)
         print(
