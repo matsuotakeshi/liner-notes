@@ -865,7 +865,7 @@
   "src/session_mmm_commands.c": "b15a6e87ac6ec089ca07a1e80f86a44706573be0b916d10e92d80ba363e76629",
   "webui/reports.py": "d6d2fbf7bd32d2d8a4571565ad6256301ae0f4dd5c12ba92cc755cffa4c6cba0",
   "scripts/vault-upload.py": "16986870dbea1e0067639b4c9cdeeaa0b807a55afceba4c355d115e8a6a933a9",
-  "scripts/state_compact.py": "60a6f7d7ef3c2e5a1eb98b1b3d9dfd5d060e4e6054e01114582b347991eb040b",
+  "scripts/state_compact.py": "3fdeb48dae48d74f770f4f87ed4c0c23dfcb4e22c55deaaee33f2b669a0b8af0",
   "scripts/link_transport.py": "4ed4b069e5b23304fa89aca2f16705040dcbe0b9a192b94ff2dc849493941131",
   "scripts/link_store.py": "71d36661ffa4697c11ddc7ef6a13c2c0d64b8a7af7ef003945f0f436912a45bb",
   "scripts/transfer_connectors.py": "ee99e39dd01238235bc362b587265fa5d4c7084984ea294c078b2209f0864d43",
