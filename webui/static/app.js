@@ -1042,10 +1042,7 @@ function renderArticle(r) {
     articleHeading(),
     readingCard(a, {
       caption: 'NOTE #' + a.id,
-      meta: [
-        el('span', {}, a.meta),
-        el('span', {}, a.parent ? '↳ #' + a.parent : ''),
-      ],
+      meta: [el('span', {}, a.meta), el('span', {}, a.parent ? '↳ #' + a.parent : '')],
       controls: articleControls(a),
     }),
   );
