@@ -414,27 +414,31 @@ class Doctor:
             raise ValueError('large file')
         return data
 
+    def _staged_account(self, name):
+        """Only consult the inspected tree, including supplementary groups."""
+        for line in self.read('/etc/passwd').decode().splitlines():
+            parts = line.split(':')
+            if parts[0] == name and len(parts) >= 4:
+                uid, groups = int(parts[2]), {int(parts[3])}
+                break
+        else:
+            return None
+
+        try:
+            for line in self.read('/etc/group').decode().splitlines():
+                parts = line.split(':')
+                if len(parts) >= 4 and name in parts[3].split(','):
+                    groups.add(int(parts[2]))
+        except FileNotFoundError:
+            pass
+        return uid, groups
+
     def account(self, name):
         if self.staged:
             try:
-                primary = None
-                for line in self.read('/etc/passwd').decode().splitlines():
-                    parts = line.split(':')
-                    if parts[0] == name and len(parts) >= 4:
-                        primary = (int(parts[2]), {int(parts[3])})
-                        break
-                if primary is not None:
-                    try:
-                        for line in self.read('/etc/group').decode().splitlines():
-                            parts = line.split(':')
-                            if len(parts) >= 4 and name in parts[3].split(','):
-                                primary[1].add(int(parts[2]))
-                    except FileNotFoundError:
-                        pass
-                    return primary
+                return self._staged_account(name)
             except (OSError, ValueError, UnicodeError):
-                pass
-            return None
+                return None
         try:
             import pwd
 
