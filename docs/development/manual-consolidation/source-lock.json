@@ -71,7 +71,7 @@
   "src/vault.h": "3416c5429e34808891e071e46430454a998bd7746882bf9591349e71324ae28f",
   "tests/test_doctor.py": "a4934f5aa0fad2d518332f703ca06b0324bfdfd9eda89ae9efb9bbf46e6b3324",
   "tests/test_doctor_runtime.py": "10757c7472d3520889385e8fa06f886d2f92f1a9b39ed4736e965a58ac0d01bc",
-  "tests/test_freebsd_plist.py": "df05c76987e0a79101d5fc9fb1b4ab997469eebd094b02d60caa6b9e7ec5f757",
+  "tests/test_freebsd_plist.py": "d235a105e4de5253f08716ff14681416d8e6c293175afd234f7dca28d77234dc",
   "tests/test_help_release.py": "41ea954fcadea7849369a576fde5d6b77aa6176e6ff48bc71d0b6878a1598c82",
   "tests/test_linux_install.py": "4049b5fd8c63bead94f3f7f02bfb4339c16487dff798ef4e0aa4720ddd4edec0",
   "tests/test_serial_connector.py": "d9c6adcadeba58112f80e36688e5892852173ef9893378bed976cf83a4acf100",
