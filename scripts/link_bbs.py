@@ -293,47 +293,59 @@ async def export_board(store, core, board, local, budget=128):
     return count
 
 
+async def _import_parent(store, core, event):
+    """Return a local ID, zero for no parent, or None to wait for the parent."""
+    if event['kind'] in ('post', 'checkpoint', 'tombstone') and event['parent']:
+        ref = event['parent']
+        if ref['origin'] == store.node:
+            row = store.db.execute(
+                'SELECT local_id FROM local_articles WHERE board=? AND article=?',
+                (event['board'], ref['article']),
+            ).fetchone()
+            parent = row[0] if row else 0
+        else:
+            parent, _ = await core.lookup(ref['origin'], ref['article'])
+        return parent or None
+    return 0
+
+
+async def _apply_pending_event(store, core, boards, seq, event):
+    """Count only new BBS writes, not local echoes or already applied revisions."""
+    if event['board'] not in boards or event['board'] not in store.origins.get(
+        event['origin'], {}
+    ).get('boards', set()):
+        return False
+    if event['origin'] == store.node:
+        store.applied(seq)
+        return False
+    await core.select(boards[event['board']])
+    ident, revision = await core.lookup(event['origin'], event['article'])
+    if revision >= event['revision']:
+        store.applied(seq)
+        return False
+    if revision + 1 != event['revision'] and event['version'] != 2:
+        return False
+    parent = await _import_parent(store, core, event)
+    if parent is None:
+        return False
+    try:
+        await core.apply(event, parent)
+    except ValueError:
+        store.defer(
+            seq,
+            'BBS rejected this operation; check board access, local moderation and predecessor state',
+        )
+        return False
+    store.applied(seq)
+    return True
+
+
 async def apply_pending(store, core, boards, after=0):
     rows = store.pending(64, after)
     cursor = 0
     count = 0
     for seq, event in rows:
         cursor = seq
-        if event['board'] not in boards or event['board'] not in store.origins.get(
-            event['origin'], {}
-        ).get('boards', set()):
-            continue
-        if event['origin'] == store.node:
-            store.applied(seq)
-            continue
-        await core.select(boards[event['board']])
-        ident, revision = await core.lookup(event['origin'], event['article'])
-        if revision >= event['revision']:
-            store.applied(seq)
-            continue
-        if revision + 1 != event['revision'] and event['version'] != 2:
-            continue
-        parent = 0
-        if event['kind'] in ('post', 'checkpoint', 'tombstone') and event['parent']:
-            ref = event['parent']
-            if ref['origin'] == store.node:
-                row = store.db.execute(
-                    'SELECT local_id FROM local_articles WHERE board=? AND article=?',
-                    (event['board'], ref['article']),
-                ).fetchone()
-                parent = row[0] if row else 0
-            else:
-                parent, _ = await core.lookup(ref['origin'], ref['article'])
-            if not parent:
-                continue
-        try:
-            await core.apply(event, parent)
-        except ValueError:
-            store.defer(
-                seq,
-                'BBS rejected this operation; check board access, local moderation and predecessor state',
-            )
-            continue
-        store.applied(seq)
-        count += 1
+        if await _apply_pending_event(store, core, boards, seq, event):
+            count += 1
     return count, cursor if len(rows) == 64 else 0
