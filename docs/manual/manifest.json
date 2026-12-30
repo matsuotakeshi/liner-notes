@@ -1009,6 +1009,7 @@
         "DATABASE_STRUCTURED.md",
         "scripts/maintenance.py",
         "scripts/state_compact.py",
+        "scripts/notes_compact.py",
         "src/members.c",
         "src/member_record.c",
         "src/member_record.h",
