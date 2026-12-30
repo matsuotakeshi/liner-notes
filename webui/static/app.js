@@ -1334,8 +1334,10 @@ function actionDialog(group) {
   const list = el('div', { class: 'action-grid' });
   function fill() {
     list.replaceChildren(
-      ...matchingActions(actions.filter((a) => a.group === group), search)
-        .map((a) => button(label(a.label) + ' ›', () => runAction(a.id), 'card action-card')),
+      ...matchingActions(
+        actions.filter((a) => a.group === group),
+        search,
+      ).map((a) => button(label(a.label) + ' ›', () => runAction(a.id), 'card action-card')),
     );
   }
   search.oninput = fill;
@@ -1717,7 +1719,9 @@ function linkPeer(peer, ja) {
     el(
       'div',
       { class: 'button-row' },
-      button(peer.paused ? (ja ? '再開' : 'Resume') : ja ? '一時停止' : 'Pause', () => change(peer.paused ? 'resume' : 'pause')),
+      button(peer.paused ? (ja ? '再開' : 'Resume') : ja ? '一時停止' : 'Pause', () =>
+        change(peer.paused ? 'resume' : 'pause'),
+      ),
       button(ja ? '再試行' : 'Retry', () => change('retry')),
     ),
   );
