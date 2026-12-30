@@ -187,7 +187,7 @@ def send_personal(connection, args, session):
     connection.protocol.send(f'DONE OK 0 {size}')
 
 
-def main():
+def parse_arguments():
     p = argparse.ArgumentParser()
     p.add_argument('--receiver', required=True)
     p.add_argument('--sender', required=True)
@@ -234,41 +234,30 @@ def main():
         'receive-pfile',
     ):
         p.error('Unsupported protocol action')
-    c = (
-        MailConnector
-        if args.action
-        in (
-            'receive-mail',
-            'receive-mail-many',
-            'receive-mail-many-resume',
-            'receive-mail-resume',
-            'send-mail',
-            'batch-mail',
-        )
-        else LineConnector
-    ).__new__(
-        MailConnector
-        if args.action
-        in (
-            'receive-mail',
-            'receive-mail-many',
-            'receive-mail-many-resume',
-            'receive-mail-resume',
-            'send-mail',
-            'batch-mail',
-        )
-        else LineConnector
-    )
-    c.protocol = LocalProtocol()
-    if args.action in (
+    return args, protocol
+
+
+def local_connector(action):
+    """Use the runtime's authenticated FD instead of connecting and logging in again."""
+    mail = action in (
         'receive-mail',
         'receive-mail-many',
         'receive-mail-many-resume',
         'receive-mail-resume',
         'send-mail',
         'batch-mail',
-    ):
-        c.protocol = MailProtocol(c.protocol)
+    )
+    connector = MailConnector if mail else LineConnector
+    connection = connector.__new__(connector)
+    connection.protocol = LocalProtocol()
+    if mail:
+        connection.protocol = MailProtocol(connection.protocol)
+    return connection
+
+
+def main():
+    args, protocol = parse_arguments()
+    c = local_connector(args.action)
 
     def release_downloads():
         for active_id in list(getattr(c, "_downloads", {})):
