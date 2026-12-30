@@ -187,6 +187,11 @@ def fingerprint(st):
     )
 
 
+def _private_metadata(st, *, directory=False):
+    """Private files also require a single link; directories can have children."""
+    return not (st.st_mode & 0o077) and (directory or st.st_nlink == 1)
+
+
 @contextmanager
 def open_regular(path, maximum=None, private=False, expected=None):
     """No-follow, nonblocking read; verify the opened object before reading."""
@@ -196,7 +201,7 @@ def open_regular(path, maximum=None, private=False, expected=None):
         if (
             not stat.S_ISREG(st.st_mode)
             or (maximum is not None and st.st_size > maximum)
-            or (private and (st.st_nlink != 1 or st.st_mode & 0o077))
+            or (private and not _private_metadata(st))
         ):
             raise ValueError('unsafe/large file')
 
@@ -469,6 +474,17 @@ class Doctor:
                 break
         return True
 
+    def _item_metadata(self, value, *, follow_executable):
+        """Follow only public executable links within the inspected tree."""
+        path = self.path(value)
+        st = path.lstat()
+        if stat.S_ISLNK(st.st_mode) and follow_executable:
+            path = path.resolve()
+            if self.staged and not path.is_relative_to(self.root):
+                raise ValueError('outside inspection root')
+            st = path.stat()
+        return path, st
+
     def item(
         self,
         group,
@@ -481,17 +497,11 @@ class Doctor:
         optional=False,
     ):
         try:
-            path = self.path(value)
-            st = path.lstat()
-            if stat.S_ISLNK(st.st_mode) and executable and not private:
-                path = path.resolve()
-                if self.staged and not path.is_relative_to(self.root):
-                    raise ValueError('outside inspection root')
-                st = path.stat()
+            path, st = self._item_metadata(value, follow_executable=executable and not private)
             if not (stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode)):
                 self.add(group, 'unsafe', 'error', value)
                 return False
-            if private and (st.st_mode & 0o077 or (not directory and st.st_nlink != 1)):
+            if private and not _private_metadata(st, directory=directory):
                 self.add(group, 'permission', 'error', value)
                 return False
             bits = (5 if directory or executable else 4) | (2 if writable else 0)
