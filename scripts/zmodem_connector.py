@@ -358,6 +358,46 @@ class ZmodemProcess:
             signal_engine(signal.SIGKILL)
             proc.wait()
 
+    def _monitor(self, relay, journal, directory, authorize, *, started, receive, expected_files):
+        """Measure idle time from launch, counting wire activity and staged file growth."""
+        last_progress = started
+        received_sizes = ()
+        next_check = started
+        while not relay.done():
+            if relay.step():
+                last_progress = time.monotonic()
+            now = time.monotonic()
+            if receive:
+                (staged_files if expected_files == 0 else staged_file)(directory)
+                sizes = tuple(
+                    sorted((p.name, p.stat().st_size) for p in directory.iterdir())
+                )
+                if sizes != received_sizes:
+                    received_sizes = sizes
+                    last_progress = now
+            if now - last_progress >= self.timeout:
+                raise TransferFailure('ZMODEM transfer timed out', 'TIMEOUT')
+            journal.check_if_present()
+            if now >= next_check:
+                authorize()
+                next_check = time.monotonic() + 1
+            journal.report_completed()
+        journal.report_completed()
+
+    def _verify_transfer(self, journal, directory, authorize, *, receive, expected_files):
+        """Validate all receipts and recheck permission before declaring completion."""
+        self.last_journal = journal.read_final()
+        rows = self.last_journal.splitlines()
+        if receive and expected_files == 0:
+            expected_files = len(staged_files(directory, required=True))
+        journal.verify(rows, expected_files)
+        authorize()
+        if receive:
+            if expected_files > 1:
+                staged_files(directory, required=True)
+            else:
+                staged_file(directory, required=True)
+
     def _run(
         self,
         executable,
@@ -384,9 +424,6 @@ class ZmodemProcess:
         if resume:
             del env['ZMODEM_RESTRICTED']
         started = time.monotonic()
-        last_progress = started
-        received_sizes = ()
-        next_check = started
         proc = None
         relay = None
         transfer_complete = False
@@ -420,39 +457,15 @@ class ZmodemProcess:
                     preexec_fn=lambda: child_limits(self.file_limit),
                 )
                 relay = TransferRelay(proc, input_fd, output_fd)
-                while not relay.done():
-                    if relay.step():
-                        last_progress = time.monotonic()
-                    now = time.monotonic()
-                    if receive:
-                        (staged_files if expected_files == 0 else staged_file)(directory)
-                        sizes = tuple(
-                            sorted((p.name, p.stat().st_size) for p in directory.iterdir())
-                        )
-                        if sizes != received_sizes:
-                            received_sizes = sizes
-                            last_progress = now
-                    if now - last_progress >= self.timeout:
-                        raise TransferFailure('ZMODEM transfer timed out', 'TIMEOUT')
-                    journal.check_if_present()
-                    if now >= next_check:
-                        authorize()
-                        next_check = time.monotonic() + 1
-                    journal.report_completed()
-                journal.report_completed()
+                self._monitor(
+                    relay, journal, directory, authorize,
+                    started=started, receive=receive, expected_files=expected_files,
+                )
                 if proc.returncode:
                     raise TransferFailure('ZMODEM peer cancelled or transfer failed')
-                self.last_journal = journal.read_final()
-                rows = self.last_journal.splitlines()
-                if receive and expected_files == 0:
-                    expected_files = len(staged_files(directory, required=True))
-                journal.verify(rows, expected_files)
-                authorize()
-                if receive:
-                    if expected_files > 1:
-                        staged_files(directory, required=True)
-                    else:
-                        staged_file(directory, required=True)
+                self._verify_transfer(
+                    journal, directory, authorize, receive=receive, expected_files=expected_files
+                )
                 transfer_complete = True
             finally:
                 if proc is not None and proc.poll() is None:
