@@ -180,7 +180,7 @@ class Store:
         raw = canonical(event)
         return {'event': event, 'signature': base64.b64encode(self.key.sign(raw)).decode('ascii')}
 
-    def accept(self, envelope, peer=None):
+    def _verified_event(self, envelope, peer):
         if not isinstance(envelope, dict) or set(envelope) != {'event', 'signature'}:
             raise ValueError('Invalid signed envelope')
         event = envelope['event']
@@ -200,6 +200,9 @@ class Store:
         signature = base64.b64decode(envelope['signature'], validate=True)
         Ed25519PublicKey.from_public_bytes(origin['public']).verify(signature, raw)
         ident = hashlib.sha256(raw).hexdigest()
+        return event, ident
+
+    def _is_new_revision(self, event, ident):
         floor = self.db.execute(
             'SELECT revision,id FROM checkpoints WHERE board=? AND origin=? AND article=?',
             (event['board'], event['origin'], event['article']),
@@ -216,6 +219,9 @@ class Store:
             if existing[0] != ident:
                 raise ValueError('Conflicting signed revision')
             return False
+        return True
+
+    def _check_event_capacity(self, envelope):
         if (
             self.db.execute('SELECT total FROM event_totals WHERE id=1').fetchone()[0]
             >= self.maximum
@@ -227,6 +233,13 @@ class Store:
         )
         if used + len(canonical(envelope)) + 16384 > self.max_bytes:
             raise ValueError('Link database size limit reached')
+
+    def accept(self, envelope, peer=None):
+        """Validate first. Repeated deliveries do not consume event capacity."""
+        event, ident = self._verified_event(envelope, peer)
+        if not self._is_new_revision(event, ident):
+            return False
+        self._check_event_capacity(envelope)
         with self.db:
             self.db.execute(
                 'INSERT INTO events(id,board,origin,article,revision,envelope) VALUES(?,?,?,?,?,?)',
