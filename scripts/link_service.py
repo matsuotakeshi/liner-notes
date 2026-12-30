@@ -245,6 +245,46 @@ class _LinkConnections:
             await asyncio.gather(*self.tasks, return_exceptions=True)
 
 
+async def _pull_peers(store, node, endpoints, client_ctx):
+    for peer, (host, port) in endpoints.items():
+        if store.db.execute('SELECT 1 FROM paused_peers WHERE peer=?', (peer,)).fetchone():
+            continue
+        try:
+            for _ in range(node.get('pull_batches', 16)):
+                old = store.cursor(peer)
+                await transport.pull(store, peer, host, port, client_ctx)
+                if store.cursor(peer) == old:
+                    break
+            store.health(peer)
+        except (
+            OSError,
+            ValueError,
+            InvalidSignature,
+            asyncio.TimeoutError,
+            asyncio.IncompleteReadError,
+        ):
+            store.health(
+                peer,
+                'Exchange incomplete; check peer availability, certificates and protocol version',
+            )
+            logging.warning('Peer %s exchange incomplete; retained for retry', peer)
+
+
+async def _wait_for_sync(stop, wake, node):
+    waiter = [asyncio.create_task(stop.wait()), asyncio.create_task(wake.wait())]
+    try:
+        await asyncio.wait(
+            waiter, timeout=node.get('interval', 5), return_when=asyncio.FIRST_COMPLETED
+        )
+    except asyncio.TimeoutError:
+        pass
+    finally:
+        for task in waiter:
+            task.cancel()
+        await asyncio.gather(*waiter, return_exceptions=True)
+        wake.clear()
+
+
 async def run_locked(settings, database):
     cfg, key, boards, origins, peers, endpoints, certificates = settings
     node = cfg['node']
@@ -302,28 +342,7 @@ async def run_locked(settings, database):
                         str(generation / 'certificate.pem'), str(generation / 'key.pem')
                     )
                 last_rotation = time.monotonic()
-            for peer, (host, port) in endpoints.items():
-                if store.db.execute('SELECT 1 FROM paused_peers WHERE peer=?', (peer,)).fetchone():
-                    continue
-                try:
-                    for _ in range(node.get('pull_batches', 16)):
-                        old = store.cursor(peer)
-                        await transport.pull(store, peer, host, port, client_ctx)
-                        if store.cursor(peer) == old:
-                            break
-                    store.health(peer)
-                except (
-                    OSError,
-                    ValueError,
-                    InvalidSignature,
-                    asyncio.TimeoutError,
-                    asyncio.IncompleteReadError,
-                ):
-                    store.health(
-                        peer,
-                        'Exchange incomplete; check peer availability, certificates and protocol version',
-                    )
-                    logging.warning('Peer %s exchange incomplete; retained for retry', peer)
+            await _pull_peers(store, node, endpoints, client_ctx)
             try:
                 if core is None:
                     core = await Core(cfg['bbs']).open()
@@ -335,18 +354,7 @@ async def run_locked(settings, database):
                 if core:
                     await core.close()
                     core = None
-            waiter = [asyncio.create_task(stop.wait()), asyncio.create_task(wake.wait())]
-            try:
-                await asyncio.wait(
-                    waiter, timeout=node.get('interval', 5), return_when=asyncio.FIRST_COMPLETED
-                )
-            except asyncio.TimeoutError:
-                pass
-            finally:
-                for task in waiter:
-                    task.cancel()
-                await asyncio.gather(*waiter, return_exceptions=True)
-                wake.clear()
+            await _wait_for_sync(stop, wake, node)
     finally:
         if control:
             control.close()
