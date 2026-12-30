@@ -151,6 +151,13 @@ async def _send_result(writer, result):
     await asyncio.wait_for(writer.drain(), WRITE_TIMEOUT)
 
 
+async def _send_denial(writer):
+    # Use a fixed reply even for malformed requests. Never echo credentials.
+    with contextlib.suppress(OSError, ConnectionError, TimeoutError):
+        writer.write(b'{"ok":false,"error":"authorization denied"}\n')
+        await asyncio.wait_for(writer.drain(), WRITE_TIMEOUT)
+
+
 class Server:
     def __init__(self, broker, *, peer=peer_uid):
         self.broker = broker
@@ -192,14 +199,28 @@ class Server:
             uid, request['door'], request['bbs'], request['token']
         )
 
+    def _client_pool(self, uid):
+        if uid != 0 and uid not in self.broker.consumers:
+            raise Denied('authorization denied')
+        return self.issuers if uid == 0 else self.consumers
+
+    async def _close_client(self, writer, pool):
+        # Release capacity before waiting for the peer, even after cancellation.
+        self.clients.discard(writer)
+        writer.close()
+        if pool is not None:
+            pool.discard(writer)
+        try:
+            await asyncio.wait_for(writer.wait_closed(), WRITE_TIMEOUT)
+        except (OSError, TimeoutError):
+            writer.transport.abort()
+
     async def handle(self, reader, writer):
         session = None
         pool = None
         try:
             uid = self.peer(writer.get_extra_info('socket'))
-            if uid != 0 and uid not in self.broker.consumers:
-                raise Denied('authorization denied')
-            pool = self.issuers if uid == 0 else self.consumers
+            pool = self._client_pool(uid)
             if len(pool) >= self.broker.capacity:
                 # Do not allocate a response/drain timeout for excess sockets.
                 writer.transport.abort()
@@ -237,24 +258,14 @@ class Server:
             RecursionError,
             asyncio.LimitOverrunError,
         ):
-            # No exception text, request body, identity or token is logged/reflected.
             # Revoke before attempting to notify a peer that may not read.
             if session:
                 self.broker.close(session)
-            with contextlib.suppress(OSError, ConnectionError, TimeoutError):
-                writer.write(b'{"ok":false,"error":"authorization denied"}\n')
-                await asyncio.wait_for(writer.drain(), WRITE_TIMEOUT)
+            await _send_denial(writer)
         finally:
             if session:
                 self.broker.close(session)
-            self.clients.discard(writer)
-            writer.close()
-            if pool is not None:
-                pool.discard(writer)
-            try:
-                await asyncio.wait_for(writer.wait_closed(), WRITE_TIMEOUT)
-            except (OSError, TimeoutError):
-                writer.transport.abort()
+            await self._close_client(writer, pool)
 
 
 async def serve(config):
