@@ -2,7 +2,9 @@
 
 import argparse
 import contextlib
+import functools
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -18,6 +20,17 @@ from posix_locks import file_lock, namespace_lock
 NAME = re.compile(r"(?:pending-([a-f0-9]{64})|retained-([a-f0-9]{64})-[a-z0-9_]+)")
 LEGACY = re.compile(r'liner-zmodem-[a-zA-Z0-9_-]+')
 PFILE = re.compile(r'pfile-([1-9][0-9]{0,19})-([1-9][0-9]{0,9})-([a-z0-9_]{8})')
+
+
+@functools.cache
+def upload_workflow():
+    """Share the upload state reader with the gateway, loading it only when needed."""
+    spec = importlib.util.spec_from_file_location(
+        'zmodem_upload_workflow', Path(__file__).with_name('vault-upload.py')
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def need(ok, message):
@@ -242,8 +255,8 @@ def _finish_reconciliation(root, work, report, changes, apply, cleanup):
 def reconcile(root, name, host, port, user, password, bindings=(), apply=False, cleanup=False):
     """Authenticate as the original owner; query status without beginning uploads."""
     from transfer_connectors import CONNECTORS
-    from vault_zmodem import _upload
 
+    workflow = upload_workflow()
     with root_lock(root) as root, entry_lock(root, name) as work:
         report, saved = details(work)
         identity = saved['identity']
@@ -261,8 +274,8 @@ def reconcile(root, name, host, port, user, password, bindings=(), apply=False, 
                     need(item['name'] not in chosen, 'No start record: cannot bind a reservation')
                     item['remote'] = 'NOT_STARTED'
                     continue
-                state = _upload.StateFile(state_path)
-                _upload.check_endpoint(state.data, host, port, user, factory)
+                state = workflow.StateFile(state_path)
+                workflow.check_endpoint(state.data, host, port, user, factory)
                 need(state.data.get('category', '') == identity[4], 'File board mismatch')
                 need(state.data.get('name') == item['name'], 'Saved filename mismatch')
                 ident = state.data.get('id')

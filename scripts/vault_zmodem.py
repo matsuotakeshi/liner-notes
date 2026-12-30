@@ -8,7 +8,6 @@ import argparse
 import copy
 import getpass
 import hashlib
-import importlib.util
 import json
 import os
 import pathlib
@@ -18,6 +17,7 @@ import sys
 import tempfile
 from posix_locks import file_lock, namespace_lock
 
+from transfer_spool import upload_workflow
 from transfer_connectors import (
     LineConnector,
     download_begin,
@@ -34,11 +34,7 @@ from zmodem_connector import (
     staged_files,
 )
 
-_spec = importlib.util.spec_from_file_location(
-    'zmodem_upload_workflow', pathlib.Path(__file__).with_name('vault-upload.py')
-)
-_upload = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_upload)
+_upload = upload_workflow()
 
 
 class PublicationFailure(TransferFailure):
