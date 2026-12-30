@@ -142,6 +142,56 @@ def _resume_metadata(saved, source, size, expected, *, name, description, catego
     return saved_name, saved_description, saved_category
 
 
+def _start_upload(connector, state, size, expected, name, description):
+    """Persist intent before START. Only a definite refusal permits another attempt."""
+    state.data['phase'] = 'starting'
+    state.save()
+    try:
+        ident = connector.begin(size, expected, name, description)
+    except RemoteError as error:
+        if str(error) in (
+            'ERR vault busy',
+            'ERR vault limit',
+            'ERR vault denied',
+            'ERR vault syntax',
+            'ERR login required',
+            'ERR busy',
+            'ERR session revoked',
+        ):
+            state.data['phase'] = 'prepared'
+            state.save()
+        raise
+    state.data.update(id=ident, phase='active')
+    state.save()
+
+
+def _send_upload(connector, f, ident, size, expected, progress):
+    """Verify the reservation and final result even when a previous commit reply was lost."""
+    phase, offset, remote_size, remote_hash = connector.status(ident)
+    if (remote_size, remote_hash) != (size, expected):
+        raise ValueError('Remote reservation does not match the saved file')
+    if phase == 'CANCELLED':
+        raise ValueError('Reservation was cancelled')
+    if phase not in ('ACTIVE', 'COMMITTED') or not 0 <= offset <= size:
+        raise ValueError('Invalid remote state')
+    if progress:
+        progress(offset, size)
+    if phase == 'ACTIVE':
+        f.seek(offset)
+        while offset < size:
+            data = f.read(min(connector.chunk_size, size - offset))
+            if not data:
+                raise ValueError('Source changed during transfer')
+            next_offset = connector.write(ident, offset, data)
+            if next_offset != offset + len(data):
+                raise ValueError('Invalid write position')
+            offset = next_offset
+            if progress:
+                progress(offset, size)
+    if connector.finish(ident) != (size, expected):
+        raise ValueError('Final size or SHA-256 differs')
+
+
 def upload(
     host,
     port,
@@ -197,49 +247,9 @@ def upload(
                     raise ValueError('Connector does not support file boards')
                 c.upload_category = category
             if state.data['id'] is None:
-                state.data['phase'] = 'starting'
-                state.save()
-                try:
-                    ident = c.begin(size, expected, name, description)
-                except RemoteError as error:
-                    if str(error) in (
-                        'ERR vault busy',
-                        'ERR vault limit',
-                        'ERR vault denied',
-                        'ERR vault syntax',
-                        'ERR login required',
-                        'ERR busy',
-                        'ERR session revoked',
-                    ):
-                        state.data['phase'] = 'prepared'
-                        state.save()
-                    raise
-                state.data.update(id=ident, phase='active')
-                state.save()
+                _start_upload(c, state, size, expected, name, description)
             ident = state.data['id']
-            phase, offset, remote_size, remote_hash = c.status(ident)
-            if (remote_size, remote_hash) != (size, expected):
-                raise ValueError('Remote reservation does not match the saved file')
-            if phase == 'CANCELLED':
-                raise ValueError('Reservation was cancelled')
-            if phase not in ('ACTIVE', 'COMMITTED') or not 0 <= offset <= size:
-                raise ValueError('Invalid remote state')
-            if progress:
-                progress(offset, size)
-            if phase == 'ACTIVE':
-                f.seek(offset)
-                while offset < size:
-                    data = f.read(min(c.chunk_size, size - offset))
-                    if not data:
-                        raise ValueError('Source changed during transfer')
-                    next_offset = c.write(ident, offset, data)
-                    if next_offset != offset + len(data):
-                        raise ValueError('Invalid write position')
-                    offset = next_offset
-                    if progress:
-                        progress(offset, size)
-            if c.finish(ident) != (size, expected):
-                raise ValueError('Final size or SHA-256 differs')
+            _send_upload(c, f, ident, size, expected, progress)
             state.data['phase'] = 'committed'
             state.save()
             return ident, size, expected
