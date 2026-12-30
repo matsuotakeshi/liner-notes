@@ -467,7 +467,9 @@ def create_app(config):
     browser = BrowserSessions(cfg, upstream, boundary.cookie, base, boundary.secure)
     uploads = UploadManager(cfg, upstream)
 
-    app = web.Application(middlewares=[boundary.check, browser.identity.check], client_max_size=400000)
+    app = web.Application(
+        middlewares=[boundary.check, browser.identity.check], client_max_size=400000
+    )
     app['sessions'] = browser.sessions
     current = browser.current
     response = browser.response

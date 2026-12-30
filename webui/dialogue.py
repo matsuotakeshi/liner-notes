@@ -50,8 +50,7 @@ class DialogueRoutes:
                 {'code': 'invalid_login', 'error': 'Invalid login name'}, status=409
             )
         if not (detailed and password == '') and (
-            not isinstance(password, str)
-            or not valid_password_text(password)
+            not isinstance(password, str) or not valid_password_text(password)
         ):
             return web.json_response(
                 {
