@@ -295,7 +295,9 @@ def check_telnet_reading(binary, data, args, other_article):
         alice.until()
         alice.cmd('LOGIN alice', b'> ')
         alice.cmd(PASSWORD)
-        assert b'Article #' + str(other_article).encode() in alice.cmd('READGLOBAL ' + str(other_article))
+        assert b'Article #' + str(other_article).encode() in alice.cmd(
+            'READGLOBAL ' + str(other_article)
+        )
         assert b'Public profiles' in alice.cmd('HELP PROFILE')
         assert b'Handle:' in alice.cmd('PROFILE')
         assert b'Enter for the next article' in alice.cmd('SCAN HERE alice *')
@@ -311,9 +313,7 @@ def check_invalid_extras(binary, data, users, catalog_path, extra):
     for damaged in [original[:-1], original[:-511], original[:7], b'RTMOD001' + original[8:]]:
         extra.write_bytes(damaged)
         result = probe_startup(binary, data, users, catalog_path)
-        assert (
-            result.returncode and b'extras:' in result.stderr and extra.read_bytes() == damaged
-        )
+        assert result.returncode and b'extras:' in result.stderr and extra.read_bytes() == damaged
     for offset, val in [(1, 1), (4, 9999), (8, 9999), (12, 9999), (16, 321), (504, 1)]:
         bad = bytearray(original)
         row = bytearray(bad[8:520])
@@ -330,7 +330,9 @@ def check_invalid_extras(binary, data, users, catalog_path, extra):
     return original
 
 
-def check_retitle_short_write(binary, data, users, catalog_path, extra, args, original, other_article):
+def check_retitle_short_write(
+    binary, data, users, catalog_path, extra, args, original, other_article
+):
     import fault_io as resource
 
     limit = len(original) + 256
@@ -398,7 +400,9 @@ def run(binary):
         )
         original = check_invalid_extras(binary, data, users, catalog_path, extra)
         if os.name == 'posix':
-            check_retitle_short_write(binary, data, users, catalog_path, extra, args, original, other_article)
+            check_retitle_short_write(
+                binary, data, users, catalog_path, extra, args, original, other_article
+            )
         print(
             'PASS: malformed/rechecksummed and truncated extras rejected unchanged; POSIX partial write blocks access/authentication and restart'
         )
