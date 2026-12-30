@@ -475,7 +475,7 @@ check: test-article-core
 # Account Core tests: no terminal, credentials or live database.
 runtime test-adapters: src/utf8_plain.h
 test-ui-format test-vault-bridge: src/utf8_plain.h src/utf8_scalar.h src/bounded_text.h
-test-member-fields test-form-flow-core: src/bounded_text.h
+test-member-fields test-form-flow-core test-authentication-core: src/bounded_text.h
 test-terminal-policy test-terminal-codec test-mmm-input: src/utf8_scalar.h
 .PHONY: test-member-fields
 test-member-fields: tests/test_member_fields.c src/member_fields.c src/member_fields.h src/content_limits.h src/date_filter.h src/utf8_scalar.h src/utf8_plain.h
