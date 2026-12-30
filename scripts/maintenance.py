@@ -330,6 +330,36 @@ def private_parents(path, root):
         os.chmod(parent, 0o700)
 
 
+def _inspect_payload(entry, stream, output):
+    """Validate each payload identically in the initial scan and the restore pass."""
+    need(entry.name.startswith('data/'), 'Unexpected archive entry')
+    name = relative(entry.name[5:])
+    need(entry.mode in (0o600, 0o700) and entry.size >= 0, 'Invalid archive metadata')
+    h, size = hashlib.sha256(), 0
+    with contextlib.ExitStack() as stack:
+        out = None
+        if output is not None:
+            target = output / name
+            private_parents(target, output)
+            fd = os.open(
+                target,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0),
+                0o600,
+            )
+            out = stack.enter_context(os.fdopen(fd, 'wb'))
+        for chunk in iter(lambda: stream.read(CHUNK), b''):
+            h.update(chunk)
+            size += len(chunk)
+            if out:
+                out.write(chunk)
+        need(size == entry.size, 'Truncated file')
+        if out:
+            out.flush()
+            os.fsync(out.fileno())
+            os.chmod(output / name, entry.mode)
+    return name, dict(size=size, sha256=h.hexdigest(), mode=entry.mode)
+
+
 def inspect_archive(path, output=None):
     actual, manifest, seen = {}, None, set()
     with open(path, 'rb') as raw:
@@ -351,32 +381,8 @@ def inspect_archive(path, output=None):
                     need(entry.size <= MAX_MANIFEST, 'Manifest too large')
                     manifest = json.loads(stream.read(), object_pairs_hook=unique_object)
                     continue
-                need(entry.name.startswith('data/'), 'Unexpected archive entry')
-                name = relative(entry.name[5:])
-                need(entry.mode in (0o600, 0o700) and entry.size >= 0, 'Invalid archive metadata')
-                h, size = hashlib.sha256(), 0
-                with contextlib.ExitStack() as stack:
-                    out = None
-                    if output is not None:
-                        target = output / name
-                        private_parents(target, output)
-                        fd = os.open(
-                            target,
-                            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0),
-                            0o600,
-                        )
-                        out = stack.enter_context(os.fdopen(fd, 'wb'))
-                    for chunk in iter(lambda: stream.read(CHUNK), b''):
-                        h.update(chunk)
-                        size += len(chunk)
-                        if out:
-                            out.write(chunk)
-                    need(size == entry.size, 'Truncated file')
-                    if out:
-                        out.flush()
-                        os.fsync(out.fileno())
-                        os.chmod(output / name, entry.mode)
-                actual[name] = dict(size=size, sha256=h.hexdigest(), mode=entry.mode)
+                name, details = _inspect_payload(entry, stream, output)
+                actual[name] = details
             # Consume the footer too: TAR's end marker alone does not check gzip CRC.
             for chunk in iter(lambda: compressed.read(CHUNK), b''):
                 need(not chunk.strip(b'\0'), 'Unexpected data after TAR end marker')
