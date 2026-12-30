@@ -1323,17 +1323,18 @@ function previewFields(text) {
     : '';
   return { title, body };
 }
+function matchingActions(list, search) {
+  const term = search.value.toLowerCase();
+  return list.filter((action) => label(action.label).toLowerCase().includes(term));
+}
+
 function actionDialog(group) {
   const box = el('div', {});
   const search = el('input', { placeholder: t('search'), type: 'search' });
   const list = el('div', { class: 'action-grid' });
   function fill() {
     list.replaceChildren(
-      ...actions
-        .filter(
-          (a) =>
-            a.group === group && label(a.label).toLowerCase().includes(search.value.toLowerCase()),
-        )
+      ...matchingActions(actions.filter((a) => a.group === group), search)
         .map((a) => button(label(a.label) + ' ›', () => runAction(a.id), 'card action-card')),
     );
   }
@@ -1342,28 +1343,8 @@ function actionDialog(group) {
   fill();
   showDialog(t('tools'), box);
 }
-function runAction(id, defaults = {}) {
-  if (id === 'file.batch_match') defaults = { path: selectedFileBoard, ...defaults };
-  if (id === 'profile.set') {
-    if (!state.user) return loginRequired(t('people'));
-    return profileEditor();
-  }
-  const action = actions.find((a) => a.id === id);
-  if (!action) {
-    if (!state.user) return loginRequired(t('operations'));
-    toast(
-      lang === 'ja'
-        ? 'この操作にはログインまたは権限が必要です。'
-        : 'This action requires sign-in or additional permission.',
-      true,
-    );
-    return;
-  }
-  if (!action.fields.length && !action.confirm) {
-    $('#dialog').close();
-    return execute(id, {});
-  }
-  const form = el(
+function actionForm(action, defaults) {
+  return el(
     'form',
     {},
     ...action.fields.map((f) => actionField(f, defaults[f.name] ?? f.default, action.id)),
@@ -1387,6 +1368,29 @@ function runAction(id, defaults = {}) {
       ),
     ),
   );
+}
+function runAction(id, defaults = {}) {
+  if (id === 'file.batch_match') defaults = { path: selectedFileBoard, ...defaults };
+  if (id === 'profile.set') {
+    if (!state.user) return loginRequired(t('people'));
+    return profileEditor();
+  }
+  const action = actions.find((a) => a.id === id);
+  if (!action) {
+    if (!state.user) return loginRequired(t('operations'));
+    toast(
+      lang === 'ja'
+        ? 'この操作にはログインまたは権限が必要です。'
+        : 'This action requires sign-in or additional permission.',
+      true,
+    );
+    return;
+  }
+  if (!action.fields.length && !action.confirm) {
+    $('#dialog').close();
+    return execute(id, {});
+  }
+  const form = actionForm(action, defaults);
   form.onsubmit = async (e) => {
     e.preventDefault();
     const b = form.querySelector('[type=submit]');
@@ -1623,6 +1627,23 @@ async function execute(id, values = {}, confirmed = false) {
   if (!renderActionResult(id, r)) await handleResult(r);
   return r;
 }
+function actionSection(rows, title) {
+  const cards = rows.map((a) =>
+    el(
+      'button',
+      { class: 'card action-card', onClick: () => runAction(a.id) },
+      el('strong', {}, label(a.label)),
+      el('span', { class: 'muted' }, '↗'),
+    ),
+  );
+  return el(
+    'section',
+    {},
+    title ? el('h2', {}, title) : null,
+    el('div', { class: 'action-grid' }, ...cards),
+  );
+}
+
 function actionPage(group) {
   const list = actions.filter((a) => a.group === group);
   const search = el('input', {
@@ -1640,28 +1661,12 @@ function actionPage(group) {
   };
   const fill = () => {
     grid.replaceChildren();
-    const visible = list.filter((a) =>
-      label(a.label).toLowerCase().includes(search.value.toLowerCase()),
-    );
+    const visible = matchingActions(list, search);
     for (const category of group === 'admin' ? Object.keys(labels) : ['all']) {
       const rows = visible.filter((a) => category === 'all' || actionCategory(a.id) === category);
       if (!rows.length) continue;
-      const cards = rows.map((a) =>
-        el(
-          'button',
-          { class: 'card action-card', onClick: () => runAction(a.id) },
-          el('strong', {}, label(a.label)),
-          el('span', { class: 'muted' }, '↗'),
-        ),
-      );
-      grid.append(
-        el(
-          'section',
-          {},
-          category !== 'all' ? el('h2', {}, labels[category][lang === 'en' ? 1 : 0]) : null,
-          el('div', { class: 'action-grid' }, ...cards),
-        ),
-      );
+      const title = category === 'all' ? null : labels[category][lang === 'en' ? 1 : 0];
+      grid.append(actionSection(rows, title));
     }
     if (!visible.length) grid.append(empty());
   };
