@@ -10,6 +10,7 @@ import pathlib
 import stat
 import struct
 import tempfile
+from typing import NamedTuple
 
 MAX_BODY = 262144
 
@@ -77,6 +78,69 @@ def _apply_board_move(move, ident, boards, parents, roots):
             roots[i] = roots[parents[i]] if parents[i] else i
 
 
+class _BoardArticle(NamedTuple):
+    ident: int
+    parent: int
+    title: bytes
+    body: bytes
+    timestamp: bytes
+    author: bytes
+    board: int
+
+
+def _read_board_article(prefix, stream, version, boards):
+    need(len(prefix) == 16, 'Truncated board record')
+    encoded, parent, tl, bl = struct.unpack('<4I', prefix)
+    compact, ident = bool(encoded & 0x80000000), encoded & 0x7FFFFFFF
+    need(
+        (not compact or version == 4) and 0 < bl <= (MAX_BODY if compact else 1024),
+        'Invalid body size',
+    )
+    need(
+        ident == len(boards) and ident <= 0x7FFFFFFE and parent < ident and 0 < tl <= 80,
+        'Invalid article identity/title',
+    )
+    base = 100 + bl if compact else 1124
+    size = (
+        base
+        + (8 if version >= 2 else 0)
+        + (32 if version >= 3 else 0)
+        + (4 if version == 4 else 0)
+    )
+    row = prefix + exact(stream, size - 16)
+    valid_checksum(row)
+    title, body = row[16 : 16 + tl], row[96 : 96 + bl]
+    need(b'\0' not in title and b'\0' not in body, 'Embedded NUL')
+    timestamp = row[base - 4 : base + 4] if version >= 2 else b'\0' * 8
+    need(struct.unpack('<Q', timestamp)[0] <= 253402300799, 'Invalid date')
+    author = row[base + 4 : base + 36] if version >= 3 else b'\0' * 32
+    board = u32(row, base + 36) if version == 4 else 1
+    need(
+        0 < board <= 10000 and (not parent or boards[parent] == board),
+        'Invalid board/reply relationship',
+    )
+    return _BoardArticle(ident, parent, title, body, timestamp, author, board)
+
+
+def _compact_article(article, stats, withdrawn):
+    body = article.body
+    if article.ident in withdrawn:
+        stats['reclaimed_articles'] = stats.get('reclaimed_articles', 0) + 1
+        stats['reclaimed_body_bytes'] = stats.get('reclaimed_body_bytes', 0) + max(
+            0, len(body) - 2
+        )
+        body = b'\r\n'
+    out = (
+        struct.pack('<4I', article.ident | 0x80000000, article.parent, len(article.title), len(body))
+        + article.title.ljust(80, b'\0')
+        + body
+        + article.timestamp
+        + article.author
+        + struct.pack('<I', article.board)
+    )
+    return sealed(out)
+
+
 def board_records(stream, stats, moves=(), withdrawn=frozenset()):
     magic = exact(stream, 8)
     need(
@@ -89,61 +153,16 @@ def board_records(stream, stats, moves=(), withdrawn=frozenset()):
     roots = [0]
     parents = [0]
     moved = 0
-    while True:
-        prefix = stream.read(16)
-        if not prefix:
-            break
-        need(len(prefix) == 16, 'Truncated board record')
-        encoded, parent, tl, bl = struct.unpack('<4I', prefix)
-        compact, ident = bool(encoded & 0x80000000), encoded & 0x7FFFFFFF
-        need(
-            (not compact or version == 4) and 0 < bl <= (MAX_BODY if compact else 1024),
-            'Invalid body size',
-        )
-        need(
-            ident == len(boards) and ident <= 0x7FFFFFFE and parent < ident and 0 < tl <= 80,
-            'Invalid article identity/title',
-        )
-        base = 100 + bl if compact else 1124
-        size = (
-            base
-            + (8 if version >= 2 else 0)
-            + (32 if version >= 3 else 0)
-            + (4 if version == 4 else 0)
-        )
-        row = prefix + exact(stream, size - 16)
-        valid_checksum(row)
-        title, body = row[16 : 16 + tl], row[96 : 96 + bl]
-        need(b'\0' not in title and b'\0' not in body, 'Embedded NUL')
-        timestamp = row[base - 4 : base + 4] if version >= 2 else b'\0' * 8
-        need(struct.unpack('<Q', timestamp)[0] <= 253402300799, 'Invalid date')
-        author = row[base + 4 : base + 36] if version >= 3 else b'\0' * 32
-        board = u32(row, base + 36) if version == 4 else 1
-        need(
-            0 < board <= 10000 and (not parent or boards[parent] == board),
-            'Invalid board/reply relationship',
-        )
-        boards.append(board)
+    while prefix := stream.read(16):
+        article = _read_board_article(prefix, stream, version, boards)
+        ident, parent = article.ident, article.parent
+        boards.append(article.board)
         roots.append(roots[parent] if parent else ident)
         parents.append(parent)
         while moved < len(moves) and moves[moved][3] <= ident:
             _apply_board_move(moves[moved], ident, boards, parents, roots)
             moved += 1
-        if ident in withdrawn:
-            stats['reclaimed_articles'] = stats.get('reclaimed_articles', 0) + 1
-            stats['reclaimed_body_bytes'] = stats.get('reclaimed_body_bytes', 0) + max(
-                0, len(body) - 2
-            )
-            body, bl = b'\r\n', 2
-        out = (
-            struct.pack('<4I', ident | 0x80000000, parent, tl, bl)
-            + title.ljust(80, b'\0')
-            + body
-            + timestamp
-            + author
-            + struct.pack('<I', board)
-        )
-        yield sealed(out)
+        yield _compact_article(article, stats, withdrawn)
     need(moved == len(moves), 'Move references missing articles')
     stats['articles'] = len(boards) - 1
 
