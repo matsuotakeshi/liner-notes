@@ -359,6 +359,27 @@ def runtime_receive(
         lockfd.close()
 
 
+def stage_download(connection, ident, path, size, expected, *, batch=False):
+    """Sync and verify a private snapshot before the engine can send it."""
+    digest = hashlib.sha256()
+    offset = 0
+    with path.open('xb') as target:
+        # Batch staging already inherits the runtime helper's 077 umask.
+        if not batch:
+            os.chmod(path, 0o600)
+        while offset < size:
+            chunk = download_read(connection, ident, offset)
+            if not chunk or offset + len(chunk) > size:
+                raise TransferFailure('Invalid chunk' if batch else 'Invalid source chunk')
+            target.write(chunk)
+            digest.update(chunk)
+            offset += len(chunk)
+        target.flush()
+        os.fsync(target.fileno())
+    if digest.hexdigest() != expected:
+        raise TransferFailure('SHA-256 mismatch')
+
+
 def send(connection, engine, ident, spool_root, input_fd=0, output_fd=1, name=None):
     """Verify the entire immutable snapshot before exposing it to the terminal."""
     if not 1 <= ident <= 0x7FFFFFFE:
@@ -371,21 +392,7 @@ def send(connection, engine, ident, spool_root, input_fd=0, output_fd=1, name=No
             raise TransferFailure('File exceeds 256 MiB')
         with tempfile.TemporaryDirectory(prefix='liner-zmodem-', dir=spool_root) as directory:
             path = pathlib.Path(directory) / name
-            digest = hashlib.sha256()
-            offset = 0
-            with path.open('xb') as target:
-                os.chmod(path, 0o600)
-                while offset < size:
-                    chunk = download_read(connection, ident, offset)
-                    if not chunk or offset + len(chunk) > size:
-                        raise TransferFailure('Invalid source chunk')
-                    target.write(chunk)
-                    digest.update(chunk)
-                    offset += len(chunk)
-                target.flush()
-                os.fsync(target.fileno())
-            if digest.hexdigest() != expected:
-                raise TransferFailure('SHA-256 mismatch')
+            stage_download(connection, ident, path, size, expected)
 
             def authorize():
                 # Also detect withdrawal of the file, not only account revocation.

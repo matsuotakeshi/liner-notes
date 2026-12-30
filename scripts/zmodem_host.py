@@ -8,7 +8,6 @@ import os
 import pathlib
 import signal
 import socket
-import hashlib
 import tempfile
 import stat
 import unicodedata
@@ -18,7 +17,6 @@ from transfer_connectors import (
     MailConnector,
     MailProtocol,
     download_begin,
-    download_read,
     download_done,
     download_abort,
 )
@@ -31,7 +29,7 @@ from zmodem_connector import (
     MAX_BATCH_FILES,
 )
 from legacy_transfer import LegacyEngine
-from vault_zmodem import receive, send, runtime_receive, PublicationFailure, check_member
+from vault_zmodem import receive, send, runtime_receive, PublicationFailure, check_member, stage_download
 from transfer_spool import personal_stage
 
 PERSONAL_MAX = 10240
@@ -355,24 +353,6 @@ def download_name(connection, ident):
     return name
 
 
-def stage_batch_file(connection, ident, path, length, digest):
-    """Write a private copy and check it before adding it to the send list."""
-    hash_ = hashlib.sha256()
-    offset = 0
-    with path.open('xb') as out:
-        while offset < length:
-            chunk = download_read(connection, ident, offset)
-            if not chunk or offset + len(chunk) > length:
-                raise TransferFailure('Invalid chunk')
-            out.write(chunk)
-            hash_.update(chunk)
-            offset += len(chunk)
-        out.flush()
-        os.fsync(out.fileno())
-    if hash_.hexdigest() != digest:
-        raise TransferFailure('SHA-256 mismatch')
-
-
 def send_batch(connection, engine, args):
     ids = [int(x) for x in args.text.split(',')]
     if (
@@ -392,7 +372,7 @@ def send_batch(connection, engine, args):
             if not 0 <= length <= MAX_BYTES or total > MAX_BATCH_BYTES:
                 raise TransferFailure('Batch exceeds 16 GiB')
             path = batch_path(directory, name, ident)
-            stage_batch_file(connection, ident, path, length, digest)
+            stage_download(connection, ident, path, length, digest, batch=True)
             snapshots[ident] = (length, digest)
             paths.append(path)
 
