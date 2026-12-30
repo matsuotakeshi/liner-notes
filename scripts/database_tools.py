@@ -184,9 +184,7 @@ def _copy_feature_tables(source, destination):
 
 def _export_record_stream(db, ident, length, writer):
     """Replay a structured stream to a file or digest, returning False for legacy blocks."""
-    record = db.execute(
-        'SELECT kind,magic FROM record_streams WHERE stream=?', (ident,)
-    ).fetchone()
+    record = db.execute('SELECT kind,magic FROM record_streams WHERE stream=?', (ident,)).fetchone()
     if not record:
         return False
 
