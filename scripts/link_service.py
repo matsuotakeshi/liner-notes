@@ -184,9 +184,7 @@ def _apply_control(raw, store, peers, wake):
             raise ValueError('Unknown peer')
         with store.db:
             if action == 'pause':
-                store.db.execute(
-                    'INSERT OR IGNORE INTO paused_peers VALUES(?)', (peer,)
-                )
+                store.db.execute('INSERT OR IGNORE INTO paused_peers VALUES(?)', (peer,))
             elif action == 'resume':
                 store.db.execute('DELETE FROM paused_peers WHERE peer=?', (peer,))
         wake.set()
@@ -282,8 +280,12 @@ class _LocalExchange:
             if self.core is None:
                 self.core = await Core(cfg['bbs']).open()
             for board, local in boards.items():
-                await export_board(store, self.core, board, local, cfg['node'].get('scan_budget', 128))
-            _, self.pending_cursor = await apply_pending(store, self.core, boards, self.pending_cursor)
+                await export_board(
+                    store, self.core, board, local, cfg['node'].get('scan_budget', 128)
+                )
+            _, self.pending_cursor = await apply_pending(
+                store, self.core, boards, self.pending_cursor
+            )
         except (OSError, ValueError, RuntimeError, BridgeError):
             logging.warning('Local BBS exchange incomplete; events retained for retry')
             await self.close()
@@ -344,7 +346,9 @@ async def run_locked(settings, database):
                 raise ValueError(
                     'Control socket already exists; verify no daemon owns it before removing the stale socket'
                 )
-            control = await asyncio.start_unix_server(connections.manage, str(control_path), limit=2048)
+            control = await asyncio.start_unix_server(
+                connections.manage, str(control_path), limit=2048
+            )
             os.chmod(control_path, 0o660)
         server = await asyncio.start_server(
             connections.client,
