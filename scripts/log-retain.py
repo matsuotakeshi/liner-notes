@@ -68,7 +68,33 @@ def add_stats(totals, user, logins, elapsed, last):
         raise ValueError('aggregate overflow')
 
 
-def user_retention(rows, cutoff):
+def _apply_connection_event(live, row, kind, user, target):
+    current = live.get(target)
+    if current is None:
+        raise ValueError('missing connection')
+    if kind == 'L':
+        if not user or current['user'] or row['text']:
+            raise ValueError('bad login')
+        current['user'], current['elapsed'] = user, 0
+        add_stats(current['stats'], user, 1, 0, row['time'])
+    elif kind in ('T', 'O', 'E', 'X'):
+        (elapsed,) = numbers(row['text'], 1)
+        if user != current['user'] or elapsed < current['elapsed'] or (not user and elapsed):
+            raise ValueError('bad duration')
+        if user:
+            add_stats(current['stats'], user, 0, elapsed - current['elapsed'], 0)
+        current['elapsed'] = elapsed
+        if kind == 'O':
+            current['user'], current['elapsed'] = 0, 0
+        elif kind in ('E', 'X'):
+            current['ended'] = True
+            del live[target]
+    else:
+        raise ValueError('bad user event')
+    current['rows'].append(row)
+
+
+def _replay_user_log(rows):
     base, live, sessions = {}, {}, []
     started = False
     for row in rows:
@@ -91,29 +117,12 @@ def user_retention(rows, cutoff):
             live[row['seq']] = current
             sessions.append(current)
             continue
-        current = live.get(target)
-        if current is None:
-            raise ValueError('missing connection')
-        if kind == 'L':
-            if not user or current['user'] or row['text']:
-                raise ValueError('bad login')
-            current['user'], current['elapsed'] = user, 0
-            add_stats(current['stats'], user, 1, 0, row['time'])
-        elif kind in ('T', 'O', 'E', 'X'):
-            (elapsed,) = numbers(row['text'], 1)
-            if user != current['user'] or elapsed < current['elapsed'] or (not user and elapsed):
-                raise ValueError('bad duration')
-            if user:
-                add_stats(current['stats'], user, 0, elapsed - current['elapsed'], 0)
-            current['elapsed'] = elapsed
-            if kind == 'O':
-                current['user'], current['elapsed'] = 0, 0
-            elif kind in ('E', 'X'):
-                current['ended'] = True
-                del live[target]
-        else:
-            raise ValueError('bad user event')
-        current['rows'].append(row)
+        _apply_connection_event(live, row, kind, user, target)
+    return base, sessions
+
+
+def user_retention(rows, cutoff):
+    base, sessions = _replay_user_log(rows)
     keep = set()
     for session in sessions:
         # Retain the whole connection to preserve login/logout dependencies.
