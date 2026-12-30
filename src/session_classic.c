@@ -144,15 +144,13 @@ static void classic_profile_field(Session *s, int search, const char *line) {
         profile_fields(s, search);
         return;
     }
-    rtbbs(s)->presentation.classic_input =
-        search ? CI_SEARCH_VALUE : CI_PROF_VALUE;
+    rtbbs(s)->presentation.classic_input = search ? CI_SEARCH_VALUE : CI_PROF_VALUE;
     session_display_menu_or_notice(s, DISPLAY_PROFILE_VALUE_INPUT, NULL);
 }
 
 static void classic_profile_value(Session *s, int search, const char *line) {
     char text[INPUT_LINE_MAX + 128];
-    ProfileFormRequest request =
-        profile_form_request(&rtbbs(s)->reading.profile_form, search);
+    ProfileFormRequest request = profile_form_request(&rtbbs(s)->reading.profile_form, search);
     if (request.kind == PROFILE_FORM_SEARCH) {
         rtbbs(s)->reading.profile_walk.active = 1;
     }
