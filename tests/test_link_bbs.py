@@ -248,9 +248,7 @@ async def check_uncommitted_intent(binary, dirs, cores, servers):
         options=['--link-accounts', str(dirs[1] / 'accounts')],
     )
     with closing(sqlite3.connect(str(dirs[1] / 'notes') + '.features.sqlite')) as db, db:
-        assert db.execute('SELECT count(*) FROM link_articles WHERE local_id=4').fetchone() == (
-            0,
-        )
+        assert db.execute('SELECT count(*) FROM link_articles WHERE local_id=4').fetchone() == (0,)
     servers[1].close()
 
 
