@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "d5e540d8533e8844a97674cc155a7ae3fb162cb83d10cd2c9c1f9e3ee3304b90",
+  "Makefile": "d4f3d360ca20787d10765fbefdd20e1d8948b3d3ed2f5dd0128972938a07f960",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "207b3de274b765753b7572ac0cbff59325628442674c8c37ebce919544145542",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -57,7 +57,7 @@
   "src/board_policy.c": "cdd3b1f6c6f0cec2e18c81bd133a3d6af39784cae5970b54f5341fa59db49f97",
   "src/catalog.c": "6125ad6ca462782230a921364111743b77db6508e4660758e3476e8be73c3e64",
   "src/doors.c": "782199cc503428de345e15dccd8d5147e0eb16ec8a765866b84718902a30d70c",
-  "src/members.c": "2f881fa10e6d45da182aa973a82a0b9530aa812e85723820947f1938264c8ca3",
+  "src/members.c": "2499eab78a610da73ecec19ce79139c899628ab69379fa4e83b61de6abb6a799",
   "src/profile_store.c": "2e62df45c3a1aa31e244e51d22df442e9aff54293673344c3f77cdf316dfd7e1",
   "src/runtime.c": "672136558ab5c290685d7a5534fc0779c4a08a96ef0ec149bb18d3e3a82f4729",
   "src/runtime_limits.h": "c4b07f8928a105d30dc3fa94573abe5fd4148e6f39c3a07a92d95506bba972cc",
@@ -855,5 +855,7 @@
   "tests/test_vault_query_core.c": "f9ab33e35a6f91949aa9b8dc6a8fd89fcf384484b181fbb77217549b7b0b1b44",
   "src/session_ktbbs_reader.c": "4803edb8509c42e991ebaf9eb8dcb13b5bc3674be3724f1996ca104c6be00af9",
   "src/session_wwiv_reader.c": "6945a7c803095b3cc53d4c73d4d5605c1b66b924ace26a08495197b03554e924",
-  "src/session_mail_request.h": "b6e49e29ece5dcb286283852895c346929337f529fc181a0530bc203d4139013"
+  "src/session_mail_request.h": "b6e49e29ece5dcb286283852895c346929337f529fc181a0530bc203d4139013",
+  "src/member_startup.c": "03b6bd3449ab7a84237a844c5c235bd21669f9e9f74e01243d35b1b3f6c3e977",
+  "src/member_id_format.h": "d43167d7209424492022e667087a3ecada6280a6f98e637ca9bf213ceca2101e"
 }

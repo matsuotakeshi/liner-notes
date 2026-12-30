@@ -51,6 +51,8 @@
       "sources": [
         "src/member_login.h",
         "src/registration_policy.h",
+        "src/member_startup.c",
+        "src/member_id_format.h",
         "INSTALL.md",
         "ports/comms/liner-notes/files/liner_notes.conf.in",
         "src/runtime.c"
@@ -132,6 +134,8 @@
       "sources": [
         "src/member_login.h",
         "src/registration_policy.h",
+        "src/member_startup.c",
+        "src/member_id_format.h",
         "help/ja/account.txt",
         "PASSWORD.md",
         "src/session.c",
@@ -810,6 +814,8 @@
       "sources": [
         "src/member_login.h",
         "src/registration_policy.h",
+        "src/member_startup.c",
+        "src/member_id_format.h",
         "tests/test_member_accounts.c",
         "MEMBERS_ADMIN.md",
         "help/ja/adminmembers.txt",
