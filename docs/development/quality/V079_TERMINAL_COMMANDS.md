@@ -807,3 +807,42 @@ Hosted CI で確認する。
 - `test-session-policy-core`
 - `test-article-core`
 - `test-vault-query-core`
+
+## WANI-BBS の一時ファイル、VS の直接入力、RTBBS の定期処理（2026-12-30）
+
+`36c20dce` を基準に、次の三つの処理を整理した。
+
+- `b958a418` では WANI-BBS のエディタで一時ファイルを扱う S、K、F、R、Y を
+  分離した。取り消し確認と HELP の優先順を維持し、対象外の入力は従来の
+  キー変換を経て共通エディタに渡す。小文字の扱いは変えない。
+- `b067cbf8` では VS の直接入力を一度だけ解析する。行頭の空白とタブは
+  `vs_direct` が読み飛ばす。ジャンプは主画面と掲示板以外でも受け付ける。
+  直接投稿と区切り記号を含む不正な連続入力の判定は主画面と掲示板に限る。
+- `fb81157c` では RTBBS の自動読書、本文受信の期限、遅延通知を分けた。
+  CHECK 完了時は早期に戻る。通常は読書、現在時刻の更新、受信期限の処理、
+  一斉告知、メール通知、待機解除の順を保つ。一斉告知の書き込みに失敗した
+  場合に備えて、メール通知前に接続状態を改めて確認する。
+
+Windows UCRT64 で変更前後に既存 19 本と表示台帳を確認。対象 C は GCC 16.2.0 の
+C11 最適化ビルドと静的解析、clang-format の書式検査に通った。今回の整形差分は
+ない。端末を通した操作は Hosted CI で確認する。
+
+- `test-ui-format`
+- `test-display-template`
+- `test-display-catalog`
+- `test-terminal-policy`
+- `test-terminal-codec`
+- `test-bounded-text`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-preference-core`
+- `test-notification-core`
+- `test-message-flow-core`
+- `test-editor-interface`
+- `test-wani-bbs-input`
+- `test-vs-input`
+- `test-editor-core`
+- `test-traversal-core`
+- `test-board-vs`
+- `test-board-wani`
+- `test-session-ui-lifecycle`
