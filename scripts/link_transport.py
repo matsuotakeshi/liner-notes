@@ -27,6 +27,26 @@ def certificate_time(cert, field):
     return getattr(cert, field).replace(tzinfo=datetime.timezone.utc)
 
 
+def _write_key_pair(key_path, cert_path, key, cert):
+    """Create both PEM files exclusively, flushing the key before the certificate."""
+    for path, data in (
+        (
+            key_path,
+            key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            ),
+        ),
+        (cert_path, cert.public_bytes(serialization.Encoding.PEM)),
+    ):
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, 'wb') as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+
+
 def generate(directory, name):
     directory = Path(directory)
     directory.mkdir(mode=0o700)
@@ -53,22 +73,7 @@ def generate(directory, name):
         )
         .sign(key, None)
     )
-    for filename, data in (
-        (
-            'identity.key',
-            key.private_bytes(
-                serialization.Encoding.PEM,
-                serialization.PrivateFormat.PKCS8,
-                serialization.NoEncryption(),
-            ),
-        ),
-        ('identity.crt', cert.public_bytes(serialization.Encoding.PEM)),
-    ):
-        fd = os.open(directory / filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, 'wb') as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
+    _write_key_pair(directory / 'identity.key', directory / 'identity.crt', key, cert)
     return identity(key.public_key())
 
 
@@ -148,22 +153,7 @@ def rotate_tls(directory, force=False):
         .sign(signer, None)
     )
     target = Path(tempfile.mkdtemp(prefix='tls-', dir=directory))
-    for name, data in [
-        (
-            'key.pem',
-            key.private_bytes(
-                serialization.Encoding.PEM,
-                serialization.PrivateFormat.PKCS8,
-                serialization.NoEncryption(),
-            ),
-        ),
-        ('certificate.pem', cert.public_bytes(serialization.Encoding.PEM)),
-    ]:
-        fd = os.open(target / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, 'wb') as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
+    _write_key_pair(target / 'key.pem', target / 'certificate.pem', key, cert)
     fd, temp = tempfile.mkstemp(prefix='.tls-current-', dir=directory)
     with os.fdopen(fd, 'w') as stream:
         json.dump(dict(generation=target.name), stream)
