@@ -133,6 +133,28 @@ def check_ready(endpoint, uid):
             raise ValueError('socket peer identity')
 
 
+async def _read_request(reader, timeout):
+    raw = await asyncio.wait_for(
+        reader.readline(), timeout
+    )
+    if not raw:
+        return None
+    if len(raw) > MAX_LINE or not raw.endswith(b'\n'):
+        raise Denied('invalid request')
+    request = json.loads(raw)
+    if not isinstance(request, dict):
+        raise Denied('invalid request')
+    return request
+
+
+async def _send_result(writer, result):
+    writer.write(
+        json.dumps({'ok': True, 'result': result}, separators=(',', ':')).encode()
+        + b'\n'
+    )
+    await asyncio.wait_for(writer.drain(), WRITE_TIMEOUT)
+
+
 class Server:
     def __init__(self, broker, *, peer=peer_uid):
         self.broker = broker
@@ -198,16 +220,9 @@ class Server:
             self.clients.add(writer)
             while True:
                 # The issuer's socket stays open throughout the Door lifetime.
-                raw = await asyncio.wait_for(
-                    reader.readline(), self.broker.session_ttl if session else 30
-                )
-                if not raw:
+                request = await _read_request(reader, self.broker.session_ttl if session else 30)
+                if request is None:
                     break
-                if len(raw) > MAX_LINE or not raw.endswith(b'\n'):
-                    raise Denied('invalid request')
-                request = json.loads(raw)
-                if not isinstance(request, dict):
-                    raise Denied('invalid request')
                 if uid == 0:
                     if request.get('op') == 'ready':
                         if session is None or set(request) != {'op'}:
@@ -222,11 +237,7 @@ class Server:
                         }
                 else:
                     result = self._consumer_request(uid, request)
-                writer.write(
-                    json.dumps({'ok': True, 'result': result}, separators=(',', ':')).encode()
-                    + b'\n'
-                )
-                await asyncio.wait_for(writer.drain(), WRITE_TIMEOUT)
+                await _send_result(writer, result)
                 if uid != 0:
                     break
         except (
