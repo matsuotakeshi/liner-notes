@@ -1727,6 +1727,44 @@ class Doctor:
         except (UnicodeError, ValueError):
             self.add('doors', 'limited', 'warning', exe)
 
+    def _check_resume_receipt(self, lrz):
+        receipt = self.env.get('LINER_NOTES_RESUME_RECEIPT', self.data_dir + '/lrz-resume.json')
+        self.item('transfers', receipt, private=True, optional=True)
+        try:
+            value = json.loads(self.read(receipt, 8192, secret=True))
+            binary = self.read(lrz, 16777216)
+            if (
+                value.get('patch') != 'crc32-lp64-v1'
+                or value.get('sha256') != hashlib.sha256(binary).hexdigest()
+            ):
+                raise ValueError('receipt mismatch')
+            self.add(
+                'transfers',
+                'ok',
+                location=receipt,
+                detail='receiver hash matches real-resume receipt; no transfer executed',
+            )
+        except (OSError, ValueError, UnicodeError):
+            self.add('transfers', 'resume', 'warning', receipt)
+
+    def _check_transfer_package(self):
+        for tool, args in [
+            ('rpm', ['-q', '--qf', '%{VERSION}\n', 'lrzsz']),
+            ('dpkg-query', ['-W', '-f=${Version}\n', 'lrzsz']),
+            ('pkg', ['query', '%v', 'lrzsz']),
+        ]:
+            result = self.command(tool, args)
+            if result and result[0] == 0 and re.fullmatch(r'[A-Za-z0-9_.+~:\-]+\s*', result[1]):
+                self.add('transfers', 'ok', detail='lrzsz package ' + result[1].strip())
+                break
+        else:
+            self.add(
+                'transfers',
+                'limited',
+                'warning',
+                detail='lrzsz package version unavailable; helper binaries not executed',
+            )
+
     def check_transfers(self):
         helper = self.core.get('zmodem-helper')
         if not helper:
@@ -1748,40 +1786,8 @@ class Doctor:
         lsz = self.env.get('LINER_NOTES_LSZ', self.prefix + '/bin/lsz')
         for value in (lrz, lsz):
             self.item('transfers', value, executable=True)
-        receipt = self.env.get('LINER_NOTES_RESUME_RECEIPT', self.data_dir + '/lrz-resume.json')
-        self.item('transfers', receipt, private=True, optional=True)
-        try:
-            value = json.loads(self.read(receipt, 8192, secret=True))
-            binary = self.read(lrz, 16777216)
-            if (
-                value.get('patch') != 'crc32-lp64-v1'
-                or value.get('sha256') != hashlib.sha256(binary).hexdigest()
-            ):
-                raise ValueError('receipt mismatch')
-            self.add(
-                'transfers',
-                'ok',
-                location=receipt,
-                detail='receiver hash matches real-resume receipt; no transfer executed',
-            )
-        except (OSError, ValueError, UnicodeError):
-            self.add('transfers', 'resume', 'warning', receipt)
-        for tool, args in [
-            ('rpm', ['-q', '--qf', '%{VERSION}\n', 'lrzsz']),
-            ('dpkg-query', ['-W', '-f=${Version}\n', 'lrzsz']),
-            ('pkg', ['query', '%v', 'lrzsz']),
-        ]:
-            result = self.command(tool, args)
-            if result and result[0] == 0 and re.fullmatch(r'[A-Za-z0-9_.+~:\-]+\s*', result[1]):
-                self.add('transfers', 'ok', detail='lrzsz package ' + result[1].strip())
-                break
-        else:
-            self.add(
-                'transfers',
-                'limited',
-                'warning',
-                detail='lrzsz package version unavailable; helper binaries not executed',
-            )
+        self._check_resume_receipt(lrz)
+        self._check_transfer_package()
         try:
             free = shutil.disk_usage(self.path(spool)).free
             self.add(
