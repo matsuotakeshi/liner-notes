@@ -67,10 +67,22 @@ static void read_page(const BoardRequest *q, BoardResult *r, const ArticleActor 
     }
 }
 
+/* Open only after the first access check. The scan owns the statement. */
+static int read_mask(sqlite3_stmt **reader, uint32_t user, uint32_t board, uint64_t *masked) {
+    char key[VS_KEY_BYTES];
+    snprintf(key, sizeof(key), mask_format, board);
+    if (!*reader) {
+        *reader = feature_scoped_reader(user, MEMBER_CHECK_VS);
+    }
+    return feature_read_scope(*reader, key, masked);
+}
+
 /* Keep the statement, not a snapshot of board access or of the mask rows.
  * The first eligible board beyond a full page is the continuation cursor. */
 static void scan_targets(const BoardRequest *q, BoardResult *r, const ArticleActor *actor) {
     sqlite3_stmt *reader = NULL;
+    ArticleOutcome failure = ARTICLE_OK;
+    int mask_ok = 1;
     uint32_t next = 0;
     MmmScanList list = {0};
     for (uint32_t b = q->cursor ? q->cursor : 1; b <= CATALOG_MAX; b++) {
@@ -83,20 +95,13 @@ static void scan_targets(const BoardRequest *q, BoardResult *r, const ArticleAct
             continue;
         }
         if (result != ARTICLE_OK) {
-            sqlite3_finalize(reader);
-            board_post_result(result, r);
-            return;
+            failure = result;
+            break;
         }
-        char key[VS_KEY_BYTES];
         uint64_t masked = 0;
-        snprintf(key, sizeof(key), mask_format, b);
-        if (!reader) {
-            reader = feature_scoped_reader(q->user, MEMBER_CHECK_VS);
-        }
-        if (!feature_read_scope(reader, key, &masked)) {
-            sqlite3_finalize(reader);
-            r->feedback.failed = 1;
-            return;
+        mask_ok = read_mask(&reader, q->user, b, &masked);
+        if (!mask_ok) {
+            break;
         }
         if (masked && !q->scope) {
             continue;
@@ -106,7 +111,12 @@ static void scan_targets(const BoardRequest *q, BoardResult *r, const ArticleAct
             break;
         }
     }
-    if (sqlite3_finalize(reader) != SQLITE_OK) {
+    int closed = sqlite3_finalize(reader) == SQLITE_OK;
+    if (failure != ARTICLE_OK) {
+        board_post_result(failure, r);
+        return;
+    }
+    if (!mask_ok || !closed) {
         r->feedback.failed = 1;
         return;
     }
@@ -185,6 +195,24 @@ static int position_stamp(const BoardRequest *q, uint32_t board, uint64_t fallba
     return 1;
 }
 
+/* Recheck every target before touching its stamp. A denied board is skipped,
+ * but any other failure aborts the enclosing savepoint. */
+static int update_board_position(const BoardRequest *q, const ArticleActor *actor, uint32_t board,
+                                 uint64_t fallback, sqlite3_stmt **writer) {
+    ArticleOutcome access = position_access(actor, board);
+    if (access == ARTICLE_BOARD_DENIED) {
+        return 1;
+    }
+    uint64_t stamp;
+    if (access != ARTICLE_OK || !position_stamp(q, board, fallback, &stamp)) {
+        return 0;
+    }
+    if (!*writer) {
+        *writer = prepare_vs_write(q->user);
+    }
+    return *writer && write_position(*writer, board, stamp);
+}
+
 static int update_positions(const BoardRequest *q, const ArticleActor *actor, uint64_t fallback) {
     int subtree = q->action == VS_POINTER && q->scope;
     uint32_t start = subtree ? 1 : q->number;
@@ -195,24 +223,7 @@ static int update_positions(const BoardRequest *q, const ArticleActor *actor, ui
         if (board != q->number && (!catalog_exists(board) || !catalog_under(board, q->number))) {
             continue;
         }
-        ArticleOutcome access = position_access(actor, board);
-        if (access == ARTICLE_BOARD_DENIED) {
-            continue;
-        }
-        if (access != ARTICLE_OK) {
-            ok = 0;
-            break;
-        }
-        uint64_t stamp;
-        if (!position_stamp(q, board, fallback, &stamp)) {
-            ok = 0;
-            break;
-        }
-        /* Do not prepare a write until the first eligible board. */
-        if (!writer) {
-            writer = prepare_vs_write(q->user);
-        }
-        ok = writer && write_position(writer, board, stamp);
+        ok = update_board_position(q, actor, board, fallback, &writer);
     }
     return sqlite3_finalize(writer) == SQLITE_OK && ok;
 }
