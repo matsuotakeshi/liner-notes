@@ -67,13 +67,9 @@ def check_detached_start(service, base, account):
     service('start')
     assert 'is running' in service('status').stdout
     original_pid = (base / 'child.pid').read_text().strip()
-    uid = int(
-        subprocess.check_output(['ps', '-o', 'uid=', '-p', original_pid], text=True).strip()
-    )
+    uid = int(subprocess.check_output(['ps', '-o', 'uid=', '-p', original_pid], text=True).strip())
     assert uid == account.pw_uid, (uid, account.pw_uid)
-    tty = subprocess.check_output(
-        ['ps', '-o', 'tty=', '-p', original_pid], text=True
-    ).strip()
+    tty = subprocess.check_output(['ps', '-o', 'tty=', '-p', original_pid], text=True).strip()
     assert tty in ['-', '??'], tty
     assert service('start', False).returncode != 0
     assert (base / 'child.pid').read_text().strip() == original_pid
