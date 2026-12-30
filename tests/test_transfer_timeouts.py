@@ -28,7 +28,13 @@ def check_sender_timeout(directory, engine, stalled):
         sender_process = ZmodemProcess(sender=str(engine), timeout=1)
         try:
             sender_process._run(
-                str(engine), ['--stall'] if stalled else [], directory, read_fd, send_fd, lambda: None, False
+                str(engine),
+                ['--stall'] if stalled else [],
+                directory,
+                read_fd,
+                send_fd,
+                lambda: None,
+                False,
             )
         except TransferFailure as error:
             assert stalled and error.code == 'TIMEOUT', error

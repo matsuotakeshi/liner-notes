@@ -58,7 +58,14 @@ def run(binary, entry=None):
     binary = str(pathlib.Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='telnet-client-') as directory:
         station = pathlib.Path(directory)
-        server = Server(binary, station / 'board', members=station / 'users', telnet=True, menu=True, language='en')
+        server = Server(
+            binary,
+            station / 'board',
+            members=station / 'users',
+            telnet=True,
+            menu=True,
+            language='en',
+        )
         pid, fd = pty.fork()
         if pid == 0:
             os.environ['TERM'] = 'xterm'
