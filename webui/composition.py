@@ -21,8 +21,7 @@ def _body_lines(text, kind, state):
     if not text and allow_empty:
         lines = []
     if (not text and not allow_empty) or any(
-        len(line.encode()) > 4096 or has_ascii_control(line)
-        for line in lines
+        len(line.encode()) > 4096 or has_ascii_control(line) for line in lines
     ):
         raise BridgeError('Body lines must be text, at most 4096 bytes per line')
     if sum(len(line.encode()) + 2 for line in lines) > 262144:
@@ -58,11 +57,7 @@ class Composition:
         if not isinstance(text, str) or not isinstance(title, str):
             raise ValueError('Invalid text')
         lines = _body_lines(text, kind, state)
-        if (
-            not title
-            or len(title.encode()) > 80
-            or has_ascii_control(title)
-        ):
+        if not title or len(title.encode()) > 80 or has_ascii_control(title):
             raise BridgeError('Title must be 1–80 bytes')
         return cls(kind, title, lines, _attachment_ids(payload), payload)
 

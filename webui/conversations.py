@@ -19,10 +19,7 @@ def gather_lines(text: str | None) -> list[str] | None:
             raise ValueError('Invalid Gather text')
         lines = text.replace('\r\n', '\n').split('\n')
         if not 1 <= len(lines) <= 10 or any(
-            len(line) > 70
-            or line in ('//', '/CANCEL')
-            or has_ascii_control(line)
-            for line in lines
+            len(line) > 70 or line in ('//', '/CANCEL') or has_ascii_control(line) for line in lines
         ):
             raise ValueError('Gather allows 10 lines of 70 characters; // and /CANCEL are reserved')
     return lines

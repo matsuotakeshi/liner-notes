@@ -774,11 +774,7 @@ def action_arguments(key, values, state, confirmed=False):
     args = {}
     for field in item['fields']:
         value = values.get(field['name'], field['default'])
-        if (
-            not isinstance(value, str)
-            or len(value.encode()) > 2048
-            or has_ascii_control(value)
-        ):
+        if not isinstance(value, str) or len(value.encode()) > 2048 or has_ascii_control(value):
             raise BridgeError('Invalid field value')
         if '|' in item['command'] and '|' in value:
             raise BridgeError('A field cannot contain |')
