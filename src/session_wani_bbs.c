@@ -150,8 +150,7 @@ static void parent_directory(Session *s) {
     MmmUi *m = &u->common;
     if (m->screen == NOTES_SCREEN && mmm_pop_board_parent(m)) {
         mmm_ui_boards(s, 0);
-    } else if (m->screen == BOARD_SCREEN || m->screen == INDEX_SCREEN ||
-               m->screen == OPEN_SCREEN) {
+    } else if (m->screen == BOARD_SCREEN || m->screen == INDEX_SCREEN || m->screen == OPEN_SCREEN) {
         u->view = WANI_HOME_BOARD;
         u->traversal = 0;
         mmm_ui_boards(s, 0);
@@ -585,8 +584,8 @@ static int navigation_command(Session *s, const WaniCommand *c) {
 
 /* In-range row numbers address the current page. Look up names in
  * the current parent, unlike the board command at the top level. */
-static void board_directory_input(Session *s, const MmmUi *m, const char *word,
-                                  const char *arg, int list) {
+static void board_directory_input(Session *s, const MmmUi *m, const char *word, const char *arg,
+                                  int list) {
     if (wani_equal(word, "more") && m->next) {
         mmm_ui_boards(s, m->next);
     } else if (list) {
