@@ -360,7 +360,7 @@
   "src/storage_vault.inc": "68c8c0b4380b57a06348be03436b1c12dcb0be10a666c4ff4911b2d0f9a338a6",
   "scripts/normalized_fields.py": "846baaf81cb360d946f5bb2707cfb906078cc8c152d39c26b371188e7b28181a",
   "scripts/structured_db.py": "70b9e7932c3405b12b45bdead41e6d52c2d0760a61062f71d0e5aa9f591f587f",
-  "scripts/database_tools.py": "ad5236fa9ee19bced7727d03a75ed9d0c34cbcb5120eadce15e6b90360ec6d04",
+  "scripts/database_tools.py": "e0d4863fb92e4ea70026cf84efc09bd32e15f195c9d4609b38c68e7802c7b2b2",
   "help/en/adminstorage.txt": "ced73fe9634e4e55c7750f59aa7d06c038a8ee87bcc3568154055a7779c06522",
   "ci/native_remote.py": "3892ffe5bb52dcbd5e85eef6419a6812220164768450dc660505f9909da89018",
   "ci/native_ssh.py": "6c0e7ea01144274e6ac1313b80286f20ae085ce03e0b81906c353328eff370b7",
