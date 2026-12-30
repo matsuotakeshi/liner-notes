@@ -200,3 +200,26 @@ Windows UCRT64 で変更前後に以下の既存 10 本が成功した。GCC 16.
 - `test-message-flow-core`
 - `test-form-flow-core`
 - `test-bounded-text`
+
+## 会員メールの結果初期化と添付解除（2026-12-30）
+
+基準 `43900c10`、構造変更 `4a4b5d04`。
+
+- 作成準備、下書き取得、添付選択、メール一覧、読書、添付一覧・詳細・一括取得、着信確認の 9 操作で、出力先の有無、結果全体の消去、会員認可の順を共通化した。
+- 読書と下書きは従来どおり結果構造体より先に本文領域を消去する。ゲストを許す SYSOP 宛と、別の転送結果も初期化する操作は独自の入口を維持した。
+- 添付解除は元の並びを保ったまま指定番号を除く。追加時は重複でも所有者確認を行い、解除時は既に失われたファイルも選択から外せる。
+
+Windows UCRT64 で変更前後に以下の既存 12 本が成功した。対象 C は GCC 16.2.0 の C11 最適化ビルド・静的解析と clang-format 21.1.8 の書式検査を通過した。転送は既存の `tests/test_transfer_connector.c` と `src/transfer_line.c` を libcrypto と結合して実行した。通常の Makefile が追加で結合する `storage_sqlite.c` は Windows で POSIX の `O_CLOEXEC` 等を使えずビルドできないため、通常構成は Hosted CI で確認する。
+
+- `test-mail-core`
+- `test-board-mail-pages`
+- `test-mail-navigation-core`
+- `test-list-navigation-core`
+- `test-authentication-core`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-message-flow-core`
+- `test-form-flow-core`
+- `test-bounded-text`
+- `test-transfer-connector`
+- `test-batch-core`
