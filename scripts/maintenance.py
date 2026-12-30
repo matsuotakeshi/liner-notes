@@ -146,9 +146,7 @@ def _reject_authoritative_databases(root, files, scratch_dir):
             continue
         # Even mode=ro can create/change WAL shared-memory files. Inspect a
         # private copy (including WAL) so the probe never changes its source.
-        with tempfile.TemporaryDirectory(
-            prefix='.liner-sql-probe-', dir=scratch_dir
-        ) as scratch:
+        with tempfile.TemporaryDirectory(prefix='.liner-sql-probe-', dir=scratch_dir) as scratch:
             snapshot = Path(scratch) / 'probe.sqlite'
             for suffix in ('', '-wal'):
                 if name + suffix not in files:
@@ -199,9 +197,7 @@ def _lock_backup_sources(stack, root, files, board, members):
     )
     if board_header == b'RTBOARD5':
         need(
-            all(
-                board + s in files for s in ('.boardpolicy', '.boardmoves', '.boardaccess')
-            ),
+            all(board + s in files for s in ('.boardpolicy', '.boardmoves', '.boardaccess')),
             'Missing required board sidecar',
         )
     return locked
