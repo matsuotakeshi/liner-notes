@@ -258,49 +258,62 @@ static int restore_identity(Session *s, const BoardResult *completion, SessionRe
     return 1;
 }
 
-/* Setting replies own their prompt. Connectors and raw sessions retain their wire responses. */
+static void charset_reply(Session *s, const BoardResult *completion, SessionResultStatus status) {
+    if (session_ui_terminal_menu(s)) {
+        DisplayScreen screen = DISPLAY_GUIDE_UI_STORAGE;
+        if (status == SESSION_RESULT_OK) {
+            screen = completion->saved_charset == CHARSET_UNSET ? DISPLAY_GUIDE_CHARSET_RESET
+                                                                : DISPLAY_GUIDE_CHARSET_SAVED;
+        }
+        session_display_menu_or_notice(s, screen, NULL);
+    } else if (status == SESSION_RESULT_OK) {
+        session_impl_queue_text(s, completion->text);
+    } else {
+        /* Charset storage failures have a separate localized wire response. */
+        session_impl_queue_text(
+            s, message_text(session_ui_snapshot(s).language, MSG_ERR_SETTINGS_STORAGE));
+        session_impl_queue_text(s, "\r\n");
+    }
+}
+
+static void theme_reply(Session *s, const BoardResult *completion, SessionResultStatus status) {
+    DisplayScreen screen = DISPLAY_THEME_SAVE_ERROR;
+    if (status == SESSION_RESULT_OK) {
+        if (completion->saved_theme == DISPLAY_THEME_UNSET) {
+            session_display_init_theme(s);
+            screen = DISPLAY_THEME_RESET;
+        } else {
+            screen = DISPLAY_THEME_SAVED;
+        }
+    }
+    if (session_ui_terminal_menu(s)) {
+        session_display_menu_or_notice(s, screen, NULL);
+    } else {
+        session_impl_queue_text(s, completion->text);
+    }
+}
+
+static void language_reply(Session *s, const BoardResult *completion, SessionResultStatus status) {
+    int menu = session_ui_terminal_menu(s);
+    if (menu && status == SESSION_RESULT_OK) {
+        session_display_menu_or_notice(
+            s, DISPLAY_LANGUAGE_SAVED,
+            &(DisplayMenuView){.saved_language = completion->display_language});
+    } else if (menu && status == SESSION_RESULT_FAILED) {
+        session_display_menu_or_notice(s, DISPLAY_LANGUAGE_SAVE_ERROR, NULL);
+    } else {
+        session_impl_queue_text(s, completion->text);
+    }
+}
+
+/* A completion may carry several flags. Only the first match owns the reply and prompt. */
 static int setting_reply(Session *s, const BoardResult *completion, SessionResultStatus status) {
     if (completion->feedback.charset_reply) {
-        if (session_ui_terminal_menu(s)) {
-            DisplayScreen screen = DISPLAY_GUIDE_UI_STORAGE;
-            if (status == SESSION_RESULT_OK) {
-                screen = completion->saved_charset == CHARSET_UNSET ? DISPLAY_GUIDE_CHARSET_RESET
-                                                                    : DISPLAY_GUIDE_CHARSET_SAVED;
-            }
-            session_display_menu_or_notice(s, screen, NULL);
-        } else if (status == SESSION_RESULT_OK) {
-            session_impl_queue_text(s, completion->text);
-        } else {
-            session_impl_queue_text(
-                s, message_text(session_ui_snapshot(s).language, MSG_ERR_SETTINGS_STORAGE));
-            session_impl_queue_text(s, "\r\n");
-        }
+        charset_reply(s, completion, status);
     } else if (completion->feedback.display_theme_reply) {
-        DisplayScreen screen = DISPLAY_THEME_SAVE_ERROR;
-        if (status == SESSION_RESULT_OK) {
-            if (completion->saved_theme == DISPLAY_THEME_UNSET) {
-                session_display_init_theme(s);
-                screen = DISPLAY_THEME_RESET;
-            } else {
-                screen = DISPLAY_THEME_SAVED;
-            }
-        }
-        if (session_ui_terminal_menu(s)) {
-            session_display_menu_or_notice(s, screen, NULL);
-        } else {
-            session_impl_queue_text(s, completion->text);
-        }
+        theme_reply(s, completion, status);
     } else if (completion->feedback.display_language_reply) {
-        int menu = session_ui_terminal_menu(s);
-        if (menu && status == SESSION_RESULT_OK) {
-            session_display_menu_or_notice(
-                s, DISPLAY_LANGUAGE_SAVED,
-                &(DisplayMenuView){.saved_language = completion->display_language});
-        } else if (menu && status == SESSION_RESULT_FAILED) {
-            session_display_menu_or_notice(s, DISPLAY_LANGUAGE_SAVE_ERROR, NULL);
-        } else {
-            session_impl_queue_text(s, completion->text);
-        }
+        language_reply(s, completion, status);
     } else {
         return 0;
     }
