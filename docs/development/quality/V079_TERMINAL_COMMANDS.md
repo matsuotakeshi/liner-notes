@@ -904,3 +904,31 @@ GCC 16.2.0 最適化ビルドと静的解析、clang-format の書式を確認�
 - `test-preference-core`
 - `test-board-member-pages`
 - `test-list-navigation-core`
+
+## セッションの要求受付と UI 選択の復元（2026-12-30）
+
+基準は `5e560e26`。公開 API、テスト、要求と応答の型は変えていない。
+
+- `c2bf9816` では認証必須の局でログイン前に受け付ける照合・入会と、
+  試行間隔の制限を受ける操作の関係を明示した。受付後、通常要求には
+  セッションの本人情報、保管庫とボードの許可情報、応答形式を反映する。
+  転送要求にボードの許可情報は追加しない。キュー投入に成功した後でだけ
+  処理待ち状態と試行時刻を更新する。
+- `aa341991` では保存済み UI の記録と復元を切り出した。接続の照合、
+  失効処理、Core の完了判定、本人情報や通知、個人設定の処理順を維持した。
+  現在の UI に結果を届けた後、成功時にだけ保存済みの選択を反映する。
+  明示的な選択がある場合は、ログインしても自動で切り替えない。
+
+Windows UCRT64 で変更前後に以下の既存 8 本を実行。接続番号の再利用、
+認証要求の抑制、本人情報の失効、UI の切り替えと解放を確認した。
+GCC 16.2.0 で対象 C の最適化ビルドと静的解析を実施し、clang-format の
+書式差分がないことを確認した。SSH の実接続を含む統合試験とは区別する。
+
+- `test-session-core`
+- `test-session-policy-core`
+- `test-notification-core`
+- `test-authentication-core`
+- `test-connector-core`
+- `test-connection-core`
+- `test-bounded-text`
+- `test-session-ui-lifecycle`
