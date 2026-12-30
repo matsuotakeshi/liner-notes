@@ -27,6 +27,41 @@ TABLES.update(
 TABLES[17] = 'vault_records'
 
 
+# LNVLT001 uses a file digest inside entries and a separate checksum on every row.
+# Keep the on-disk sizes aligned with src/vault_frame.h.
+VAULT_PAYLOAD_BYTES = 608
+VAULT_CHECKSUM_BYTES = 32
+VAULT_RECORD_BYTES = VAULT_PAYLOAD_BYTES + VAULT_CHECKSUM_BYTES
+VAULT_FILE_HASH_OFFSET = 20
+VAULT_FILE_HASH_BYTES = 32
+
+
+def _vault_layout(event, ident, size, created, digest, checksum):
+    """Validate scalar columns and select the entry and category fields before packing."""
+    if (
+        any(type(x) is not int or x < 0 for x in (event, ident, size, created))
+        or not 1 <= event <= 255
+        or ident > 2147483647
+        or size > 0xFFFFFFFF
+        or created > 0x7FFFFFFFFFFFFFFF
+    ):
+        raise ValueError('Invalid vault fields')
+    tag = chr(event)
+    entry = tag in 'ADRar'
+    if not entry and tag not in 'BnoijkpvCHPXESFOTNQ':
+        raise ValueError('Invalid vault event')
+    if (
+        not isinstance(digest, bytes)
+        or len(digest) != (VAULT_FILE_HASH_BYTES if entry else 0)
+        or not isinstance(checksum, bytes)
+        or len(checksum) != VAULT_CHECKSUM_BYTES
+    ):
+        raise ValueError('Invalid vault digest')
+    if not entry and size:
+        raise ValueError('Unexpected vault size')
+    return entry, tag in 'ar'
+
+
 def vault_encode(row):
     (
         event,
@@ -42,41 +77,21 @@ def vault_encode(row):
         text,
         checksum,
     ) = row
-    if (
-        any(type(x) is not int or x < 0 for x in (event, ident, size, created))
-        or not 1 <= event <= 255
-        or ident > 2147483647
-        or size > 0xFFFFFFFF
-        or created > 0x7FFFFFFFFFFFFFFF
-    ):
-        raise ValueError('Invalid vault fields')
-    tag = chr(event)
-    entry = tag in 'ADRar'
-    if not entry and tag not in 'BnoijkpvCHPXESFOTNQ':
-        raise ValueError('Invalid vault event')
-    if (
-        not isinstance(digest, bytes)
-        or len(digest) != (32 if entry else 0)
-        or not isinstance(checksum, bytes)
-        or len(checksum) != 32
-    ):
-        raise ValueError('Invalid vault digest')
-    if not entry and size:
-        raise ValueError('Unexpected vault size')
-    r = bytearray(640)
+    entry, has_category = _vault_layout(event, ident, size, created, digest, checksum)
+    r = bytearray(VAULT_RECORD_BYTES)
     r[0] = event
     struct.pack_into('<I', r, 4, ident)
     struct.pack_into('<Q', r, 12 if entry else 8, created)
     if entry:
         struct.pack_into('<I', r, 8, size)
-        r[20:52] = digest
+        r[VAULT_FILE_HASH_OFFSET : VAULT_FILE_HASH_OFFSET + VAULT_FILE_HASH_BYTES] = digest
     # The entry and activity layouts overlap. Validate even unused columns
     # but write lengths and bytes only for the fields owned by this event.
     for value, used, at, length_at, maximum in (
         (name, entry, 60, 52, 100),
         (description, entry, 188, 56, 240),
         (publisher, entry, 444, 524, 79),
-        (category, tag in 'ar', 532, 528, 48),
+        (category, has_category, 532, 528, 48),
         (actor, not entry, 24, 16, 79),
         (text, not entry, 104, 20, 240),
     ):
@@ -88,9 +103,9 @@ def vault_encode(row):
         if used:
             struct.pack_into('<I', r, length_at, len(value))
             r[at : at + len(value)] = value
-    if hashlib.sha256(r[:608]).digest() != checksum:
+    if hashlib.sha256(r[:VAULT_PAYLOAD_BYTES]).digest() != checksum:
         raise ValueError('Vault checksum mismatch')
-    r[608:] = checksum
+    r[VAULT_PAYLOAD_BYTES:] = checksum
     return bytes(r)
 
 
@@ -365,7 +380,7 @@ def export(db, stream, kind, magic, length, out):
             if row[0] != offset:
                 raise ValueError('Missing vault record')
             out.write(vault_encode(row[1:]))
-            offset += 640
+            offset += VAULT_RECORD_BYTES
         if offset != length:
             raise ValueError('Truncated vault stream')
         return
