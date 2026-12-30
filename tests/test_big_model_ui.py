@@ -60,18 +60,14 @@ def write_transfer_helper(root):
 
 def write_game_fixture(root):
     game, doors = root / "game", root / "doors"
-    game.write_text(
-        "#!/bin/sh\nprintf 'GAME USER=%s\\nGAME> ' \"$LINER_USER\"\nread -r answer\n"
-    )
+    game.write_text("#!/bin/sh\nprintf 'GAME USER=%s\\nGAME> ' \"$LINER_USER\"\nread -r answer\n")
     game.chmod(0o700)
     doors.write_text(f"1|0|30|{game}|{root}|BIG Model Door fixture\n")
     return doors
 
 
 def register_members(binary, notes, members, catalog, database, admins):
-    with closing(
-        Server(binary, notes, members=members, catalog=catalog, options=database)
-    ) as seed:
+    with closing(Server(binary, notes, members=members, catalog=catalog, options=database)) as seed:
         for name in ("alice", "bob"):
             with closing(Raw(seed.port)) as raw:
                 auth(raw, name, True)
