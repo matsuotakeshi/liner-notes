@@ -16,6 +16,168 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 from transfer_connectors import LineConnector, BinaryConnector, RemoteError
 
 
+def check_board_policies(cli, vault_dir, src):
+    cli('board-set', vault_dir, 'missing/child', 'all', 'all', ok=False)
+    cli('board-set', vault_dir, '-', 'member', 'member')
+    cli('board-set', vault_dir, 'private', 'l3+g2', 'none')
+    cli('board-set', vault_dir, 'private/docs', 'member', 'l4+g2')
+    cli('board-set', vault_dir, 'private2', 'member', 'member')
+    cli('import-in', vault_dir, 'private/docs', src, 'secret', 'confidential')
+    for path, read, write in [
+        ('bad//path', 'all', 'all'),
+        ('../x', 'all', 'all'),
+        ('x/', 'all', 'all'),
+        ('x', 'l6', 'all'),
+        ('x', 'g101', 'all'),
+        ('x', 'g2+g2', 'all'),
+        ('x', 'all', 'l3+'),
+        ('x|y', 'all', 'all'),
+    ]:
+        cli('board-set', vault_dir, path, read, write, ok=False)
+    before = (vault_dir / 'index.dat').read_bytes()
+    cli('board-set', vault_dir, 'private', 'l3+g2', 'none')
+    assert (vault_dir / 'index.dat').read_bytes() == before
+
+
+def check_denied_transfers(bbs, reader, connector, digest, denied):
+    assert not page(reader, 'FILES')[1]
+    assert page(reader, 'FILEBOARDS')[1] == [b'VBOARD 1 -', b'VBOARD 1 private2']
+    assert not page(reader, 'FILECATEGORIES')[1]
+    for cmd in ['FILE 2', 'FILEMETA 2', 'FILEGET 2 0']:
+        expect(reader, cmd, 'ERR no file')
+    for cmd in ['FILESIN private', 'FILESEARCH secret', 'FILENEWS 2000-01-01']:
+        assert not page(reader, cmd)[1]
+    connector.upload_category = 'private/docs'
+    denied(connector.check_upload)
+    denied(lambda: connector.begin(6, digest, 'new', ''))
+    binary_connector = BinaryConnector('127.0.0.1', bbs.port, 'bob', PASSWORD)
+    try:
+        denied(lambda: binary_connector.info(2))
+        denied(lambda: binary_connector.read(2, 0))
+        binary_connector.upload_category = 'private/docs'
+        denied(lambda: binary_connector.begin(6, digest, 'binary', ''))
+    finally:
+        binary_connector.close()
+
+
+def check_live_revocation(admin, reader, connector, cli, vault_dir, digest, denied):
+    assert len(page(reader, 'FILESIN private')[1]) == 1
+    connector.upload_category = 'private'
+    denied(connector.check_upload)
+    connector.upload_category = 'private/docs'
+    connector.check_upload()
+    ident = connector.begin(6, digest, 'new', 'private upload')
+    assert len(page(reader, 'FILES')[1]) == 1  # reservation is not published
+    connector.write(ident, 0, b'secret')
+    cli('board-set', vault_dir, 'private', 'none', 'none')
+    denied(lambda: connector.status(ident))
+    denied(lambda: connector.write(ident, 0, b'secret'))
+    denied(lambda: connector.finish(ident))
+    denied(lambda: connector.info(2))
+    cli('board-set', vault_dir, 'private', 'l3+g2', 'none')
+    assert connector.finish(ident) == (6, digest)
+    reader.send(f'FILE {ident}\n'.encode())
+    assert reader.line().startswith(f'FILE {ident} '.encode())
+    while reader.line() != b'END FILE':
+        pass
+    assert len(page(reader, 'FILESIN private')[1]) == 2
+    expect(admin, f'FILECATEGORY {ident} private2', f'FILE CATEGORY {ident}')
+    assert len(page(reader, 'FILESIN private')[1]) == 1  # no prefix collision
+    cli('board-set', vault_dir, 'private2', 'none', 'member')
+    denied(lambda: connector.finish(ident))
+
+
+def check_upload_resume(bbs, cli, root, vault_dir, src):
+    import importlib.util
+    import json
+
+    spec = importlib.util.spec_from_file_location(
+        'boards_upload',
+        pathlib.Path(__file__).resolve().parents[1] / 'scripts/vault-upload.py',
+    )
+    upload = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(upload)
+    state = root / 'upload.json'
+    try:
+        upload.upload('127.0.0.1', bbs.port, 'bob', PASSWORD, src, state, category='private2')
+    except RemoteError:
+        pass
+    else:
+        raise AssertionError('denied category was published')
+    assert json.loads(state.read_text())['category'] == 'private2'
+    cli('board-set', vault_dir, 'private2', 'member', 'member')
+    restored, _, _ = upload.upload(
+        '127.0.0.1', bbs.port, 'bob', PASSWORD, src, state, resume=True
+    )
+    assert 'CATEGORY private2' in cli('info', vault_dir, restored)
+    cli('board-set', vault_dir, 'private2', 'none', 'member')
+
+
+def check_bilingual_menus(server):
+    for lang in ['en', 'ja']:
+        bbs = server(menu=True, language=lang)
+        terminal = Menu(bbs.port)
+        try:
+            terminal.until()
+            terminal.cmd('LOGIN bob', '> ')
+            terminal.cmd(PASSWORD)
+            terminal.cmd('PAGER OFF')
+            text = terminal.cmd('FILEBOARDS')
+            assert 'private/docs' in text and 'private2' not in text
+            assert 'FILESIN' in terminal.cmd('2')
+            terminal.cmd('VAULT')
+            assert 'private/docs' in terminal.cmd('FILEBOARDS')
+        finally:
+            terminal.close()
+            bbs.close()
+
+
+def check_empty_board_pages(server, cli, vault_dir):
+    # Empty boards are paginated in both the wire API and the vault menu.
+    for i in range(12):
+        cli('board-set', vault_dir, f'empty{i:02}', 'member', 'member')
+    bbs = server()
+    reader = Client(bbs.port)
+    try:
+        auth(reader, 'bob')
+        cursor = 0
+        rows = []
+        while True:
+            _, part, cursor = page(reader, 'FILEBOARDS' + (f' {cursor}' if cursor else ''))
+            rows += part
+            if not cursor:
+                break
+        assert len(rows) == 16 and len(set(rows)) == 16, rows
+    finally:
+        reader.close()
+        bbs.close()
+    bbs = server(menu=True, language='en')
+    terminal = Menu(bbs.port)
+    try:
+        terminal.until()
+        terminal.cmd('LOGIN bob', '> ')
+        terminal.cmd(PASSWORD)
+        terminal.cmd('PAGER OFF')
+        terminal.cmd('VAULT')
+        text = terminal.cmd('FILEBOARDS')
+        text += terminal.cmd('+')
+        assert all(f'empty{i:02}' in text for i in range(12))
+    finally:
+        terminal.close()
+        bbs.close()
+
+
+def check_damaged_policy(cli, vault_dir):
+    # Journal policies and categorized records survive reopen; corrupted policy fails closed.
+    assert 'private/docs' in cli('boards', vault_dir)
+    saved = (vault_dir / 'index.dat').read_bytes()
+    damaged = bytearray(saved)
+    damaged[8 + 2 * 640 + 104] ^= 1
+    (vault_dir / 'index.dat').write_bytes(damaged)
+    cli('boards', vault_dir, ok=False)
+    (vault_dir / 'index.dat').write_bytes(saved)
+
+
 def run(binary, ctl):
     binary, ctl = [str(pathlib.Path(x).resolve()) for x in (binary, ctl)]
 
@@ -35,197 +197,63 @@ def run(binary, ctl):
             raise AssertionError('Unauthorized operation succeeded')
 
     with tempfile.TemporaryDirectory(prefix='vault-boards-') as d:
-        p = pathlib.Path(d)
-        v = p / 'vault'
-        data = p / 'notes'
-        members = p / 'members'
-        admins = p / 'admins'
-        src = p / 'src'
+        root = pathlib.Path(d)
+        vault_dir = root / 'vault'
+        data = root / 'notes'
+        members = root / 'members'
+        admins = root / 'admins'
+        src = root / 'src'
         src.write_bytes(b'secret')
         digest = hashlib.sha256(b'secret').hexdigest()
-        cli('init', v)
-        cli('import', v, src, 'legacy', 'old')
-        cli('category', v, 1, 'legacy')
-        s = Server(binary, data, members=members)
-        a, b = Client(s.port), Client(s.port)
+        cli('init', vault_dir)
+        cli('import', vault_dir, src, 'legacy', 'old')
+        cli('category', vault_dir, 1, 'legacy')
+        bbs = Server(binary, data, members=members)
+        admin, reader = Client(bbs.port), Client(bbs.port)
         try:
-            auth(a, 'alice', True)
-            auth(b, 'bob', True)
+            auth(admin, 'alice', True)
+            auth(reader, 'bob', True)
         finally:
-            a.close()
-            b.close()
-            s.close()
+            admin.close()
+            reader.close()
+            bbs.close()
         admins.write_text('1\n')
-        cli('board-set', v, 'missing/child', 'all', 'all', ok=False)
-        cli('board-set', v, '-', 'member', 'member')
-        cli('board-set', v, 'private', 'l3+g2', 'none')
-        cli('board-set', v, 'private/docs', 'member', 'l4+g2')
-        cli('board-set', v, 'private2', 'member', 'member')
-        cli('import-in', v, 'private/docs', src, 'secret', 'confidential')
-        for path, read, write in [
-            ('bad//path', 'all', 'all'),
-            ('../x', 'all', 'all'),
-            ('x/', 'all', 'all'),
-            ('x', 'l6', 'all'),
-            ('x', 'g101', 'all'),
-            ('x', 'g2+g2', 'all'),
-            ('x', 'all', 'l3+'),
-            ('x|y', 'all', 'all'),
-        ]:
-            cli('board-set', v, path, read, write, ok=False)
-        before = (v / 'index.dat').read_bytes()
-        cli('board-set', v, 'private', 'l3+g2', 'none')
-        assert (v / 'index.dat').read_bytes() == before
+        check_board_policies(cli, vault_dir, src)
 
         def server(**kw):
-            return Server(binary, data, members=members, admins=admins, vault=v, **kw)
+            return Server(binary, data, members=members, admins=admins, vault=vault_dir, **kw)
 
-        s = server()
-        a, b = Client(s.port), Client(s.port)
-        c = LineConnector('127.0.0.1', s.port, 'bob', PASSWORD)
+        bbs = server()
+        admin, reader = Client(bbs.port), Client(bbs.port)
+        connector = LineConnector('127.0.0.1', bbs.port, 'bob', PASSWORD)
         try:
-            auth(a, 'alice')
-            auth(b, 'bob')
-            assert not page(b, 'FILES')[1]
-            assert page(b, 'FILEBOARDS')[1] == [b'VBOARD 1 -', b'VBOARD 1 private2']
-            assert not page(b, 'FILECATEGORIES')[1]
-            for cmd in ['FILE 2', 'FILEMETA 2', 'FILEGET 2 0']:
-                expect(b, cmd, 'ERR no file')
-            for cmd in ['FILESIN private', 'FILESEARCH secret', 'FILENEWS 2000-01-01']:
-                assert not page(b, cmd)[1]
-            c.upload_category = 'private/docs'
-            denied(c.check_upload)
-            denied(lambda: c.begin(6, digest, 'new', ''))
-            bc = BinaryConnector('127.0.0.1', s.port, 'bob', PASSWORD)
-            try:
-                denied(lambda: bc.info(2))
-                denied(lambda: bc.read(2, 0))
-                bc.upload_category = 'private/docs'
-                denied(lambda: bc.begin(6, digest, 'binary', ''))
-            finally:
-                bc.close()
-            expect(a, 'LEVEL 2 5', 'RIGHTS 2 LEVEL 5 GROUPS - STATUS active')
-            b.close()
-            c.close()
-            b = Client(s.port)
-            auth(b, 'bob')
-            assert not page(b, 'FILESIN private')[1]  # level 5 is not SYSOP
-            expect(a, 'GROUP 2 2', 'RIGHTS 2 LEVEL 5 GROUPS 2 STATUS active')
-            b.close()
-            b = Client(s.port)
-            auth(b, 'bob')
-            c = LineConnector('127.0.0.1', s.port, 'bob', PASSWORD)
-            assert len(page(b, 'FILESIN private')[1]) == 1
-            c.upload_category = 'private'
-            denied(c.check_upload)
-            c.upload_category = 'private/docs'
-            c.check_upload()
-            ident = c.begin(6, digest, 'new', 'private upload')
-            assert len(page(b, 'FILES')[1]) == 1  # reservation is not published
-            c.write(ident, 0, b'secret')
-            cli('board-set', v, 'private', 'none', 'none')
-            denied(lambda: c.status(ident))
-            denied(lambda: c.write(ident, 0, b'secret'))
-            denied(lambda: c.finish(ident))
-            denied(lambda: c.info(2))
-            cli('board-set', v, 'private', 'l3+g2', 'none')
-            assert c.finish(ident) == (6, digest)
-            b.send(f'FILE {ident}\n'.encode())
-            assert b.line().startswith(f'FILE {ident} '.encode())
-            while b.line() != b'END FILE':
-                pass
-            assert len(page(b, 'FILESIN private')[1]) == 2
-            expect(a, f'FILECATEGORY {ident} private2', f'FILE CATEGORY {ident}')
-            assert len(page(b, 'FILESIN private')[1]) == 1  # no prefix collision
-            cli('board-set', v, 'private2', 'none', 'member')
-            denied(lambda: c.finish(ident))
-            import importlib.util
-            import json
-
-            spec = importlib.util.spec_from_file_location(
-                'boards_upload',
-                pathlib.Path(__file__).resolve().parents[1] / 'scripts/vault-upload.py',
-            )
-            upload = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(upload)
-            state = p / 'upload.json'
-            try:
-                upload.upload('127.0.0.1', s.port, 'bob', PASSWORD, src, state, category='private2')
-            except RemoteError:
-                pass
-            else:
-                raise AssertionError('denied category was published')
-            assert json.loads(state.read_text())['category'] == 'private2'
-            cli('board-set', v, 'private2', 'member', 'member')
-            restored, _, _ = upload.upload(
-                '127.0.0.1', s.port, 'bob', PASSWORD, src, state, resume=True
-            )
-            assert 'CATEGORY private2' in cli('info', v, restored)
-            cli('board-set', v, 'private2', 'none', 'member')
-            cli('board-set', v, 'legacy', 'member', 'member')
-            assert len(page(b, 'FILESEARCH legacy')[1]) == 1
-            assert 'private/docs|member|l4+g2' in cli('boards', v)
+            auth(admin, 'alice')
+            auth(reader, 'bob')
+            check_denied_transfers(bbs, reader, connector, digest, denied)
+            expect(admin, 'LEVEL 2 5', 'RIGHTS 2 LEVEL 5 GROUPS - STATUS active')
+            reader.close()
+            connector.close()
+            reader = Client(bbs.port)
+            auth(reader, 'bob')
+            assert not page(reader, 'FILESIN private')[1]  # level 5 is not SYSOP
+            expect(admin, 'GROUP 2 2', 'RIGHTS 2 LEVEL 5 GROUPS 2 STATUS active')
+            reader.close()
+            reader = Client(bbs.port)
+            auth(reader, 'bob')
+            connector = LineConnector('127.0.0.1', bbs.port, 'bob', PASSWORD)
+            check_live_revocation(admin, reader, connector, cli, vault_dir, digest, denied)
+            check_upload_resume(bbs, cli, root, vault_dir, src)
+            cli('board-set', vault_dir, 'legacy', 'member', 'member')
+            assert len(page(reader, 'FILESEARCH legacy')[1]) == 1
+            assert 'private/docs|member|l4+g2' in cli('boards', vault_dir)
         finally:
-            a.close()
-            b.close()
-            c.close()
-            s.close()
-        for lang in ['en', 'ja']:
-            s = server(menu=True, language=lang)
-            m = Menu(s.port)
-            try:
-                m.until()
-                m.cmd('LOGIN bob', '> ')
-                m.cmd(PASSWORD)
-                m.cmd('PAGER OFF')
-                text = m.cmd('FILEBOARDS')
-                assert 'private/docs' in text and 'private2' not in text
-                assert 'FILESIN' in m.cmd('2')
-                m.cmd('VAULT')
-                assert 'private/docs' in m.cmd('FILEBOARDS')
-            finally:
-                m.close()
-                s.close()
-        # Empty boards are paginated in both the wire API and the vault menu.
-        for i in range(12):
-            cli('board-set', v, f'empty{i:02}', 'member', 'member')
-        s = server()
-        b = Client(s.port)
-        try:
-            auth(b, 'bob')
-            cursor = 0
-            rows = []
-            while True:
-                _, part, cursor = page(b, 'FILEBOARDS' + (f' {cursor}' if cursor else ''))
-                rows += part
-                if not cursor:
-                    break
-            assert len(rows) == 16 and len(set(rows)) == 16, rows
-        finally:
-            b.close()
-            s.close()
-        s = server(menu=True, language='en')
-        m = Menu(s.port)
-        try:
-            m.until()
-            m.cmd('LOGIN bob', '> ')
-            m.cmd(PASSWORD)
-            m.cmd('PAGER OFF')
-            m.cmd('VAULT')
-            text = m.cmd('FILEBOARDS')
-            text += m.cmd('+')
-            assert all(f'empty{i:02}' in text for i in range(12))
-        finally:
-            m.close()
-            s.close()
-        # Journal policies and categorized records survive reopen; corrupted policy fails closed.
-        assert 'private/docs' in cli('boards', v)
-        saved = (v / 'index.dat').read_bytes()
-        damaged = bytearray(saved)
-        damaged[8 + 2 * 640 + 104] ^= 1
-        (v / 'index.dat').write_bytes(damaged)
-        cli('boards', v, ok=False)
-        (v / 'index.dat').write_bytes(saved)
+            admin.close()
+            reader.close()
+            connector.close()
+            bbs.close()
+        check_bilingual_menus(server)
+        check_empty_board_pages(server, cli, vault_dir)
+        check_damaged_policy(cli, vault_dir)
     print(
         'PASS: hierarchical vault ACL, inherited reads, independent uploads, no ID bypass, live revocation, private publication, restart and bilingual menus'
     )
