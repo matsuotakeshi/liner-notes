@@ -59,9 +59,7 @@ def check_profile_history(root, retention, members):
             for k, t in [('I', '8 10'), ('J', text), ('E', '')]
         ]
 
-    profile.write_bytes(
-        retention.encode(b'LNPROF01', field('2001-02-29') + field('2000-02-29'))
-    )
+    profile.write_bytes(retention.encode(b'LNPROF01', field('2001-02-29') + field('2000-02-29')))
     rejected(lambda: state.profile_copy(profile, members))
 
 

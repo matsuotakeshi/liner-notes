@@ -20,7 +20,8 @@ def category_entry(number, name):
 def check_standalone(root):
     (root / "source").write_bytes(b"independent core")
     subprocess.run(
-        [str(pathlib.Path(sys.argv[1]).resolve()), str(root / "vault"), str(root / "source")], check=True
+        [str(pathlib.Path(sys.argv[1]).resolve()), str(root / "vault"), str(root / "source")],
+        check=True,
     )
 
 
