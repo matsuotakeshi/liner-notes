@@ -137,8 +137,8 @@ static void append_history_rows(ReplyText *reply, const DownloadHistory *page) {
     reply_append(reply, "FILEHISTORY\r\n");
     for (size_t i = 0; i < page->count; i++) {
         const DownloadHistoryRow *r = &page->rows[i];
-        reply_append(reply, "DOWNLOADROW %zu %u %s %" PRIu64 " %u %s\r\n", r->sequence,
-                     r->file, r->subject, r->at, r->size, r->protocol);
+        reply_append(reply, "DOWNLOADROW %zu %u %s %" PRIu64 " %u %s\r\n", r->sequence, r->file,
+                     r->subject, r->at, r->size, r->protocol);
     }
 }
 
