@@ -447,7 +447,7 @@
   "ci/freebsd_jail_state.py": "31544a6246cbd012e8b4cf9f6a4b2047477c725f715b0e501be2bfac7612b0f5",
   "ports/comms/liner-notes/files/UIDs": "d1d37584a00867c3ba6c618acea30e4f76b51875dd8c598091237ed1d18a6ab1",
   "ci/freebsd_jail_samples.py": "0413c2768998d239804a58bdbdfc5edaf5b4d6cec07c5d050f20839566ef8836",
-  "tests/test_x86_ports_acceptance.py": "3e6b30164f066156c6f76a80330a888f2838935e26cc64203ea2a7d70ad5a240",
+  "tests/test_x86_ports_acceptance.py": "ef89a3f0446fbd2e809dbd6829eb8325dcc7f65470e09cb2e00d93d0e2a3a8ae",
   "docs/development/release-ci/RELEASE-NOTES-v0.78-x86.md": "718b1cb7ec98afa0520e5a6dd20a3042545faac07f5f4a7acdc343cedeeaf184",
   "docs/development/release-ci/RELEASE-NOTES-v0.77-x86.md": "b06227c0755afc442365454604e945c644b6918df256c1eed3b4d4837346ed63",
   "scripts/x86_ports_acceptance.py": "6ee94c0135717b13758577437087962bdb6e581e9277d685e9a869381ccf660b",
