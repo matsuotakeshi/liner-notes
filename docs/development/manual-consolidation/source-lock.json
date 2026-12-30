@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "0a4aa5b943fdac8c141b604e3f22518b4bc6aa7d98feceb4816b1240c9c7df35",
+  "Makefile": "61a29798a61ab7f7aee1744b526549adb667e269eb9c6fbef4c0a0dc2cfe5318",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "207b3de274b765753b7572ac0cbff59325628442674c8c37ebce919544145542",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -251,7 +251,7 @@
   "tests/test_connector_protocol.c": "e0645300d0c4165f3a84dc1c0172ea2196485dcdbbb1d4ece807b87bac944cdc",
   "src/editor_commands.c": "3e941a031a5e7bb2000887d152018890e2b9dcc211457c6587eaa6fecda81ac6",
   "src/editor_commands.h": "aeb10e988ae6e656853bede78c914f4af08a370996652f61e15e24d30026ef9c",
-  "src/editor_view.c": "3be43c6f8624102c2273c69c6fa311fe76e58709426c8a5c1192dc82f4576b64",
+  "src/editor_view.c": "8e5cfd5fd8784e3ce0689ec74b2f4ea37385afbe99bd1136d8ce876f756e9bbd",
   "src/editor_view.h": "5d7d9b389b49f55f4795f30377e9dc499fa410141ac90b0c5bd4246952b2a6b5",
   "tests/test_editor_interface.c": "2f38311629c0a1cf37edd1f1eb6df106a7fc6c09f2b8f1afd88cdc35f56c65d4",
   "tests/test_editor_core.c": "40e16f6910b79406ea7902e18b673fcea89652a00387c7ebf6bf0cfa390edc5b",
