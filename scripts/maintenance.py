@@ -135,24 +135,14 @@ def outside(path, root):
     )
 
 
-def backup(root, board, members, destination):
-    root = Path(root).absolute()
-    need(not root.is_symlink(), 'Root must not be a symlink')
-    signature(root)
-    root = root.resolve()
-    destination = Path(destination).absolute()
-    outside(destination, root)
-    need(not destination.exists() and not destination.is_symlink(), 'Output already exists')
-    files, directories = inventory(root)
-    import sqlite3
-
+def _reject_authoritative_databases(root, files, scratch_dir):
     for name in files:
         if not name.endswith('.sqlite'):
             continue
         # Even mode=ro can create/change WAL shared-memory files. Inspect a
         # private copy (including WAL) so the probe never changes its source.
         with tempfile.TemporaryDirectory(
-            prefix='.liner-sql-probe-', dir=destination.parent
+            prefix='.liner-sql-probe-', dir=scratch_dir
         ) as scratch:
             snapshot = Path(scratch) / 'probe.sqlite'
             for suffix in ('', '-wal'):
@@ -176,6 +166,18 @@ def backup(root, board, members, destination):
                     raise ValueError(
                         'Authoritative SQLite database found; use db-backup with --database'
                     )
+
+
+def backup(root, board, members, destination):
+    root = Path(root).absolute()
+    need(not root.is_symlink(), 'Root must not be a symlink')
+    signature(root)
+    root = root.resolve()
+    destination = Path(destination).absolute()
+    outside(destination, root)
+    need(not destination.exists() and not destination.is_symlink(), 'Output already exists')
+    files, directories = inventory(root)
+    _reject_authoritative_databases(root, files, destination.parent)
     board, members = relative(board), relative(members)
     need(
         board != members and board in files and members in files,
