@@ -875,3 +875,32 @@ Hosted CI のアダプター試験と接続試験で確認する。
 - `test-vault-bridge`
 - `test-download-core`
 - `test-bounded-text`
+
+## RTBBS のプロフィール対話と直接コマンド（2026-12-30）
+
+基準 `94c41737`、構造変更 `a7a82cf9`、整形 `74414e44`。
+
+- プロフィールの対象指定、続行、項目選択、値入力を既存の入力状態から直接呼ぶ。
+  対象の空欄、項目選択の 0、続行時の 0 と N、共通の /CANCEL の意味を維持する。
+  検索を開始する前に巡回状態を設定し、会員指定と本人の変更は従来の要求に渡す。
+- 引数なしの入会・ログインと投稿・返信の入口を分離した。入会時の自動採番と
+  登録停止の扱い、返信元未選択時のエラー、未ログイン時の投稿可否の問い合わせを
+  維持する。これらの入口と検索は最後にプロンプトを出し、SEEN NEXT は従来の
+  コマンド実行側に表示を任せる。
+
+Windows UCRT64 で変更前後と整形後に以下の既存 12 本、表示台帳、対象 C の
+GCC 16.2.0 最適化ビルドと静的解析、clang-format の書式を確認した。
+ローカルの関連試験と、Hosted CI で行う端末アダプターの操作試験を区別する。
+
+- `test-authentication-core`
+- `test-article-core`
+- `test-catalog-core`
+- `test-form-flow-core`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-terminal-policy`
+- `test-member-fields`
+- `test-bounded-text`
+- `test-preference-core`
+- `test-board-member-pages`
+- `test-list-navigation-core`

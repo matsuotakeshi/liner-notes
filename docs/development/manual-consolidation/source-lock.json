@@ -291,7 +291,7 @@
   "src/session_auth.c": "8b41bf78ccdab7cb61e071bee7ce2a66803e193ee05699c9ab0abe23ecaa9b9a",
   "src/session_board.c": "48c2dcbdb03b5c347e723e31374bde17a0d22648025bbed9664e5ed1fce4181b",
   "src/session_chat.c": "5c63696824edfcf63d600d23f22b78a65efe8b3a3a9b52e9bb04628943d23a61",
-  "src/session_classic.c": "f56738a69ff109fa21f0608ccba6ca792456a731b4801179021fb89a6b322c8d",
+  "src/session_classic.c": "ff36ae1576e56d2865be307fce6417d30f193f4610bea105b57a5b13c2c2abdc",
   "src/session_commands.c": "a38ec6bdf720c1c2e6dfda18e38de043dfd9f48f115e9a3aa703a95ea82f813a",
   "src/session_connector.c": "283c6e8810d73145ef40507c7ad2f371d3ff2661d99c0d6dd2bee3c0692856b6",
   "src/session_editor.c": "a284633cb6ce0832fc57b78a9eab6a36b61e4597b875b0c4298de7acc404a762",
