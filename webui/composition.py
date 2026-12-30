@@ -120,9 +120,7 @@ class Composition:
                 if 'ERR ' in selected['text'] or bridge.state.get('secret'):
                     return selected
             command = (
-                'REPLY ' + str(int(payload['parent'])) + ' '
-                if payload.get('parent')
-                else 'POST '
+                'REPLY ' + str(int(payload['parent'])) + ' ' if payload.get('parent') else 'POST '
             ) + title
         else:
             raise ValueError('Invalid compose kind')
