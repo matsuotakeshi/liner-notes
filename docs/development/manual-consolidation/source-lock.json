@@ -393,7 +393,7 @@
   "menus/en.txt": "9224ae9cc7a51b0f2746f29a563936ca4ef62a31473c94a2eb84b325319b55c4",
   "src/conference_core.c": "875696651a61df03a563bdfce87e87a46c58240f50d0929869d34d035b11284c",
   "src/conference_core.h": "c6b89510bfed99a551cc299a5d9c5b6c1d65d6ce0b9a515fadcd26775b2fa96f",
-  "src/menu.c": "4a7107c9ca8defa80c79b63c769755d34d84e7bc8328dfe1d99668284b4d876c",
+  "src/menu.c": "8775e56fb425835409f0d17f4af8bac8622876e96ef57e8eeaef0d2372a8de39",
   "src/session_conference.c": "2c6bd56bd6605d2efcd32043f92c943a46673719da6f3a6802c67e28c5c33fa9",
   "src/session_mmm_conference.c": "d686392b7bacceeb1849409170be992cabced6f3a88423d0a9b7b8b63463ede4",
   "tests/test_conference.py": "92c5b491d3d13d3de826ff42eb5265fcb40666ad3fa55bdfb6b3a96891886d6c",
