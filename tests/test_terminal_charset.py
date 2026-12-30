@@ -92,9 +92,7 @@ def check_invalid_input(client, codec):
     bad_lead = b"\xa4" if codec == "EUC-JP" else b"\x82"
     assert b"Invalid text for this terminal charset" in client.cmd(b"PING " + bad_lead)
     client.cmd("LANG ja")
-    assert "通信文字コードに合わない入力".encode(codec) in client.cmd(
-        b"PING " + bad_lead
-    )
+    assert "通信文字コードに合わない入力".encode(codec) in client.cmd(b"PING " + bad_lead)
     client.cmd("LANG en")
     assert b"PONG" in client.cmd("PING")
 
@@ -174,9 +172,7 @@ def check_reset(client, password, switch):
     submit_login(client, password)
     reset = client.until()
     assert b"Logged in as kana" in reset and switch not in reset
-    print(
-        "PASS: member charset save, restart restore, logout, explicit override and reset"
-    )
+    print("PASS: member charset save, restart restore, logout, explicit override and reset")
 
 
 def check_default_charset(binary, root, codec, banner):
