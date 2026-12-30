@@ -7,7 +7,7 @@ from aiohttp import web
 from .bbs_transport import BridgeError
 from .composition import Composition
 from .http_boundary import object_body
-from .operations import dialogue_active
+from .operations import dialogue_active, valid_position
 
 
 def gather_lines(text: str | None) -> list[str] | None:
@@ -35,8 +35,7 @@ def _conference_target(payload):
     if (
         type(room) is not int
         or not 0 <= room <= 1500
-        or type(cursor) is not int
-        or not 0 <= cursor <= 2147483646
+        or not valid_position(cursor)
     ):
         raise ValueError('Invalid conference room or position')
     if topic and room:
@@ -54,6 +53,19 @@ def _conference_text(payload, action):
     ):
         raise ValueError('Invalid conference text')
     return body
+
+
+async def _begin_legacy_gather(bridge, lines):
+    """Open the legacy dialogue under the caller's lock and leave paging before posting."""
+    if bridge.state.get('mail'):
+        await bridge.exchange('MAIL EXIT')
+    result = await bridge.exchange('GATHER' if lines else 'GATHER READ')
+    if not lines or not bridge.state.get('gather'):
+        return result, False
+    match = re.search(r'GATHER END NEXT (\d+)', result['text'])
+    if match and int(match[1]):
+        await bridge.exchange('Q')
+    return result, True
 
 
 class ConversationRoutes:
@@ -143,7 +155,7 @@ class ConversationRoutes:
                 raise BridgeError('Finish the current dialogue first')
             if lines is None and session.bridge.state.get('core_operations') == 1:
                 cursor = payload.get('cursor', 0)
-                if type(cursor) is not int or not 0 <= cursor <= 2147483646:
+                if not valid_position(cursor):
                     raise ValueError('Invalid Gather position')
                 return self.browser.response(
                     session, await session.bridge.view('gather', 0, cursor)
@@ -155,16 +167,9 @@ class ConversationRoutes:
                         'gather', body=''.join(line + '\r\n' for line in lines)
                     ),
                 )
-            if session.bridge.state.get('mail'):
-                await session.bridge.exchange('MAIL EXIT')
-            result = await session.bridge.exchange('GATHER' if lines else 'GATHER READ')
-            if not lines:
+            result, ready = await _begin_legacy_gather(session.bridge, lines)
+            if not ready:
                 return self.browser.response(session, result)
-            if not session.bridge.state.get('gather'):
-                return self.browser.response(session, result)
-            match = re.search(r'GATHER END NEXT (\d+)', result['text'])
-            if match and int(match[1]):
-                await session.bridge.exchange('Q')
             for line in lines:
                 result = await session.bridge.exchange(line)
                 if result['text'].startswith('ERR '):

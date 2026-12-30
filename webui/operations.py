@@ -94,11 +94,16 @@ CONNECTION_HISTORY = {
 }
 
 
+def valid_position(value):
+    """A JSON cursor must be an integer, including zero but excluding booleans."""
+    return type(value) is int and 0 <= value <= 2147483646
+
+
 def search_positions(payload, state):
     cursor = payload.get('cursor', 0)
     board = payload.get('search_board', state.get('board', 0))
     for position in (cursor, board):
-        if type(position) is not int or not 0 <= position <= 2147483646:
+        if not valid_position(position):
             raise ValueError('Invalid search position')
     return cursor, board
 
