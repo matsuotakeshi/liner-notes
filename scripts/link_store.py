@@ -298,9 +298,9 @@ class Store:
 
     def _can_forward(self, peer, board, origin):
         """Both the recipient and the original authoring station must share this board."""
-        return board in self.peers[peer]['boards'] and board in self.origins.get(
-            origin, {}
-        ).get('boards', set())
+        return board in self.peers[peer]['boards'] and board in self.origins.get(origin, {}).get(
+            'boards', set()
+        )
 
     def batch(self, peer, after, limit=4):
         self._validate_batch_request(peer, after, limit)
