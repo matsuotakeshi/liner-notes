@@ -2558,6 +2558,32 @@ function renderAttachments(form) {
     ),
   );
 }
+function selectResume(area, row) {
+  area.querySelector('[name=resume]').value = row.id;
+  area.querySelector('[name=category]').value = row.category || '-';
+  area.querySelector('[name=description]').value = row.description;
+  const hint = area.querySelector('[data-resume-selected]');
+  hint.hidden = false;
+  hint.textContent =
+    (lang === 'ja' ? '再開対象: ' : 'Resuming: ') + row.name + ' (#' + row.id + ')';
+}
+
+function resumeChoice(area, row) {
+  const choice = button(
+    row.name +
+      ' · #' +
+      row.id +
+      ' · ' +
+      row.size.toLocaleString() +
+      ' bytes' +
+      (row.active ? (lang === 'ja' ? '（登録中）' : ' (in progress)') : ''),
+    () => selectResume(area, row),
+    'resume-choice',
+  );
+  choice.disabled = !!row.active;
+  return choice;
+}
+
 async function refreshResumes(area) {
   const r = await api('resumes');
   const entries = r.uploads.filter((x) => x.kind === 'public');
@@ -2577,31 +2603,10 @@ async function refreshResumes(area) {
         ? '対象を選び、同じファイルをもう一度選択してください。保存済みの位置からBBS登録を再開します。'
         : 'Select a record and choose the same local file. The BBS resumes from its confirmed offset.',
     ),
-    ...entries.map((row) => {
-      const choice = button(
-        row.name +
-          ' · #' +
-          row.id +
-          ' · ' +
-          row.size.toLocaleString() +
-          ' bytes' +
-          (row.active ? (lang === 'ja' ? '（登録中）' : ' (in progress)') : ''),
-        () => {
-          area.querySelector('[name=resume]').value = row.id;
-          area.querySelector('[name=category]').value = row.category || '-';
-          area.querySelector('[name=description]').value = row.description;
-          const hint = area.querySelector('[data-resume-selected]');
-          hint.hidden = false;
-          hint.textContent =
-            (lang === 'ja' ? '再開対象: ' : 'Resuming: ') + row.name + ' (#' + row.id + ')';
-        },
-        'resume-choice',
-      );
-      choice.disabled = !!row.active;
-      return choice;
-    }),
+    ...entries.map((row) => resumeChoice(area, row)),
   );
 }
+
 function uploadIndicator(file, results) {
   const status = el('span', {}, '0%'),
     progress = el('progress', { value: 0, max: 100 }),
