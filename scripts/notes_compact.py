@@ -460,6 +460,28 @@ def withdrawn_articles(source):
     return removed
 
 
+def _compaction_records(kind, source, stream, stats, reclaim_withdrawn):
+    if kind != 'board':
+        return mail_records(stream, stats)
+    sidecar = str(source) + '.boardmoves'
+    moves = board_moves(pathlib.Path(sidecar))
+    if moves:
+        stats['required_sidecar'] = sidecar
+    withdrawn = withdrawn_articles(source) if reclaim_withdrawn else frozenset()
+    return board_records(stream, stats, moves, withdrawn)
+
+
+def _publish_compacted(temporary, destination):
+    # Atomic publication without overwriting any existing path.
+    os.link(temporary, destination)
+    if os.name != 'nt':
+        directory = os.open(destination.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+
+
 def compact(kind, source, output=None, reclaim_withdrawn=False):
     source = pathlib.Path(source)
     destination = pathlib.Path(output).absolute() if output else None
@@ -479,22 +501,8 @@ def compact(kind, source, output=None, reclaim_withdrawn=False):
                         prefix='.liner-compact-', dir=destination.parent
                     )
                     out = stack.enter_context(os.fdopen(fd, 'wb'))
-                moves = (
-                    board_moves(pathlib.Path(str(source) + '.boardmoves'))
-                    if kind == 'board'
-                    else []
-                )
-                if moves:
-                    stats['required_sidecar'] = str(source) + '.boardmoves'
-                for chunk in (
-                    board_records(
-                        stream,
-                        stats,
-                        moves,
-                        withdrawn_articles(source) if reclaim_withdrawn else frozenset(),
-                    )
-                    if kind == 'board'
-                    else mail_records(stream, stats)
+                for chunk in _compaction_records(
+                    kind, source, stream, stats, reclaim_withdrawn
                 ):
                     digest.update(chunk)
                     size += len(chunk)
@@ -506,14 +514,7 @@ def compact(kind, source, output=None, reclaim_withdrawn=False):
             stream.seek(0)
             original = hashlib.file_digest(stream, 'sha256').hexdigest()
             if destination:
-                # Atomic publication without overwriting any existing path.
-                os.link(temporary, destination)
-                if os.name != 'nt':
-                    directory = os.open(destination.parent, os.O_RDONLY)
-                    try:
-                        os.fsync(directory)
-                    finally:
-                        os.close(directory)
+                _publish_compacted(temporary, destination)
             stats.update(
                 output_bytes=size,
                 source_sha256=original,
