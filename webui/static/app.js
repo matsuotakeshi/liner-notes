@@ -303,21 +303,38 @@ function nav() {
   }
   setStatus();
 }
+function apiRequest(data, options, requestedCsrf) {
+  const headers = { ...options.headers };
+  if (data !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    if (requestedCsrf) headers['X-CSRF-Token'] = requestedCsrf;
+  }
+  return {
+    method: data === undefined ? 'GET' : 'POST',
+    credentials: 'same-origin',
+    body: data === undefined ? undefined : JSON.stringify(data),
+    ...options,
+    headers,
+  };
+}
+function applySession(result, requestedCsrf) {
+  if (result.csrf && result.csrf !== csrf) {
+    csrf = result.csrf;
+    if (requestedCsrf) listen();
+  }
+  if (typeof result.secret_challenge === 'string') secretChallenge = result.secret_challenge;
+  if (result.state) {
+    if (state.user !== result.state.user) clearPrivateView();
+    state = result.state;
+    actions = result.actions || actions;
+    connected = true;
+    nav();
+  }
+}
 async function api(path, data, { showError = true, ...options } = {}) {
   const requestedCsrf = csrf;
   try {
-    const headers = { ...options.headers };
-    if (data !== undefined) {
-      headers['Content-Type'] = 'application/json';
-      if (requestedCsrf) headers['X-CSRF-Token'] = requestedCsrf;
-    }
-    const r = await fetch('api/' + path, {
-      method: data === undefined ? 'GET' : 'POST',
-      credentials: 'same-origin',
-      body: data === undefined ? undefined : JSON.stringify(data),
-      ...options,
-      headers,
-    });
+    const r = await fetch('api/' + path, apiRequest(data, options, requestedCsrf));
     const type = r.headers.get('Content-Type') || '';
     const result = type.includes('json') ? await r.json() : { error: await r.text() };
     if (!r.ok) throw Object.assign(new Error(result.error || r.statusText), { code: result.code });
@@ -329,18 +346,7 @@ async function api(path, data, { showError = true, ...options } = {}) {
       await connect();
       return result;
     }
-    if (result.csrf && result.csrf !== csrf) {
-      csrf = result.csrf;
-      if (requestedCsrf) listen();
-    }
-    if (typeof result.secret_challenge === 'string') secretChallenge = result.secret_challenge;
-    if (result.state) {
-      if (state.user !== result.state.user) clearPrivateView();
-      state = result.state;
-      actions = result.actions || actions;
-      connected = true;
-      nav();
-    }
+    applySession(result, requestedCsrf);
     return result;
   } catch (error) {
     if (showError) toast(error.message, true);
@@ -350,7 +356,7 @@ async function api(path, data, { showError = true, ...options } = {}) {
 async function handleResult(r, { show = true } = {}) {
   if (currentArticle && /^(?:HIDDEN |WITHDRAWN |WITHDRAW SAVED )/m.test(r.text || '')) {
     currentArticle = null;
-    main(heading('board', selectedTitle, [button('← ' + t('back'), () => boardPage())]));
+    main(articleHeading());
   }
   if (
     (r.mutation?.ok === false || (r.text && /^(ERR |MAIL ERROR|CHAT ERROR)/m.test(r.text))) &&
@@ -1019,18 +1025,21 @@ function articleControls(a) {
     button(t('operations'), () => actionDialog('board')),
   ];
 }
+function articleHeading() {
+  return heading('board', selectedTitle, [button('← ' + t('back'), () => boardPage())]);
+}
 function renderArticle(r) {
   selectedBoard = state.board;
   selectedTitle = boards.find((b) => +b.id === selectedBoard)?.title || '#' + selectedBoard;
   if (!r.data.article) {
     currentArticle = null;
-    main(heading('board', selectedTitle, [button('← ' + t('back'), () => boardPage())]));
+    main(articleHeading());
     return handleResult(r);
   }
   currentArticle = r.data.article;
   const a = currentArticle;
   main(
-    heading('board', selectedTitle, [button('← ' + t('back'), () => boardPage())]),
+    articleHeading(),
     readingCard(a, {
       caption: 'NOTE #' + a.id,
       meta: [
