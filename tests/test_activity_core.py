@@ -184,9 +184,7 @@ def check_disconnects(server, alice, bob, guest, later):
     address, port = guest.sock.getsockname()
     assert guest_rows[0].split()[5] == f'{address}:{port}'.encode(), guest_rows
     expect(alice, 'ANNOUNCE activity-notice', b'ANNOUNCE SENT')
-    expect(
-        alice, f'DISCONNECT {connection_id} CONFIRM', f'DISCONNECTED {connection_id}'.encode()
-    )
+    expect(alice, f'DISCONNECT {connection_id} CONFIRM', f'DISCONNECTED {connection_id}'.encode())
     assert not guest.sock.recv(1)
     # A completed disconnect must not leave a second target or stale report row.
     expect(alice, f'DISCONNECT {connection_id} CONFIRM', b'ERR no connection')
