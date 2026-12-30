@@ -22,118 +22,148 @@ def filtered(c):
     return ids
 
 
+def register_admin(binary, data, users, admins):
+    server = Server(binary, data, members=users)
+    alice = Client(server.port)
+    try:
+        auth(alice, 'alice', True)
+    finally:
+        alice.close()
+        server.close()
+    admins.write_text('1\n')
+
+
+def check_deep_reply(alice, bob):
+    roots = [post(alice, f'topic-{i}', 'body') for i in range(8)]
+    child = post(alice, 'reply', 'body', roots[0])
+    deep = post(alice, 'deep', 'body', child)
+    mark(alice, roots[0])
+    mark(alice, child)
+    mark(alice, roots[1])
+    assert filtered(alice) == [roots[0]] + roots[2:] and filtered(bob) == roots
+    h, rows, cursor = page(alice, 'NOTES UNREAD')
+    assert h == b'NOTES UNREAD 7' and len(rows) == 5 and cursor == 7
+    return roots, child, deep
+
+
+def check_hidden_articles(alice, roots, deep):
+    expect(alice, f'HIDE {deep}', f'HIDDEN SAVED {deep}')
+    assert filtered(alice) == roots[2:]
+    expect(alice, f'RESTORE {deep}', f'RESTORED {deep}')
+    assert filtered(alice)[0] == roots[0]
+    expect(alice, f'HIDE {roots[2]}', f'HIDDEN SAVED {roots[2]}')
+    assert roots[2] not in filtered(alice)
+    expect(alice, f'RESTORE {roots[2]}', f'RESTORED {roots[2]}')
+
+
+def check_unread_membership(binary, data, server_options):
+    server = Server(binary, data, **server_options)
+    alice, bob, guest = Client(server.port), Client(server.port), Client(server.port)
+    try:
+        auth(alice, 'alice')
+        auth(bob, 'bob', True)
+        expect(guest, 'NOTES UNREAD', 'ERR login required')
+        assert filtered(alice) == []
+        roots, child, deep = check_deep_reply(alice, bob)
+        check_hidden_articles(alice, roots, deep)
+        expect(alice, 'NOTES UNREAD 0', 'ERR article number')
+        expect(alice, 'NOTES UNREAD 1 extra', 'ERR article number')
+        read(alice, roots[0])
+        filtered(alice)
+        expect(alice, 'SEEN', f'SEEN {roots[0]}')
+    finally:
+        alice.close()
+        bob.close()
+        guest.close()
+        server.close()
+    return roots, child, deep
+
+
+def check_menu_selection(binary, data, server_options):
+    server = Server(binary, data, **server_options, menu=True, language='en')
+    alice = Menu(server.port)
+    guest = Menu(server.port)
+    try:
+        alice.until()
+        guest.until()
+        alice.cmd('LOGIN alice', '> ')
+        alice.cmd(PASSWORD)
+        out = alice.cmd('NOTES UNREAD')
+        assert 'Threads with unread articles: 7' in out and 'topic-1' not in out
+        out = alice.cmd('+')
+        assert 'topic-6' in out and 'topic-7' in out and 'unread articles' in out
+        assert 'topic-1' in alice.cmd('NOTES')
+        assert 'topic-1' in guest.cmd('NOTES')  # independent guest session
+        alice.cmd('PAGER SIZE 80 7')
+        alice.cmd('PAGER ON')
+        out, screen_count = screens(alice, 'NOTES UNREAD')
+        assert screen_count > 1 and b'topic-1' not in out
+        out, screen_count = screens(alice, '+')
+        assert b'topic-7' in out
+        alice.cmd('PAGER OFF')
+        alice.cmd('LANG ja')
+        assert '未読のあるスレッド' in alice.cmd('notes unread')
+        assert 'topic-0' in alice.cmd('1')  # filtered numeric selection reads an article
+    finally:
+        alice.close()
+        guest.close()
+        server.close()
+
+
+def check_telnet_pages(binary, data, server_options):
+    server = Server(binary, data, **server_options, menu=True, telnet=True, language='en')
+    alice = TelnetClient(server.port)
+    try:
+        alice.until()
+        alice.cmd('LOGIN alice', b'> ')
+        alice.cmd(PASSWORD)
+        alice.cmd('LANG en')
+        alice.cmd('PAGER OFF')
+        assert b'Threads with unread articles: 7' in alice.cmd('NOTES UNREAD')
+        assert b'topic-7' in alice.cmd('+')
+        assert b'topic-1' in alice.cmd('NOTES')
+    finally:
+        alice.close()
+        server.close()
+
+
+def check_all_seen(binary, data, server_options, roots, child, deep):
+    server = Server(binary, data, **server_options)
+    alice = Client(server.port)
+    try:
+        auth(alice, 'alice')
+        for i in roots + [child, deep]:
+            mark(alice, i)
+        assert page(alice, 'NOTES UNREAD') == (b'NOTES UNREAD 0', [], 0)
+        assert len(page(alice, 'NOTES')[1]) == 5
+    finally:
+        alice.close()
+        server.close()
+
+
 def run(binary):
     binary = str(pathlib.Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='unread-threads-') as d:
-        p = pathlib.Path(d)
-        data = p / 'data'
-        users = p / 'users'
-        admins = p / 'admins'
-        s = Server(binary, data, members=users)
-        a = Client(s.port)
-        try:
-            auth(a, 'alice', True)
-        finally:
-            a.close()
-            s.close()
-        admins.write_text('1\n')
-        args = dict(members=users, admins=admins)
-        s = Server(binary, data, **args)
-        a, b, g = Client(s.port), Client(s.port), Client(s.port)
-        try:
-            auth(a, 'alice')
-            auth(b, 'bob', True)
-            expect(g, 'NOTES UNREAD', 'ERR login required')
-            assert filtered(a) == []
-            roots = [post(a, f'topic-{i}', 'body') for i in range(8)]
-            child = post(a, 'reply', 'body', roots[0])
-            deep = post(a, 'deep', 'body', child)
-            mark(a, roots[0])
-            mark(a, child)
-            mark(a, roots[1])
-            assert filtered(a) == [roots[0]] + roots[2:] and filtered(b) == roots
-            h, rows, cursor = page(a, 'NOTES UNREAD')
-            assert h == b'NOTES UNREAD 7' and len(rows) == 5 and cursor == 7
-            expect(a, f'HIDE {deep}', f'HIDDEN SAVED {deep}')
-            assert filtered(a) == roots[2:]
-            expect(a, f'RESTORE {deep}', f'RESTORED {deep}')
-            assert filtered(a)[0] == roots[0]
-            expect(a, f'HIDE {roots[2]}', f'HIDDEN SAVED {roots[2]}')
-            assert roots[2] not in filtered(a)
-            expect(a, f'RESTORE {roots[2]}', f'RESTORED {roots[2]}')
-            expect(a, 'NOTES UNREAD 0', 'ERR article number')
-            expect(a, 'NOTES UNREAD 1 extra', 'ERR article number')
-            read(a, roots[0])
-            filtered(a)
-            expect(a, 'SEEN', f'SEEN {roots[0]}')
-        finally:
-            a.close()
-            b.close()
-            g.close()
-            s.close()
+        directory = pathlib.Path(d)
+        data = directory / 'data'
+        users = directory / 'users'
+        admins = directory / 'admins'
+        register_admin(binary, data, users, admins)
+        server_options = dict(members=users, admins=admins)
+        roots, child, deep = check_unread_membership(binary, data, server_options)
         snapshot = (
             data.read_bytes(),
             users.read_bytes(),
             pathlib.Path(str(data) + '.moderation').read_bytes(),
         )
-        s = Server(binary, data, **args, menu=True, language='en')
-        a = Menu(s.port)
-        b = Menu(s.port)
-        try:
-            a.until()
-            b.until()
-            a.cmd('LOGIN alice', '> ')
-            a.cmd(PASSWORD)
-            out = a.cmd('NOTES UNREAD')
-            assert 'Threads with unread articles: 7' in out and 'topic-1' not in out
-            out = a.cmd('+')
-            assert 'topic-6' in out and 'topic-7' in out and 'unread articles' in out
-            assert 'topic-1' in a.cmd('NOTES')
-            assert 'topic-1' in b.cmd('NOTES')  # independent guest session
-            a.cmd('PAGER SIZE 80 7')
-            a.cmd('PAGER ON')
-            out, n = screens(a, 'NOTES UNREAD')
-            assert n > 1 and b'topic-1' not in out
-            out, n = screens(a, '+')
-            assert b'topic-7' in out
-            a.cmd('PAGER OFF')
-            a.cmd('LANG ja')
-            assert '未読のあるスレッド' in a.cmd('notes unread')
-            assert 'topic-0' in a.cmd('1')  # filtered numeric selection reads an article
-        finally:
-            a.close()
-            b.close()
-            s.close()
-        s = Server(binary, data, **args, menu=True, telnet=True, language='en')
-        a = TelnetClient(s.port)
-        try:
-            a.until()
-            a.cmd('LOGIN alice', b'> ')
-            a.cmd(PASSWORD)
-            a.cmd('LANG en')
-            a.cmd('PAGER OFF')
-            assert b'Threads with unread articles: 7' in a.cmd('NOTES UNREAD')
-            assert b'topic-7' in a.cmd('+')
-            assert b'topic-1' in a.cmd('NOTES')
-        finally:
-            a.close()
-            s.close()
+        check_menu_selection(binary, data, server_options)
+        check_telnet_pages(binary, data, server_options)
         assert (
             snapshot[0] == data.read_bytes()
             and snapshot[2] == pathlib.Path(str(data) + '.moderation').read_bytes()
         )
         assert_preferences_only(snapshot[1], users.read_bytes())
-        s = Server(binary, data, **args)
-        a = Client(s.port)
-        try:
-            auth(a, 'alice')
-            for i in roots + [child, deep]:
-                mark(a, i)
-            assert page(a, 'NOTES UNREAD') == (b'NOTES UNREAD 0', [], 0)
-            assert len(page(a, 'NOTES')[1]) == 5
-        finally:
-            a.close()
-            s.close()
+        check_all_seen(binary, data, server_options, roots, child, deep)
         print(
             'PASS: unread-only membership, deep replies, per-member isolation, hide/restore, hidden roots, empty/all-seen, strict cursor and retained current article'
         )
