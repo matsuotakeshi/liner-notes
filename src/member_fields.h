@@ -10,12 +10,12 @@
 
 /** Selected indices in the persistent field table. */
 enum {
-    PROFILE_FIELD_HANDLE = 0,   /**< Public handle. */
-    PROFILE_FIELD_BIO = 1,      /**< Multiline biography. */
-    PROFILE_FIELD_CONTACT = 6,  /**< Contact text. */
-    PROFILE_FIELD_BIRTHDAY = 8, /**< Calendar date, eligible for month/day visibility. */
+    PROFILE_FIELD_HANDLE = 0,    /**< Public handle. */
+    PROFILE_FIELD_BIO = 1,       /**< Multiline biography. */
+    PROFILE_FIELD_CONTACT = 6,   /**< Contact text. */
+    PROFILE_FIELD_BIRTHDAY = 8,  /**< Calendar date, eligible for month/day visibility. */
     PROFILE_FIELD_REAL_NAME = 9, /**< Real name. */
-    PROFILE_FIELD_ADDRESS = 11  /**< Postal address. */
+    PROFILE_FIELD_ADDRESS = 11   /**< Postal address. */
 };
 
 /**
@@ -76,6 +76,6 @@ typedef enum {
 /** Owned application fields. Use the slot's presence flag before reading its value. */
 typedef struct {
     unsigned char present[2]; /**< Per-slot presence flags. */
-    char values[2][321]; /**< Space for 320 bytes and a terminating NUL per slot. */
+    char values[2][321];      /**< Space for 320 bytes and a terminating NUL per slot. */
 } ApplicationNotes;
 #endif
