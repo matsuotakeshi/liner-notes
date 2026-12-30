@@ -378,6 +378,13 @@ def command(*args):
     )
 
 
+def _write_private_snapshot(out, data):
+    out.write_bytes(data)
+    os.chmod(out, 0o600)
+    with out.open('r+b') as f:
+        os.fsync(f.fileno())
+
+
 def _verified_vault_index(vaultctl, path, work, index):
     out = work / f'vault-{index}'
     command(vaultctl, 'compact-index', path.parent, out)
@@ -440,10 +447,7 @@ def compact_all(root, manifest, tools_dir):
         if moderation.exists():
             data, mapping = moderation_copy(moderation, members)
             out = work / 'moderation'
-            out.write_bytes(data)
-            os.chmod(out, 0o600)
-            with out.open('r+b') as f:
-                os.fsync(f.fileno())
+            _write_private_snapshot(out, data)
             publish(moderation, out, 'moderation-snapshot')
         for name, kind, transform in [
             (manifest['members'] + '.profile', 'profile-snapshot', profile_copy),
@@ -458,10 +462,7 @@ def compact_all(root, manifest, tools_dir):
             path = root / name
             if path.exists():
                 out = work / kind
-                out.write_bytes(transform(path, members))
-                os.chmod(out, 0o600)
-                with out.open('r+b') as f:
-                    os.fsync(f.fileno())
+                _write_private_snapshot(out, transform(path, members))
                 publish(path, out, kind)
         for index, name in enumerate(sorted(manifest['files'])):
             if Path(name).name != 'index.dat':
