@@ -14,25 +14,56 @@ from link_store import Store
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
 
+def open_peer_stores(root, ids, board, prefix):
+    origins = {
+        node: {
+            'public': tls.certificate_node(root / str(i) / 'identity.crt')[1],
+            'boards': {board},
+        }
+        for i, node in enumerate(ids)
+    }
+    return [
+        Store(
+            root / f'{prefix}{i}',
+            load_pem_private_key((root / str(i) / 'identity.key').read_bytes(), None),
+            origins,
+            {peer: info for peer, info in origins.items() if peer != node},
+        )
+        for i, node in enumerate(ids)
+    ]
+
+
+def seed_post(store, node, board, *, title, body):
+    event = dict(
+        version=1,
+        origin=node,
+        board=board,
+        article='1' * 64,
+        parent=None,
+        revision=1,
+        kind='post',
+        author='alice',
+        title=title,
+        body=body,
+        created=1,
+    )
+    store.accept(store.sign(event))
+
+
+def frame_reader(raw):
+    reader = asyncio.StreamReader()
+    reader.feed_data(struct.pack('!I', len(raw)) + raw)
+    reader.feed_eof()
+    return reader
+
+
 class Transport(unittest.IsolatedAsyncioTestCase):
     async def test_rotation_keeps_pinned_identity(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)
             ids = [tls.generate(p / str(i), 'BBS ' + str(i)) for i in range(2)]
             board = 'a' * 64
-            origins = {
-                n: dict(public=tls.certificate_node(p / str(i) / 'identity.crt')[1], boards={board})
-                for i, n in enumerate(ids)
-            }
-            stores = [
-                Store(
-                    p / f'db{i}',
-                    load_pem_private_key((p / str(i) / 'identity.key').read_bytes(), None),
-                    origins,
-                    {ids[1 - i]: origins[ids[1 - i]]},
-                )
-                for i in range(2)
-            ]
+            stores = open_peer_stores(p, ids, board, 'db')
             first, changed = tls.rotate_tls(p / '0')
             self.assertTrue(changed)
             same, changed = tls.rotate_tls(p / '0')
@@ -43,20 +74,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
             self.assertNotEqual(first, new)
             self.assertNotEqual((first / 'key.pem').read_bytes(), (new / 'key.pem').read_bytes())
             self.assertEqual(tls.certificate_node(p / '0/identity.crt')[0], ids[0])
-            event = dict(
-                version=1,
-                origin=ids[0],
-                board=board,
-                article='1' * 64,
-                parent=None,
-                revision=1,
-                kind='post',
-                author='alice',
-                title='rotation',
-                body='same origin',
-                created=1,
-            )
-            stores[0].accept(stores[0].sign(event))
+            seed_post(stores[0], ids[0], board, title='rotation', body='same origin')
             server = await asyncio.start_server(
                 lambda r, w: tls.serve(stores[0], r, w),
                 '127.0.0.1',
@@ -83,9 +101,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
     async def test_json_node_budget_includes_pending_siblings(self):
         async def array(width):
             raw = b'[[' + b','.join([b'0'] * width) + b'],0]'
-            reader = asyncio.StreamReader()
-            reader.feed_data(struct.pack('!I', len(raw)) + raw)
-            reader.feed_eof()
+            reader = frame_reader(raw)
             return await tls.receive(reader)
 
         width = tls.JSON_NODES_MAX - 3
@@ -95,9 +111,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
 
     async def test_malformed_frames(self):
         for raw in (b'{"version":1,"version":1}', b'[' * 2000 + b']' * 2000, b'NaN'):
-            reader = asyncio.StreamReader()
-            reader.feed_data(struct.pack('!I', len(raw)) + raw)
-            reader.feed_eof()
+            reader = frame_reader(raw)
             with self.assertRaises(ValueError):
                 await tls.receive(reader)
         reader = asyncio.StreamReader()
@@ -110,36 +124,8 @@ class Transport(unittest.IsolatedAsyncioTestCase):
             p = Path(tmp)
             ids = [tls.generate(p / str(i), 'BBS ' + str(i)) for i in range(3)]
             board = hashlib.sha256(b'shared').hexdigest()
-            origins = {
-                n: {
-                    'public': tls.certificate_node(p / str(i) / 'identity.crt')[1],
-                    'boards': {board},
-                }
-                for i, n in enumerate(ids)
-            }
-            stores = [
-                Store(
-                    p / ('store' + str(i)),
-                    load_pem_private_key((p / str(i) / 'identity.key').read_bytes(), None),
-                    origins,
-                    {n: v for n, v in origins.items() if n != ids[i]},
-                )
-                for i in range(3)
-            ]
-            event = dict(
-                version=1,
-                origin=ids[0],
-                board=board,
-                article='1' * 64,
-                parent=None,
-                revision=1,
-                kind='post',
-                author='alice',
-                title='hello',
-                body='body\r\n',
-                created=1,
-            )
-            stores[0].accept(stores[0].sign(event))
+            stores = open_peer_stores(p, ids, board, 'store')
+            seed_post(stores[0], ids[0], board, title='hello', body='body\r\n')
             errors = []
 
             async def handler(reader, writer):
