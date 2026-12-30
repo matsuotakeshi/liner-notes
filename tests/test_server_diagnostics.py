@@ -43,6 +43,13 @@ def process(stdout='', stderr='', code=None):
     return child
 
 
+def exited_server(stderr):
+    server = object.__new__(test_board.Server)
+    server.proc = process(stderr=stderr, code=0)
+    server.expected_errors = []
+    return server
+
+
 class DiagnosticsTests(unittest.TestCase):
     def setUp(self):
         env = patch.dict(os.environ, {}, clear=True)
@@ -128,13 +135,16 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(evidence['exit_before_cleanup'], 0)
         child.kill.assert_not_called()
 
+    def check_cleanup_kill(self, child, evidence):
+        self.assertIsNone(evidence['exit_before_cleanup'])
+        self.assertEqual(evidence['exit_after_cleanup'], -9)
+        child.kill.assert_called_once_with()
+
     def test_eof_does_not_claim_child_already_exited(self):
         child = process()
         lines, evidence = self.start_failure(child)
         self.assertEqual(lines, [''])
-        self.assertIsNone(evidence['exit_before_cleanup'])
-        self.assertEqual(evidence['exit_after_cleanup'], -9)
-        child.kill.assert_called_once_with()
+        self.check_cleanup_kill(child, evidence)
 
     def test_no_startup_line_preserves_deadline_and_running_state(self):
         child = process()
@@ -142,9 +152,7 @@ class DiagnosticsTests(unittest.TestCase):
             lines, evidence = self.start_failure(child, WaitingThread)
         self.assertEqual(joined.call_args.args[1], 5)
         self.assertEqual(lines, [])
-        self.assertIsNone(evidence['exit_before_cleanup'])
-        self.assertEqual(evidence['exit_after_cleanup'], -9)
-        child.kill.assert_called_once_with()
+        self.check_cleanup_kill(child, evidence)
 
     def test_malformed_startup_line_is_not_accepted(self):
         child = process(stdout='not a listener\n')
@@ -197,9 +205,7 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(evidence['ps'], 'unavailable')
 
     def test_explicit_stderr_validator_runs_after_process_wait(self):
-        server = object.__new__(test_board.Server)
-        server.proc = process(stderr='expected audit\n', code=0)
-        server.expected_errors = []
+        server = exited_server('expected audit\n')
 
         def validate(errors):
             server.proc.terminate.assert_called_once_with()
@@ -212,9 +218,7 @@ class DiagnosticsTests(unittest.TestCase):
         server.proc.kill.assert_not_called()
 
     def test_stderr_validator_failure_is_not_swallowed(self):
-        server = object.__new__(test_board.Server)
-        server.proc = process(stderr='wrong audit\n', code=0)
-        server.expected_errors = []
+        server = exited_server('wrong audit\n')
         check = Mock(side_effect=AssertionError('audit rejected'))
         with self.assertRaisesRegex(AssertionError, 'audit rejected'):
             server.close(error_check=check)
@@ -222,9 +226,7 @@ class DiagnosticsTests(unittest.TestCase):
         check.assert_called_once_with('wrong audit\n')
 
     def test_normal_shutdown_keeps_stderr_assertion(self):
-        server = object.__new__(test_board.Server)
-        server.proc = process(stderr='unexpected stderr\n', code=0)
-        server.expected_errors = []
+        server = exited_server('unexpected stderr\n')
         with self.assertRaisesRegex(AssertionError, 'unexpected stderr'):
             server.close()
         server.proc.wait.assert_called_once_with(timeout=5)
