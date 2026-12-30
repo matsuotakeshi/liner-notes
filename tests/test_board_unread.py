@@ -74,7 +74,12 @@ def check_board_visibility(alice, bob, guest):
     switch(alice, 11)
     post(alice, 'last', 'body')
     alice_counts = counts(alice)
-    assert alice_counts[1] == 2 and alice_counts[2] == 1 and alice_counts[3] == 1 and alice_counts[11] == 1
+    assert (
+        alice_counts[1] == 2
+        and alice_counts[2] == 1
+        and alice_counts[3] == 1
+        and alice_counts[11] == 1
+    )
     assert 2 not in counts(bob) and 3 not in counts(bob)
     guest_counts = counts(guest)
     assert 2 not in guest_counts and 3 not in guest_counts and set(guest_counts.values()) == {None}
