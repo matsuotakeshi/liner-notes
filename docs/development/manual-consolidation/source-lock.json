@@ -222,7 +222,7 @@
   "src/door_protocol.c": "3cfddedf6ed1b82f5e18621ae5726b820ffc9e8b08b6592418af84dbf751cedb",
   "src/door_protocol.h": "abcdec732903241a6fda83dc46c7c8cc2805769a6b068f7828b773e45d3d74ef",
   "tests/test_door_core.c": "cfc29e1dc58988b5727d55e0bb62047ad87603806e4fac04f7c49b6e1535154a",
-  "tests/test_stage65_doors.py": "f8b9e4bf66753e8621ab5e518f6c4407c2fd80010c3244edb85c487f37d76315",
+  "tests/test_stage65_doors.py": "d2aa42758ae1f2a7687313c360eb3c509a4ff58f38d6013d060a9fb34354a032",
   "tests/test_doors_config.py": "fae3fdeed51aa041d9ce4a7dd1782fc40d9b1e305eef5c9bbc31dbd7f87cb126",
   "src/chat.c": "9450dae2e774165425510157e8c2f76094612b75fd70c5ab9b4c6983513ff44d",
   "src/chat.h": "a1820937fcc0e748046cc1676ad410b1c08c65a45bfd91aaee2704e9e958b24b",
