@@ -211,6 +211,36 @@ def text_ok(text, body=False, empty=False):
     return all(value >= 32 and value != 127 for value in text)
 
 
+class _MailFrame(NamedTuple):
+    row: bytes
+    kind: str
+    multiple: bool
+    body_length: int
+    attachment_count: int
+
+
+def _read_mail_frame(prefix, stream):
+    """Bound the variable tail and check the complete record before replay."""
+    need(len(prefix) == 128, 'Truncated mail record')
+    multiple = prefix[0] in b'ux'
+    attach_count = prefix[2] if multiple else int(prefix[0] in b'tv')
+    need(attach_count <= 16 and (not multiple or attach_count >= 2), 'Invalid attachment count')
+    if prefix[0] in b'tu':
+        kind = 'S'
+    elif prefix[0] in b'vx':
+        kind = 'W'
+    else:
+        kind = chr(prefix[0]).upper()
+    need(kind in ('S', 'G', 'W', 'R', 'D', 'C', 'A'), 'Unknown mail record')
+    bl = u32(prefix, 32)
+    compact = prefix[0] in b'swrdctvagux'
+    need(bl <= (MAX_BODY if compact else 1024), 'Invalid mail body size')
+    size = 128 + bl + (4 * attach_count) if compact else 1152
+    row = prefix + exact(stream, size - 128)
+    valid_checksum(row)
+    return _MailFrame(row, kind, multiple, bl, attach_count)
+
+
 class _MailHistory:
     """Validate events in source order before emitting any compacted mail."""
 
@@ -220,31 +250,15 @@ class _MailHistory:
         self.sequence = 0
         self.used_attachments = set()
 
-    def apply(self, prefix, stream):
-        need(len(prefix) == 128, 'Truncated mail record')
-        multiple = prefix[0] in b'ux'
-        attach_count = prefix[2] if multiple else int(prefix[0] in b'tv')
-        need(attach_count <= 16 and (not multiple or attach_count >= 2), 'Invalid attachment count')
-        if prefix[0] in b'tu':
-            kind = 'S'
-        elif prefix[0] in b'vx':
-            kind = 'W'
-        else:
-            kind = chr(prefix[0]).upper()
-        need(kind in ('S', 'G', 'W', 'R', 'D', 'C', 'A'), 'Unknown mail record')
-        bl = u32(prefix, 32)
-        compact = prefix[0] in b'swrdctvagux'
-        need(bl <= (MAX_BODY if compact else 1024), 'Invalid mail body size')
-        size = 128 + bl + (4 * attach_count) if compact else 1152
-        row = prefix + exact(stream, size - 128)
-        valid_checksum(row)
+    def apply(self, frame):
+        row, kind = frame.row, frame.kind
         ident, actor = u32(row, 8), u32(row, 12)
         self.sequence += 1
         need(self.sequence <= 0xFFFFFFFF and u32(row, 4) == self.sequence, 'Invalid mail sequence')
         need(
             ((kind == 'G' and actor == 0) or 0 < actor <= 999999)
             and row[3] == 0
-            and (multiple or row[2] == 0),
+            and (frame.multiple or row[2] == 0),
             'Invalid actor/reserved fields',
         )
         need(
@@ -252,11 +266,13 @@ class _MailHistory:
             'Invalid draft consumption',
         )
         if kind in ('S', 'G', 'W'):
-            self._store(row, kind, ident, actor, bl, attach_count)
+            self._store(frame, ident, actor)
         else:
             self._control(row, kind, ident, actor)
 
-    def _store(self, row, kind, ident, actor, bl, attach_count):
+    def _store(self, frame, ident, actor):
+        row, kind = frame.row, frame.kind
+        bl, attach_count = frame.body_length, frame.attachment_count
         sender, recipient, parent, tl = (u32(row, p) for p in (16, 20, 24, 28))
         need(kind != 'G' or (sender == 0 and parent == 0 and not row[1]), 'Invalid guest mail')
         need(
@@ -357,7 +373,7 @@ def mail_records(stream, stats):
     need(exact(stream, 8) == b'LNMAIL01', 'Unknown mail format')
     history = _MailHistory()
     while prefix := stream.read(128):
-        history.apply(prefix, stream)
+        history.apply(_read_mail_frame(prefix, stream))
     messages = history.messages
     drafts = history.drafts
     yield b'LNMAIL01'
