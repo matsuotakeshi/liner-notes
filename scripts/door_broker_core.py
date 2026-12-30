@@ -75,7 +75,9 @@ class Broker:
         now = self.clock()
         for session in list(self.sessions.values()):
             if now >= session.deadline:
-                self.close(session)
+                self._deactivate(session)
+        # A sweep is synchronous. Filter each table once after marking every
+        # expired session inactive, even when many sessions expire together.
         self.tickets = {
             key: value for key, value in self.tickets.items() if value[0].active and now < value[1]
         }
@@ -126,13 +128,19 @@ class Broker:
         self.generations[replay_key] = (version, active.deadline)
         return active
 
-    def close(self, session):
+    def _deactivate(self, session):
         session.active = False
         if self.sessions.get(session.session) is session:
             del self.sessions[session.session]
+
+    def _discard_tickets(self, session):
         self.tickets = {
             key: value for key, value in self.tickets.items() if value[0] is not session
         }
+
+    def close(self, session):
+        self._deactivate(session)
+        self._discard_tickets(session)
         self.leases = {key: value for key, value in self.leases.items() if value[0] is not session}
 
     def issue(self, session):
@@ -140,9 +148,7 @@ class Broker:
         if not session.active or self.sessions.get(session.session) is not session:
             raise Denied('inactive session')
         # One unconsumed ticket per session; repeated issuance invalidates the old one.
-        self.tickets = {
-            key: value for key, value in self.tickets.items() if value[0] is not session
-        }
+        self._discard_tickets(session)
         session.consumed = False
         token = secrets.token_hex(32)
         self.tickets[digest(token)] = (
