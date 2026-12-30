@@ -88,3 +88,25 @@ Windows UCRT64 で変更前後に以下の既存 6 本と GCC C11 最適化ビ�
 - `test-connector-core`
 - `test-connector-protocol`
 - `test-session-policy-core`
+
+## MMM の省略入力と RTBBS の本文入力（2026-12-30）
+
+基準 `b70de432`、構造変更 `26c395ec` と `5a50e85a`。
+
+- MMM は入力中の画面で使える語だけを照合し、完全一致を優先する。省略形が複数候補に一致した場合は曖昧とする。MASH の完全一致や NET-COCK の最初の候補を使う規則とは独立して、同じ ASCII 比較を使う。番号選択・引数の大小文字と `-?` は従来どおり。
+- RTBBS の行編集・チャット・GATHER・個別トークでの入力判定をエコーと確定時で共有した。スラッシュ付きのコマンド、二重スラッシュ、行エディタのコマンドと本文を区別する。パスワード・選択・入会の優先順を維持した。
+
+Windows UCRT64 で変更前後に以下の既存 12 本と表示台帳の照合が成功した。対象 C 2 ファイルで GCC 16.2.0 C11 最適化ビルドと静的解析を通過し、clang-format 21.1.8 の整形差分はなかった。
+
+- `test-mmm-input`
+- `test-mmm-numbers`
+- `test-ktbbs-input`
+- `test-net-cock-input`
+- `test-big-model-input`
+- `test-wani-bbs-input`
+- `test-vs-input`
+- `test-erika-k-input`
+- `test-wwiv-input`
+- `test-terminal-policy`
+- `test-terminal-codec`
+- `test-editor-interface`
