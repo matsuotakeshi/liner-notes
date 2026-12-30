@@ -1,5 +1,6 @@
 """Schema 2, persisted editor options, hourly fallback and transfer-spool safety."""
 
+from contextlib import closing
 from pathlib import Path
 import sys
 import tempfile
@@ -76,6 +77,13 @@ def check_restarts(binary, station, db_options, maximum):
             server.close(crash=crash)
 
 
+def notes_revision(db):
+    with closing(sqlite3.connect(db)) as connection:
+        return connection.execute(
+            'select length,revision from streams where name=?', ('notes',)
+        ).fetchone()
+
+
 def check_rejected_write(station, db):
     atomic = station / 'atomic.c'
     atomic_exe = station / 'atomic'
@@ -100,18 +108,9 @@ def check_rejected_write(station, db):
         ],
         check=True,
     )
-    before = (
-        sqlite3.connect(db)
-        .execute('select length,revision from streams where name=?', ('notes',))
-        .fetchone()
-    )
+    before = notes_revision(db)
     subprocess.run([atomic_exe, db, station / 'notes'], check=True)
-    assert (
-        sqlite3.connect(db)
-        .execute('select length,revision from streams where name=?', ('notes',))
-        .fetchone()
-        == before
-    )
+    assert notes_revision(db) == before
 
 
 def check_logical_restore(binary, station, db, maximum):
@@ -156,6 +155,11 @@ def check_logical_restore(binary, station, db, maximum):
             shutil.rmtree(export)
 
 
+def storage_version(database):
+    with closing(sqlite3.connect(database)) as connection:
+        return connection.execute('select version from storage_meta').fetchone()
+
+
 def check_legacy_database_rejection(binary, station):
     # New-only option must reject an existing schema-1 DB.
     v1 = station / 'old.sqlite'
@@ -177,9 +181,7 @@ def check_legacy_database_rejection(binary, station):
         ],
         capture_output=True,
     )
-    assert result.returncode and sqlite3.connect(v1).execute(
-        'select version from storage_meta'
-    ).fetchone() == (1,)
+    assert result.returncode and storage_version(v1) == (1,)
 
 
 def check_hourly_greetings(station):
@@ -294,7 +296,7 @@ def run(binary):
         db = station / 'liner.sqlite'
         db_options = ['--database-structured', str(db)]
         maximum = seed_records_and_options(binary, station, db_options)
-        with sqlite3.connect(db) as connection:
+        with closing(sqlite3.connect(db)) as connection, connection:
             check_structured_rows(connection)
         check_restarts(binary, station, db_options, maximum)
         check_rejected_write(station, db)

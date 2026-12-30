@@ -1,5 +1,6 @@
 """Authoritative SQLite migration, restart, crash, exclusivity and rollback."""
 
+from contextlib import closing
 from pathlib import Path
 import hashlib
 import sqlite3
@@ -182,7 +183,7 @@ def run(binary):
         assert all(
             hashlib.sha256(q.read_bytes()).hexdigest() == value for q, value in originals.items()
         )
-        with sqlite3.connect(database) as db:
+        with closing(sqlite3.connect(database)) as db, db:
             assert db.execute('pragma integrity_check').fetchone() == ('ok',)
             names = {x[0] for x in db.execute('select name from streams')}
             assert {'notes', 'members', 'members.mail', 'members.profile'} <= names, names
@@ -190,7 +191,7 @@ def run(binary):
         check_restart_without_legacy_files(binary, p, board, members, originals)
         check_compacted_backup(binary, tool, p, database)
 
-        with sqlite3.connect(database) as db:
+        with closing(sqlite3.connect(database)) as db, db:
             ident = db.execute("select id from streams where name='notes'").fetchone()[0]
             db.execute('delete from blocks where stream=? and number=0', (ident,))
         rejected = subprocess.run(
