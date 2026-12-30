@@ -490,7 +490,7 @@
   "src/board_request.h": "00194fa61ec02896798570766b2c688c6d590f76be32f3d5a9318a9c7e35f763",
   "src/board_mail.c": "79650689b56e7e011628dd0b9a26b5681630394dfb73531f08a0ac32ff8a3e7d",
   "src/board_mail.h": "ad14d1832eb618d89bba7400acf6e909024406622b24e539d0829bd5cb15580e",
-  "tests/test_i18n.py": "a89f352ca0abe29ccf6521ab75e07f73a72c580e9ef7c5168f54618294fa5808",
+  "tests/test_i18n.py": "6d01049bd6d80587b74d652c4cd12f2457cde044a31ea77eac1749b130bcfdbf",
   "src/board_article.c": "ed642fb1a36f268cd52a3501b0a95d8f5fb7c11e64e274425c3363a4097a0f8b",
   "src/board_article.h": "4b90e977a9b682c161536920c4e3417ac240849bec6dd1c7c778f69b7aecf998",
   "src/board_traversal.c": "d102764dbad5331cf5789fec2979f6ab0aabb6cbdae0b0ebe1b111df7ebd06ef",
