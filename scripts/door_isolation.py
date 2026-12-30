@@ -850,13 +850,55 @@ class _LaunchDescriptors:
                 os.close(fd)
 
 
+class _LaunchResources:
+    """Track acquired resources even if the next launch phase aborts."""
+
+    def __init__(self):
+        self.slot = None
+        self.lock = None
+        self.issuer = None
+        self.run = None
+        self.scope = None
+        self.descriptors = _LaunchDescriptors()
+
+    def prepare_scope(self, config):
+        if '_launch' in self.slot and sys.platform.startswith('linux'):
+            self.scope = CgroupScope(config['_cgroup'], self.slot['_launch'])
+            self.descriptors.open_gate()
+        else:
+            self.scope = Scope(self.slot['uid'])
+
+    def cleanup(self, connection):
+        cleanup_phase = 'revoke'
+        try:
+            if self.issuer:
+                self.issuer.close()  # invalidate even consumed leases before cleanup
+            cleanup_phase = 'descriptors'
+            self.descriptors.close()
+            cleanup_phase = 'scope-stop'
+            if self.scope:
+                self.scope.stop()
+            elif self.slot:
+                raise Rejected('Cleanup scope unavailable; slot stays reserved')
+            cleanup_phase = 'dropfile-remove'
+            if self.run:
+                _remove_run_directory(self.run, self.slot)
+            cleanup_phase = 'slot-release'
+            if self.lock is not None:
+                os.ftruncate(self.lock, 0)
+                os.fsync(self.lock)
+                os.close(self.lock)
+            cleanup_phase = 'connection-close'
+            with contextlib.suppress(OSError):
+                connection.sendall(b'DONE\n')
+            connection.close()
+        except BaseException as error:
+            failure_event('cleanup-failed', cleanup_phase, error)
+            raise
+
+
 def supervise(config, connection, parent_watch=None):
-    slot = None
-    lock = None
-    issuer = None
-    run = None
-    scope = None
-    descriptors = _LaunchDescriptors()
+    launch = _LaunchResources()
     phase = "request"
     timing = LaunchTiming()
     timing.mark(phase)
@@ -867,33 +909,29 @@ def supervise(config, connection, parent_watch=None):
         capacity = config.get('max_active', len(config['slots'])) if area_slot is not None else 2
         name = request_check(request, area_slot, capacity)
         phase = timing.mark('slot')
-        slot, lock = slot_acquire(config, request['door'], request['level'], timing=timing)
+        launch.slot, launch.lock = slot_acquire(config, request['door'], request['level'], timing=timing)
         phase = timing.mark('scope')
-        if '_launch' in slot and sys.platform.startswith('linux'):
-            scope = CgroupScope(config['_cgroup'], slot['_launch'])
-            descriptors.open_gate()
-        else:
-            scope = Scope(slot['uid'])
+        launch.prepare_scope(config)
         token = None
         phase = timing.mark('broker')
-        if slot['auth']:
-            issuer, token = broker_open(config, request, slot)
+        if launch.slot['auth']:
+            launch.issuer, token = broker_open(config, request, launch.slot)
         phase = timing.mark('ticket-pipe')
         if token:
-            descriptors.prepare_ticket(token)
-        if slot['drop'] or '_nodes' in slot:
+            launch.descriptors.prepare_ticket(token)
+        if launch.slot['drop'] or '_nodes' in launch.slot:
             phase = timing.mark('dropfile')
-            run = Path(config['state_dir']) / ('run-' + secrets.token_hex(16))
-            _prepare_run_directory(run, slot, request)
+            launch.run = Path(config['state_dir']) / ('run-' + secrets.token_hex(16))
+            _prepare_run_directory(launch.run, launch.slot, request)
         phase = timing.mark('pty')
-        descriptors.open_pty(request)
-        env = _door_environment(slot, request, name, run, has_ticket=descriptors.ticket_read is not None)
+        launch.descriptors.open_pty(request)
+        env = _door_environment(launch.slot, request, name, launch.run, has_ticket=launch.descriptors.ticket_read is not None)
         phase = timing.mark('launch')
-        pid = descriptors.spawn(slot, env, scope)
+        pid = launch.descriptors.spawn(launch.slot, env, launch.scope)
         phase = timing.mark('handoff')
-        descriptors.handoff(connection)
+        launch.descriptors.handoff(connection)
         phase = timing.mark('running')
-        _monitor_door(pid, slot['seconds'], connection, issuer, parent_watch)
+        _monitor_door(pid, launch.slot['seconds'], connection, launch.issuer, parent_watch)
     except (OSError, ValueError, KeyError, TypeError) as error:
         failure_event('launch-rejected', phase, error)
         with contextlib.suppress(OSError):
@@ -902,32 +940,7 @@ def supervise(config, connection, parent_watch=None):
         failure_event('launch-failed', phase, error)
         raise
     finally:
-        cleanup_phase = 'revoke'
-        try:
-            if issuer:
-                issuer.close()  # invalidate even consumed leases before cleanup
-            cleanup_phase = 'descriptors'
-            descriptors.close()
-            cleanup_phase = 'scope-stop'
-            if scope:
-                scope.stop()
-            elif slot:
-                raise Rejected('Cleanup scope unavailable; slot stays reserved')
-            cleanup_phase = 'dropfile-remove'
-            if run:
-                _remove_run_directory(run, slot)
-            cleanup_phase = 'slot-release'
-            if lock is not None:
-                os.ftruncate(lock, 0)
-                os.fsync(lock)
-                os.close(lock)
-            cleanup_phase = 'connection-close'
-            with contextlib.suppress(OSError):
-                connection.sendall(b'DONE\n')
-            connection.close()
-        except BaseException as error:
-            failure_event('cleanup-failed', cleanup_phase, error)
-            raise
+        launch.cleanup(connection)
 
 
 def termios_TIOCSWINSZ():
