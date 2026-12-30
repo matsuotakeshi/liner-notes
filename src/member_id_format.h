@@ -6,6 +6,7 @@
  */
 #include "member_login.h"
 
+/** Owned copies of station options. No pointers into the option parser are retained. */
 typedef struct {
     char first[33];                        /**< Optional first login, empty for normal numbering. */
     char prefix[MEMBER_ID_PREFIX_MAX + 1]; /**< Validated prefix, possibly empty. */
