@@ -612,7 +612,7 @@
   "tests/test_userlog.c": "838b4792f7f04358abefe8ab1ac69c7a79fce1617d32900f446b61cc35368a7a",
   "tests/test_ui_format.c": "fda1f95584c5245ad08e17e4aaddddfecbeef754d8136628ace05cd5178e809b",
   "tests/test_catalog.py": "5d780ac4ca1253fb94616c159ea32629ed1109e7cce80da4616d8f421a350e29",
-  "tests/test_catalog_management.py": "07deda422260814ee71f6657c1db21d28192b76fb576e614fe70047830d036bc",
+  "tests/test_catalog_management.py": "74a40ecb4e3c823f55cb53ffaeb073fed062d43f19bbcd6f324f42cf4663c629",
   "src/vault_filter.h": "09b09019e1bcaa43b319e61cf21546821be0f1a691f6f746251974fa4f8f7ade",
   "src/vault_filter.c": "6f55f987be30484a4ab3623e8e143fbb7f87c3e0980317ade8d9fb34b7619186",
   "tests/test_vault_core.py": "2a837437b431a5ca0228a984e017042e8559e645945cf93bbe60636d5c5dd789",
