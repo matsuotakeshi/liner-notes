@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "d4f3d360ca20787d10765fbefdd20e1d8948b3d3ed2f5dd0128972938a07f960",
+  "Makefile": "1a4f1c4ff543359f31d0c741d4f0439f31e341a11b072ac56438a158c134e01e",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "207b3de274b765753b7572ac0cbff59325628442674c8c37ebce919544145542",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -334,10 +334,10 @@
   "src/operation.h": "44157be6a19fa036d03da51890a3fab86d7775b914a60b153b37d8e38db83e00",
   "src/operation_pages.h": "c7a4780696cd6b6107ef63092c5bd4ffef87a0b46d4f248632be6eca3dcc114f",
   "src/session_ui.h": "38d2a57eb2b6ed3b5898d5d69512c396cd37c1c78c26614ab8d83a344a5fa4bd",
-  "src/session_ui.c": "769d845a870462ce14d02bf8721a78bd3e4be4c1f18518f8524a91edf8216b24",
+  "src/session_ui.c": "a01a1e666143bdddd3d1a4e6f350bb5832b13c0cc7ac693aee5c4a0bcfd1140b",
   "src/session_rtbbs.c": "e337e763d8cc771c7b3e85584eca7d5db3ff375e82f53b5dc83bba782dbd0f22",
   "tests/test_session_ui.c": "1b6f4470625498c1e3ddb682e26cd84ecc5faa08f040e711171a3036e9fc4f68",
-  "src/session_io.h": "33f3c74e95f3b245cae7e8bde6f918707ab9c2c3fcfd36ee96c6976b78b5aa90",
+  "src/session_io.h": "256fed04ec0b3108e27d271b14de00d408128fb887699f90e13aab0117715acd",
   "tests/test_session_ui_lifecycle.c": "4eff5a5fdd9b33898a0aa0f34254182f6f035a44615356ae387fbbed4b8a2615",
   "src/ssh_transport.c": "43da0890f9813e19835fec2b46d8d2b5715e0a9ba9b6354a0f51620d26ced741",
   "src/ssh_transport.h": "edbaf690384689c8c1a62769c09c414bf3c1a36bea10ffa35ce6020742402959",
@@ -857,5 +857,6 @@
   "src/session_wwiv_reader.c": "6945a7c803095b3cc53d4c73d4d5605c1b66b924ace26a08495197b03554e924",
   "src/session_mail_request.h": "b6e49e29ece5dcb286283852895c346929337f529fc181a0530bc203d4139013",
   "src/member_startup.c": "03b6bd3449ab7a84237a844c5c235bd21669f9e9f74e01243d35b1b3f6c3e977",
-  "src/member_id_format.h": "d43167d7209424492022e667087a3ecada6280a6f98e637ca9bf213ceca2101e"
+  "src/member_id_format.h": "d43167d7209424492022e667087a3ecada6280a6f98e637ca9bf213ceca2101e",
+  "src/session_menu_layout.c": "47fc272d4ac40cd62af142d00dc79c62037244963116176cd80615c845b9ae18"
 }

@@ -1291,6 +1291,7 @@
         "src/operation_pages.h",
         "src/session_ui.h",
         "src/session_ui.c",
+        "src/session_menu_layout.c",
         "src/session_rtbbs.c",
         "tests/test_session_ui.c",
         "src/session_io.h",
