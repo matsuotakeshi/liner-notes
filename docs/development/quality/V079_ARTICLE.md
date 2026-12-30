@@ -451,3 +451,25 @@ Windows UCRT64 で変更前後に以下の既存 12 本が成功した。対象 
 - `test-board-topology-core`
 - `test-board-management`
 - `test-board-deletions`
+
+## 投稿確定と新着巡回・ノート索引のページ管理（2026-12-30）
+
+基準 `8dc209af`、構造変更 `06ac07b4`、整形 `3075ae55`。
+
+- 投稿の最終確認で権限・親記事・保存形式・容量・題名・本文・投稿者を従来の順で調べ、検査済みの会員番号、投稿者名と期待する次の記事番号を同じワーカー内で直ちに使う。記事番号は予約しない。書き込みの成否が不明な場合と採番の不一致は `ARTICLE_POST_UNCERTAIN` のまま、共通の終了処理で権限情報を解除して返却番号を消去する。
+- 新着巡回と検索が受け付ける範囲の判定を共用した。新着では開始位置を調べた後に単一ボードの権限を確認する。複数ボードをまたぐ場合の候補ごとの権限・可視性検査は変えない。
+- ノート索引の絞り込み後に総数と当該ページの行を集計する。開始位置より前も総数に含め、ページ外の最初の番号を確保した後も末尾まで検査する。途中で失敗した場合は部分的な一覧を破棄する。
+
+Windows UCRT64 で変更前後と整形後に以下の既存 11 本が成功した。対象 C は GCC 16.2.0 の C11 最適化ビルド・静的解析と clang-format 21.1.8 の書式検査を通過した。
+
+- `test-article-core`
+- `test-board-wani`
+- `test-board-vs`
+- `test-traversal-core`
+- `test-list-navigation-core`
+- `test-session-core`
+- `test-member-fields`
+- `test-bounded-text`
+- `test-editor-interface`
+- `test-message-flow-core`
+- `test-session-policy-core`
