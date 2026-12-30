@@ -223,3 +223,25 @@ Windows UCRT64 で変更前後に以下の既存 12 本が成功した。対象 
 - `test-bounded-text`
 - `test-transfer-connector`
 - `test-batch-core`
+
+## 下書きと受信本文の消去・連続読書の続き（2026-12-30）
+
+基準 `33be4822`、構造変更 `3c16448a`。
+
+- 本文の初期化とコピー失敗時の後処理を、下書きとメール読書で共有した。認可前に本文領域を消去し、コピーに失敗したら結果構造体と本文を両方消去する。下書きの情報だけを取得するときは本文の出力先を省略できる。
+- 連続読書で閲覧対象を探すときと、読書後に次の位置を返すときに同じ番号計算を用いる。降順の先頭と昇順の末尾は 0 で終了する。権限の確認、本文容量の検査、既読記録とその後の再取得の順は変えていない。既読記録後に再取得やコピーが失敗しても記録を取り消さない。
+
+Windows UCRT64 で変更前後に以下の既存 12 本が成功した。対象 C は GCC 16.2.0 の C11 最適化ビルド・静的解析と clang-format 21.1.8 の書式検査を通過した。
+
+- `test-mail-core`
+- `test-mail-navigation-core`
+- `test-board-mail-pages`
+- `test-message-flow-core`
+- `test-bounded-text`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-preference-core`
+- `test-notification-core`
+- `test-editor-interface`
+- `test-vault-query-core`
+- `test-vault-management-core`
