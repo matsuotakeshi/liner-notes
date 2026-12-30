@@ -176,6 +176,39 @@ def lock_pending_transfer(spool_root, work, identity, key, resume):
     return fresh, lockfd
 
 
+def source_metadata(source, *, sync):
+    with source.open('rb') as stream:
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+        if sync:
+            os.fsync(stream.fileno())
+    return [source.stat().st_size, digest]
+
+
+def record_received(work, meta, saved, sources):
+    """Sync every received file before recording the batch as ready to publish."""
+    manifest = {}
+    for source in sources:
+        manifest[source.name] = source_metadata(source, sync=True)
+    saved['manifest'] = manifest
+    saved['received'] = True
+    temporary = work / 'transfer.tmp'
+    temporary.write_text(json.dumps(saved), encoding='utf-8')
+    with temporary.open('rb') as file:
+        os.fsync(file.fileno())
+    os.replace(temporary, meta)
+    _upload.sync_directory(work)
+
+
+def verify_staged_sources(saved, sources):
+    """Check the entire saved manifest before publishing even the first file."""
+    if set(saved['manifest']) != {source.name for source in sources}:
+        raise TransferFailure('Staged file set changed')
+    for source in sources:
+        metadata = source_metadata(source, sync=False)
+        if saved['manifest'][source.name] != metadata:
+            raise TransferFailure('Staged contents changed')
+
+
 def runtime_receive(
     connection,
     engine,
@@ -268,30 +301,11 @@ def runtime_receive(
                 if getattr(connection, 'transfer_protocol', 'z') != 'z':
                     keep = False
                 raise
-            manifest = {}
-            for source in sources:
-                with source.open('rb') as stream:
-                    digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-                    os.fsync(stream.fileno())
-                manifest[source.name] = [source.stat().st_size, digest]
-            saved['manifest'] = manifest
-            saved['received'] = True
-            temporary = work / 'transfer.tmp'
-            temporary.write_text(json.dumps(saved), encoding='utf-8')
-            with temporary.open('rb') as file:
-                os.fsync(file.fileno())
-            os.replace(temporary, meta)
-            _upload.sync_directory(work)
+            record_received(work, meta, saved, sources)
         sources = staged_files(data, required=True) if batch else [staged_file(data, required=True)]
 
         factory = BorrowedConnector(connection)
-        if set(saved['manifest']) != {source.name for source in sources}:
-            raise TransferFailure('Staged file set changed')
-        for source in sources:
-            with source.open('rb') as stream:
-                digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-            if saved['manifest'][source.name] != [source.stat().st_size, digest]:
-                raise TransferFailure('Staged contents changed')
+        verify_staged_sources(saved, sources)
         receipts = []
         for source in sources:
             authorize()
