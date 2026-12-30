@@ -77,9 +77,7 @@ def check_profile_search(admin):
     ui(admin, '8')
     result = ui(admin, 'X68000')
     assert (
-        b'PROFILE 1 admin' in result
-        and b'MACHINE X68000' in result
-        and b'Next:Enter' in result
+        b'PROFILE 1 admin' in result and b'MACHINE X68000' in result and b'Next:Enter' in result
     ), result
     result = ui(admin, '')
     assert b'PROFILE 2 bob' in result and b'MACHINE X68000' in result, result
@@ -94,9 +92,7 @@ def check_file_selection_and_batch(admin):
     ui(admin, 'FILEBOARD files')
     assert b'CHILD 1 files/child' in ui(admin, 'DIR')
     ui(admin, 'FILEBOARD absent')
-    assert b'CHILD 1 files/child' in ui(
-        admin, 'DIR'
-    )  # Failed selection retains current directory.
+    assert b'CHILD 1 files/child' in ui(admin, 'DIR')  # Failed selection retains current directory.
     assert b'files/child' in ui(admin, '1')
     assert b'files|' in ui(admin, '0')
     assert b'readme.txt' in ui(admin, 'L')

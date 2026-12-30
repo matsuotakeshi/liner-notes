@@ -160,7 +160,10 @@ def check_legacy_database_rejection(binary, station):
     # New-only option must reject an existing schema-1 DB.
     v1 = station / 'old.sqlite'
     server = Server(
-        binary, station / 'oldnotes', members=station / 'oldmembers', options=['--database', str(v1)]
+        binary,
+        station / 'oldnotes',
+        members=station / 'oldmembers',
+        options=['--database', str(v1)],
     )
     server.close()
     result = subprocess.run(
