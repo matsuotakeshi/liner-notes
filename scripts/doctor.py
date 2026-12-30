@@ -1471,6 +1471,30 @@ class Doctor:
         except OSError:
             self.add(group, 'notrunning', 'warning', value)
 
+    def _validate_door_lock_helper(self, candidate, uid):
+        path = candidate.resolve(strict=True)
+        if self.staged and not path.is_relative_to(self.root):
+            raise ValueError('outside root')
+        st = path.stat()
+        if (
+            not stat.S_ISREG(st.st_mode)
+            or st.st_uid not in (0, uid)
+            or st.st_mode & 0o6022
+            or not self.access(path, self.user, 1)
+        ):
+            raise ValueError('unsafe helper')
+        for parent in path.parents:
+            ps = parent.stat()
+            if not stat.S_ISDIR(ps.st_mode) or ps.st_uid not in (0, uid):
+                raise ValueError('unsafe ancestor owner')
+            if ps.st_mode & 0o022 and not (
+                ps.st_uid == 0 and ps.st_mode & stat.S_ISVTX
+            ):
+                raise ValueError('unsafe ancestor mode')
+            if self.staged and parent == self.root:
+                break
+        return path
+
     def check_door_lock_helper(self):
         # Match the native Solaris resolver without launching the helper.
         account = self.account(self.user)
@@ -1492,27 +1516,7 @@ class Doctor:
             )
             for candidate in candidates:
                 try:
-                    path = candidate.resolve(strict=True)
-                    if self.staged and not path.is_relative_to(self.root):
-                        raise ValueError('outside root')
-                    st = path.stat()
-                    if (
-                        not stat.S_ISREG(st.st_mode)
-                        or st.st_uid not in (0, uid)
-                        or st.st_mode & 0o6022
-                        or not self.access(path, self.user, 1)
-                    ):
-                        raise ValueError('unsafe helper')
-                    for parent in path.parents:
-                        ps = parent.stat()
-                        if not stat.S_ISDIR(ps.st_mode) or ps.st_uid not in (0, uid):
-                            raise ValueError('unsafe ancestor owner')
-                        if ps.st_mode & 0o022 and not (
-                            ps.st_uid == 0 and ps.st_mode & stat.S_ISVTX
-                        ):
-                            raise ValueError('unsafe ancestor mode')
-                        if self.staged and parent == self.root:
-                            break
+                    path = self._validate_door_lock_helper(candidate, uid)
                     location = (
                         '/' + path.relative_to(self.root).as_posix() if self.staged else str(path)
                     )
