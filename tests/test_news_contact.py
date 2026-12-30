@@ -116,11 +116,11 @@ def check_mail_search(alice, bob, carol):
         len([row for row in listing(bob, 'MAIL SEARCH 本文') if row.startswith(b'MAIL ROW')]) == 8
     )
     assert not any(row.startswith(b'MAIL ROW') for row in listing(carol, 'MAIL SEARCH needle'))
-    assert not any(
-        row.startswith(b'MAIL ROW') for row in listing(bob, 'MAIL SEARCH private-body')
-    )
+    assert not any(row.startswith(b'MAIL ROW') for row in listing(bob, 'MAIL SEARCH private-body'))
     assert (
-        len([row for row in listing(alice, 'MAIL SEARCH subject-11') if row.startswith(b'MAIL ROW')])
+        len(
+            [row for row in listing(alice, 'MAIL SEARCH subject-11') if row.startswith(b'MAIL ROW')]
+        )
         == 1
     )
 
@@ -158,7 +158,8 @@ def check_raw_search_and_contact(binary, data, users, config, admins, directory)
         check_mail_search(alice, bob, carol)
         if os.name != 'nt':
             assert (
-                data.read_bytes() == before and (directory / 'members.mail').read_bytes() == mail_before
+                data.read_bytes() == before
+                and (directory / 'members.mail').read_bytes() == mail_before
             )
         for client in (alice, bob, carol):
             command(client, 'MAIL 0', b'MAIL CLOSED')
