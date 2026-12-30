@@ -205,25 +205,54 @@ def access_limits(path):
     return limits
 
 
+def _access_retention(rows, cutoff, board_keep):
+    if board_keep is None:
+        raise ValueError('board policy is required for access-log retention')
+    retained = []
+    counts = {}
+    for row in reversed(rows):
+        (board,) = numbers(row['text'], 1)
+        if (
+            row['kind'] not in ('R', 'P')
+            or not 1 <= board <= 1024
+            or not 0 <= row['actor'] <= 999999
+            or not 1 <= row['target'] <= 0x7FFFFFFE
+        ):
+            raise ValueError('bad article access event')
+        counts[board] = counts.get(board, 0) + 1
+        if counts[board] <= board_keep[board] and (not row['time'] or row['time'] >= cutoff):
+            retained.append(row)
+    return list(reversed(retained))
+
+
+def _validate_chat(row):
+    pieces = row['text'].split('\t')
+    if (
+        row['kind'] != 'S'
+        or row['target']
+        or len(pieces) != 3
+        or any(not s or any(ord(c) < 32 or ord(c) == 127 for c in s) for s in pieces)
+        or any(len(s.encode()) > n for s, n in zip(pieces, (32, 80, 512)))
+    ):
+        raise ValueError('bad chat event')
+
+
+def _validate_gather(row):
+    lines = row['text'].split('\r\n')
+    if (
+        row['target']
+        or lines[-1]
+        or not 1 <= len(lines) - 1 <= 10
+        or any(
+            len(s) > 70 or any(ord(c) < 32 or ord(c) == 127 for c in s) for s in lines[:-1]
+        )
+    ):
+        raise ValueError('bad Gather message')
+
+
 def retain(magic, rows, cutoff, gather_count, board_keep=None):
     if magic == b'LNBACC01':
-        if board_keep is None:
-            raise ValueError('board policy is required for access-log retention')
-        retained = []
-        counts = {}
-        for row in reversed(rows):
-            (board,) = numbers(row['text'], 1)
-            if (
-                row['kind'] not in ('R', 'P')
-                or not 1 <= board <= 1024
-                or not 0 <= row['actor'] <= 999999
-                or not 1 <= row['target'] <= 0x7FFFFFFE
-            ):
-                raise ValueError('bad article access event')
-            counts[board] = counts.get(board, 0) + 1
-            if counts[board] <= board_keep[board] and (not row['time'] or row['time'] >= cutoff):
-                retained.append(row)
-        return list(reversed(retained))
+        return _access_retention(rows, cutoff, board_keep)
     if magic == b'LNUSER01':
         return user_retention(rows, cutoff)
     if magic == b'LNDOWN01':
@@ -232,26 +261,9 @@ def retain(magic, rows, cutoff, gather_count, board_keep=None):
         if not 1 <= row['actor'] <= 999999:
             raise ValueError('bad actor')
         if magic == b'LNCHAT01':
-            pieces = row['text'].split('\t')
-            if (
-                row['kind'] != 'S'
-                or row['target']
-                or len(pieces) != 3
-                or any(not s or any(ord(c) < 32 or ord(c) == 127 for c in s) for s in pieces)
-                or any(len(s.encode()) > n for s, n in zip(pieces, (32, 80, 512)))
-            ):
-                raise ValueError('bad chat event')
+            _validate_chat(row)
         elif row['kind'] == 'G':
-            lines = row['text'].split('\r\n')
-            if (
-                row['target']
-                or lines[-1]
-                or not 1 <= len(lines) - 1 <= 10
-                or any(
-                    len(s) > 70 or any(ord(c) < 32 or ord(c) == 127 for c in s) for s in lines[:-1]
-                )
-            ):
-                raise ValueError('bad Gather message')
+            _validate_gather(row)
         elif row['kind'] not in 'AKSC':
             raise ValueError('bad activity event')
     gathers = [r['seq'] for r in rows if r['kind'] == 'G']
