@@ -255,6 +255,91 @@ def local_connector(action):
     return connection
 
 
+def transfer_engine(args, protocol):
+    """Validate legacy size hints before passing the remaining text to the receiver."""
+    filename = None
+    expected_size = None
+    if protocol in ('x', 't', 's', 'k') and args.action in ('receive-in', 'receive-mail'):
+        parts = (args.text if args.action == 'receive-in' else '-|' + args.text).split('|', 3)
+        if len(parts) != 4 or not parts[2].isdigit():
+            raise TransferFailure('Use board|filename|bytes|description')
+        category, filename, expected_size, description = parts
+        safe_name(filename)
+        expected_size = int(expected_size)
+        if expected_size > MAX_BYTES:
+            raise TransferFailure('File too large')
+        args.text = category + '|' + description if args.action == 'receive-in' else description
+    if protocol in ('z', 'x', 'y', 's', 'k'):
+        # The vault and mail ZMODEM upload path owns a private, resumable spool.
+        return ZmodemProcess(
+            args.receiver,
+            args.sender,
+            args.timeout,
+            process_group=False,
+            protocol='x' if protocol in ('s', 'k') else protocol,
+            filename=filename,
+            expected_size=expected_size,
+            x_variant=protocol,
+            scratch_directory=args.spool_root,
+            keep_incomplete=protocol == 'z',
+        )
+    return LegacyEngine(
+        protocol, args.timeout, filename, expected_size, args.receiver, args.sender
+    )
+
+
+def receive_files(connection, engine, args, protocol):
+    """Preserve the optional description when resuming a public upload."""
+    if args.action in (
+        'receive-in',
+        'receive-many',
+        'receive-resume',
+        'receive-many-resume',
+    ):
+        category, separator, description = args.text.partition('|')
+        connection.upload_category = '' if category == '-' else category
+        args.text = (
+            description
+            if separator or args.action not in ('receive-resume', 'receive-many-resume')
+            else None
+        )
+    if protocol != 'z' and args.action == 'receive-in':
+        ident, size, _ = receive(
+            connection,
+            engine,
+            '127.0.0.1',
+            args.port,
+            args.user,
+            args.spool_root,
+            description=args.text,
+        )
+    else:
+        ident, size, _ = runtime_receive(
+            connection,
+            engine,
+            '127.0.0.1',
+            args.port,
+            args.user,
+            args.spool_root,
+            description=args.text,
+            batch=args.action
+            in (
+                'receive-mail-many',
+                'receive-mail-many-resume',
+                'receive-many',
+                'receive-many-resume',
+            ),
+            resume=args.action
+            in (
+                'receive-mail-many-resume',
+                'receive-resume',
+                'receive-many-resume',
+                'receive-mail-resume',
+            ),
+        )
+    return ident, size
+
+
 def main():
     args, protocol = parse_arguments()
     c = local_connector(args.action)
@@ -287,36 +372,7 @@ def main():
                 raise TransferFailure('Unsupported personal receive protocol')
             receive_personal(c, args, protocol)
             return 0
-        filename = None
-        expected_size = None
-        if protocol in ('x', 't', 's', 'k') and args.action in ('receive-in', 'receive-mail'):
-            parts = (args.text if args.action == 'receive-in' else '-|' + args.text).split('|', 3)
-            if len(parts) != 4 or not parts[2].isdigit():
-                raise TransferFailure('Use board|filename|bytes|description')
-            category, filename, expected_size, description = parts
-            safe_name(filename)
-            expected_size = int(expected_size)
-            if expected_size > MAX_BYTES:
-                raise TransferFailure('File too large')
-            args.text = category + '|' + description if args.action == 'receive-in' else description
-        if protocol in ('z', 'x', 'y', 's', 'k'):
-            # The vault and mail ZMODEM upload path owns a private, resumable spool.
-            engine = ZmodemProcess(
-                args.receiver,
-                args.sender,
-                args.timeout,
-                process_group=False,
-                protocol='x' if protocol in ('s', 'k') else protocol,
-                filename=filename,
-                expected_size=expected_size,
-                x_variant=protocol,
-                scratch_directory=args.spool_root,
-                keep_incomplete=protocol == 'z',
-            )
-        else:
-            engine = LegacyEngine(
-                protocol, args.timeout, filename, expected_size, args.receiver, args.sender
-            )
+        engine = transfer_engine(args, protocol)
         if protocol != 'z':
             c.transfer_protocol = protocol
         if args.action in (
@@ -330,53 +386,7 @@ def main():
             'receive-many-resume',
             'receive-mail-resume',
         ):
-            if args.action in (
-                'receive-in',
-                'receive-many',
-                'receive-resume',
-                'receive-many-resume',
-            ):
-                category, separator, description = args.text.partition('|')
-                c.upload_category = '' if category == '-' else category
-                args.text = (
-                    description
-                    if separator or args.action not in ('receive-resume', 'receive-many-resume')
-                    else None
-                )
-            if protocol != 'z' and args.action == 'receive-in':
-                ident, size, _ = receive(
-                    c,
-                    engine,
-                    '127.0.0.1',
-                    args.port,
-                    args.user,
-                    args.spool_root,
-                    description=args.text,
-                )
-            else:
-                ident, size, _ = runtime_receive(
-                    c,
-                    engine,
-                    '127.0.0.1',
-                    args.port,
-                    args.user,
-                    args.spool_root,
-                    description=args.text,
-                    batch=args.action
-                    in (
-                        'receive-mail-many',
-                        'receive-mail-many-resume',
-                        'receive-many',
-                        'receive-many-resume',
-                    ),
-                    resume=args.action
-                    in (
-                        'receive-mail-many-resume',
-                        'receive-resume',
-                        'receive-many-resume',
-                        'receive-mail-resume',
-                    ),
-                )
+            ident, size = receive_files(c, engine, args, protocol)
         elif args.action in ('batch', 'batch-mail'):
             ids = [int(x) for x in args.text.split(',')]
             if (
