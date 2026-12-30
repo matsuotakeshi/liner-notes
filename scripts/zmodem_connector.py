@@ -201,6 +201,17 @@ class TransferRelay:
     def done(self):
         return self.proc.poll() is not None and self.eof and not self.to_peer
 
+    def send_abort(self):
+        # The old direct wire let lrzsz emit its abort bytes on
+        # termination. Preserve that behavior through the relay.
+        self.to_peer.extend(b'\x18' * 8 + b'\x08' * 8)
+        until = time.monotonic() + 1
+        try:
+            while not self.done() and time.monotonic() < until:
+                self.step()
+        except (OSError, ValueError):
+            pass
+
     def close(self):
         for fd, blocking in self.flags.items():
             try:
@@ -331,6 +342,22 @@ class ZmodemProcess:
             raise TransferFailure('This prototype requires lrzsz 0.13.1')
         return path
 
+    def _stop_process(self, proc):
+        """Reap an unfinished engine before flushing the abort sequence."""
+
+        def signal_engine(sig):
+            try:
+                (os.killpg if self.process_group else os.kill)(proc.pid, sig)
+            except ProcessLookupError:
+                pass
+
+        signal_engine(signal.SIGTERM)
+        try:
+            proc.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            signal_engine(signal.SIGKILL)
+            proc.wait()
+
     def _run(
         self,
         executable,
@@ -429,29 +456,10 @@ class ZmodemProcess:
                 transfer_complete = True
             finally:
                 if proc is not None and proc.poll() is None:
-                    try:
-                        (os.killpg if self.process_group else os.kill)(proc.pid, signal.SIGTERM)
-                    except ProcessLookupError:
-                        pass
-                    try:
-                        proc.wait(timeout=1)
-                    except subprocess.TimeoutExpired:
-                        try:
-                            (os.killpg if self.process_group else os.kill)(proc.pid, signal.SIGKILL)
-                        except ProcessLookupError:
-                            pass
-                        proc.wait()
+                    self._stop_process(proc)
                 if relay is not None:
                     if not transfer_complete:
-                        # The old direct wire let lrzsz emit its abort bytes on
-                        # termination. Preserve that behavior through the relay.
-                        relay.to_peer.extend(b'\x18' * 8 + b'\x08' * 8)
-                        until = time.monotonic() + 1
-                        try:
-                            while not relay.done() and time.monotonic() < until:
-                                relay.step()
-                        except (OSError, ValueError):
-                            pass
+                        relay.send_abort()
                     relay.close()
                 journal.report_completed()
 
