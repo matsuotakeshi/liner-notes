@@ -33,7 +33,7 @@ def put(root, rel, data):
         path.write_text(data, encoding="utf-8")
 
 
-def validate(options):
+def validate(runtime, options):
     return subprocess.run(
         [runtime, "--check-display-resources", *options],
         capture_output=True,
@@ -42,7 +42,7 @@ def validate(options):
     )
 
 
-def check_validation_mode(options):
+def check_validation_mode(runtime, options):
     """Strict checking never starts a listener or recovers from a missing locale."""
     # Invalid policy is reported before language syntax, both before usage.
     for args, expected, absent in (
@@ -50,18 +50,18 @@ def check_validation_mode(options):
         (["--lang", "../en"], b"malformed", b"usage: runtime"),
         ([*options, "--lang", "fr-CA", "0"], b"usage: runtime", b"not registered"),
     ):
-        result = validate(args)
+        result = validate(runtime, args)
         assert result.returncode == 2 and expected in result.stderr, result
         assert absent not in result.stderr and b"LISTEN" not in result.stdout, result
     for args in ([], [*options, "0"]):
-        result = validate(args)
+        result = validate(runtime, args)
         assert result.returncode == 2 and b"usage: runtime" in result.stderr, result
         assert b"display resources: OK" not in result.stdout, result
     for tag, reason in (("../en", b"malformed"), ("fr-CA", b"not registered")):
-        result = validate([*options, "--lang", tag])
+        result = validate(runtime, [*options, "--lang", tag])
         assert result.returncode == 2 and reason in result.stderr, result
         assert b"display resources: OK" not in result.stdout, result
-    result = validate([*options, "--lang", "EN"])
+    result = validate(runtime, [*options, "--lang", "EN"])
     assert result.returncode == 0 and result.stdout.strip() == b"display resources: OK", result
 
 
@@ -74,7 +74,7 @@ def read_until(sock, marker):
     return data
 
 
-def connect(args, interactive=True):
+def connect(runtime, args, interactive=True):
     with subprocess.Popen(
         [runtime, *args, "0"],
         stdout=subprocess.PIPE,
@@ -268,7 +268,7 @@ def check_submenus(client, name, main, language, width, admin, binary, mail_id):
         client.cmd("Q", main)
 
 
-def check_submenu_charset(root):
+def check_submenu_charset(runtime, root):
     options = ["--display-dir", str(defaults), "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mmm"]
     with (
         closing(
@@ -304,7 +304,7 @@ def check_submenu_charset(root):
         print(f"PASS external submenu over Telnet with {codec}")
 
 
-def check_board_and_reader_overrides(root):
+def check_board_and_reader_overrides(runtime, root):
     catalog = root / "catalog"
     put(
         root,
@@ -387,7 +387,7 @@ def check_board_and_reader_overrides(root):
         )
 
 
-def check_special_lists(root):
+def check_special_lists(runtime, root):
     catalog = root / "catalog"
     put(
         root,
@@ -537,7 +537,7 @@ def check_special_lists(root):
                 assert b"Visible article body" in client.cmd("1", b"NEW>> ")
 
 
-def check_service_lists(root):
+def check_service_lists(runtime, root):
     vault = root / "vault"
     source = root / "payload"
     source.write_bytes(b"local resource fixture\n")
@@ -833,7 +833,7 @@ def check_service_lists(root):
                 ), listing
 
 
-def check_rtbbs_audit_and_scan(root):
+def check_rtbbs_audit_and_scan(runtime, root):
     board, members, admins = (root / name for name in ("board", "members", "admins"))
     vault, source = root / "vault", root / "payload"
     source.write_bytes(b"catalog fixture\n")
@@ -990,7 +990,7 @@ def check_rtbbs_audit_and_scan(root):
         assert b"confidential description" not in report, report
 
 
-def check_admin_display(root):
+def check_admin_display(runtime, root):
     board, members, admins = (root / name for name in ("board", "members", "admins"))
     vault, source = root / "vault", root / "payload"
     source.write_bytes(b"vault menu fixture\n")
@@ -1280,7 +1280,7 @@ def check_admin_display(root):
         assert "BATCH 1:追加".encode() in menu, menu
 
 
-def check_themes_and_submenus(root):
+def check_themes_and_submenus(runtime, root):
     notes, members, admins = (root / name for name in ("notes", "members", "admins"))
     password = "display-theme-fixture-4169"
     with closing(Server(runtime, notes, members=members)) as server:
@@ -1483,21 +1483,21 @@ def check_themes_and_submenus(root):
         assert b"Discarded editor fixture" not in admin.cmd("L", b"Message> ")
 
     # With ANSI disabled the same station theme must leave the title readable and plain.
-    start = connect([*base, "--display-theme", "contrast", "--menu", "--telnet", "--lang", "en"])
+    start = connect(runtime, [*base, "--display-theme", "contrast", "--menu", "--telnet", "--lang", "en"])
     assert b"Styled main" in start and b"\x1b[" not in start, start
-    invalid = validate([*base, "--display-theme", "../default"])
+    invalid = validate(runtime, [*base, "--display-theme", "../default"])
     assert invalid.returncode == 2 and b"invalid --display-theme" in invalid.stderr, invalid
     put(local, "themes/contrast/palette.txt", "TITLE=92\nTITLE=36\n")
-    invalid = validate(base)
+    invalid = validate(runtime, base)
     assert invalid.returncode == 2 and b"palette.txt:2: duplicate" in invalid.stderr, invalid
     put(local, "themes/contrast/palette.txt", "TITLE=52\n")
-    invalid = validate(base)
+    invalid = validate(runtime, base)
     assert invalid.returncode == 2 and b"palette.txt:1: expected foreground" in invalid.stderr, (
         invalid
     )
 
 
-def check_saved_theme(root):
+def check_saved_theme(runtime, root):
     notes, members = root / "notes", root / "members"
     password = "display-theme-fixture-9682"
     with closing(Server(runtime, notes, members=members)) as server:
@@ -1553,7 +1553,7 @@ def check_saved_theme(root):
         assert b"THEME contrast" in member.cmd("THEME")
 
 
-def check_transfer_notices(root):
+def check_transfer_notices(runtime, root):
     notes, members, vault = (root / name for name in ("notes", "members", "vault"))
     vaultctl = Path(runtime).with_name("vaultctl")
     subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
@@ -1719,7 +1719,7 @@ esac
         assert b"Receive with -bin" in client.cmd("pfile -get", main)
 
 
-def check_incoming_telegram(root):
+def check_incoming_telegram(runtime, root):
     from test_erika_k_ui import CALL, login, peer_id
 
     board, members, local = (root / name for name in ("board", "members", "local"))
@@ -1776,7 +1776,7 @@ def check_incoming_telegram(root):
                 time.sleep(0.5)
 
 
-def check_connection_lists(root):
+def check_connection_lists(runtime, root):
     board, members = root / "board", root / "members"
     password = "presence-test-only-8421"
     receiver = "longconnectionname01"
@@ -1967,7 +1967,7 @@ def check_connection_lists(root):
         assert b"Telegram not delivered" in stale, stale
 
 
-def check_auth_resources(root):
+def check_auth_resources(runtime, root):
     board, members = root / "notes", root / "members"
     password = "render-auth-test-only-7218"
     with (
@@ -2081,7 +2081,7 @@ def check_auth_resources(root):
         assert b"Apply [" not in applicant.cmd("/CANCEL")
 
 
-def check_menu_recovery(root):
+def check_menu_recovery(runtime, root):
     standard, local, old_menus = (root / name for name in ("standard", "local", "menus"))
     put(standard, "ui/rtbbs/en/menus/main.txt", "Verified standard menu\n")
     put(standard, "languages.txt", "de\n")
@@ -2089,10 +2089,10 @@ def check_menu_recovery(root):
     put(local, "ui/rtbbs/en/menus/main.txt", "Unverified local menu\n")
     put(local, "common/ja/banner.txt", "@UNKNOWN@\n")
     options = ["--display-dir", str(standard), "--display-local-dir", str(local), "--lang", "en"]
-    assert validate(options).returncode == 2
-    start = connect([*options, "--menu", "--telnet"])
+    assert validate(runtime, options).returncode == 2
+    start = connect(runtime, [*options, "--menu", "--telnet"])
     assert b"Verified standard menu" in start and b"Unverified local menu" not in start, start
-    parent = connect([*options, "--lang", "de-AT", "--menu", "--telnet"])
+    parent = connect(runtime, [*options, "--lang", "de-AT", "--menu", "--telnet"])
     assert b"Verified parent language menu" in parent, parent
 
     put(old_menus, "en.txt", "Site main menu\n")
@@ -2133,7 +2133,7 @@ def check_menu_recovery(root):
         os.chdir(previous)
 
 
-def check_charset_resources(root):
+def check_charset_resources(runtime, root):
     local = root / "local"
     put(local, "common/en/menus/charset-help.txt", "Active codec: ${CHARSET_NAME}\n")
     put(local, "common/en/menus/charset-list.txt", "Codecs: ${CHARSET_LIST}\n")
@@ -2177,7 +2177,7 @@ def check_charset_resources(root):
         assert b"Codec preference cleared" in client.cmd("CHARSET RESET")
 
 
-def check_rtbbs_reply_resources(root):
+def check_rtbbs_reply_resources(runtime, root):
     for lang in ("ja", "en"):
         site, board, members = (root / lang / name for name in ("site", "board", "members"))
         prefix = f"ui/rtbbs/{lang}"
@@ -2230,11 +2230,11 @@ def check_rtbbs_reply_resources(root):
                 assert b"ERR WAIT 1..5000" in raw.cmd("WAIT 0", b"ERR WAIT 1..5000\r\n")
                 assert b"PAGER SIZE SET" in raw.cmd("PAGER SIZE 80 24", b"PAGER SIZE SET\r\n")
         put(site, prefix + "/errors.txt", "UNKNOWN_REPLY=bad\n")
-        rejected = validate(["--display-dir", str(defaults), *options])
+        rejected = validate(runtime, ["--display-dir", str(defaults), *options])
         assert rejected.returncode == 2 and b"errors.txt:1:" in rejected.stderr, rejected
 
 
-def check_rtbbs_three_notices(root):
+def check_rtbbs_three_notices(runtime, root):
     local, admins = root / "local", root / "admins"
     put(root, "admins", "1\n")
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
@@ -2319,7 +2319,7 @@ def check_rtbbs_three_notices(root):
     )
 
 
-def check_call_and_vault_notices(root):
+def check_call_and_vault_notices(runtime, root):
     board, members, local, vault = (root / key for key in ("board", "members", "local", "vault"))
     put(root, "admins", "1\n")
     put(root, "payload", "Test payload\n")
@@ -2400,7 +2400,7 @@ def check_call_and_vault_notices(root):
     print("PASS: customized SYSOP call, vault settings and authorized delete receipt")
 
 
-def check_admin_broadcasts(root):
+def check_admin_broadcasts(runtime, root):
     local, board, members, admins = (
         root / name for name in ("local", "board", "members", "admins")
     )
@@ -2461,7 +2461,7 @@ def check_admin_broadcasts(root):
     )
 
 
-def check_charset_transport_notices(root):
+def check_charset_transport_notices(runtime, root):
     local = root / "local"
     put(
         local,
@@ -2547,7 +2547,7 @@ def check_charset_transport_notices(root):
         print("PASS unavailable saved codec:", unavailable)
 
 
-def check_stock_settings_and_role_guides(root):
+def check_stock_settings_and_role_guides(runtime, root):
     # Relocate the executable beside an installed stock tree. Exercise the path
     # without --display-dir, which previously ignored the settings catalog.
     installed = root / "bin" / Path(runtime).name
@@ -2647,7 +2647,7 @@ def check_stock_settings_and_role_guides(root):
                     assert b"guide" in menu[start:end], menu
 
 
-def check_installed_help_and_selector(root):
+def check_installed_help_and_selector(runtime, root):
     exe = root / "bin" / Path(runtime).name
     exe.parent.mkdir()
     shutil.copy2(runtime, exe)
@@ -2720,7 +2720,7 @@ def check_installed_help_and_selector(root):
         os.chdir(previous)
 
 
-def check_legacy_admin_reports(root):
+def check_legacy_admin_reports(runtime, root):
     exe = root / "bin" / Path(runtime).name
     exe.parent.mkdir()
     shutil.copy2(runtime, exe)
@@ -2812,7 +2812,7 @@ def check_legacy_admin_reports(root):
             assert raw.line().startswith(b"BOARDOPTIONS 1 BOARD ORDER ")
 
 
-def check_runtime_guides(root):
+def check_runtime_guides(runtime, root):
     local = root / "local"
     put(local, "common/en/notices/idle-closed.txt", "Local idle limit reached.\n")
     put(local, "common/en/messages.txt", "GUIDE_UI_DENIED=Local UI restriction.\n")
@@ -2841,7 +2841,7 @@ def check_runtime_guides(root):
         client.until(b"Local idle limit reached.\r\n")
 
 
-def check_door_menus(root):
+def check_door_menus(runtime, root):
     game = root / "game"
     put(root, "game", "#!/bin/sh\nexit 0\n")
     game.chmod(0o700)
@@ -2904,7 +2904,7 @@ def check_door_menus(root):
         assert b"Private Door" not in listing and b"\x1b" not in listing, listing
 
 
-def check_standard_menus(root, language, width, admin=False, disabled=False, submenus=False):
+def check_standard_menus(runtime, root, language, width, admin=False, disabled=False, submenus=False):
     root.mkdir()
     admins = root / "admins" if admin else None
     password = "menu-test-only-8721"
@@ -3027,7 +3027,7 @@ def check_standard_menus(root, language, width, admin=False, disabled=False, sub
         assert password.encode() not in client.wire
 
 
-def check_help_and_conference(root):
+def check_help_and_conference(runtime, root):
     standard, local, legacy = (root / name for name in ("standard", "local", "help"))
     shutil.copytree(defaults, standard)
     shutil.copytree(defaults.parents[1] / "help", legacy)
@@ -3085,7 +3085,7 @@ def check_help_and_conference(root):
     put(local, "ui/mash/en/menus/online.txt", "Local online menu\n")
     put(local, "ui/mash/en/menus/online-prompt.txt", "Local online> ")
     assert (
-        validate(["--display-dir", str(standard), "--display-local-dir", str(local)]).returncode
+        validate(runtime, ["--display-dir", str(standard), "--display-local-dir", str(local)]).returncode
         == 0
     )
 
@@ -3223,7 +3223,7 @@ def check_help_and_conference(root):
     )
 
 
-def check_mail_admin_and_stock(root):
+def check_mail_admin_and_stock(runtime, root):
     board, members, admins, local = (
         root / name for name in ("board", "members", "admins", "local")
     )
@@ -3519,7 +3519,7 @@ def check_mail_admin_and_stock(root):
     )
 
 
-def check_numbered_categories_and_reports(root):
+def check_numbered_categories_and_reports(runtime, root):
     board, members, admins, local = (
         root / name for name in ("board", "members", "admins", "local")
     )
@@ -3643,7 +3643,7 @@ def check_numbered_categories_and_reports(root):
                     ), journal
 
 
-def check_activity_and_reading(root):
+def check_activity_and_reading(runtime, root):
     board, members, catalog, admins, local = (
         root / name for name in ("board", "members", "catalog", "admins", "local")
     )
@@ -3954,7 +3954,6 @@ def check_activity_and_reading(root):
         )
 
 
-runtime = str(Path(sys.argv[1]).resolve())
 defaults = Path(__file__).resolve().parents[1] / "resources" / "default"
 
 
@@ -3968,17 +3967,18 @@ def notice_keys(path):
     }
 
 
-guide_ids = guide_names()
-seen = set()
-for filename in ("messages.txt", "errors.txt"):
-    for catalog in defaults.glob("**/en/" + filename):
-        en_ids = notice_keys(catalog)
-        assert en_ids == notice_keys(catalog.parent.parent / "ja" / filename), catalog
-        seen.update(en_ids)
-assert guide_ids == seen, sorted(guide_ids ^ seen)
+def check_notice_translations():
+    guide_ids = guide_names()
+    seen = set()
+    for filename in ("messages.txt", "errors.txt"):
+        for catalog in defaults.glob("**/en/" + filename):
+            en_ids = notice_keys(catalog)
+            assert en_ids == notice_keys(catalog.parent.parent / "ja" / filename), catalog
+            seen.update(en_ids)
+    assert guide_ids == seen, sorted(guide_ids ^ seen)
 
 
-def check_custom_panels(root):
+def check_custom_panels(runtime, root):
     board, members, site = root / "board", root / "members", root / "site"
     with (
         closing(Server(runtime, board, members=members)) as server,
@@ -4049,7 +4049,7 @@ def check_custom_panels(root):
             client.cmd("UI rtbbs", b"] > ")
 
 
-def check_classic_reading_guides(root):
+def check_classic_reading_guides(runtime, root):
     board, members, local = (root / name for name in ("notes", "members", "local"))
     assets = {
         "notices/signed-in": "Signed in as ${ITEM_TITLE}",
@@ -4118,11 +4118,7 @@ def check_classic_reading_guides(root):
         client.cmd("QUIT", b"Signed off\r\n")
 
 
-with tempfile.TemporaryDirectory(prefix="ln-classic-reading-guides-") as folder:
-    check_classic_reading_guides(Path(folder))
-
-
-def check_station_text(root):
+def check_station_text(runtime, root):
     names = ("banner", "welcome", "systemnews", "birthday", "sysinfo", "goodbye")
     board, members, legacy = (root / name for name in ("board", "members", "legacy"))
     legacy.mkdir()
@@ -4207,7 +4203,7 @@ def check_station_text(root):
     )
 
 
-def check_hourly_greetings(root):
+def check_hourly_greetings(runtime, root):
     board, members, legacy, local = (
         root / name for name in ("board", "members", "legacy", "local")
     )
@@ -4269,170 +4265,36 @@ def check_hourly_greetings(root):
     assert b"Legacy hour" not in quiet and b"Good morning." not in quiet, quiet
     assert b"Good afternoon." not in quiet and b"Good evening." not in quiet, quiet
     put(local, "common/en/greeting-17.txt", "Hour fixture\n@UNKNOWN@\n")
-    result = validate(["--display-local-dir", str(local)])
+    result = validate(runtime, ["--display-local-dir", str(local)])
     assert result.returncode == 2 and b"greeting-17.txt:2" in result.stderr, result.stderr
 
 
-with tempfile.TemporaryDirectory(prefix="ln-hourly-greetings-") as folder:
-    check_hourly_greetings(Path(folder))
-with tempfile.TemporaryDirectory(prefix="ln-station-text-") as folder:
-    check_station_text(Path(folder))
-with tempfile.TemporaryDirectory(prefix="ln-panel-override-") as folder:
-    check_custom_panels(Path(folder))
-with tempfile.TemporaryDirectory(prefix="ln-panel-syntax-") as folder:
-    site = Path(folder)
-    panel = "ui/mmm/en/panels/mail.txt"
-    for body in ("Mail\n${USER_NAME}~Member\n", "Mail\nInvalid row\n"):
-        put(site, panel, body)
-        result = validate(["--display-local-dir", str(site)])
-        assert result.returncode == 2 and b"panels/mail.txt:2" in result.stderr, result.stderr
-checked = validate(["--display-dir", str(defaults)])
-assert checked.returncode == 0, checked.stderr
-with tempfile.TemporaryDirectory(prefix="ln-display-activity-reading-") as folder:
-    check_activity_and_reading(Path(folder))
-
-with tempfile.TemporaryDirectory(prefix="ln-display-categories-reports-") as folder:
-    check_numbered_categories_and_reports(Path(folder))
-
-with tempfile.TemporaryDirectory(prefix="ln-display-mail-admin-stock-") as folder:
-    check_mail_admin_and_stock(Path(folder))
-
-with tempfile.TemporaryDirectory(prefix="ln-display-help-conference-") as folder:
-    check_help_and_conference(Path(folder))
-
-for language, title in (("ja", "RTBBS 主メニュー"), ("en", "RTBBS-style menu")):
-    initial = connect(["--display-dir", str(defaults), "--menu", "--telnet", "--lang", language])
-    assert title.encode() in initial and b"LANG LIST" in initial, initial
-    assert b"[ADMIN_MENU]" not in initial and b"DELETEUSER" not in initial, initial
-
-with tempfile.TemporaryDirectory(prefix="ln-admin-broadcast-") as folder:
-    check_admin_broadcasts(Path(folder))
-
-with tempfile.TemporaryDirectory(prefix="ln-call-vault-") as folder:
-    check_call_and_vault_notices(Path(folder))
-
-with tempfile.TemporaryDirectory(prefix="ln-legacy-admin-") as folder:
-    check_legacy_admin_reports(Path(folder))
-with tempfile.TemporaryDirectory() as folder:
-    check_installed_help_and_selector(Path(folder))
-
-with tempfile.TemporaryDirectory(prefix="ln-stock-settings-") as folder:
-    check_stock_settings_and_role_guides(Path(folder))
-
-with tempfile.TemporaryDirectory(prefix="ln-rtbbs-replies-") as folder:
-    check_rtbbs_reply_resources(Path(folder))
-
-with tempfile.TemporaryDirectory(prefix="ln-rtbbs-three-") as folder:
-    check_rtbbs_three_notices(Path(folder))
-
-with tempfile.TemporaryDirectory(prefix="ln-display-charset-") as folder:
-    check_submenu_charset(Path(folder))
-
-
-with tempfile.TemporaryDirectory(prefix="ln-display-board-reader-") as folder:
-    check_board_and_reader_overrides(Path(folder))
-
-
-with tempfile.TemporaryDirectory(prefix="ln-display-special-lists-") as folder:
-    check_special_lists(Path(folder))
-
-
-with tempfile.TemporaryDirectory(prefix="ln-display-service-lists-") as folder:
-    check_service_lists(Path(folder))
-
-
-with tempfile.TemporaryDirectory(prefix="ln-display-rtbbs-audit-scan-") as folder:
-    check_rtbbs_audit_and_scan(Path(folder))
-
-
-with tempfile.TemporaryDirectory(prefix="ln-display-admin-") as folder:
-    check_admin_display(Path(folder))
-
-
-with tempfile.TemporaryDirectory(prefix="ln-display-themes-") as folder:
-    check_themes_and_submenus(Path(folder))
-with tempfile.TemporaryDirectory() as folder:
-    check_saved_theme(Path(folder))
-
-
-with tempfile.TemporaryDirectory(prefix="ln-display-transfer-notices-") as folder:
-    check_transfer_notices(Path(folder))
-
-
-with tempfile.TemporaryDirectory(prefix="ln-incoming-telegram-") as folder:
-    check_incoming_telegram(Path(folder))
-with tempfile.TemporaryDirectory(prefix="ln-display-connections-") as folder:
-    check_connection_lists(Path(folder))
-with tempfile.TemporaryDirectory(prefix="ln-display-menu-recovery-") as folder:
-    check_menu_recovery(Path(folder))
-with tempfile.TemporaryDirectory(prefix="ln-display-auth-") as folder:
-    check_auth_resources(Path(folder))
-
-
-with tempfile.TemporaryDirectory(prefix="ln-display-charset-dialog-") as folder:
-    check_charset_resources(Path(folder))
-
-with tempfile.TemporaryDirectory(prefix="ln-display-charset-transport-") as folder:
-    check_charset_transport_notices(Path(folder))
-
-with tempfile.TemporaryDirectory(prefix="ln-display-runtime-notices-") as folder:
-    check_runtime_guides(Path(folder))
-
-with tempfile.TemporaryDirectory(prefix="ln-display-doors-") as folder:
-    check_door_menus(Path(folder))
-
-
-with tempfile.TemporaryDirectory(prefix="ln-display-standard-") as folder:
-    root = Path(folder)
-    for language in ("en", "ja"):
-        for width in (40, 60, 80, 120):
-            check_standard_menus(
-                root / f"{language}-{width}", language, width, submenus=width in (40, 80)
-            )
-        check_standard_menus(root / f"{language}-admin", language, 80, admin=True, submenus=True)
-        check_standard_menus(root / f"{language}-disabled", language, 40, disabled=True)
-
-
-with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
-    root = Path(folder)
-    standard, local = root / "standard", root / "local"
-    put(standard, "common/en/banner.txt", "common English\n")
-    put(standard, "ui/rtbbs/ja/banner.txt", "standard UI Japanese\n")
-    put(local, "common/ja/banner.txt", "local common Japanese\n")
-    put(local, "ui/ktbbs/ja/banner.txt", "different UI\n")
-    put(local, "ui/rtbbs/en/menus/main.txt", "English fallback menu\n")
-    put(
-        local,
-        "ui/rtbbs/ja/menus/main.txt",
-        "@FG:+CYAN@RTBBS ${BBS_NAME} ${CONNECTION_NO:03}@RESET@\n"
-        "@IF IS_ADMIN@admin@ELSE@public@ENDIF@\n",
-    )
-    put(root, "legacy.txt", "legacy @IF DO_NOT_PARSE@ ${LITERAL}\n")
-    options = ["--display-dir", str(standard), "--display-local-dir", str(local)]
-    interactive = ["--menu", "--telnet", "--banner", str(root / "legacy.txt")]
-    missing = validate(["--display-local-dir", str(root / "missing")])
+def check_resource_precedence(runtime, root, local, options, interactive):
+    missing = validate(runtime, ["--display-local-dir", str(root / "missing")])
     assert missing.returncode == 2 and b"directory is missing or unsafe" in missing.stderr, missing
-    check_validation_mode(options)
-    checked = validate(options)
+    check_validation_mode(runtime, options)
+    checked = validate(runtime, options)
     assert checked.returncode == 0, checked.stderr
-    ja = connect([*options, *interactive])
+    ja = connect(runtime, [*options, *interactive])
     assert b"standard UI Japanese\r\n" in ja and b"local common Japanese" not in ja, ja
     assert b"RTBBS Liner Notes BBS 001\r\npublic\r\n" in ja, ja
     assert b"admin" not in ja and b"different UI" not in ja and b"\x1b" not in ja, ja
-    color = connect([*options, *interactive, "--display-ansi"])
+    color = connect(runtime, [*options, *interactive, "--display-ansi"])
     assert b"\x1b[96mRTBBS Liner Notes BBS 001\x1b[0m" in color, color
-    en = connect([*options, *interactive, "--lang", "en"])
+    en = connect(runtime, [*options, *interactive, "--lang", "en"])
     assert b"common English\r\n" in en and b"English fallback menu\r\n" in en, en
-    raw = connect([*options, "--display-ansi"], interactive=False)
+    raw = connect(runtime, [*options, "--display-ansi"], interactive=False)
     assert raw == b"RTBBS-PROBE 1\r\nPONG\r\n", raw
 
     put(local, "ui/rtbbs/ja/banner.txt", "local UI Japanese\n")
-    ja = connect([*options, *interactive])
+    ja = connect(runtime, [*options, *interactive])
     assert b"local UI Japanese\r\n" in ja and b"standard UI Japanese" not in ja, ja
     (local / "ui/rtbbs/ja/menus/main.txt").unlink()
-    ja = connect([*options, *interactive])
+    ja = connect(runtime, [*options, *interactive])
     assert b"English fallback menu" in ja and b"different UI" not in ja, ja
 
+
+def check_member_news(runtime, root, local, options):
     put(
         local,
         "ui/rtbbs/en/systemnews.txt",
@@ -4458,6 +4320,8 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
         client.close()
         server.close()
 
+
+def check_custom_ui_selection(runtime, root, local, options):
     profiles, prompts = PROFILES, PROMPTS
     for name in profiles:
         put(
@@ -4497,7 +4361,10 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
     finally:
         client.close()
         server.close()
+    return switch
 
+
+def check_locale_change(runtime, root, local, options, interactive, switch):
     put(local, "languages.txt", "de-AT\n")
     put(local, "common/de/banner.txt", "Parent language banner\n")
     put(
@@ -4510,7 +4377,7 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
     put(local, "ui/rtbbs/de/help/index.txt", "Parent help\n")
     put(local, "ui/mmm/de/menus/main.txt", "MMM parent locale ${LANGUAGE}\n")
     put(local, "ui/mmm/de/menus/settings.txt", "MMM settings parent locale\n")
-    at = connect([*options, *interactive, "--lang", "DE-at"])
+    at = connect(runtime, [*options, *interactive, "--lang", "DE-at"])
     assert b"Parent language banner\r\n" in at and b"Austrian main de-AT\r\n" in at, at
     invalid = subprocess.run(
         [runtime, *options, "--lang", "../de", "0"], capture_output=True, timeout=5
@@ -4548,6 +4415,8 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
         client.close()
         server.close()
 
+
+def check_saved_locale(runtime, root, options, switch):
     server = Server(
         runtime,
         root / "locale-board",
@@ -4567,12 +4436,14 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
         client.close()
         server.close()
 
+
+def check_bad_translations(runtime, local, options):
     put(local, "languages.txt", "de-AT\nde-at\n")
-    rejected = validate(options)
+    rejected = validate(runtime, options)
     assert rejected.returncode == 2 and b"languages.txt:2: duplicate" in rejected.stderr, rejected
     put(local, "languages.txt", "de-AT\n")
     put(local, "common/de/messages.txt", "LANGUAGE_CHANGED=value\nLANGUAGE_CHANGED=duplicate\n")
-    rejected = validate(options)
+    rejected = validate(runtime, options)
     assert rejected.returncode == 2 and b"messages.txt:2: duplicate" in rejected.stderr, rejected
     for key, template in (
         ("ACTIVE", "no ID"),
@@ -4581,34 +4452,200 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
         ("ACTIVE", "@IF AUTO_ID@${ISSUED_ID}@ENDIF@"),
     ):
         put(local, "common/de/messages.txt", f"GUIDE_REG_{key}={template}\n")
-        rejected = validate(options)
+        rejected = validate(runtime, options)
         assert rejected.returncode == 2 and b"messages.txt:1:" in rejected.stderr, rejected
     put(local, "common/de/messages.txt", "GUIDE_REG_PENDING=${ISSUED_ID} pending\n")
-    assert validate(options).returncode == 0
+    assert validate(runtime, options).returncode == 0
     put(local, "common/de/messages.txt", "LANGUAGE_CHANGED=Selected ${LANGUAGE}\n")
 
+
+def check_invalid_resource_fallbacks(runtime, standard, local, options, interactive):
     put(local, "common/en/banner.txt", b"line\n\x1b]52;test\a")
-    rejected = validate(options)
+    rejected = validate(runtime, options)
     assert rejected.returncode == 2 and b"banner.txt:2:" in rejected.stderr, rejected
-    fallback = connect([*options, *interactive])
+    fallback = connect(runtime, [*options, *interactive])
     assert b"standard UI Japanese\r\n" in fallback, fallback
     assert b"local UI Japanese" not in fallback and b"English fallback menu" not in fallback, (
         fallback
     )
-    optional = connect([*options, *interactive, "--lang", "de-AT"])
+    optional = connect(runtime, [*options, *interactive, "--lang", "de-AT"])
     assert b"common English\r\n" in optional and b"Austrian main" not in optional, optional
     put(standard, "common/en/banner.txt", "@UNKNOWN@")
-    legacy = connect([*options, *interactive])
+    legacy = connect(runtime, [*options, *interactive])
     assert b"legacy @IF DO_NOT_PARSE@ ${LITERAL}\r\n" in legacy, legacy
     assert b"standard UI Japanese" not in legacy, legacy
     put(standard, "common/en/banner.txt", "common English\n")
 
-    if os.name == "posix":
-        (local / "common/en/banner.txt").unlink()
-        (local / "common/en/banner.txt").symlink_to(root / "legacy.txt")
-        rejected = validate(options)
-        assert rejected.returncode == 2 and b"unsafe file" in rejected.stderr, rejected
-        (local / "common/en/banner.txt").unlink()
-        os.mkfifo(local / "common/en/banner.txt")
-        rejected = validate(options)
-        assert rejected.returncode == 2 and b"unsafe file" in rejected.stderr, rejected
+
+def check_unsafe_resource_files(runtime, root, local, options):
+    (local / "common/en/banner.txt").unlink()
+    (local / "common/en/banner.txt").symlink_to(root / "legacy.txt")
+    rejected = validate(runtime, options)
+    assert rejected.returncode == 2 and b"unsafe file" in rejected.stderr, rejected
+    (local / "common/en/banner.txt").unlink()
+    os.mkfifo(local / "common/en/banner.txt")
+    rejected = validate(runtime, options)
+    assert rejected.returncode == 2 and b"unsafe file" in rejected.stderr, rejected
+
+
+def run(runtime):
+    check_notice_translations()
+    with tempfile.TemporaryDirectory(prefix="ln-classic-reading-guides-") as folder:
+        check_classic_reading_guides(runtime, Path(folder))
+    with tempfile.TemporaryDirectory(prefix="ln-hourly-greetings-") as folder:
+        check_hourly_greetings(runtime, Path(folder))
+    with tempfile.TemporaryDirectory(prefix="ln-station-text-") as folder:
+        check_station_text(runtime, Path(folder))
+    with tempfile.TemporaryDirectory(prefix="ln-panel-override-") as folder:
+        check_custom_panels(runtime, Path(folder))
+    with tempfile.TemporaryDirectory(prefix="ln-panel-syntax-") as folder:
+        site = Path(folder)
+        panel = "ui/mmm/en/panels/mail.txt"
+        for body in ("Mail\n${USER_NAME}~Member\n", "Mail\nInvalid row\n"):
+            put(site, panel, body)
+            result = validate(runtime, ["--display-local-dir", str(site)])
+            assert result.returncode == 2 and b"panels/mail.txt:2" in result.stderr, result.stderr
+    checked = validate(runtime, ["--display-dir", str(defaults)])
+    assert checked.returncode == 0, checked.stderr
+    with tempfile.TemporaryDirectory(prefix="ln-display-activity-reading-") as folder:
+        check_activity_and_reading(runtime, Path(folder))
+
+    with tempfile.TemporaryDirectory(prefix="ln-display-categories-reports-") as folder:
+        check_numbered_categories_and_reports(runtime, Path(folder))
+
+    with tempfile.TemporaryDirectory(prefix="ln-display-mail-admin-stock-") as folder:
+        check_mail_admin_and_stock(runtime, Path(folder))
+
+    with tempfile.TemporaryDirectory(prefix="ln-display-help-conference-") as folder:
+        check_help_and_conference(runtime, Path(folder))
+
+    for language, title in (("ja", "RTBBS 主メニュー"), ("en", "RTBBS-style menu")):
+        initial = connect(runtime, ["--display-dir", str(defaults), "--menu", "--telnet", "--lang", language])
+        assert title.encode() in initial and b"LANG LIST" in initial, initial
+        assert b"[ADMIN_MENU]" not in initial and b"DELETEUSER" not in initial, initial
+
+    with tempfile.TemporaryDirectory(prefix="ln-admin-broadcast-") as folder:
+        check_admin_broadcasts(runtime, Path(folder))
+
+    with tempfile.TemporaryDirectory(prefix="ln-call-vault-") as folder:
+        check_call_and_vault_notices(runtime, Path(folder))
+
+    with tempfile.TemporaryDirectory(prefix="ln-legacy-admin-") as folder:
+        check_legacy_admin_reports(runtime, Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_installed_help_and_selector(runtime, Path(folder))
+
+    with tempfile.TemporaryDirectory(prefix="ln-stock-settings-") as folder:
+        check_stock_settings_and_role_guides(runtime, Path(folder))
+
+    with tempfile.TemporaryDirectory(prefix="ln-rtbbs-replies-") as folder:
+        check_rtbbs_reply_resources(runtime, Path(folder))
+
+    with tempfile.TemporaryDirectory(prefix="ln-rtbbs-three-") as folder:
+        check_rtbbs_three_notices(runtime, Path(folder))
+
+    with tempfile.TemporaryDirectory(prefix="ln-display-charset-") as folder:
+        check_submenu_charset(runtime, Path(folder))
+
+
+    with tempfile.TemporaryDirectory(prefix="ln-display-board-reader-") as folder:
+        check_board_and_reader_overrides(runtime, Path(folder))
+
+
+    with tempfile.TemporaryDirectory(prefix="ln-display-special-lists-") as folder:
+        check_special_lists(runtime, Path(folder))
+
+
+    with tempfile.TemporaryDirectory(prefix="ln-display-service-lists-") as folder:
+        check_service_lists(runtime, Path(folder))
+
+
+    with tempfile.TemporaryDirectory(prefix="ln-display-rtbbs-audit-scan-") as folder:
+        check_rtbbs_audit_and_scan(runtime, Path(folder))
+
+
+    with tempfile.TemporaryDirectory(prefix="ln-display-admin-") as folder:
+        check_admin_display(runtime, Path(folder))
+
+
+    with tempfile.TemporaryDirectory(prefix="ln-display-themes-") as folder:
+        check_themes_and_submenus(runtime, Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_saved_theme(runtime, Path(folder))
+
+
+    with tempfile.TemporaryDirectory(prefix="ln-display-transfer-notices-") as folder:
+        check_transfer_notices(runtime, Path(folder))
+
+
+    with tempfile.TemporaryDirectory(prefix="ln-incoming-telegram-") as folder:
+        check_incoming_telegram(runtime, Path(folder))
+    with tempfile.TemporaryDirectory(prefix="ln-display-connections-") as folder:
+        check_connection_lists(runtime, Path(folder))
+    with tempfile.TemporaryDirectory(prefix="ln-display-menu-recovery-") as folder:
+        check_menu_recovery(runtime, Path(folder))
+    with tempfile.TemporaryDirectory(prefix="ln-display-auth-") as folder:
+        check_auth_resources(runtime, Path(folder))
+
+
+    with tempfile.TemporaryDirectory(prefix="ln-display-charset-dialog-") as folder:
+        check_charset_resources(runtime, Path(folder))
+
+    with tempfile.TemporaryDirectory(prefix="ln-display-charset-transport-") as folder:
+        check_charset_transport_notices(runtime, Path(folder))
+
+    with tempfile.TemporaryDirectory(prefix="ln-display-runtime-notices-") as folder:
+        check_runtime_guides(runtime, Path(folder))
+
+    with tempfile.TemporaryDirectory(prefix="ln-display-doors-") as folder:
+        check_door_menus(runtime, Path(folder))
+
+
+    with tempfile.TemporaryDirectory(prefix="ln-display-standard-") as folder:
+        root = Path(folder)
+        for language in ("en", "ja"):
+            for width in (40, 60, 80, 120):
+                check_standard_menus(runtime,
+                    root / f"{language}-{width}", language, width, submenus=width in (40, 80)
+                )
+            check_standard_menus(runtime, root / f"{language}-admin", language, 80, admin=True, submenus=True)
+            check_standard_menus(runtime, root / f"{language}-disabled", language, 40, disabled=True)
+
+
+    with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
+        root = Path(folder)
+        standard, local = root / "standard", root / "local"
+        put(standard, "common/en/banner.txt", "common English\n")
+        put(standard, "ui/rtbbs/ja/banner.txt", "standard UI Japanese\n")
+        put(local, "common/ja/banner.txt", "local common Japanese\n")
+        put(local, "ui/ktbbs/ja/banner.txt", "different UI\n")
+        put(local, "ui/rtbbs/en/menus/main.txt", "English fallback menu\n")
+        put(
+            local,
+            "ui/rtbbs/ja/menus/main.txt",
+            "@FG:+CYAN@RTBBS ${BBS_NAME} ${CONNECTION_NO:03}@RESET@\n"
+            "@IF IS_ADMIN@admin@ELSE@public@ENDIF@\n",
+        )
+        put(root, "legacy.txt", "legacy @IF DO_NOT_PARSE@ ${LITERAL}\n")
+        options = ["--display-dir", str(standard), "--display-local-dir", str(local)]
+        interactive = ["--menu", "--telnet", "--banner", str(root / "legacy.txt")]
+        check_resource_precedence(runtime, root, local, options, interactive)
+
+        check_member_news(runtime, root, local, options)
+
+        switch = check_custom_ui_selection(runtime, root, local, options)
+
+        check_locale_change(runtime, root, local, options, interactive, switch)
+
+        check_saved_locale(runtime, root, options, switch)
+
+        check_bad_translations(runtime, local, options)
+
+        check_invalid_resource_fallbacks(runtime, standard, local, options, interactive)
+
+        if os.name == "posix":
+            check_unsafe_resource_files(runtime, root, local, options)
+
+
+if __name__ == "__main__":
+    run(str(Path(sys.argv[1]).resolve()))
