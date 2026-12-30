@@ -302,6 +302,159 @@ class UploadManager:
         await asyncio.gather(*self.tasks, return_exceptions=True)
 
 
+class BrowserSessions:
+    """Bind browser requests and streams to the same live BBS connection."""
+
+    def __init__(self, cfg, upstream, cookie, base, secure):
+        self.cfg = cfg
+        self.upstream = upstream
+        self.sessions = {}
+        self.opening = asyncio.Lock()
+        self.identity = SessionIdentity(self.sessions, cookie, base, secure)
+
+    def current(self, request, *, mutate=False):
+        session = self.sessions.get(request.cookies.get(self.identity.cookie, ''))
+        if not session:
+            raise web.HTTPUnauthorized(text='Session expired')
+        if session.bridge.closed:
+            raise BridgeError('BBS connection closed; please reconnect')
+        if mutate and not secrets.compare_digest(
+            request.headers.get('X-CSRF-Token', ''), session.csrf
+        ):
+            raise web.HTTPForbidden(text='CSRF token rejected')
+        session.bridge.last_browser = time.monotonic()
+        return session
+
+    def _pack(self, session, result=None):
+        result = result or {'text': '', 'state': dict(session.bridge.state)}
+        result['state']['vault_sigop'] = session.vault_sigop
+        result['state']['games'] = session.games
+        result['state']['link_management'] = bool(self.cfg.get('link_control_socket')) and bool(
+            result['state'].get('admin')
+        )
+        result['data'] = (
+            {**empty_view(), **result['data']}
+            if 'data' in result
+            else response_data(result['text'])
+        )
+        mode = result['state'].get('password_mode', 0) if result['state'].get('secret') else 0
+        if mode != session.secret_mode:
+            session.secret_mode = mode
+            session.secret_challenge = ''
+        if mode and not session.secret_challenge:
+            session.secret_challenge = secrets.token_urlsafe(24)
+        result['secret_challenge'] = session.secret_challenge
+        result['csrf'] = session.csrf
+        result['actions'] = [
+            {k: v for k, v in item.items() if k != 'command'}
+            for item in COMMANDS.values()
+            if visible(item, result['state'])
+        ]
+        return result
+
+    def response(self, session, result=None):
+        return web.json_response(self._pack(session, result))
+
+    async def new_session(self, request):
+        async with self.opening:
+            existing = self.sessions.get(request.cookies.get(self.identity.cookie, ''))
+            if existing and not existing.bridge.closed:
+                if not secrets.compare_digest(
+                    request.headers.get('X-CSRF-Token', ''), existing.csrf
+                ):
+                    raise web.HTTPForbidden()
+                return self.response(existing)
+            if len(self.sessions) >= self.cfg.get('max_sessions', 64):
+                raise web.HTTPServiceUnavailable(text='Web session capacity reached')
+            bridge = await Bridge(
+                self.upstream['host'],
+                int(self.upstream['port']),
+                telnet=self.upstream.get('telnet', True),
+                timeout=self.upstream.get('timeout', 30),
+            ).open()
+            session = WebSession(bridge)
+            ident = secrets.token_urlsafe(32)
+            self.sessions[ident] = session
+        result = self.response(session)
+        self.identity.set_cookie(result, ident)
+        return result
+
+    async def session_info(self, request):
+        session = self.current(request)
+        async with session.bridge.lock:
+            return self.response(session)
+
+    async def logout(self, request):
+        session = self.current(request, mutate=True)
+        self.sessions.pop(request.cookies.get(self.identity.cookie, ''), None)
+        if session.terminal_ws:
+            await session.terminal_ws.close()
+        await session.bridge.close()
+        result = web.json_response({'ok': True})
+        result.del_cookie(self.identity.cookie, path=self.identity.base)
+        return result
+
+    async def events(self, request):
+        session = self.current(request)
+        protocols = {
+            part.strip() for part in request.headers.get('Sec-WebSocket-Protocol', '').split(',')
+        }
+        if 'csrf.' + session.csrf not in protocols:
+            raise web.HTTPForbidden()
+        ident = request.cookies.get(self.identity.cookie, '')
+        if session.event_streams >= MAX_EVENT_STREAMS:
+            raise web.HTTPTooManyRequests(text='Notification stream limit reached')
+        ws = web.WebSocketResponse(protocols=('liner-notes-v1',), heartbeat=30, max_msg_size=4096)
+        session.event_streams += 1
+        try:
+            await ws.prepare(request)
+            while not ws.closed and not session.bridge.closed:
+                if self.sessions.get(ident) is not session:
+                    break
+                if session.member and session.bridge.state.get('user') != session.member:
+                    break
+                text = '' if session.guest_lock.locked() else session.bridge.idle_output()
+                if text:
+                    await ws.send_json({'text': text})
+                try:
+                    msg = await asyncio.wait_for(ws.receive(), 0.3)
+                    if msg.type in (WSMsgType.CLOSE, WSMsgType.CLOSED, WSMsgType.ERROR):
+                        break
+                except asyncio.TimeoutError:
+                    pass
+            if not ws.closed and self.sessions.get(ident) is session:
+                await ws.send_json({'closed': True})
+        finally:
+            session.event_streams -= 1
+            if ws.prepared:
+                await ws.close()
+        return ws
+
+    async def terminal(self, request):
+        session = self.current(request)
+        ident = request.cookies.get(self.identity.cookie, '')
+        return await relay(request, session, self.upstream, lambda: self.sessions.get(ident) is session)
+
+    async def expire(self):
+        for ident, session in list(self.sessions.items()):
+            if (
+                session.bridge.closed
+                or time.monotonic() - session.bridge.last_browser
+                > self.cfg.get('browser_idle_seconds', 1800)
+            ):
+                if session.terminal_ws:
+                    await session.terminal_ws.close()
+                self.sessions.pop(ident, None)
+                await session.bridge.close()
+
+    async def shutdown(self):
+        await asyncio.gather(
+            *(s.terminal_ws.close() for s in self.sessions.values() if s.terminal_ws),
+            return_exceptions=True,
+        )
+        await asyncio.gather(*(s.bridge.close() for s in self.sessions.values()), return_exceptions=True)
+
+
 def create_app(config):
     cfg = config['web']
     upstream = config['bbs']
@@ -325,8 +478,7 @@ def create_app(config):
     presentation = Presentation(
         cfg.get('messages', str(ROOT / 'messages')), cfg.get('timezone', 'Asia/Tokyo')
     )
-    sessions = {}
-    opening = asyncio.Lock()
+    browser = BrowserSessions(cfg, upstream, cookie, base, secure)
     uploads = UploadManager(cfg, upstream)
 
     @web.middleware
@@ -365,9 +517,10 @@ def create_app(config):
         response.headers['Cache-Control'] = 'no-store'
         return response
 
-    identity = SessionIdentity(sessions, cookie, base, secure)
-    app = web.Application(middlewares=[boundary, identity.check], client_max_size=400000)
-    app['sessions'] = sessions
+    app = web.Application(middlewares=[boundary, browser.identity.check], client_max_size=400000)
+    app['sessions'] = browser.sessions
+    current = browser.current
+    response = browser.response
 
     def require_link_admin(request, session):
         if current(request, mutate=request.method == 'POST') is not session:
@@ -426,88 +579,6 @@ def create_app(config):
         if not isinstance(value, dict):
             raise ValueError('Expected a JSON object')
         return value
-
-    def current(request, *, mutate=False, terminal_ok=False):
-        session = sessions.get(request.cookies.get(cookie, ''))
-        if not session:
-            raise web.HTTPUnauthorized(text='Session expired')
-        if session.bridge.closed:
-            raise BridgeError('BBS connection closed; please reconnect')
-        if mutate and not secrets.compare_digest(
-            request.headers.get('X-CSRF-Token', ''), session.csrf
-        ):
-            raise web.HTTPForbidden(text='CSRF token rejected')
-        session.bridge.last_browser = time.monotonic()
-        return session
-
-    def pack(session, result=None):
-        result = result or {'text': '', 'state': dict(session.bridge.state)}
-        result['state']['vault_sigop'] = session.vault_sigop
-        result['state']['games'] = session.games
-        result['state']['link_management'] = bool(cfg.get('link_control_socket')) and bool(
-            result['state'].get('admin')
-        )
-        result['data'] = (
-            {**empty_view(), **result['data']}
-            if 'data' in result
-            else response_data(result['text'])
-        )
-        mode = result['state'].get('password_mode', 0) if result['state'].get('secret') else 0
-        if mode != session.secret_mode:
-            session.secret_mode = mode
-            session.secret_challenge = ''
-        if mode and not session.secret_challenge:
-            session.secret_challenge = secrets.token_urlsafe(24)
-        result['secret_challenge'] = session.secret_challenge
-        result['csrf'] = session.csrf
-        result['actions'] = [
-            {k: v for k, v in item.items() if k != 'command'}
-            for item in COMMANDS.values()
-            if visible(item, result['state'])
-        ]
-        return result
-
-    def response(session, result=None):
-        return web.json_response(pack(session, result))
-
-    async def new_session(request):
-        async with opening:
-            existing = sessions.get(request.cookies.get(cookie, ''))
-            if existing and not existing.bridge.closed:
-                if not secrets.compare_digest(
-                    request.headers.get('X-CSRF-Token', ''), existing.csrf
-                ):
-                    raise web.HTTPForbidden()
-                return response(existing)
-            if len(sessions) >= cfg.get('max_sessions', 64):
-                raise web.HTTPServiceUnavailable(text='Web session capacity reached')
-            bridge = await Bridge(
-                upstream['host'],
-                int(upstream['port']),
-                telnet=upstream.get('telnet', True),
-                timeout=upstream.get('timeout', 30),
-            ).open()
-            session = WebSession(bridge)
-            ident = secrets.token_urlsafe(32)
-            sessions[ident] = session
-        result = response(session)
-        identity.set_cookie(result, ident)
-        return result
-
-    async def session_info(request):
-        session = current(request, terminal_ok=True)
-        async with session.bridge.lock:
-            return response(session)
-
-    async def logout(request):
-        session = current(request, mutate=True, terminal_ok=True)
-        sessions.pop(request.cookies.get(cookie, ''), None)
-        if session.terminal_ws:
-            await session.terminal_ws.close()
-        await session.bridge.close()
-        result = web.json_response({'ok': True})
-        result.del_cookie(cookie, path=base)
-        return result
 
     async def authenticate(request):
         session = current(request, mutate=True)
@@ -773,7 +844,7 @@ def create_app(config):
         return response(session, result)
 
     async def messages(request):
-        session = sessions.get(request.cookies.get(cookie, ''))
+        session = browser.sessions.get(request.cookies.get(cookie, ''))
         handle = session.bridge.state.get('username', '') if session else ''
         return web.json_response(presentation.read(request.query.get('lang', 'ja'), handle))
 
@@ -830,47 +901,6 @@ def create_app(config):
             if session.bridge.state.get('gather'):
                 result = await session.bridge.exchange('//')
         return response(session, result)
-
-    async def events(request):
-        session = current(request, terminal_ok=True)
-        protocols = {
-            part.strip() for part in request.headers.get('Sec-WebSocket-Protocol', '').split(',')
-        }
-        if 'csrf.' + session.csrf not in protocols:
-            raise web.HTTPForbidden()
-        ident = request.cookies.get(cookie, '')
-        if session.event_streams >= MAX_EVENT_STREAMS:
-            raise web.HTTPTooManyRequests(text='Notification stream limit reached')
-        ws = web.WebSocketResponse(protocols=('liner-notes-v1',), heartbeat=30, max_msg_size=4096)
-        session.event_streams += 1
-        try:
-            await ws.prepare(request)
-            while not ws.closed and not session.bridge.closed:
-                if sessions.get(ident) is not session:
-                    break
-                if session.member and session.bridge.state.get('user') != session.member:
-                    break
-                text = '' if session.guest_lock.locked() else session.bridge.idle_output()
-                if text:
-                    await ws.send_json({'text': text})
-                try:
-                    msg = await asyncio.wait_for(ws.receive(), 0.3)
-                    if msg.type in (WSMsgType.CLOSE, WSMsgType.CLOSED, WSMsgType.ERROR):
-                        break
-                except asyncio.TimeoutError:
-                    pass
-            if not ws.closed and sessions.get(ident) is session:
-                await ws.send_json({'closed': True})
-        finally:
-            session.event_streams -= 1
-            if ws.prepared:
-                await ws.close()
-        return ws
-
-    async def terminal(request):
-        session = current(request, terminal_ok=True)
-        ident = request.cookies.get(cookie, '')
-        return await relay(request, session, upstream, lambda: sessions.get(ident) is session)
 
     async def progress(request):
         session = current(request)
@@ -999,34 +1029,21 @@ def create_app(config):
             while True:
                 await asyncio.sleep(15)
                 uploads.expire()
-                for ident, session in list(sessions.items()):
-                    if (
-                        session.bridge.closed
-                        or time.monotonic() - session.bridge.last_browser
-                        > cfg.get('browser_idle_seconds', 1800)
-                    ):
-                        if session.terminal_ws:
-                            await session.terminal_ws.close()
-                        sessions.pop(ident, None)
-                        await session.bridge.close()
+                await browser.expire()
 
         task = asyncio.create_task(sweep())
         yield
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         await uploads.shutdown()
-        await asyncio.gather(
-            *(s.terminal_ws.close() for s in sessions.values() if s.terminal_ws),
-            return_exceptions=True,
-        )
-        await asyncio.gather(*(s.bridge.close() for s in sessions.values()), return_exceptions=True)
+        await browser.shutdown()
 
     app.cleanup_ctx.append(lifetime)
     app.router.add_get(base, index)
     app.router.add_get(base + 'assets/{name}', asset)
     for path, handler in [
-        ('session', new_session),
-        ('logout', logout),
+        ('session', browser.new_session),
+        ('logout', browser.logout),
         ('auth', authenticate),
         ('action', operate),
         ('query', query),
@@ -1040,12 +1057,12 @@ def create_app(config):
         ('download', download),
     ]:
         app.router.add_post(base + 'api/' + path, handler)
-    app.router.add_get(base + 'api/session', session_info)
+    app.router.add_get(base + 'api/session', browser.session_info)
     app.router.add_get(base + 'api/link', link_control)
     app.router.add_post(base + 'api/link', link_control)
     app.router.add_get(base + 'api/messages', messages)
-    app.router.add_get(base + 'api/events', events)
-    app.router.add_get(base + 'api/terminal', terminal)
+    app.router.add_get(base + 'api/events', browser.events)
+    app.router.add_get(base + 'api/terminal', browser.terminal)
     app.router.add_get(base + 'api/progress', progress)
     app.router.add_get(base + 'api/resumes', resume_list)
     app.router.add_get(base + 'api/transfer/{token}', transfer_status)
