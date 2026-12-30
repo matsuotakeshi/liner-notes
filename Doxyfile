@@ -6,6 +6,7 @@ INPUT                 += src/member_frame.h src/member_removal.h src/member_disp
 INPUT                 += src/member_record.h src/member_fields.h
 INPUT                 += src/member_settings_repository.h
 INPUT                 += src/member_core_internal.h src/member_keys.h
+INPUT                 += src/application_repository.h src/group_epoch_internal.h
 FILE_PATTERNS          = *.h *.c
 EXTRACT_ALL            = NO
 EXTRACT_STATIC         = YES
