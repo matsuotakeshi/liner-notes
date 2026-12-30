@@ -367,16 +367,21 @@ def run(binary, ctl, receiver, sender):
             payloads = check_initial_batch(terminal, sender, source, api, spool)
             check_denied_batch(terminal, spool)
             payload, name, retained = interrupt_upload(terminal, sender, source, spool)
+
             terminal = Telnet(server.port)
             login_on_terminal(terminal)
-            sent = check_resumed_upload(terminal, sender, name, source, api, payload, retained, spool)
+            sent = check_resumed_upload(
+                terminal, sender, name, source, api, payload, retained, spool
+            )
             interrupt_batch(terminal, sender, source, name, spool)
+
             terminal = Telnet(server.port)
             login_on_terminal(terminal)
             check_resumed_batch(terminal, sender, name, source, api, payloads, payload, spool)
             check_resumed_download(terminal, target, name, payload, receiver)
             check_staging_paths(work_dir, receiver, sender, source)
             private, retained_private = interrupt_mail_upload(terminal, sender, source, spool)
+
             terminal = Telnet(server.port)
             login_on_terminal(terminal)
             check_resumed_mail(terminal, sender, source, server, private, spool)
