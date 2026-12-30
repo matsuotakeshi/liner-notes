@@ -480,6 +480,24 @@ def state_file(path, flags):
         raise
 
 
+def _sync_state_directory(directory):
+    parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(parent)
+    finally:
+        os.close(parent)
+
+
+def _lock_empty_slot(fd):
+    # Only inspect durable reservations after acquiring the nonblocking lock.
+    # On contention or a nonempty marker the caller closes its descriptor.
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return not os.fstat(fd).st_size
+
+
 def verify_uid_binding(config, slot, *, create=False):
     directory = Path(config['state_dir'])
     path = directory / ('pool-uid-' + str(slot['uid']))
@@ -493,11 +511,7 @@ def verify_uid_binding(config, slot, *, create=False):
             out.write(expected)
             out.flush()
             os.fsync(out.fileno())
-        parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(parent)
-        finally:
-            os.close(parent)
+        _sync_state_directory(directory)
         return
     try:
         if '_nodes' not in slot or os.read(fd, 32) != expected:
@@ -552,12 +566,7 @@ def acquire_slot(config, door, level, timing, occupied):
             Path(config['state_dir']) / ('slot-' + str(slot['uid'])), os.O_CREAT | os.O_RDWR
         )
         try:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                continue
-            # Check the durable reservation after taking its lock.
-            if os.fstat(fd).st_size:
+            if not _lock_empty_slot(fd):
                 continue
             timing.mark('slot-uid-scan')
             if processes(slot['uid']):
@@ -577,11 +586,7 @@ def acquire_slot(config, door, level, timing, occupied):
             timing.mark('slot-marker-sync')
             os.fsync(fd)
             if config.get('_pool_admission'):
-                parent = os.open(config['state_dir'], os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    os.fsync(parent)
-                finally:
-                    os.close(parent)
+                _sync_state_directory(config['state_dir'])
             reservation, fd = fd, None
             return slot, reservation
         finally:
@@ -598,26 +603,15 @@ def shared_slot_acquire(config, door, level):
         marker = directory / f"shared-{door}-{slot['node']}"
         fd = state_file(marker, os.O_CREAT | os.O_RDWR)
         try:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                continue
-            if os.fstat(fd).st_size:
+            if not _lock_empty_slot(fd):
                 continue
             launch = secrets.token_hex(16)
-            record = (
-                launch
-                + '\
-'
-            ).encode('ascii')
+            # Existing shared markers contain the ASCII launch ID without a newline.
+            record = launch.encode('ascii')
             if os.write(fd, record) != len(record):
                 raise Rejected('incomplete shared Door reservation')
             os.fsync(fd)
-            parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(parent)
-            finally:
-                os.close(parent)
+            _sync_state_directory(directory)
             selected = fd
             fd = None
             return dict(slot, _launch=launch), selected
