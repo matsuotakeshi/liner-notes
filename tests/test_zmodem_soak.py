@@ -128,7 +128,7 @@ def worker(slot, root, args):
         raise
 
 
-def main():
+def parse_options():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("receiver", type=Path)
     parser.add_argument("sender", type=Path)
@@ -155,6 +155,10 @@ def main():
         parser.error("batch exceeds configured byte limit")
     args.receiver = str(args.receiver.resolve(strict=True))
     args.sender = str(args.sender.resolve(strict=True))
+    return parser, args, batch_size
+
+
+def run_workers(parser, args, batch_size):
     ctx = multiprocessing.get_context("spawn")
     with tempfile.TemporaryDirectory(prefix="ln-zmodem-soak-") as scratch:
         if shutil.disk_usage(scratch).free < 2 * args.parallel * batch_size + 64 * 1024**2:
@@ -169,6 +173,10 @@ def main():
                 pool.submit(worker, slot, Path(scratch), args) for slot in range(args.parallel)
             ]
             results = [task.result() for task in tasks]
+    return results
+
+
+def report_batches(args, results):
     print(
         json.dumps(
             {
@@ -194,6 +202,12 @@ def main():
             }
         )
     )
+
+
+def main():
+    parser, args, batch_size = parse_options()
+    results = run_workers(parser, args, batch_size)
+    report_batches(args, results)
 
 
 if __name__ == "__main__":
