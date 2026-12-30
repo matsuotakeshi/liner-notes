@@ -61,9 +61,7 @@ def _apply_board_move(move, ident, boards, parents, roots):
     """Replay one checkpoint for validation. The original row and sidecar stay separate."""
     root, origin, destination, through, kind = move
     need(
-        through == ident
-        and (kind == 'S' or roots[root] == root)
-        and boards[root] == origin,
+        through == ident and (kind == 'S' or roots[root] == root) and boards[root] == origin,
         'Invalid move checkpoint',
     )
 
@@ -102,10 +100,7 @@ def _read_board_article(prefix, stream, version, boards):
     )
     base = 100 + bl if compact else 1124
     size = (
-        base
-        + (8 if version >= 2 else 0)
-        + (32 if version >= 3 else 0)
-        + (4 if version == 4 else 0)
+        base + (8 if version >= 2 else 0) + (32 if version >= 3 else 0) + (4 if version == 4 else 0)
     )
     row = prefix + exact(stream, size - 16)
     valid_checksum(row)
@@ -126,12 +121,12 @@ def _compact_article(article, stats, withdrawn):
     body = article.body
     if article.ident in withdrawn:
         stats['reclaimed_articles'] = stats.get('reclaimed_articles', 0) + 1
-        stats['reclaimed_body_bytes'] = stats.get('reclaimed_body_bytes', 0) + max(
-            0, len(body) - 2
-        )
+        stats['reclaimed_body_bytes'] = stats.get('reclaimed_body_bytes', 0) + max(0, len(body) - 2)
         body = b'\r\n'
     out = (
-        struct.pack('<4I', article.ident | 0x80000000, article.parent, len(article.title), len(body))
+        struct.pack(
+            '<4I', article.ident | 0x80000000, article.parent, len(article.title), len(body)
+        )
         + article.title.ljust(80, b'\0')
         + body
         + article.timestamp
