@@ -26,9 +26,7 @@ def select_notes_ui(client, name):
 
 def register_members(runtime, notes, members, catalog, storage):
     # Start without an administrator list and register Alice first (ID 1).
-    with closing(
-        Server(runtime, notes, members=members, catalog=catalog, options=storage)
-    ) as seed:
+    with closing(Server(runtime, notes, members=members, catalog=catalog, options=storage)) as seed:
         for name in ("alice", "bob"):
             with closing(Raw(seed.port)) as client:
                 auth(client, name, create=True, password=SECRET)
