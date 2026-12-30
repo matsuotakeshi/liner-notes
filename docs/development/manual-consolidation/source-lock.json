@@ -867,7 +867,7 @@
   "scripts/vault-upload.py": "16986870dbea1e0067639b4c9cdeeaa0b807a55afceba4c355d115e8a6a933a9",
   "scripts/state_compact.py": "60cb2b0d4e43c67281fc5787694fc88e50164f75c197c5c19bca409c1244cb13",
   "scripts/link_transport.py": "654f15e1ebbbb03f75f131588b0453c2f4c962d1beab0bb26266338ecf6a5e56",
-  "scripts/link_store.py": "71d36661ffa4697c11ddc7ef6a13c2c0d64b8a7af7ef003945f0f436912a45bb",
+  "scripts/link_store.py": "04c4e1f80ef3f819beb3c50f575c62b64ba5e368b0fb68fbd85ccabb7fbc23ef",
   "scripts/transfer_connectors.py": "7bc65fdc1599867802d109eb20f7be551eb3d79d52b3ef713661cc14879d5df4",
   "scripts/notes_compact.py": "be35bc5bc2c1f54a44518bf254ead3a2b1568a37cca2b3718a0dbef124efacc8",
   "webui/terminal.py": "fd9c2d4d790cb785ac8f755cc0c47fce8756de04ae13b370e451631e52ec33e0",
