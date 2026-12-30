@@ -367,6 +367,75 @@ def _import_features(db, root, board):
                     db.execute(f'INSERT INTO {table} VALUES({",".join("?" for _ in row)})', row)
 
 
+def _verify_import_relations(db, schema):
+    maintenance.need(
+        db.execute('pragma integrity_check').fetchone() == ('ok',),
+        'Migrated database is invalid',
+    )
+    maintenance.need(
+        not db.execute('pragma foreign_key_check').fetchone(),
+        'Migrated relationships are invalid',
+    )
+    # An explicitly selected installed converter may belong to the old package
+    # during pre-upgrade restore verification. Audit the schema it actually wrote;
+    # only schema 5 has normalized attribute tables. Older schemas still undergo
+    # integrity/FK checks and byte-exact reconstruction of every stream below.
+    if schema == (5,):
+        from normalized_fields import validate_relations
+
+        validate_relations(db)
+
+
+def _verify_import_streams(db, root, structured):
+    # Verify every byte against the source, not just row counts.
+    for ident, name, length in db.execute('select id,name,length from streams'):
+        h = hashlib.sha256()
+        remaining = length
+        record = (
+            db.execute(
+                'SELECT kind,magic FROM record_streams WHERE stream=?', (ident,)
+            ).fetchone()
+            if structured
+            else None
+        )
+        if record:
+            import structured_db
+
+            class Digest:
+                def write(self, data):
+                    h.update(data)
+
+            structured_db.export(db, ident, *record, length, Digest())
+            remaining = 0
+        else:
+            for (data,) in db.execute(
+                'select value from blocks where stream=? order by number', (ident,)
+            ):
+                n = min(remaining, BLOCK)
+                h.update(data[:n])
+                remaining -= n
+        with (root / name).open('rb') as f:
+            expected = hashlib.file_digest(f, 'sha256').digest()
+        maintenance.need(
+            remaining == 0 and h.digest() == expected, 'Migration hash mismatch: ' + name
+        )
+
+
+def _import_coverage(db, names, structured):
+    coverage = []
+    if structured:
+        for kind, count in db.execute(
+            'SELECT kind,count(*) FROM record_streams GROUP BY kind ORDER BY kind'
+        ):
+            coverage.append({'kind': kind, 'streams': count})
+        legacy = db.execute(
+            'SELECT count(*) FROM streams WHERE id NOT IN (SELECT stream FROM record_streams)'
+        ).fetchone()[0]
+    else:
+        legacy = len(names)
+    return coverage, legacy
+
+
 def _import_copy(
     root, board, members, database='liner.sqlite', structured=False, tools_dir=None, _target=None
 ):
@@ -385,65 +454,9 @@ def _import_copy(
         _import_features(db, root, board)
         db.execute("INSERT INTO storage_imports VALUES('features')")
         db.commit()
-        maintenance.need(
-            db.execute('pragma integrity_check').fetchone() == ('ok',),
-            'Migrated database is invalid',
-        )
-        maintenance.need(
-            not db.execute('pragma foreign_key_check').fetchone(),
-            'Migrated relationships are invalid',
-        )
-        # An explicitly selected installed converter may belong to the old package
-        # during pre-upgrade restore verification. Audit the schema it actually wrote;
-        # only schema 5 has normalized attribute tables. Older schemas still undergo
-        # integrity/FK checks and byte-exact reconstruction of every stream below.
-        if schema == (5,):
-            from normalized_fields import validate_relations
-
-            validate_relations(db)
-        # Verify every byte against the source, not just row counts.
-        for ident, name, length in db.execute('select id,name,length from streams'):
-            h = hashlib.sha256()
-            remaining = length
-            record = (
-                db.execute(
-                    'SELECT kind,magic FROM record_streams WHERE stream=?', (ident,)
-                ).fetchone()
-                if structured
-                else None
-            )
-            if record:
-                import structured_db
-
-                class Digest:
-                    def write(self, data):
-                        h.update(data)
-
-                structured_db.export(db, ident, *record, length, Digest())
-                remaining = 0
-            else:
-                for (data,) in db.execute(
-                    'select value from blocks where stream=? order by number', (ident,)
-                ):
-                    n = min(remaining, BLOCK)
-                    h.update(data[:n])
-                    remaining -= n
-            with (root / name).open('rb') as f:
-                expected = hashlib.file_digest(f, 'sha256').digest()
-            maintenance.need(
-                remaining == 0 and h.digest() == expected, 'Migration hash mismatch: ' + name
-            )
-        coverage = []
-        if structured:
-            for kind, count in db.execute(
-                'SELECT kind,count(*) FROM record_streams GROUP BY kind ORDER BY kind'
-            ):
-                coverage.append({'kind': kind, 'streams': count})
-            legacy = db.execute(
-                'SELECT count(*) FROM streams WHERE id NOT IN (SELECT stream FROM record_streams)'
-            ).fetchone()[0]
-        else:
-            legacy = len(names)
+        _verify_import_relations(db, schema)
+        _verify_import_streams(db, root, structured)
+        coverage, legacy = _import_coverage(db, names, structured)
         maintenance.need(
             db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()[0] == 0,
             'Candidate checkpoint failed',
