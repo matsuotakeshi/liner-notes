@@ -1132,6 +1132,7 @@
         "scripts/link_service.py",
         "scripts/link_transport.py",
         "scripts/link_store.py",
+        "scripts/link_bbs.py",
         "link.example.toml",
         "src/link_core.c",
         "src/link_repository.h",
