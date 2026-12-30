@@ -52,153 +52,189 @@ def peer_epochs(binary):
     print('PASS: password change revokes both peers and preserves unrelated input')
 
 
+def check_rejected_changes(owner, peer, users):
+    unchanged_size = users.stat().st_size
+    change(owner, 'incorrect-current', result='ERR password change')
+    assert users.stat().st_size == unchanged_size
+    expect(peer, 'ACCOUNT', 'ACCOUNT 1 alice')
+    change(owner, PASSWORD, confirm='different-confirmation', result='ERR password mismatch')
+    time.sleep(1.05)
+    expect(owner, 'PASSWD', 'CURRENT PASSWORD')
+    expect(owner, PASSWORD, 'NEW PASSWORD')
+    expect(owner, PASSWORD, 'ERR password unchanged')
+    for mode in range(3):
+        time.sleep(1.05)
+        expect(owner, 'PASSWD', 'CURRENT PASSWORD')
+        if mode >= 1:
+            expect(owner, PASSWORD, 'NEW PASSWORD')
+        if mode >= 2:
+            expect(owner, NEW, 'CONFIRM PASSWORD')
+        expect(owner, '/CANCEL', 'CANCELLED')
+    time.sleep(1.05)
+    expect(owner, 'PASSWD', 'CURRENT PASSWORD')
+    expect(owner, 'short', 'ERR password 8..128 bytes')
+
+
+def check_draft_revocation(owner, peer):
+    # Another session in a draft is revoked after the commit.
+    expect(peer, 'POST unfinished', 'EDIT end with . or /CANCEL')
+    change(owner, PASSWORD)
+    peer.expect(b'ERR session revoked')
+    assert peer.sock.recv(1) == b''
+    expect(owner, 'ACCOUNT', 'ACCOUNT 1 alice')
+    assert unread(owner) == []
+    assert read(owner, 1)[2] == 'kept body\r\n'
+
+
+def check_password_sessions(binary, board, users):
+    server = Server(binary, board, members=users)
+    owner, peer, visitor = Client(server.port), Client(server.port), Client(server.port)
+    try:
+        expect(visitor, 'PASSWD', 'ERR login required')
+        auth(owner, 'alice', True)
+        auth(peer, 'alice')
+        assert post(owner, 'kept note', 'kept body') == 1
+        mark(owner, 1)
+        check_rejected_changes(owner, peer, users)
+        check_draft_revocation(owner, peer)
+        visitor.send(b'LOGIN alice\n' + PASSWORD.encode() + b'\n')
+        visitor.expect(b'PASSWORD')
+        visitor.expect(b'ERR authentication')
+        visitor.close()
+        visitor = Client(server.port)
+        auth(visitor, 'alice', password=NEW)
+    finally:
+        owner.close()
+        peer.close()
+        visitor.close()
+        server.close()
+
+
+def check_password_records(board, users):
+    raw = users.read_bytes()
+    original_board = board.read_bytes()
+    assert PASSWORD.encode() not in raw and NEW.encode() not in raw
+    records = [raw[n : n + 128] for n in range(8, len(raw), 128)]
+    assert sum(row[0] == ord('P') for row in records) == 1
+    changed = next(row for row in records if row[0] == ord('P'))
+    assert_password_record(changed, 1)
+    assert changed[40:56] != records[0][40:56]
+    assert records[-1][40:56] != records[0][40:56]
+    return original_board
+
+
+def check_replay_and_max_length(binary, board, users):
+    server = Server(binary, board, members=users)
+    owner = Client(server.port)
+    try:
+        auth(owner, 'alice', password=NEW)
+        assert unread(owner) == []
+        change(owner, NEW, 'x' * 128)
+    finally:
+        owner.close()
+        server.close()
+
+
+def check_telnet_change(binary, board, users):
+    # Real Telnet negotiation and echo suppression for all three input stages.
+    server = Server(binary, board, members=users, menu=True, telnet=True, language='en')
+    owner = TelnetClient(server.port)
+    try:
+        owner.until()
+        owner.cmd('LOGIN alice', b'> ')
+        owner.cmd('x' * 128)
+        time.sleep(1.05)
+        assert b'current password' in owner.cmd('PASSWD', b'> ')
+        out = owner.cmd('x' * 128, b'> ')
+        assert b'x' * 128 not in out and b'new password' in out
+        out = owner.cmd(NEW, b'> ')
+        assert NEW.encode() not in out and b'again' in out
+        out = owner.cmd(NEW)
+        assert NEW.encode() not in out and b'Password changed' in out
+        owner.cmd('LANG ja')
+        time.sleep(1.05)
+        assert '現在のパスワード'.encode() in owner.cmd('PASSWD', b'> ')
+        assert '新しいパスワード'.encode() in owner.cmd(NEW, b'> ')
+        owner.cmd(PASSWORD, b'> ')
+        assert 'パスワードを変更しました'.encode() in owner.cmd(PASSWORD)
+    finally:
+        owner.close()
+        server.close()
+
+
+def restart_incomplete(binary, board, users):
+    result = subprocess.run(
+        [binary, '0', str(board), str(users)], capture_output=True, timeout=10
+    )
+    return result
+
+
+def check_truncated_record(binary, board, users, raw):
+    users.write_bytes(raw[:-1])
+    result = restart_incomplete(binary, board, users)
+    assert result.returncode and users.read_bytes() == raw[:-1]
+    users.write_bytes(raw)
+
+
+def check_short_write(binary, board, users, raw, original_board):
+    import fault_io as resource
+
+    limit = len(raw) + 64
+
+    def size_limit():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+    server = Server(
+        binary, board, members=users, preexec_fn=size_limit, options=["--user-log", "-"]
+    )
+    owner, visitor = Client(server.port), Client(server.port)
+    try:
+        auth(owner, 'alice')
+        change(owner, PASSWORD, result='ERR member storage unavailable')
+        expect(owner, 'READ 1', 'ERR member storage unavailable')
+        visitor.send(b'LOGIN alice\n' + PASSWORD.encode() + b'\n')
+        visitor.expect(b'PASSWORD')
+        visitor.expect(b'ERR member storage unavailable')
+        expect(owner, 'PING', 'PONG')
+    finally:
+        owner.close()
+        visitor.close()
+        server.close()
+    assert users.stat().st_size == limit and board.read_bytes() == original_board
+    result = restart_incomplete(binary, board, users)
+    assert result.returncode and users.stat().st_size == limit
+    print(
+        'PASS: OS short-write never acknowledges change; further board/auth access fails closed; truncated restart refused'
+    )
+
+
 def run(binary):
     binary = str(pathlib.Path(binary).resolve())
     peer_epochs(binary)
     with tempfile.TemporaryDirectory(prefix='password-') as d:
-        p = pathlib.Path(d)
-        board = p / 'board'
-        users = p / 'users'
-        s = Server(binary, board, members=users)
-        a, b, g = Client(s.port), Client(s.port), Client(s.port)
-        try:
-            expect(g, 'PASSWD', 'ERR login required')
-            auth(a, 'alice', True)
-            auth(b, 'alice')
-            assert post(a, 'kept note', 'kept body') == 1
-            mark(a, 1)
-            unchanged_size = users.stat().st_size
-            change(a, 'incorrect-current', result='ERR password change')
-            assert users.stat().st_size == unchanged_size
-            expect(b, 'ACCOUNT', 'ACCOUNT 1 alice')
-            change(a, PASSWORD, confirm='different-confirmation', result='ERR password mismatch')
-            time.sleep(1.05)
-            expect(a, 'PASSWD', 'CURRENT PASSWORD')
-            expect(a, PASSWORD, 'NEW PASSWORD')
-            expect(a, PASSWORD, 'ERR password unchanged')
-            for mode in range(3):
-                time.sleep(1.05)
-                expect(a, 'PASSWD', 'CURRENT PASSWORD')
-                if mode >= 1:
-                    expect(a, PASSWORD, 'NEW PASSWORD')
-                if mode >= 2:
-                    expect(a, NEW, 'CONFIRM PASSWORD')
-                expect(a, '/CANCEL', 'CANCELLED')
-            time.sleep(1.05)
-            expect(a, 'PASSWD', 'CURRENT PASSWORD')
-            expect(a, 'short', 'ERR password 8..128 bytes')
-            # Another session in a draft is revoked after the commit.
-            expect(b, 'POST unfinished', 'EDIT end with . or /CANCEL')
-            change(a, PASSWORD)
-            b.expect(b'ERR session revoked')
-            assert b.sock.recv(1) == b''
-            expect(a, 'ACCOUNT', 'ACCOUNT 1 alice')
-            assert unread(a) == []
-            assert read(a, 1)[2] == 'kept body\r\n'
-            g.send(b'LOGIN alice\n' + PASSWORD.encode() + b'\n')
-            g.expect(b'PASSWORD')
-            g.expect(b'ERR authentication')
-            g.close()
-            g = Client(s.port)
-            auth(g, 'alice', password=NEW)
-        finally:
-            a.close()
-            b.close()
-            g.close()
-            s.close()
-        raw = users.read_bytes()
-        source = board.read_bytes()
-        assert PASSWORD.encode() not in raw and NEW.encode() not in raw
-        records = [raw[n : n + 128] for n in range(8, len(raw), 128)]
-        assert sum(row[0] == ord('P') for row in records) == 1
-        changed = next(row for row in records if row[0] == ord('P'))
-        assert_password_record(changed, 1)
-        assert changed[40:56] != records[0][40:56]
-        assert records[-1][40:56] != records[0][40:56]
+        directory = pathlib.Path(d)
+        board = directory / 'board'
+        users = directory / 'users'
+        check_password_sessions(binary, board, users)
+        original_board = check_password_records(board, users)
         print(
             'PASS: current-password check, confirmation, cancel at every step, length and unchanged rejection, one durable salted change'
         )
         print(
             'PASS: peer draft revoked, initiating session remains valid, old login rejected, new login works, posts/read state preserved'
         )
-        s = Server(binary, board, members=users)
-        a = Client(s.port)
-        try:
-            auth(a, 'alice', password=NEW)
-            assert unread(a) == []
-            change(a, NEW, 'x' * 128)
-        finally:
-            a.close()
-            s.close()
+        check_replay_and_max_length(binary, board, users)
         print('PASS: restart replays credential replacement; 128-byte password accepted')
-        # Real Telnet negotiation and echo suppression for all three input stages.
-        s = Server(binary, board, members=users, menu=True, telnet=True, language='en')
-        a = TelnetClient(s.port)
-        try:
-            a.until()
-            a.cmd('LOGIN alice', b'> ')
-            a.cmd('x' * 128)
-            time.sleep(1.05)
-            assert b'current password' in a.cmd('PASSWD', b'> ')
-            out = a.cmd('x' * 128, b'> ')
-            assert b'x' * 128 not in out and b'new password' in out
-            out = a.cmd(NEW, b'> ')
-            assert NEW.encode() not in out and b'again' in out
-            out = a.cmd(NEW)
-            assert NEW.encode() not in out and b'Password changed' in out
-            a.cmd('LANG ja')
-            time.sleep(1.05)
-            assert '現在のパスワード'.encode() in a.cmd('PASSWD', b'> ')
-            assert '新しいパスワード'.encode() in a.cmd(NEW, b'> ')
-            a.cmd(PASSWORD, b'> ')
-            assert 'パスワードを変更しました'.encode() in a.cmd(PASSWORD)
-        finally:
-            a.close()
-            s.close()
-        assert board.read_bytes() == source
+        check_telnet_change(binary, board, users)
+        assert board.read_bytes() == original_board
         raw = users.read_bytes()
         print(
             'PASS: Japanese/English Telnet prompts and secret input, repeated changes preserve journal and article data'
         )
-        users.write_bytes(raw[:-1])
-        result = subprocess.run(
-            [binary, '0', str(board), str(users)], capture_output=True, timeout=10
-        )
-        assert result.returncode and users.read_bytes() == raw[:-1]
-        users.write_bytes(raw)
+        check_truncated_record(binary, board, users, raw)
         if os.name == 'posix':
-            import fault_io as resource
-
-            limit = len(raw) + 64
-
-            def size_limit():
-                signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-                resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
-
-            s = Server(
-                binary, board, members=users, preexec_fn=size_limit, options=["--user-log", "-"]
-            )
-            a, g = Client(s.port), Client(s.port)
-            try:
-                auth(a, 'alice')
-                change(a, PASSWORD, result='ERR member storage unavailable')
-                expect(a, 'READ 1', 'ERR member storage unavailable')
-                g.send(b'LOGIN alice\n' + PASSWORD.encode() + b'\n')
-                g.expect(b'PASSWORD')
-                g.expect(b'ERR member storage unavailable')
-                expect(a, 'PING', 'PONG')
-            finally:
-                a.close()
-                g.close()
-                s.close()
-            assert users.stat().st_size == limit and board.read_bytes() == source
-            result = subprocess.run(
-                [binary, '0', str(board), str(users)], capture_output=True, timeout=10
-            )
-            assert result.returncode and users.stat().st_size == limit
-            print(
-                'PASS: OS short-write never acknowledges change; further board/auth access fails closed; truncated restart refused'
-            )
+            check_short_write(binary, board, users, raw, original_board)
         print('PASS: truncated password journal rejected without rewriting it')
 
 
