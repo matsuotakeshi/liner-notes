@@ -70,8 +70,8 @@ static int search_heading(Ui *u, const char *first, UiOutput *t) {
         if (u->view == UI_FILES) {
             u->file_mode = searches[i].file_mode;
         }
-        snprintf(searches[i].query, searches[i].capacity, "%.*s",
-                 (int)searches[i].capacity - 1, first + length);
+        snprintf(searches[i].query, searches[i].capacity, "%.*s", (int)searches[i].capacity - 1,
+                 first + length);
         query_heading(t, u, searches[i].message, searches[i].query);
         return 1;
     }
