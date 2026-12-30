@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 import re
 
-from .bbs_transport import BridgeError
+from .bbs_transport import MAX_RECORD_ID, BridgeError
 from .commands import CORE_UPDATES, RUNTIME_UPDATES, SESSION_UPDATES, action_arguments, core_update
 
 
@@ -96,7 +96,7 @@ CONNECTION_HISTORY = {
 
 def valid_position(value):
     """A JSON cursor must be an integer, including zero but excluding booleans."""
-    return type(value) is int and 0 <= value <= 2147483646
+    return type(value) is int and 0 <= value <= MAX_RECORD_ID
 
 
 def search_positions(payload, state):
@@ -124,7 +124,7 @@ async def select_board(bridge, board):
 
 
 def target_id(value, message):
-    if not re.fullmatch(r'[0-9]{1,10}', value) or not 1 <= int(value) <= 2147483646:
+    if not re.fullmatch(r'[0-9]{1,10}', value) or not 1 <= int(value) <= MAX_RECORD_ID:
         raise ValueError(message)
     return int(value)
 
@@ -161,7 +161,7 @@ def parse_query(payload) -> tuple[ViewRequest, str]:
     # Explicit operations; all of these still pass the core's ACL checks.
     number = int(payload.get('id', 1))
     cursor = int(payload.get('cursor', 0 if kind in ('mail', 'tree') else 1))
-    if not 0 <= number <= 2147483646 or not 0 <= cursor <= 2147483646:
+    if not 0 <= number <= MAX_RECORD_ID or not 0 <= cursor <= MAX_RECORD_ID:
         raise ValueError('Invalid number')
     commands = {
         'boards': f'BOARDS {max(cursor, 1)}',

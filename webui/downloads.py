@@ -4,6 +4,7 @@ from urllib.parse import quote
 
 from aiohttp import web
 
+from .bbs_transport import MAX_RECORD_ID
 from .http_boundary import object_body
 from .transfers import abort_download, open_download, stream_download
 
@@ -19,7 +20,7 @@ class DownloadRoutes:
         session = self.current(request, mutate=True)
         body = await object_body(request)
         ident = int(body['id'])
-        if not 1 <= ident <= 2147483646:
+        if not 1 <= ident <= MAX_RECORD_ID:
             raise ValueError('Invalid file ID')
         name = body.get('name', f'file-{ident}.bin')
         if (
@@ -42,7 +43,7 @@ class DownloadRoutes:
             body = await object_body(request)
         ident = int(body['id'])
         private = body.get('kind') == 'mail'
-        if not session.bridge.state.get('user') or not 1 <= ident <= 2147483646:
+        if not session.bridge.state.get('user') or not 1 <= ident <= MAX_RECORD_ID:
             raise web.HTTPForbidden()
         async with session.bridge.lock:
             source = await open_download(session.bridge, ident, private=private)

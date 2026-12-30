@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 import re
 
-from .bbs_transport import BridgeError
+from .bbs_transport import MAX_RECORD_ID, BridgeError
 from .commands import LOGIN_NAME_PATTERN, has_ascii_control
 from .operations import dialogue_active, select_board
 
@@ -35,7 +35,7 @@ def _attachment_ids(payload):
     if (
         not isinstance(attachments, list)
         or len(attachments) > 16
-        or any(type(x) is not int or not 1 <= x <= 2147483646 for x in attachments)
+        or any(type(x) is not int or not 1 <= x <= MAX_RECORD_ID for x in attachments)
     ):
         raise ValueError('Invalid attachments')
     return tuple(attachments)
@@ -83,7 +83,7 @@ class Composition:
         parent = int(payload.get('parent') or 0) if kind in ('article', 'reply_mail') else 0
         if (
             not 0 <= board <= 1024
-            or not 0 <= parent <= 2147483646
+            or not 0 <= parent <= MAX_RECORD_ID
             or (kind == 'reply_mail' and not parent)
         ):
             raise ValueError('Invalid number')

@@ -11,6 +11,11 @@ import secrets
 import time
 
 
+# CONTENT_ID_MAX, VAULT_ID_MAX and CONFERENCE_LAST_ID. Each operation
+# determines whether zero is a valid cursor or an absent record.
+MAX_RECORD_ID = 2147483646
+
+
 class BridgeError(Exception):
     pass
 
