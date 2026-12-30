@@ -11,10 +11,7 @@ async def _forward_terminal_output(reader, writer, ws, upstream, decoder):
     try:
         while data := await reader.read(32768):
             if upstream.get('telnet', True):
-                data, reply = decoder.feed(data)
-                if reply:
-                    writer.write(reply)
-                    await writer.drain()
+                data = await decoder.feed_and_reply(data, writer)
             if data:
                 await ws.send_bytes(data)
     finally:

@@ -22,6 +22,25 @@ class TelnetDecoder:
         self.sub_size = 0
         self.negotiated = set()
 
+    def _negotiate(self, option, reply):
+        key = (self.verb, option)
+        if key not in self.negotiated:
+            self.negotiated.add(key)
+            # The BBS requires server-controlled echo for hidden input.
+            # It suppresses secret bytes; exchange removes command echoes.
+            if self.verb == 251:
+                reply.extend((255, 253 if option in (0, 1, 3) else 254, option))
+            elif self.verb == 253:
+                reply.extend((255, 251 if option in (0, 3) else 252, option))
+
+    async def feed_and_reply(self, chunk, writer):
+        """Send any negotiation response before the caller publishes decoded bytes."""
+        data, reply = self.feed(chunk)
+        if reply:
+            writer.write(reply)
+            await writer.drain()
+        return data
+
     def feed(self, chunk):
         data, reply = bytearray(), bytearray()
         for b in chunk:
@@ -43,15 +62,7 @@ class TelnetDecoder:
                 else:
                     self.mode = 0
             elif self.mode == 2:
-                key = (self.verb, b)
-                if key not in self.negotiated:
-                    self.negotiated.add(key)
-                    # The BBS requires server-controlled echo for hidden input.
-                    # It suppresses secret bytes; exchange removes command echoes.
-                    if self.verb == 251:
-                        reply.extend((255, 253 if b in (0, 1, 3) else 254, b))
-                    elif self.verb == 253:
-                        reply.extend((255, 251 if b in (0, 3) else 252, b))
+                self._negotiate(b, reply)
                 self.mode = 0
             elif self.mode == 3:
                 self.sub_size += 1
@@ -102,10 +113,7 @@ class Bridge:
         try:
             while chunk := await self.reader.read(65536):
                 if self.telnet:
-                    chunk, reply = decoder.feed(chunk)
-                    if reply:
-                        self.writer.write(reply)
-                        await self.writer.drain()
+                    chunk = await decoder.feed_and_reply(chunk, self.writer)
                 self.buffer.extend(chunk)
                 if len(self.buffer) > 2 * 1024 * 1024:
                     raise BridgeError('BBS response exceeded limit')
