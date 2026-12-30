@@ -35,7 +35,9 @@ def run(old, new):
                     assert cmd(client, 'PROFILESET HANDLE Original Handle') == b'PROFILE SAVED'
                 else:
                     assert read(client, 1)[2] == 'kept through update\r\n'
-                    assert any(b'Original Handle' in x for x in rows(client, 'PROFILE', b'END PROFILE'))
+                    assert any(
+                        b'Original Handle' in x for x in rows(client, 'PROFILE', b'END PROFILE')
+                    )
                     if binary == new:
                         assert post(client, 'New', 'still schema two') == 2
                     else:
