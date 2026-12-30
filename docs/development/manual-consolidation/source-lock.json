@@ -77,7 +77,7 @@
   "tests/test_serial_connector.py": "f7681638f033291dda6436f773e27028b025cf96cc61ca070bbb6bdedacf1ba2",
   "vault-limits.example.conf": "2df07d23b398c82196b0ef7457b9f711bd3f191b889d2905da1ab521030e66aa",
   "webui/app.py": "a18184e036a9b3de20bc69d550698d16f9b6d2b0e88272fd9a134c79d1675e2c",
-  "webui/bbs_transport.py": "0ac7565ea17eee086145b9069d78778d5fea247c24e0183e8989b637c5fc92b5",
+  "webui/bbs_transport.py": "ea52933de792ef1d66d97b7c9fd6e394ffda873be937179bfdac0cf06d1f8eac",
   "webui/bridge.py": "80733402dbaf5056ef4f331a4adf151c0f3522c4cb7a068d004ec3c51626901a",
   "webui/commands.py": "dcf569cc00564c79f236c881e45468c4752d9b57245a3e091df32378fbade905",
   "webui/composition.py": "a3c663fc6d24584b8124fbde0444e2bbbed6b2be15642b53e32ee5a6d0a02073",
