@@ -189,8 +189,7 @@ def download_retention(rows, cutoff):
         else:
             raise ValueError('bad download event')
     return [
-        dict(kind='S', actor=0, target=f, time=0, text=str(n))
-        for f, n in sorted(base.items())
+        dict(kind='S', actor=0, target=f, time=0, text=str(n)) for f, n in sorted(base.items())
     ] + keep
 
 
@@ -256,9 +255,7 @@ def _validate_gather(row):
         row['target']
         or lines[-1]
         or not 1 <= len(lines) - 1 <= 10
-        or any(
-            len(s) > 70 or any(ord(c) < 32 or ord(c) == 127 for c in s) for s in lines[:-1]
-        )
+        or any(len(s) > 70 or any(ord(c) < 32 or ord(c) == 127 for c in s) for s in lines[:-1])
     ):
         raise ValueError('bad Gather message')
 
