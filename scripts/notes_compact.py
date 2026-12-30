@@ -309,6 +309,29 @@ class _MailHistory:
                 item['deleted'] = True
 
 
+def _compact_mail_tag(row, kind, attachment):
+    if len(attachment) == 1:
+        return 't' if kind == 's' else 'v'
+    if attachment:
+        return 'u' if kind == 's' else 'x'
+    if kind == 's' and u32(row, 16) == 0:
+        return 'g'
+    return kind
+
+
+def _message_payload(item):
+    row = item['row']
+    if item['deleted']:
+        # Keep IDs/relationships while removing deleted private text.
+        row = bytearray(row[:124])
+        row[44:124] = b'\0' * 80
+        row[44:53] = b'[deleted]'
+        put(row, 28, 9)
+        put(row, 32, 2)
+        row += b'\r\n'
+    return row
+
+
 def mail_records(stream, stats):
     need(exact(stream, 8) == b'LNMAIL01', 'Unknown mail format')
     history = _MailHistory()
@@ -323,17 +346,7 @@ def mail_records(stream, stats):
         nonlocal new_sequence
         new_sequence += 1
         row = bytearray(item)
-        row[0] = ord(
-            (
-                ('t' if kind == 's' else 'v')
-                if len(attachment) == 1
-                else ('u' if kind == 's' else 'x')
-            )
-            if attachment
-            else 'g'
-            if kind == 's' and u32(row, 16) == 0
-            else kind
-        )
+        row[0] = ord(_compact_mail_tag(row, kind, attachment))
         row[1] = 0
         row[2] = len(attachment) if len(attachment) > 1 else 0
         for ident_att in attachment:
@@ -344,15 +357,7 @@ def mail_records(stream, stats):
         return sealed(row)
 
     for item in messages:
-        row = item['row']
-        if item['deleted']:
-            # Keep IDs/relationships while removing deleted private text.
-            row = bytearray(row[:124])
-            row[44:124] = b'\0' * 80
-            row[44:53] = b'[deleted]'
-            put(row, 28, 9)
-            put(row, 32, 2)
-            row += b'\r\n'
+        row = _message_payload(item)
         yield emit(row, 's', attachment=item['attachment'])
     # Drafts may refer to a subsequently deleted message. Rebuild before D.
     for user in sorted(drafts):
