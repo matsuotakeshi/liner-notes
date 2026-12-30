@@ -136,9 +136,6 @@ static unsigned group_width(const SessionMenuGroup *group, int japanese, unsigne
     return entry > heading ? entry : heading;
 }
 
-/* Render a validated static panel definition using the common catalog and
- * macro engine. Keys and labels are presentation only; command handling
- * never reads this table. The borrowed pointers expire after the draw. */
 static char *take_column(char **fields) {
     char *value = *fields;
     if (value) {
