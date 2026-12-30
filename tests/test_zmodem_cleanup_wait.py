@@ -40,6 +40,27 @@ def interrupted_receiver(root):
 
 @unittest.skipUnless(os.name == "posix", "requires POSIX spool leases")
 class InterruptedJournal(unittest.TestCase):
+    def run_interrupted_receiver(self, root):
+        child = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-c",
+                "from test_zmodem_cleanup_wait import interrupted_receiver;"
+                "import sys; interrupted_receiver(sys.argv[1])",
+                str(root),
+            ],
+            stdin=subprocess.DEVNULL,
+            cwd=pathlib.Path(__file__).resolve().parent,
+            timeout=30,
+        )
+        self.assertEqual(child.returncode, 73)
+
+    def check_resumed_payload(self, result, ledger):
+        self.assertEqual(result[:2], (1, len(b"part restored")))
+        self.assertEqual(ledger.records[1][2], "part.bin")
+        self.assertEqual(ledger.records[1][4], b"part restored")
+
     def test_resume_reclaims_only_the_interrupted_receivers_journal(self):
         import vault_zmodem
         from test_zmodem_recovery import Ledger
@@ -60,29 +81,14 @@ class InterruptedJournal(unittest.TestCase):
             unrelated.mkdir(mode=0o700)
             marker = unrelated / "engine.log"
             marker.write_bytes(b"other")
-            child = subprocess.run(
-                [
-                    sys.executable,
-                    "-B",
-                    "-c",
-                    "from test_zmodem_cleanup_wait import interrupted_receiver;"
-                    "import sys; interrupted_receiver(sys.argv[1])",
-                    str(root),
-                ],
-                stdin=subprocess.DEVNULL,
-                cwd=pathlib.Path(__file__).resolve().parent,
-                timeout=30,
-            )
-            self.assertEqual(child.returncode, 73)
+            self.run_interrupted_receiver(root)
             (work,) = root.glob("pending-*")
             self.assertEqual(len(list(root.glob("**/engine.log"))), 2)
             ledger = Ledger()
             result = vault_zmodem.runtime_receive(
                 ledger, Resume(), "host", 2222, "alice", root, batch=True, resume=True
             )
-            self.assertEqual(result[:2], (1, len(b"part restored")))
-            self.assertEqual(ledger.records[1][2], "part.bin")
-            self.assertEqual(ledger.records[1][4], b"part restored")
+            self.check_resumed_payload(result, ledger)
             self.assertFalse(work.exists())
             self.assertEqual(marker.read_bytes(), b"other")
             self.assertEqual(target.spool_contents(root), [unrelated])
