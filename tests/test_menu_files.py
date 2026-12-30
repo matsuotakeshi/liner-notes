@@ -41,7 +41,9 @@ def check_language_isolation(binary, directory, folder, english):
 
 
 def check_telnet_reload(binary, directory, folder):
-    server = Server(binary, directory / 'data', menu=True, menu_dir=folder, language='en', telnet=True)
+    server = Server(
+        binary, directory / 'data', menu=True, menu_dir=folder, language='en', telnet=True
+    )
     client = TelnetClient(server.port)
     try:
         assert b'Reloaded menu\r\n' in client.until()
