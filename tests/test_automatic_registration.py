@@ -12,7 +12,7 @@ from test_board_reachability import login
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw, test_wait_timeout
 from test_stage58 import cmd
-from test_telnet import Client
+from test_telnet import Client, naws_frame
 
 
 AUTO = ["--id-mode", "auto", "--id-prefix", "ln", "--id-digits", "5"]
@@ -164,7 +164,7 @@ def station_guides(binary, root):
                 assert (register in menu) == (mode != "closed")
                 assert (closed in menu) == (mode == "closed")
                 for width in (80, 40):
-                    c.send(bytes([255, 250, 31, 0, width, 0, 24, 255, 240]))  # Telnet NAWS
+                    c.send(naws_frame(width, 24))  # Telnet NAWS
                     help_text = c.cmd("HELP ACCOUNT")
                     choices = {
                         "free": ("REGISTER 名前", "REGISTER name"),

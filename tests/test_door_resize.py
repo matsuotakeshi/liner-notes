@@ -4,17 +4,11 @@ from pathlib import Path
 import os
 import re
 import shlex
-import struct
 import sys
 import tempfile
 import time
 from test_board import Server
-from test_telnet import Client
-
-
-def naws_frame(columns, rows):
-    body = struct.pack('!HH', columns, rows).replace(b'\xff', b'\xff\xff')
-    return b'\xff\xfa\x1f' + body + b'\xff\xf0'
+from test_telnet import Client, naws_frame
 
 
 def naws(client, columns, rows):

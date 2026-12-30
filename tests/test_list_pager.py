@@ -7,7 +7,7 @@ from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_moderation import expect
 from test_ui import Menu
-from test_telnet import Client as TelnetClient
+from test_telnet import Client as TelnetClient, naws_frame
 from test_pager import command, MORE, JA
 
 
@@ -164,10 +164,10 @@ def check_telnet_resize(binary, board, users, config, admins):
     try:
         reader.until()
         reader.cmd('PAGER ON')
-        reader.send(bytes([255, 250, 31, 0, 80, 0, 7, 255, 240]))
+        reader.send(naws_frame(80, 7))
         out, end = command(reader, 'NOTES')
         assert end == MORE
-        reader.send(bytes([255, 250, 31, 0, 80, 0, 60, 255, 240]))
+        reader.send(naws_frame(80, 60))
         out, end = command(reader, '')
         assert end == b'] > ' and b'note-04' in out
         out, page_count = screens(reader, '+')

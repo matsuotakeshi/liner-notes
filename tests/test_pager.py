@@ -4,7 +4,7 @@ import tempfile
 from test_board import Server, post
 from test_runtime import Client
 from test_ui import Menu
-from test_telnet import Client as TelnetClient
+from test_telnet import Client as TelnetClient, naws_frame
 
 MORE = b'[Enter/Q/OFF]> '
 JA = '[続:Enter/止:Q/OFF]> '.encode()
@@ -126,14 +126,14 @@ def check_article_resize(binary, board):
     try:
         reader.until()
         reader.cmd('PAGER ON')
-        reader.send(bytes([255, 250, 31, 0, 80, 0, 8, 255, 240]))
+        reader.send(naws_frame(80, 8))
         out, end = command(reader, 'READ 1')
         assert end == MORE and out.count(b'\r\n') <= 6
         # A new NAWS height affects the next page of an already open article.
-        reader.send(bytes([255, 250, 31, 0, 80, 0, 60, 255, 240]))
+        reader.send(naws_frame(80, 60))
         out, end = command(reader, '')
         assert end == b'] > ' and b'row-39' in out
-        reader.send(bytes([255, 250, 31, 0, 0, 0, 0, 255, 240]))
+        reader.send(naws_frame(0, 0))
         out, end = command(reader, 'READ 1')
         assert end == MORE and b'row-39' not in out
         command(reader, 'Q')
