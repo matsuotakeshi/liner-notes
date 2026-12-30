@@ -318,6 +318,43 @@ int session_rtbbs_download_display(Session *s, const OperationPage *page) {
     return 1;
 }
 
+/* The list renderer borrows the formatted dates until the entire page
+ * has been rendered. Keep the storage with its row in the caller. */
+typedef struct {
+    DisplayActivityView view;
+    char date[80];
+    char logout[80];
+} ActivityRow;
+
+static int session_history_row(Session *s, const UserlogSessionRow *source, ActivityRow *row) {
+    if (!history_date(s, source->login_at, row->date) ||
+        !history_date(s, source->logout_at, row->logout)) {
+        return 0;
+    }
+    row->view = (DisplayActivityView){.connection = source->connection,
+                                      .member = source->user,
+                                      .seconds = source->seconds,
+                                      .count = source->ordinal,
+                                      .date = row->date,
+                                      .logout = row->logout,
+                                      .transport = source->transport,
+                                      .online = source->logout_at == 0};
+    return 1;
+}
+
+static int activity_log_row(Session *s, const UserlogRow *source, ActivityRow *row) {
+    if (!history_date(s, source->at, row->date)) {
+        return 0;
+    }
+    row->view = (DisplayActivityView){.id = source->id,
+                                      .connection = source->connection,
+                                      .member = source->user,
+                                      .seconds = source->seconds,
+                                      .date = row->date,
+                                      .event = source->kind};
+    return 1;
+}
+
 int session_display_activity_page(Session *s, const OperationPage *page) {
     const int classic = s->ui_binding.active == session_ui_rtbbs();
     if (classic && !session_rtbbs_display_available(s)) {
@@ -345,42 +382,16 @@ int session_display_activity_page(Session *s, const OperationPage *page) {
         return 0;
     }
 
-    DisplayActivityView activity[DISPLAY_LIST_MAX];
+    ActivityRow activity[DISPLAY_LIST_MAX];
     DisplayListRow rows[DISPLAY_LIST_MAX];
-    char dates[DISPLAY_LIST_MAX][2][80];
     for (unsigned i = 0; i < count; i++) {
-        if (table) {
-            const UserlogSessionRow *source = &page->data.usertable.rows[i];
-            if (!history_date(s, source->login_at, dates[i][0])) {
-                session_display_unavailable(s);
-                return 1;
-            }
-            if (!history_date(s, source->logout_at, dates[i][1])) {
-                session_display_unavailable(s);
-                return 1;
-            }
-            activity[i] = (DisplayActivityView){.connection = source->connection,
-                                                .member = source->user,
-                                                .seconds = source->seconds,
-                                                .count = source->ordinal,
-                                                .date = dates[i][0],
-                                                .logout = dates[i][1],
-                                                .transport = source->transport,
-                                                .online = source->logout_at == 0};
-        } else {
-            const UserlogRow *source = &page->data.userlog.rows[i];
-            if (!history_date(s, source->at, dates[i][0])) {
-                session_display_unavailable(s);
-                return 1;
-            }
-            activity[i] = (DisplayActivityView){.id = source->id,
-                                                .connection = source->connection,
-                                                .member = source->user,
-                                                .seconds = source->seconds,
-                                                .date = dates[i][0],
-                                                .event = source->kind};
+        int ready = table ? session_history_row(s, &page->data.usertable.rows[i], &activity[i])
+                          : activity_log_row(s, &page->data.userlog.rows[i], &activity[i]);
+        if (!ready) {
+            session_display_unavailable(s);
+            return 1;
         }
-        rows[i] = (DisplayListRow){.activity = &activity[i]};
+        rows[i] = (DisplayListRow){.activity = &activity[i].view};
     }
     const DisplayListKind kind = table ? DISPLAY_ACTIVITY_TABLE_ROWS : DISPLAY_ACTIVITY_LOG_ROWS;
     const DisplayListView view = {.next =
