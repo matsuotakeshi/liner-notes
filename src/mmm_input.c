@@ -514,11 +514,31 @@ int mash_sequence_argument(const char *argument, char out[MASH_SEQUENCE_BYTES + 
     return 1;
 }
 
+/* Only commands available in this mode participate in ambiguity.
+ * A later exact name always takes precedence over earlier prefixes. */
+static MmmCommand resolve_verb(const char *verb, MmmInputMode mode) {
+    int authenticated = mode == MMM_INPUT_MAIN || mode == MMM_INPUT_MEMBER;
+    size_t length = strlen(verb);
+    MmmCommand candidate = MMM_UNKNOWN;
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+        if (commands[i].auth && !authenticated) {
+            continue;
+        }
+        CommandNameMatch match = command_match_name(verb, length, commands[i].name);
+        if (match == COMMAND_NAME_EXACT) {
+            return commands[i].command;
+        }
+        if (match == COMMAND_NAME_PREFIX) {
+            candidate = candidate == MMM_UNKNOWN ? commands[i].command : MMM_AMBIGUOUS;
+        }
+    }
+    return candidate;
+}
+
 MmmInput mmm_parse(char *line, MmmInputMode mode) {
     static const MmmCommand main_choices[] = {
         MMM_MAIL, MMM_NOTES, MMM_FILER, MMM_CHAT, MMM_TERM, MMM_GAMES, MMM_OFF,
     };
-    int authenticated = mode == MMM_INPUT_MAIN || mode == MMM_INPUT_MEMBER;
     while (space(*line)) {
         line++;
     }
@@ -546,22 +566,9 @@ MmmInput mmm_parse(char *line, MmmInputMode mode) {
         return (MmmInput){.command = MMM_NUMBER, .number = selection};
     }
     char *argument = mmm_split_verb(line);
-    size_t length = strlen(line);
-    MmmCommand match = MMM_UNKNOWN;
-    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
-        if (commands[i].auth && !authenticated) {
-            continue;
-        }
-        if (strncmp(line, commands[i].name, length)) {
-            continue;
-        }
-        if (!commands[i].name[length]) {
-            match = commands[i].command;
-            break;
-        }
-        match = match == MMM_UNKNOWN ? commands[i].command : MMM_AMBIGUOUS;
-    }
-    return (MmmInput){.command = match, .argument = argument, .usage = !strcmp(argument, "-?")};
+    return (MmmInput){.command = resolve_verb(line, mode),
+                      .argument = argument,
+                      .usage = !strcmp(argument, "-?")};
 }
 
 /* Leave an omitted endpoint at its default. Unconsumed text belongs to
