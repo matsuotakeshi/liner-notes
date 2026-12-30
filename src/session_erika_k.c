@@ -727,6 +727,46 @@ void erika_line(Session *s, char *line) {
     }
 }
 
+/* On save the bell notification takes precedence over menu redisplay. */
+static void apply_settings(Session *s, ErikaUi *u, const OperationResult *r) {
+    unsigned old = u->flags;
+    u->flags = r->service_number & ERIKA_MODE_MASK;
+    if (r->service_action == ERIKA_MODE_LOAD) {
+        erika_menu(s, 0);
+    } else if ((old ^ u->flags) & ERIKA_BELL) {
+        session_display_menu_or_notice(s,
+                                       u->flags & ERIKA_BELL ? DISPLAY_GUIDE_ERIKA_BELL_ON
+                                                             : DISPLAY_GUIDE_ERIKA_BELL_OFF,
+                                       NULL);
+    } else {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_SETTINGS_SAVED, NULL);
+        if ((old & ERIKA_QUIET) && !(u->flags & ERIKA_QUIET) &&
+            u->shared.screen == MAIN_SCREEN) {
+            erika_menu(s, 1);
+        }
+    }
+}
+
+static void show_activity(Session *s, ErikaUi *u, const UserlogSessionPage *page) {
+    session_display_menu_or_notice(s, DISPLAY_HEADING_ERIKA_K_ACCESS_LOG, NULL);
+    u->activity_next = page->next;
+    for (unsigned i = 0; i < page->count; i++) {
+        const UserlogSessionRow *row = &page->rows[i];
+        char login[32], logout[32];
+        const DisplayActivityView activity = {.connection = row->connection,
+                                              .transport = row->transport,
+                                              .date = erika_date(row->login_at, login),
+                                              .logout = erika_date(row->logout_at, logout),
+                                              .online = row->logout_at == 0};
+        const DisplayListRow display = {.activity = &activity};
+        session_display_wrapped_menu(s, DISPLAY_ACTIVITY_TABLE_ROW,
+                                     &(DisplayMenuView){.row = &display});
+    }
+    if (page->next) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_HISTORY_NEXT, NULL);
+    }
+}
+
 void erika_result(Session *s, MmmJob job, const OperationResult *r, SessionResultView view) {
     ErikaUi *u = erika_state(s);
     if (erika_board_result(s, job, r, view)) {
@@ -740,46 +780,12 @@ void erika_result(Session *s, MmmJob job, const OperationResult *r, SessionResul
     }
     if (job == JOB_ERIKA_SETTINGS &&
         (r->service_action == ERIKA_MODE_LOAD || r->service_action == ERIKA_MODE_SAVE)) {
-        unsigned old = u->flags;
-        u->flags = r->service_number & ERIKA_MODE_MASK;
-        if (r->service_action == ERIKA_MODE_LOAD) {
-            erika_menu(s, 0);
-        } else if ((old ^ u->flags) & ERIKA_BELL) {
-            session_display_menu_or_notice(s,
-                                           u->flags & ERIKA_BELL ? DISPLAY_GUIDE_ERIKA_BELL_ON
-                                                                 : DISPLAY_GUIDE_ERIKA_BELL_OFF,
-                                           NULL);
-        } else {
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_SETTINGS_SAVED, NULL);
-            if ((old & ERIKA_QUIET) && !(u->flags & ERIKA_QUIET) &&
-                u->shared.screen == MAIN_SCREEN) {
-                erika_menu(s, 1);
-            }
-        }
+        apply_settings(s, u, r);
     } else if (job == JOB_ERIKA_SYSOP_MAIL) {
         u->sysop_mail = 0;
         mmm_finish_composition(&u->shared);
         session_display_menu_or_notice(s, DISPLAY_GUIDE_SYSOP_MAIL_SENT, NULL);
-    } else if (job == JOB_ERIKA_ACTIVITY) {
-        if (view.page && view.page->kind == OPERATION_PAGE_USERTABLE) {
-            const UserlogSessionPage *page = &view.page->data.usertable;
-            session_display_menu_or_notice(s, DISPLAY_HEADING_ERIKA_K_ACCESS_LOG, NULL);
-            u->activity_next = page->next;
-            for (unsigned i = 0; i < page->count; i++) {
-                const UserlogSessionRow *row = &page->rows[i];
-                char login[32], logout[32];
-                const DisplayActivityView activity = {.connection = row->connection,
-                                                      .transport = row->transport,
-                                                      .date = erika_date(row->login_at, login),
-                                                      .logout = erika_date(row->logout_at, logout),
-                                                      .online = row->logout_at == 0};
-                const DisplayListRow display = {.activity = &activity};
-                session_display_wrapped_menu(s, DISPLAY_ACTIVITY_TABLE_ROW,
-                                             &(DisplayMenuView){.row = &display});
-            }
-            if (page->next) {
-                session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_HISTORY_NEXT, NULL);
-            }
-        }
+    } else if (job == JOB_ERIKA_ACTIVITY && view.page && view.page->kind == OPERATION_PAGE_USERTABLE) {
+        show_activity(s, u, &view.page->data.usertable);
     }
 }
