@@ -104,7 +104,9 @@ def run(binary, generator):
     with tempfile.TemporaryDirectory(prefix='memory63-') as tmp:
         station = Path(tmp)
         baseline = measure_baseline(binary, station)
-        subprocess.run([generator, str(station / 'notes'), str(station / 'members.mail'), '12000'], check=True)
+        subprocess.run(
+            [generator, str(station / 'notes'), str(station / 'members.mail'), '12000'], check=True
+        )
         loaded = check_loaded_store(binary, station, baseline)
         report_growth(baseline, loaded)
     print(

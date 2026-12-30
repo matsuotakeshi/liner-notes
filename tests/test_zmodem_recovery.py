@@ -106,7 +106,9 @@ def check_lost_receipt(ledger, root):
     assert len(ledger.records) == 2
     check_resume_guards(root, receive)
     receipt = receive(resume=True)
-    assert receipt[0] == 2 and len(ledger.records) == 2 and all(r[5] for r in ledger.records.values())
+    assert (
+        receipt[0] == 2 and len(ledger.records) == 2 and all(r[5] for r in ledger.records.values())
+    )
     assert not spool_contents(root)
 
 
