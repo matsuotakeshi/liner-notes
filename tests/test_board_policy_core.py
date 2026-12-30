@@ -120,6 +120,198 @@ def check_board_order(admin, member):
     assert board_ids(admin) == [1, 4, 2, 3, 6]
 
 
+def register_members(start, admins):
+    with closing(start()) as server:
+        for name in ('admin', 'manager', 'member'):
+            with closing(Client(server.port)) as session:
+                auth(session, name, True)
+    admins.write_text('1\n', encoding='ascii')
+
+
+def delegate_board_tree(administrator):
+    for value in (
+        '2|1|all|member|Parent|parent',
+        '3|2|all|member|Child|child',
+        '4|1|all|member|Outside|outside',
+    ):
+        expect(administrator, 'BOARDSET ' + value, ('BOARD UPDATED ' + value.split('|')[0]).encode())
+    expect(administrator, 'SIGOP 2 2', b'SIGOP SET 2 2')
+
+
+def check_management_scope(manager, member):
+    check_option_boundaries(manager)
+    expect(manager, 'BOARDOPTIONS 3 BOARD 7 0 0 3', b'BOARD OPTIONS SAVED')
+    expect(
+        manager,
+        'BOARDOPTIONS 3',
+        b'BOARDOPTIONS 3 BOARD ORDER 7 ARTICLES 0 BYTES 0 LOG 3 PASSWORD OFF',
+    )
+    for command in ('BOARDOPTIONS 4', 'BOARDPASS 4', 'INFOEDIT 4', 'BOARDACCESS 4'):
+        expect(manager, command, b'ERR admin required')
+    expect(member, 'BOARDOPTIONS 3', b'ERR admin required')
+
+
+def check_saved_guide(reader):
+    guide = rows(reader, 'INFO 3', b'END INFO')
+    assert 'Managed guide 日本語'.encode() in guide, guide
+    assert guide[guide.index('Managed guide 日本語'.encode()) + 1] == b'Second line', guide
+
+
+def edit_guide(manager, member):
+    expect(manager, 'INFOEDIT 3', b'BOARD INFO EDIT')
+    manager.send('Managed guide 日本語\r\nSecond line\r\n'.encode())
+    expect(manager, '/save', b'BOARD INFO SAVED')
+    check_saved_guide(member)
+
+
+def enable_parent_password(manager, member):
+    password(manager, 2, SECRET)
+    expect(
+        manager,
+        'BOARDOPTIONS 2',
+        b'BOARDOPTIONS 2 BOARD ORDER 2 ARTICLES 0 BYTES 0 LOG 1000 PASSWORD ON',
+    )
+    enter(member, 3, SECRET)
+
+
+def check_two_access_rows(viewer):
+    assert (
+        len([r for r in rows(viewer, 'BOARDACCESS 3') if r.startswith(b'ACCESSROW ')]) == 2
+    )
+
+
+def check_initial_pruning(manager, member, article, store, sqlite):
+    expect(manager, 'BOARDOPTIONS 3 MENU 7 0 0 3', b'ERR board not empty')
+    for _ in range(5):
+        assert read(member, article)[2] == 'original body\r\n'
+    log = rows(manager, 'BOARDACCESS 3')
+    events = [r for r in log if r.startswith(b'ACCESSROW ')]
+    assert len(events) == 3 and all(b' R ' in row for row in events), log
+    expect(manager, 'BOARDOPTIONS 3 BOARD 7 0 0 2', b'BOARD OPTIONS SAVED')
+    check_two_access_rows(manager)
+    expect(member, 'BOARDACCESS 3', b'ERR admin required')
+    # Force pruning is durable, not merely a display filter.
+    if not sqlite:
+        assert Path(str(store) + '.boardaccess').stat().st_size == 8 + 2 * 4096
+
+
+def setup_managed_board(start, store, sqlite):
+    with closing(start()) as server, ExitStack() as stack:
+
+        def login(name):
+            session = stack.enter_context(closing(Client(server.port)))
+            auth(session, name)
+            return session
+
+        administrator = login('admin')
+        delegate_board_tree(administrator)
+        manager = login('manager')
+        member = login('member')
+        check_management_scope(manager, member)
+        edit_guide(manager, member)
+        enable_parent_password(manager, member)
+        article = post(member, 'retained article', 'original body')
+        check_initial_pruning(manager, member, article, store, sqlite)
+    return article
+
+
+def check_restored_policy(manager, member):
+    expect(
+        manager,
+        'BOARDOPTIONS 3',
+        b'BOARDOPTIONS 3 BOARD ORDER 7 ARTICLES 0 BYTES 0 LOG 2 PASSWORD OFF',
+    )
+    check_two_access_rows(manager)
+    enter(member, 3, SECRET)
+    check_saved_guide(member)
+
+
+def check_overflow_boundary(store, member, article, manager, sqlite):
+    log_path = Path(str(store) + '.boardaccess')
+    for _ in range(63):
+        assert read(member, article)[2] == 'original body\r\n'
+    if not sqlite:
+        assert log_path.stat().st_size == 8 + 66 * 4096
+    assert read(member, article)[2] == 'original body\r\n'
+    if not sqlite:
+        assert log_path.stat().st_size == 8 + 3 * 4096
+    reads = [
+        row.split()
+        for row in rows(manager, 'BOARDACCESS 3')
+        if row.startswith(b'ACCESSROW ')
+    ]
+    assert [row[1:5] for row in reads] == [
+        [b'3', str(article).encode(), b'3', b'R'],
+        [b'2', str(article).encode(), b'3', b'R'],
+    ], reads
+
+
+def reset_policy(manager):
+    expect(manager, 'BOARDPASS 2 NONE CONFIRM', b'BOARD PASSWORD SAVED')
+    expect(
+        manager,
+        'BOARDOPTIONS 2',
+        b'BOARDOPTIONS 2 BOARD ORDER 2 ARTICLES 0 BYTES 0 LOG 1000 PASSWORD OFF',
+    )
+    expect(manager, 'BOARDOPTIONS 3 BOARD 7 0 0 0', b'BOARD OPTIONS SAVED')
+    assert rows(manager, 'BOARDACCESS 3') == [b'BOARDACCESS 3', b'END NEXT 0']
+
+
+def check_policy_restart(start, article, store, sqlite):
+    with closing(start()) as server, ExitStack() as stack:
+        administrator = stack.enter_context(closing(Client(server.port)))
+        auth(administrator, 'admin')
+        manager = stack.enter_context(closing(Client(server.port)))
+        auth(manager, 'manager')
+        member = stack.enter_context(closing(Client(server.port)))
+        auth(member, 'member')
+        check_restored_policy(manager, member)
+        # Another board's post must survive automatic and forced retention.
+        assert cmd(administrator, 'BOARD 4').startswith(b'BOARD 4')
+        outside = post(administrator, 'outside article', 'outside body')
+        check_overflow_boundary(store, member, article, manager, sqlite)
+        other = rows(administrator, 'BOARDACCESS 4')
+        assert len(other) == 3 and other[1].startswith(
+            f'ACCESSROW 1 {outside} 1 P '.encode()
+        ), other
+        reset_policy(manager)
+        expect(administrator, 'SIGOP 2 NONE', b'SIGOP SET 2 0')
+        manager.close()
+        manager = stack.enter_context(closing(Client(server.port)))
+        auth(manager, 'manager')
+        for command in ('BOARDOPTIONS 3', 'BOARDPASS 2', 'INFOEDIT 3', 'BOARDACCESS 3'):
+            expect(manager, command, b'ERR admin required')
+        assert rows(administrator, 'BOARDACCESS 4') == other
+    return outside, other
+
+
+def check_retention_after_reset(start, other, outside, article, store, sqlite):
+    with closing(start()) as server, closing(Client(server.port)) as admin:
+        auth(admin, 'admin')
+        assert rows(admin, 'BOARDACCESS 4') == other
+        assert rows(admin, 'BOARDACCESS 3') == [b'BOARDACCESS 3', b'END NEXT 0']
+        assert cmd(admin, 'BOARD 4').startswith(b'BOARD 4')
+        assert read(admin, outside)[2] == 'outside body\r\n'
+        after = rows(admin, 'BOARDACCESS 4')
+        assert after[1].startswith(f'ACCESSROW 2 {outside} 1 R '.encode()), after
+        assert after[2:] == other[1:], after
+        saved = check_combined_retention(admin, article, outside, store, sqlite)
+    return saved
+
+
+def check_retention_and_order_after_restart(start, saved):
+    with closing(start()) as server, closing(Client(server.port)) as admin:
+        auth(admin, 'admin')
+        assert rows(admin, 'BOARDACCESS 3') == saved[0]
+        assert rows(admin, 'BOARDACCESS 4') == saved[1]
+        with closing(Client(server.port)) as member:
+            auth(member, 'member')
+            check_board_order(admin, member)
+    with closing(start()) as server, closing(Client(server.port)) as admin:
+        auth(admin, 'admin')
+        assert board_ids(admin) == [1, 4, 2, 3, 6]
+
+
 def run(binary, sqlite):
     with tempfile.TemporaryDirectory(prefix='policy-core-') as directory:
         root = Path(directory)
@@ -136,144 +328,11 @@ def run(binary, sqlite):
                 options=['--database', str(root / 'database.sqlite')] if sqlite else [],
             )
 
-        with closing(start()) as server:
-            for name in ('admin', 'manager', 'member'):
-                with closing(Client(server.port)) as c:
-                    auth(c, name, True)
-        admins.write_text('1\n', encoding='ascii')
-        with closing(start()) as server, ExitStack() as stack:
-
-            def login(name):
-                c = stack.enter_context(closing(Client(server.port)))
-                auth(c, name)
-                return c
-
-            a = login('admin')
-            for value in (
-                '2|1|all|member|Parent|parent',
-                '3|2|all|member|Child|child',
-                '4|1|all|member|Outside|outside',
-            ):
-                expect(a, 'BOARDSET ' + value, ('BOARD UPDATED ' + value.split('|')[0]).encode())
-            expect(a, 'SIGOP 2 2', b'SIGOP SET 2 2')
-            manager = login('manager')
-            member = login('member')
-            check_option_boundaries(manager)
-            expect(manager, 'BOARDOPTIONS 3 BOARD 7 0 0 3', b'BOARD OPTIONS SAVED')
-            expect(
-                manager,
-                'BOARDOPTIONS 3',
-                b'BOARDOPTIONS 3 BOARD ORDER 7 ARTICLES 0 BYTES 0 LOG 3 PASSWORD OFF',
-            )
-            for command in ('BOARDOPTIONS 4', 'BOARDPASS 4', 'INFOEDIT 4', 'BOARDACCESS 4'):
-                expect(manager, command, b'ERR admin required')
-            expect(member, 'BOARDOPTIONS 3', b'ERR admin required')
-            expect(manager, 'INFOEDIT 3', b'BOARD INFO EDIT')
-            manager.send('Managed guide 日本語\r\nSecond line\r\n'.encode())
-            expect(manager, '/save', b'BOARD INFO SAVED')
-            guide = rows(member, 'INFO 3', b'END INFO')
-            assert 'Managed guide 日本語'.encode() in guide, guide
-            assert guide[guide.index('Managed guide 日本語'.encode()) + 1] == b'Second line', guide
-            password(manager, 2, SECRET)
-            expect(
-                manager,
-                'BOARDOPTIONS 2',
-                b'BOARDOPTIONS 2 BOARD ORDER 2 ARTICLES 0 BYTES 0 LOG 1000 PASSWORD ON',
-            )
-            enter(member, 3, SECRET)
-            article = post(member, 'retained article', 'original body')
-            expect(manager, 'BOARDOPTIONS 3 MENU 7 0 0 3', b'ERR board not empty')
-            for _ in range(5):
-                assert read(member, article)[2] == 'original body\r\n'
-            log = rows(manager, 'BOARDACCESS 3')
-            events = [r for r in log if r.startswith(b'ACCESSROW ')]
-            assert len(events) == 3 and all(b' R ' in row for row in events), log
-            expect(manager, 'BOARDOPTIONS 3 BOARD 7 0 0 2', b'BOARD OPTIONS SAVED')
-            assert (
-                len([r for r in rows(manager, 'BOARDACCESS 3') if r.startswith(b'ACCESSROW ')]) == 2
-            )
-            expect(member, 'BOARDACCESS 3', b'ERR admin required')
-            # Force pruning is durable, not merely a display filter.
-            if not sqlite:
-                assert Path(str(store) + '.boardaccess').stat().st_size == 8 + 2 * 4096
-        with closing(start()) as server, ExitStack() as stack:
-            a = stack.enter_context(closing(Client(server.port)))
-            auth(a, 'admin')
-            manager = stack.enter_context(closing(Client(server.port)))
-            auth(manager, 'manager')
-            member = stack.enter_context(closing(Client(server.port)))
-            auth(member, 'member')
-            expect(
-                manager,
-                'BOARDOPTIONS 3',
-                b'BOARDOPTIONS 3 BOARD ORDER 7 ARTICLES 0 BYTES 0 LOG 2 PASSWORD OFF',
-            )
-            assert (
-                len([r for r in rows(manager, 'BOARDACCESS 3') if r.startswith(b'ACCESSROW ')]) == 2
-            )
-            enter(member, 3, SECRET)
-            guide = rows(member, 'INFO 3', b'END INFO')
-            assert 'Managed guide 日本語'.encode() in guide, guide
-            assert guide[guide.index('Managed guide 日本語'.encode()) + 1] == b'Second line', guide
-            # Another board's post must survive automatic and forced retention.
-            assert cmd(a, 'BOARD 4').startswith(b'BOARD 4')
-            outside = post(a, 'outside article', 'outside body')
-            log_path = Path(str(store) + '.boardaccess')
-            for _ in range(63):
-                assert read(member, article)[2] == 'original body\r\n'
-            if not sqlite:
-                assert log_path.stat().st_size == 8 + 66 * 4096
-            assert read(member, article)[2] == 'original body\r\n'
-            if not sqlite:
-                assert log_path.stat().st_size == 8 + 3 * 4096
-            reads = [
-                row.split()
-                for row in rows(manager, 'BOARDACCESS 3')
-                if row.startswith(b'ACCESSROW ')
-            ]
-            assert [row[1:5] for row in reads] == [
-                [b'3', str(article).encode(), b'3', b'R'],
-                [b'2', str(article).encode(), b'3', b'R'],
-            ], reads
-            other = rows(a, 'BOARDACCESS 4')
-            assert len(other) == 3 and other[1].startswith(
-                f'ACCESSROW 1 {outside} 1 P '.encode()
-            ), other
-            expect(manager, 'BOARDPASS 2 NONE CONFIRM', b'BOARD PASSWORD SAVED')
-            expect(
-                manager,
-                'BOARDOPTIONS 2',
-                b'BOARDOPTIONS 2 BOARD ORDER 2 ARTICLES 0 BYTES 0 LOG 1000 PASSWORD OFF',
-            )
-            expect(manager, 'BOARDOPTIONS 3 BOARD 7 0 0 0', b'BOARD OPTIONS SAVED')
-            assert rows(manager, 'BOARDACCESS 3') == [b'BOARDACCESS 3', b'END NEXT 0']
-            expect(a, 'SIGOP 2 NONE', b'SIGOP SET 2 0')
-            manager.close()
-            manager = stack.enter_context(closing(Client(server.port)))
-            auth(manager, 'manager')
-            for command in ('BOARDOPTIONS 3', 'BOARDPASS 2', 'INFOEDIT 3', 'BOARDACCESS 3'):
-                expect(manager, command, b'ERR admin required')
-            assert rows(a, 'BOARDACCESS 4') == other
-        with closing(start()) as server, closing(Client(server.port)) as admin:
-            auth(admin, 'admin')
-            assert rows(admin, 'BOARDACCESS 4') == other
-            assert rows(admin, 'BOARDACCESS 3') == [b'BOARDACCESS 3', b'END NEXT 0']
-            assert cmd(admin, 'BOARD 4').startswith(b'BOARD 4')
-            assert read(admin, outside)[2] == 'outside body\r\n'
-            after = rows(admin, 'BOARDACCESS 4')
-            assert after[1].startswith(f'ACCESSROW 2 {outside} 1 R '.encode()), after
-            assert after[2:] == other[1:], after
-            saved = check_combined_retention(admin, article, outside, store, sqlite)
-        with closing(start()) as server, closing(Client(server.port)) as admin:
-            auth(admin, 'admin')
-            assert rows(admin, 'BOARDACCESS 3') == saved[0]
-            assert rows(admin, 'BOARDACCESS 4') == saved[1]
-            with closing(Client(server.port)) as member:
-                auth(member, 'member')
-                check_board_order(admin, member)
-        with closing(start()) as server, closing(Client(server.port)) as admin:
-            auth(admin, 'admin')
-            assert board_ids(admin) == [1, 4, 2, 3, 6]
+        register_members(start, admins)
+        article = setup_managed_board(start, store, sqlite)
+        outside, other = check_policy_restart(start, article, store, sqlite)
+        saved = check_retention_after_reset(start, other, outside, article, store, sqlite)
+        check_retention_and_order_after_restart(start, saved)
         print(f'PASS: sibling ties, ACLs, reorder and deletion on restart; SQLite={sqlite}')
         print(f'PASS: combined access overflow across two boards and forced reset; SQLite={sqlite}')
         print(f'PASS: cross-board access retention at 63/64, reset and restart; SQLite={sqlite}')
