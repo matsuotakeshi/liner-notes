@@ -2602,20 +2602,50 @@ async function refreshResumes(area) {
     }),
   );
 }
-function showTransferProgress(job, status, progress) {
-  progress.value = Math.floor((job.sent / Math.max(1, job.expected)) * 100);
-  status.textContent =
-    job.phase === 'verifying'
-      ? lang === 'ja'
-        ? 'ハッシュ照合・登録確定中…'
-        : 'Verifying and committing…'
-      : (lang === 'ja' ? 'BBS登録 ' : 'BBS registration ') +
-        (job.id ? '#' + job.id + ' · ' : '') +
-        progress.value +
-        '%';
+function uploadIndicator(file, results) {
+  const status = el('span', {}, '0%'),
+    progress = el('progress', { value: 0, max: 100 }),
+    row = el('div', { class: 'transfer-row' }, el('span', {}, file.name), progress, status);
+  results.append(row);
+
+  function sending(e) {
+    if (e.lengthComputable) {
+      progress.value = Math.round((e.loaded / Math.max(1, e.total)) * 100);
+      status.textContent =
+        progress.value === 100
+          ? lang === 'ja'
+            ? 'BBSの登録待ち…'
+            : 'Waiting for BBS…'
+          : (lang === 'ja' ? '送信 ' : 'Sending ') + progress.value + '%';
+    }
+  }
+
+  function registering(job) {
+    progress.value = Math.floor((job.sent / Math.max(1, job.expected)) * 100);
+    status.textContent =
+      job.phase === 'verifying'
+        ? lang === 'ja'
+          ? 'ハッシュ照合・登録確定中…'
+          : 'Verifying and committing…'
+        : (lang === 'ja' ? 'BBS登録 ' : 'BBS registration ') +
+          (job.id ? '#' + job.id + ' · ' : '') +
+          progress.value +
+          '%';
+  }
+
+  function complete(result) {
+    progress.value = 100;
+    status.textContent = (lang === 'ja' ? '登録完了 ' : 'Complete ') + '#' + result.id;
+  }
+
+  function failed(text) {
+    status.textContent = text;
+  }
+
+  return { sending, registering, complete, failed };
 }
 
-function pollUploadProgress(xhr, file, options, status, progress) {
+function pollUploadProgress(xhr, file, options, onProgress) {
   let checking = false;
   const timer = setInterval(async () => {
     if (checking) return;
@@ -2625,7 +2655,7 @@ function pollUploadProgress(xhr, file, options, status, progress) {
       const item = r.transfers.find(
         (x) => x.name === file.name && x.kind === (options.kind || 'public') && !x.done,
       );
-      if (item) showTransferProgress(item, status, progress);
+      if (item) onProgress(item);
     } catch {
       // Progress is advisory. Only the upload response or its job can confirm registration.
     } finally {
@@ -2660,49 +2690,44 @@ function uploadResponse(xhr) {
   }
 }
 
+async function watchTransfer(token, onProgress) {
+  for (;;) {
+    const job = await api('transfer/' + encodeURIComponent(token));
+    onProgress(job);
+    if (job.done) return job;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+}
+
 async function uploadOne(file, options, results) {
   if (file.size > 1073741824)
     throw new Error(lang === 'ja' ? '1ファイルは1GiBまでです。' : 'Maximum file size is 1 GiB.');
-  const status = el('span', {}, '0%'),
-    progress = el('progress', { value: 0, max: 100 }),
-    row = el('div', { class: 'transfer-row' }, el('span', {}, file.name), progress, status);
-  results.append(row);
+  const indicator = uploadIndicator(file, results);
   return await new Promise((resolve, reject) => {
     const xhr = createUploadRequest(file, options);
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) {
-        progress.value = Math.round((e.loaded / Math.max(1, e.total)) * 100);
-        status.textContent =
-          progress.value === 100
-            ? lang === 'ja'
-              ? 'BBSの登録待ち…'
-              : 'Waiting for BBS…'
-            : (lang === 'ja' ? '送信 ' : 'Sending ') + progress.value + '%';
-      }
-    };
+    xhr.upload.onprogress = indicator.sending;
     xhr.onload = async () => {
       let r = uploadResponse(xhr);
       try {
         let http = xhr.status;
         if (http === 202) {
-          const job = await watchTransfer(r.transfer, status, progress);
+          const job = await watchTransfer(r.transfer, indicator.registering);
           r = job.result || { error: t('unknown') };
           http = job.http_status;
         }
         if (http === 200) {
-          progress.value = 100;
-          status.textContent = (lang === 'ja' ? '登録完了 ' : 'Complete ') + '#' + r.id;
+          indicator.complete(r);
           resolve(r);
         } else {
           const text =
             (lang === 'ja' ? '未完了: ' : 'Incomplete: ') +
             (r.error || t('unknown')) +
             (r.resume_id ? ' / ' + (lang === 'ja' ? '再開番号 ' : 'Resume ID ') + r.resume_id : '');
-          status.textContent = text;
+          indicator.failed(text);
           reject(Object.assign(new Error(text), r));
         }
       } catch (error) {
-        status.textContent = error.message;
+        indicator.failed(error.message);
         reject(error);
       }
     };
@@ -2711,10 +2736,10 @@ async function uploadOne(file, options, results) {
         lang === 'ja'
           ? '通信が中断しました。再開候補から登録状況を確認してください。'
           : 'Connection interrupted. Check the resume list.';
-      status.textContent = text;
+      indicator.failed(text);
       reject(new Error(text));
     };
-    pollUploadProgress(xhr, file, options, status, progress);
+    pollUploadProgress(xhr, file, options, indicator.registering);
     xhr.send(file);
   });
 }
@@ -2781,13 +2806,4 @@ async function profileEditor() {
   };
   showDialog(lang === 'ja' ? 'プロフィールを編集' : 'Edit profile', form);
   translate();
-}
-
-async function watchTransfer(token, status, progress) {
-  for (;;) {
-    const job = await api('transfer/' + encodeURIComponent(token));
-    showTransferProgress(job, status, progress);
-    if (job.done) return job;
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }
 }
