@@ -276,7 +276,8 @@ static ArticleOutcome board_visibility(uint32_t user, ArticleBoardList mode,
 /* A parent requires read access. The starting ID is only a cursor:
  * it has to exist but the traversal may skip it for visibility. */
 static ArticleOutcome prepare_board_catalog(const ArticleActor *actor, ArticleBoardList mode,
-                                            uint32_t parent, uint32_t start, BoardVisibility *view) {
+                                            uint32_t parent, uint32_t start,
+                                            BoardVisibility *view) {
     ArticleOutcome result = article_check_actor(actor, ARTICLE_MEMBER_ONLY);
     if (result != ARTICLE_OK) {
         return result;

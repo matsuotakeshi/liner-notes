@@ -165,8 +165,8 @@ static ArticleOutcome save_draft_text(uint32_t user, const DraftRequest *request
     return draft_store_result(ok);
 }
 
-static ArticleOutcome resume_draft_text(const MemberDraft *draft, ArticleDraftView *out,
-                                        char *text, size_t capacity) {
+static ArticleOutcome resume_draft_text(const MemberDraft *draft, ArticleDraftView *out, char *text,
+                                        size_t capacity) {
     size_t length = article_text_length(draft->body, CONTENT_BODY);
     if (length > CONTENT_BODY) {
         return ARTICLE_MEMBER_STORAGE;
