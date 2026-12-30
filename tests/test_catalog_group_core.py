@@ -158,9 +158,7 @@ def check_recovery_twice(start, article, delegation, inspect_features):
             expect(alice, 'BOARD 4', b'ERR board unavailable')
             assert delegation() == [(3, 12), (4, 10)]
         with inspect_features() as db:
-            assert db.execute('SELECT count(*) FROM group_moves WHERE done=0').fetchone() == (
-                0,
-            )
+            assert db.execute('SELECT count(*) FROM group_moves WHERE done=0').fetchone() == (0,)
 
 
 def check_oversized_acl(admin, inspect_features):
@@ -172,10 +170,7 @@ def check_oversized_acl(admin, inspect_features):
         expect(admin, f'BOARDGROUP {board} 9 100 CONFIRM', b'ERR command')
         assert cmd(admin, f'BOARDINFO {board}').startswith(('BOARDSETTING ' + spec).encode())
     with inspect_features() as db:
-        assert (
-            db.execute('SELECT board FROM group_moves WHERE board IN (6,7)').fetchall()
-            == []
-        )
+        assert db.execute('SELECT board FROM group_moves WHERE board IN (6,7)').fetchall() == []
 
 
 def check_acl_replacement(start, inspect_features):
