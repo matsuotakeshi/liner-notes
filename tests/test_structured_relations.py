@@ -41,9 +41,7 @@ def prepare_legacy_streams(fixture):
             (2, 'notes', 1, b'RTBOARD5'),
             (3, 'members', 3, b'RTMEMB01'),
         ):
-            db.execute(
-                'INSERT INTO streams(id,name,length) VALUES(?,?,8)', (ident, name)
-            )
+            db.execute('INSERT INTO streams(id,name,length) VALUES(?,?,8)', (ident, name))
             db.execute('INSERT INTO record_streams VALUES(?,?,?)', (ident, kind, magic))
     return mail.getvalue(), length
 
@@ -69,9 +67,7 @@ def write_sources(root, mail_bytes, case):
     for name, data in streams.items():
         (root / name).write_bytes(data)
     with (
-        contextlib.closing(
-            sqlite3.connect(root / 'notes.features.sqlite')
-        ) as settings,
+        contextlib.closing(sqlite3.connect(root / 'notes.features.sqlite')) as settings,
         settings,
     ):
         settings.execute(
@@ -90,9 +86,7 @@ class Relations(unittest.TestCase):
 
         def converted(argv, **kwargs):
             self.assertEqual(Path(argv[0]), converter.resolve())
-            self.assertEqual(
-                set(kwargs['input'].decode().splitlines()), set(streams)
-            )
+            self.assertEqual(set(kwargs['input'].decode().splitlines()), set(streams))
             shutil.copyfile(fixture, argv[1])
             with contextlib.closing(sqlite3.connect(argv[1])) as out, out:
                 if case == 'unknown-version':
@@ -111,25 +105,17 @@ class Relations(unittest.TestCase):
         )
         self.assertEqual(result['streams'], 3)
         self.assertEqual(result['schema'], version)
-        with contextlib.closing(
-            sqlite3.connect(root / 'liner.sqlite')
-        ) as final:
+        with contextlib.closing(sqlite3.connect(root / 'liner.sqlite')) as final:
             self.assertEqual(
-                final.execute(
-                    'SELECT version FROM storage_meta'
-                ).fetchone(),
+                final.execute('SELECT version FROM storage_meta').fetchone(),
                 (version,),
             )
             self.assertEqual(
-                final.execute(
-                    'SELECT profile FROM ui_preferences WHERE user=42'
-                ).fetchone(),
+                final.execute('SELECT profile FROM ui_preferences WHERE user=42').fetchone(),
                 ('rtbbs',),
             )
             self.assertEqual(
-                final.execute(
-                    'SELECT count(*) FROM mail_records'
-                ).fetchone(),
+                final.execute('SELECT count(*) FROM mail_records').fetchone(),
                 (17,),
             )
             rebuilt = io.BytesIO()
@@ -143,12 +129,8 @@ class Relations(unittest.TestCase):
             'missing-attachment': 'attachment relationship|attachment count',
             'missing-normalized-table': 'article_format',
         }[case]
-        with self.assertRaisesRegex(
-            (ValueError, sqlite3.DatabaseError), expected
-        ):
-            database_tools.import_copy(
-                root, 'notes', 'members', structured=True, tools_dir=tools
-            )
+        with self.assertRaisesRegex((ValueError, sqlite3.DatabaseError), expected):
+            database_tools.import_copy(root, 'notes', 'members', structured=True, tools_dir=tools)
         self.assertFalse((root / 'liner.sqlite').exists())
 
     def test_import_legacy_converter_output(self):
