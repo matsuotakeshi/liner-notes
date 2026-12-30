@@ -79,3 +79,25 @@ VS で確認した。3 ファイルの最適化ビルド、静的解析、書式
 ローカルの入力試験と購読試験だけでは NET-COCK のワーカー全体や WANI の設定経路を
 通らないため、実 BBS の試験は Hosted CI で区別して確認する。
 利用者の操作とデータの保存形式は変更していない。
+
+## 巡回対象の格納と一覧上限（2026-12-30）
+
+基準 `a505e135`、構造変更 `ac65d0d7`。
+
+- `board_scan_append` は認可済みのボード番号と題名を巡回一覧に格納する。格納先と取得元の題名領域が同じ大きさであることをコンパイル時に検査する。64 件に達した一覧には書き込まない。
+- WANI-BBS のパターン検索は超過時に要求を拒否し、WANI-BBS と NET-COCK の購読一覧は取得失敗として扱う。どちらも途中までの一覧を公開しない。
+- VS は閲覧権限と巡回マスクを確認した後、最初に格納できなかった対象の番号を次ページの開始位置とする。SQLite 文の終了に失敗した場合の結果抑止も維持する。
+- WANI-BBS の名前解決、MMM のラベル付き巡回設定、UI の操作と保存形式は変更していない。
+
+Windows UCRT64 で変更前後に以下の既存 10 本が成功した。対象の C 3 ファイルは GCC 16.2.0 の C11 最適化ビルドと静的解析を通過し、共通ヘッダーを含めて clang-format 21.1.8 の整形差分はなかった。
+
+- `test-board-wani`
+- `test-board-subscriptions`
+- `test-board-vs`
+- `test-article-core`
+- `test-traversal-core`
+- `test-list-navigation-core`
+- `test-wani-bbs-input`
+- `test-net-cock-input`
+- `test-vs-input`
+- `test-catalog-core`
