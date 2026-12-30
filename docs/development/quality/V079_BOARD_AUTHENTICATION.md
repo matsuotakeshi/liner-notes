@@ -126,3 +126,25 @@ Windows UCRT64 で変更前後と整形後に以下の既存 7 本を実行し�
 - `test-form-flow-core`
 - `test-preference-core`
 - `test-bounded-text`
+
+## 詳細入会フォームの記録と読み取り（2026-12-30）
+
+基準 `08c6b366`、構造変更 `10493d50`。
+
+- 入力中の回答を追加する処理を、確認・再入力・中止・次の質問への遷移から分離した。既存の 320 バイト上限と制御文字の検査には共通の一行検査を使う。フィールド名、区切り、改行、終端を含む全体が収まると確認してから書き込む。
+- 旧形式の読み取りでは 8192 バイトの上限と末尾の終端を含めてコピーし、区切りを当該行内だけで探す。値の中の二つ目以降の縦棒、重複項目の順序と型付きの参照の寿命を維持した。Makefile に共有ヘッダーの依存関係を反映した。
+- 入会方法、認可、プロフィールの検証、保存形式と利用者の操作は変更していない。
+
+Windows UCRT64 で変更前後に以下の既存 11 本が成功した。対象 C 2 ファイルは GCC 16.2.0 の C11 最適化ビルド・静的解析を通過し、clang-format 21.1.8 の整形差分はなかった。
+
+- `test-mail-core`
+- `test-board-mail-pages`
+- `test-mail-navigation-core`
+- `test-list-navigation-core`
+- `test-authentication-core`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-message-flow-core`
+- `test-form-flow-core`
+- `test-bounded-text`
+- `test-member-fields`
