@@ -50,9 +50,9 @@ def login(stack, server, user, prompt=MENU, expected=None):
     client.until(b"ID> ")
     client.cmd("LOGIN " + user, b"Password> ")
     response = client.cmd(PASSWORD, prompt)
-    assert PASSWORD.encode() not in response and (
-        expected is None or expected in response
-    ), response
+    assert PASSWORD.encode() not in response and (expected is None or expected in response), (
+        response
+    )
     return client
 
 
@@ -306,9 +306,7 @@ def check_custom_editor(alice):
     alice.cmd("E", b"Change body> ")
     alice.cmd("w", b"Choose action> ")
     preview = alice.cmd("C", b"Choose action> ")
-    assert b"Subject: New subject\r\n" in preview and b"Literal ${ITEM_ID}" in preview, (
-        preview
-    )
+    assert b"Subject: New subject\r\n" in preview and b"Literal ${ITEM_ID}" in preview, preview
     alice.cmd("N", READ)
     alice.cmd("Q", COMMAND)
 
@@ -324,9 +322,7 @@ def check_custom_batch_and_receipts(alice, helper):
         assert b"Confirmed fixture 1 12" in success, success
         helper.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
         failure = alice.cmd("Z 1", b"PDS> ")
-        assert (
-            b"Failed receipt fixture" in failure and b"Confirmed fixture" not in failure
-        ), failure
+        assert b"Failed receipt fixture" in failure and b"Confirmed fixture" not in failure, failure
 
 
 def run(binary, vaultctl, dbconvert):
@@ -367,18 +363,12 @@ def run(binary, vaultctl, dbconvert):
             alice, bob = (login(stack, server, user) for user in ("alice", "bob"))
             select_board_and_check_child_visibility(alice)
             check_flat_reading_and_reply_targets(alice)
-
             check_shared_replies_and_subscriptions(alice, bob)
-
             check_command_mode_and_scan(alice)
-
             check_mail_navigation(alice, bob)
-
             check_pds_batch(alice)
             check_door_and_topic(alice, bob)
-
             check_draft_recovery(alice)
-
             check_hidden_thread(server, alice)
 
         check_subscriptions_after_restart(start)

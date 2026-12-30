@@ -148,9 +148,7 @@ def prepare_door(root):
         "#!/bin/sh\nprintf 'Erika Door ready\\n'\nIFS= read -r line\n", encoding="ascii"
     )
     game.chmod(0o700)
-    doors.write_text(
-        f"1|0|30|{game.as_posix()}|{root.as_posix()}|Door fixture\n", encoding="ascii"
-    )
+    doors.write_text(f"1|0|30|{game.as_posix()}|{root.as_posix()}|Door fixture\n", encoding="ascii")
     return doors
 
 
@@ -207,9 +205,7 @@ def check_unread_and_continuation(alice):
 
 
 def check_append_and_hidden_reply(server, alice):
-    assert b"Saved #14" in compose(
-        alice, "APPEND", "Erika response", "Reply from Erika", APPEND
-    )
+    assert b"Saved #14" in compose(alice, "APPEND", "Erika response", "Reply from Erika", APPEND)
     with closing(RawTelnet(server.port, "alice")) as raw:
         raw.cmd("BOARD 2", b"BOARD 2 Shared")
         wire = raw.cmd("READ 14", b"END\r\n")
@@ -221,18 +217,14 @@ def check_append_and_hidden_reply(server, alice):
         raw.cmd("HIDE 10", b"HIDDEN SAVED 10")
         raw.cmd("FILEASCII 1 ON", b"FILE ATTRIBUTE CHANGED 1")
     without_hidden = alice.cmd("BR 1 9", APPEND)
-    assert (
-        b"--- APPEND #10 ---" not in without_hidden
-        and b"Appendix body 10" not in without_hidden
-    )
+    assert b"--- APPEND #10 ---" not in without_hidden and b"Appendix body 10" not in without_hidden
 
 
 def check_pager_cancellation(server, alice):
     with closing(RawTelnet(server.port, "bob")) as raw:
         raw.cmd("BOARD 2", b"BOARD 2 Shared")
         assert (
-            raw.reply("Long appendix", "\r\n".join(f"Pager line {i}" for i in range(30)), 1)
-            == 15
+            raw.reply("Long appendix", "\r\n".join(f"Pager line {i}" for i in range(30)), 1) == 15
         )
     alice.cmd("MODE", MODE)
     alice.cmd("SIZE 80 12", MODE)
@@ -264,9 +256,7 @@ def check_mail_reply_keeps_original(alice, bob):
     assert b"Mail sent" in compose(alice, "MW bob", "Erika letter", "Private note", MAIL)
     assert b"Erika letter" in bob.cmd("MX", MAIL)
     assert b"Private note" in bob.cmd("MR 1", MAIL)
-    assert b"Mail sent" in compose(
-        bob, "REPLY 1", "Re: Erika letter", "Private reply", MAIL
-    )
+    assert b"Mail sent" in compose(bob, "REPLY 1", "Re: Erika letter", "Private reply", MAIL)
     assert b"Private note" in bob.cmd("MR 1", MAIL)
     bob.cmd("/", MAIN)
     alice.cmd("/", MAIN)
@@ -446,11 +436,8 @@ def run(binary, vaultctl, output=None, door=True):
             check_append_and_hidden_reply(server, alice)
             check_pager_cancellation(server, alice)
             check_scan_order(alice, bob)
-
             check_mail_reply_keeps_original(alice, bob)
-
             check_library_and_door(alice, door)
-
             check_telegram_preferences(alice, bob)
             check_disconnected_recipient(server, alice, bob)
             check_chat_return(alice, bob)
