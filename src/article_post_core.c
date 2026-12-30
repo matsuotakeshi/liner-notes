@@ -131,11 +131,12 @@ ArticleOutcome article_post(const ArticleActor *actor, uint32_t board, uint32_t 
     *out_id = 0;
     policy_context(actor ? actor->board_grants : NULL);
     LocalAppend append;
-    ArticleOutcome result = prepare_local_append(actor, board, parent, guest_name, title, body,
-                                                 &append);
+    ArticleOutcome result =
+        prepare_local_append(actor, board, parent, guest_name, title, body, &append);
     if (result == ARTICLE_OK) {
         uint32_t id = 0;
-        if (!article_repository_append(board, parent, append.user, append.author, title, body, &id) ||
+        if (!article_repository_append(board, parent, append.user, append.author, title, body,
+                                       &id) ||
             id != append.expected_id) {
             result = ARTICLE_POST_UNCERTAIN;
         } else {
