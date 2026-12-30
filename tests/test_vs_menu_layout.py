@@ -38,9 +38,7 @@ def prepare_vault_and_catalog(binary, root, catalog, vault, db):
     )
     source = root / "payload"
     source.write_bytes(b"Sample file\n")
-    subprocess.run(
-        [binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True
-    )
+    subprocess.run([binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True)
     subprocess.run(
         [binary.with_name("vaultctl"), "import", vault, source, "DEMO.TXT", "Test file"],
         check=True,
@@ -111,15 +109,11 @@ def capture_main(client, save, baseline, language, role, width):
                 "その他",
             )
         )
-        positions = [
-            main.index(title.encode("utf-8")) for title in sections
-        ]
+        positions = [main.index(title.encode("utf-8")) for title in sections]
         assert positions == sorted(positions), main
         assert (b"MANAGE" in main) == (role == "admin")
         if width == 80:
-            assert any(
-                line.count(b" | ") == 2 for line in main.splitlines()
-            ), main
+            assert any(line.count(b" | ") == 2 for line in main.splitlines()), main
     client.cmd("X", MAIN)
     assert b"VS | " not in client.cmd("", MAIN)
     save("quiet-help", client.cmd("H", MAIN))
@@ -219,12 +213,14 @@ def capture_session(server, user, width, role, language, output, baseline):
             decoded = frame.decode("utf-8")
             assert PASSWORD not in decoded
             if not baseline and check:
-                assert (
-                    max(map(cell_count, decoded.splitlines())) <= width
-                ), (name, language, width, role, decoded)
-            (output / f"{name}-{language}-{width}-{role}.raw").write_bytes(
-                frame
-            )
+                assert max(map(cell_count, decoded.splitlines())) <= width, (
+                    name,
+                    language,
+                    width,
+                    role,
+                    decoded,
+                )
+            (output / f"{name}-{language}-{width}-{role}.raw").write_bytes(frame)
 
         capture_main(client, save, baseline, language, role, width)
         capture_board_and_editor(client, save)
