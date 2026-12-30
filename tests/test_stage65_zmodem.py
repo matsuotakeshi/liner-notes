@@ -175,7 +175,9 @@ def check_revocation(session, sysop):
 
 
 def run(binary, ctl, receiver, sender):
-    binary, receiver, sender = [str(pathlib.Path(terminal).resolve()) for terminal in (binary, receiver, sender)]
+    binary, receiver, sender = [
+        str(pathlib.Path(terminal).resolve()) for terminal in (binary, receiver, sender)
+    ]
     root = pathlib.Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix='mail-zmodem-') as directory:
         workspace = pathlib.Path(directory)
