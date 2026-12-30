@@ -80,6 +80,36 @@ class TelnetDecoder:
         return bytes(data), bytes(reply)
 
 
+def _replace_frame(marker, text):
+    """Preserve notices on both sides of the reply to this request."""
+    return marker.string[: marker.start()] + text + marker.string[marker.end() :]
+
+
+def _decode_view_reply(raw, nonce):
+    marker = re.search(r'(?:^|(?<=\r\n))CONNECTOR VIEW ' + nonce + r' ([^\r\n]+)\r\n', raw)
+    payload = json.loads(marker[1]) if marker else None
+    if (
+        not isinstance(payload, dict)
+        or not isinstance(payload.get('data'), dict)
+        or not isinstance(payload.get('text'), str)
+    ):
+        raise ValueError('Invalid structured response')
+    return _replace_frame(marker, payload['text']), payload['data']
+
+
+def _decode_update_reply(raw, nonce):
+    marker = re.search(
+        r'(?:^|(?<=\r\n))CONNECTOR UPDATE '
+        + nonce
+        + r' ([01]) (\d+) (\d+) ([01]) ([0-9a-f]*)\r\n',
+        raw,
+    )
+    if not marker:
+        raise ValueError('Missing update result')
+    text = bytes.fromhex(marker[5]).decode('utf-8', errors='replace')
+    return _replace_frame(marker, text), marker.group(1, 2, 3, 4)
+
+
 class Bridge:
     def __init__(self, host, port, *, telnet=True, timeout=30):
         self.host, self.port, self.telnet, self.timeout = host, port, telnet, timeout
@@ -246,24 +276,13 @@ class Bridge:
             result = await self._exchange_lines([command], limit=2100000)
         else:
             result = await self.exchange(command)
-        marker = re.search(
-            r'(?:^|(?<=\r\n))CONNECTOR VIEW ' + nonce + r' ([^\r\n]+)\r\n', result['text']
-        )
         try:
-            payload = json.loads(marker[1]) if marker else None
-            if (
-                not isinstance(payload, dict)
-                or not isinstance(payload.get('data'), dict)
-                or not isinstance(payload.get('text'), str)
-            ):
-                raise ValueError('Invalid structured response')
+            text, data = _decode_view_reply(result['text'], nonce)
         except ValueError as error:
             await self.close()
             raise BridgeError('Invalid core view reply') from error
-        result['text'] = (
-            result['text'][: marker.start()] + payload['text'] + result['text'][marker.end() :]
-        )
-        result['data'] = payload['data']
+        result['text'] = text
+        result['data'] = data
         return result
 
     def _update_lines(self, payload):
@@ -309,27 +328,20 @@ class Bridge:
         )
         sent = self._update_lines(payload)
         result = await self._exchange_lines(sent, limit=2100000, strip_block_echo=True)
-        marker = re.search(
-            r'(?:^|(?<=\r\n))CONNECTOR UPDATE '
-            + nonce
-            + r' ([01]) (\d+) (\d+) ([01]) ([0-9a-f]*)\r\n',
-            result['text'],
-        )
         try:
-            if not marker:
-                raise ValueError('Missing update result')
-            text = bytes.fromhex(marker[5]).decode('utf-8', errors='replace')
+            text, fields = _decode_update_reply(result['text'], nonce)
         except ValueError as error:
             await self.close()
             raise BridgeError(
                 'Invalid core update reply. Check the result before retrying.'
             ) from error
-        result['text'] = result['text'][: marker.start()] + text + result['text'][marker.end() :]
+        result['text'] = text
+        ok, ident, revision, audit_failed = fields
         result['mutation'] = {
-            'ok': marker[1] == '1',
-            'id': int(marker[2]),
-            'revision': int(marker[3]),
-            'audit_failed': marker[4] == '1',
+            'ok': ok == '1',
+            'id': int(ident),
+            'revision': int(revision),
+            'audit_failed': audit_failed == '1',
         }
         result['data'] = {}
         return result
