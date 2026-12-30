@@ -135,6 +135,11 @@ def outside(path, root):
     )
 
 
+def _open_backup_source(path):
+    fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0))
+    return os.fdopen(fd, 'rb')
+
+
 def _reject_authoritative_databases(root, files, scratch_dir):
     for name in files:
         if not name.endswith('.sqlite'):
@@ -148,12 +153,8 @@ def _reject_authoritative_databases(root, files, scratch_dir):
             for suffix in ('', '-wal'):
                 if name + suffix not in files:
                     continue
-                fd = os.open(
-                    root / (name + suffix),
-                    os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0),
-                )
                 with (
-                    os.fdopen(fd, 'rb') as source,
+                    _open_backup_source(root / (name + suffix)) as source,
                     Path(str(snapshot) + suffix).open('wb') as target,
                 ):
                     shutil.copyfileobj(source, target, CHUNK)
@@ -206,6 +207,28 @@ def _lock_backup_sources(stack, root, files, board, members):
     return locked
 
 
+def _archive_source(archive, root, name, before, locked, manifest):
+    with contextlib.ExitStack() as current:
+        stream = locked.get(name)
+        if stream is None:
+            stream = current.enter_context(_open_backup_source(root / name))
+        stream.seek(0)
+        need(signature(root / name) == before, 'Source changed: ' + name)
+        opened = os.fstat(stream.fileno())
+        need(
+            (opened.st_dev, opened.st_ino) == before[:2],
+            'Source replaced: ' + name,
+        )
+        reader = HashedReader(stream)
+        info = tarfile.TarInfo('data/' + name)
+        info.size, info.mtime = before[4], before[5] // 1000000000
+        info.mode = 0o700 if before[2] & 0o111 else 0o600
+        archive.addfile(info, reader)
+        manifest['files'][name] = dict(
+            size=info.size, sha256=reader.digest.hexdigest(), mode=info.mode
+        )
+
+
 def backup(root, board, members, destination):
     root = Path(root).absolute()
     need(not root.is_symlink(), 'Root must not be a symlink')
@@ -237,31 +260,7 @@ def backup(root, board, members, destination):
             with os.fdopen(fd, 'w+b') as raw:
                 with tarfile.open(fileobj=raw, mode='w:gz', format=tarfile.PAX_FORMAT) as archive:
                     for name, before in files.items():
-                        with contextlib.ExitStack() as current:
-                            stream = locked.get(name)
-                            if stream is None:
-                                fileno = os.open(
-                                    root / name,
-                                    os.O_RDONLY
-                                    | getattr(os, 'O_NOFOLLOW', 0)
-                                    | getattr(os, 'O_BINARY', 0),
-                                )
-                                stream = current.enter_context(os.fdopen(fileno, 'rb'))
-                            stream.seek(0)
-                            need(signature(root / name) == before, 'Source changed: ' + name)
-                            opened = os.fstat(stream.fileno())
-                            need(
-                                (opened.st_dev, opened.st_ino) == before[:2],
-                                'Source replaced: ' + name,
-                            )
-                            reader = HashedReader(stream)
-                            info = tarfile.TarInfo('data/' + name)
-                            info.size, info.mtime = before[4], before[5] // 1000000000
-                            info.mode = 0o700 if before[2] & 0o111 else 0o600
-                            archive.addfile(info, reader)
-                            manifest['files'][name] = dict(
-                                size=info.size, sha256=reader.digest.hexdigest(), mode=info.mode
-                            )
+                        _archive_source(archive, root, name, before, locked, manifest)
                     need(
                         inventory(root) == (files, directories),
                         'Source changed during backup; no backup published',
