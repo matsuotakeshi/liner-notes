@@ -134,9 +134,7 @@ def check_ready(endpoint, uid):
 
 
 async def _read_request(reader, timeout):
-    raw = await asyncio.wait_for(
-        reader.readline(), timeout
-    )
+    raw = await asyncio.wait_for(reader.readline(), timeout)
     if not raw:
         return None
     if len(raw) > MAX_LINE or not raw.endswith(b'\n'):
@@ -148,10 +146,7 @@ async def _read_request(reader, timeout):
 
 
 async def _send_result(writer, result):
-    writer.write(
-        json.dumps({'ok': True, 'result': result}, separators=(',', ':')).encode()
-        + b'\n'
-    )
+    writer.write(json.dumps({'ok': True, 'result': result}, separators=(',', ':')).encode() + b'\n')
     await asyncio.wait_for(writer.drain(), WRITE_TIMEOUT)
 
 
@@ -170,17 +165,9 @@ class Server:
         scoped = op == 'open_scoped'
         if scoped:
             fields |= {'scope', 'sequence'}
-        if (
-            op not in ('open', 'open_scoped')
-            or session is not None
-            or set(request) != fields
-        ):
+        if op not in ('open', 'open_scoped') or session is not None or set(request) != fields:
             raise Denied('invalid issuer request')
-        extra = (
-            dict(scope=request['scope'], sequence=request['sequence'])
-            if scoped
-            else {}
-        )
+        extra = dict(scope=request['scope'], sequence=request['sequence']) if scoped else {}
         return self.broker.open(
             request['member'],
             request['door'],

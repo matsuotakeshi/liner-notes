@@ -909,7 +909,9 @@ def supervise(config, connection, parent_watch=None):
         capacity = config.get('max_active', len(config['slots'])) if area_slot is not None else 2
         name = request_check(request, area_slot, capacity)
         phase = timing.mark('slot')
-        launch.slot, launch.lock = slot_acquire(config, request['door'], request['level'], timing=timing)
+        launch.slot, launch.lock = slot_acquire(
+            config, request['door'], request['level'], timing=timing
+        )
         phase = timing.mark('scope')
         launch.prepare_scope(config)
         token = None
@@ -925,7 +927,13 @@ def supervise(config, connection, parent_watch=None):
             _prepare_run_directory(launch.run, launch.slot, request)
         phase = timing.mark('pty')
         launch.descriptors.open_pty(request)
-        env = _door_environment(launch.slot, request, name, launch.run, has_ticket=launch.descriptors.ticket_read is not None)
+        env = _door_environment(
+            launch.slot,
+            request,
+            name,
+            launch.run,
+            has_ticket=launch.descriptors.ticket_read is not None,
+        )
         phase = timing.mark('launch')
         pid = launch.descriptors.spawn(launch.slot, env, launch.scope)
         phase = timing.mark('handoff')
