@@ -65,3 +65,26 @@ UTF-8、CP932、Shift_JIS、EUC-JPの4種、CR直後・一文字入力・大文�
   元の2つの幅判定を取り出し、0〜0x1fffffの各2,097,152値で新しい判定と一致した。
   この比較は数値の分類を対象とする。Unicode範囲外の入力を許す仕様変更はない。
   表示テンプレート、MMMとWANI-BBSの入力試験も実施した。
+
+## Telnet の制御バイトと入力行の処理（2026-12-30）
+
+比較元 `de3b3838`。コマンドと副交渉内の IAC を `f740e31a` で分離し、
+行全体の消去とキーの確定を `afd89684` で整理した。
+
+- 通常データ中の IAC IAC は 1 バイトの受信データに戻す。副交渉内では
+  同じ並びをオプションの値に加える。NAWS の交渉が有効で 4 バイトがそろい、
+  正しい終端を受けたときだけ幅と高さを反映する。
+- 行消去時は未確定文字を先にリセットし、エコー失敗で中止する。
+  キー入力時の文字消去は従来どおり Backspace にマップする。
+  RAW、改行の後続バイト、秘密入力、エスケープの優先関係を維持した。
+
+Windows UCRT64 で変更前後に以下の既存 6 本と GCC C11 最適化ビルド、
+静的解析と書式を確認した。整形差分なし。terminal-codec は NAWS で幅 255、
+バイナリの IAC、分割入力と文字変換を含む。実回線の PTY 確認は別試験。
+
+- `test-terminal-codec`
+- `test-terminal-policy`
+- `test-bounded-text`
+- `test-connector-core`
+- `test-connector-protocol`
+- `test-session-policy-core`
