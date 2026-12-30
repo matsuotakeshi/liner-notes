@@ -190,19 +190,26 @@ def text_ok(text, body=False, empty=False):
     return all(value >= 32 and value != 127 for value in text)
 
 
-def mail_records(stream, stats):
-    need(exact(stream, 8) == b'LNMAIL01', 'Unknown mail format')
-    messages, drafts, sequence = [], {}, 0
-    used_attachments = set()
-    while True:
-        prefix = stream.read(128)
-        if not prefix:
-            break
+class _MailHistory:
+    """Validate events in source order before emitting any compacted mail."""
+
+    def __init__(self):
+        self.messages = []
+        self.drafts = {}
+        self.sequence = 0
+        self.used_attachments = set()
+
+    def apply(self, prefix, stream):
         need(len(prefix) == 128, 'Truncated mail record')
         multiple = prefix[0] in b'ux'
         attach_count = prefix[2] if multiple else int(prefix[0] in b'tv')
         need(attach_count <= 16 and (not multiple or attach_count >= 2), 'Invalid attachment count')
-        kind = 'S' if prefix[0] in b'tu' else 'W' if prefix[0] in b'vx' else chr(prefix[0]).upper()
+        if prefix[0] in b'tu':
+            kind = 'S'
+        elif prefix[0] in b'vx':
+            kind = 'W'
+        else:
+            kind = chr(prefix[0]).upper()
         need(kind in ('S', 'G', 'W', 'R', 'D', 'C', 'A'), 'Unknown mail record')
         bl = u32(prefix, 32)
         compact = prefix[0] in b'swrdctvagux'
@@ -211,8 +218,8 @@ def mail_records(stream, stats):
         row = prefix + exact(stream, size - 128)
         valid_checksum(row)
         ident, actor = u32(row, 8), u32(row, 12)
-        sequence += 1
-        need(sequence <= 0xFFFFFFFF and u32(row, 4) == sequence, 'Invalid mail sequence')
+        self.sequence += 1
+        need(self.sequence <= 0xFFFFFFFF and u32(row, 4) == self.sequence, 'Invalid mail sequence')
         need(
             ((kind == 'G' and actor == 0) or 0 < actor <= 999999)
             and row[3] == 0
@@ -220,80 +227,95 @@ def mail_records(stream, stats):
             'Invalid actor/reserved fields',
         )
         need(
-            not row[1] or (kind == 'S' and row[1] == 1 and actor in drafts),
+            not row[1] or (kind == 'S' and row[1] == 1 and actor in self.drafts),
             'Invalid draft consumption',
         )
         if kind in ('S', 'G', 'W'):
-            sender, recipient, parent, tl = (u32(row, p) for p in (16, 20, 24, 28))
-            need(kind != 'G' or (sender == 0 and parent == 0 and not row[1]), 'Invalid guest mail')
-            need(
-                sender == actor and 0 < recipient <= 999999 and parent <= len(messages),
-                'Invalid mail participants/parent',
-            )
-            need(
-                0 < tl <= 80 and struct.unpack_from('<Q', row, 36)[0] <= 253402300799,
-                'Invalid mail title/date',
-            )
-            if parent:
-                old = messages[parent - 1]
-                need(
-                    not old['deleted']
-                    and u32(old['row'], 20) == sender
-                    and u32(old['row'], 16) == recipient,
-                    'Invalid reply relationship',
-                )
-            attachment = [u32(row, 124 + bl + 4 * i) for i in range(attach_count)]
-            need(
-                len(set(attachment)) == len(attachment)
-                and all(0 < n <= 0x7FFFFFFE for n in attachment),
-                'Invalid attachment',
-            )
-            used_attachments.update(attachment)
-            need(
-                not any(row[44 + tl : 124]) and not any(row[124 + bl + (4 * attach_count) : -4]),
-                'Nonzero mail padding',
-            )
-            need(
-                text_ok(row[44 : 44 + tl]) and text_ok(row[124 : 124 + bl], True, kind == 'W'),
-                'Invalid mail text',
-            )
-            item = {
-                'row': row[: 124 + bl],
-                'read': False,
-                'deleted': False,
-                'attachment': attachment,
-            }
-            if kind == 'W':
-                need(ident == sequence, 'Invalid draft revision')
-                drafts[actor] = item
-            else:
-                need(ident == len(messages) + 1 and ident <= 0x7FFFFFFE, 'Invalid mail ID')
-                messages.append(item)
-                if row[1]:
-                    del drafts[actor]
+            self._store(row, kind, ident, actor, bl, attach_count)
         else:
-            need(not any(row[16:-4]), 'Invalid control record')
-            if kind == 'A':
-                need(0 < ident <= 0x7FFFFFFE, 'Invalid attachment marker')
-                used_attachments.add(ident)
-            elif kind == 'C':
-                need(
-                    actor in drafts and u32(drafts[actor]['row'], 8) == ident,
-                    'Invalid draft deletion',
-                )
-                del drafts[actor]
+            self._control(row, kind, ident, actor)
+
+    def _store(self, row, kind, ident, actor, bl, attach_count):
+        sender, recipient, parent, tl = (u32(row, p) for p in (16, 20, 24, 28))
+        need(kind != 'G' or (sender == 0 and parent == 0 and not row[1]), 'Invalid guest mail')
+        need(
+            sender == actor and 0 < recipient <= 999999 and parent <= len(self.messages),
+            'Invalid mail participants/parent',
+        )
+        need(
+            0 < tl <= 80 and struct.unpack_from('<Q', row, 36)[0] <= 253402300799,
+            'Invalid mail title/date',
+        )
+        if parent:
+            old = self.messages[parent - 1]
+            need(
+                not old['deleted']
+                and u32(old['row'], 20) == sender
+                and u32(old['row'], 16) == recipient,
+                'Invalid reply relationship',
+            )
+        attachment = [u32(row, 124 + bl + 4 * i) for i in range(attach_count)]
+        need(
+            len(set(attachment)) == len(attachment)
+            and all(0 < n <= 0x7FFFFFFE for n in attachment),
+            'Invalid attachment',
+        )
+        self.used_attachments.update(attachment)
+        need(
+            not any(row[44 + tl : 124]) and not any(row[124 + bl + (4 * attach_count) : -4]),
+            'Nonzero mail padding',
+        )
+        need(
+            text_ok(row[44 : 44 + tl]) and text_ok(row[124 : 124 + bl], True, kind == 'W'),
+            'Invalid mail text',
+        )
+        item = {
+            'row': row[: 124 + bl],
+            'read': False,
+            'deleted': False,
+            'attachment': attachment,
+        }
+        if kind == 'W':
+            need(ident == self.sequence, 'Invalid draft revision')
+            self.drafts[actor] = item
+        else:
+            need(ident == len(self.messages) + 1 and ident <= 0x7FFFFFFE, 'Invalid mail ID')
+            self.messages.append(item)
+            if row[1]:
+                del self.drafts[actor]
+
+    def _control(self, row, kind, ident, actor):
+        need(not any(row[16:-4]), 'Invalid control record')
+        if kind == 'A':
+            need(0 < ident <= 0x7FFFFFFE, 'Invalid attachment marker')
+            self.used_attachments.add(ident)
+        elif kind == 'C':
+            need(
+                actor in self.drafts and u32(self.drafts[actor]['row'], 8) == ident,
+                'Invalid draft deletion',
+            )
+            del self.drafts[actor]
+        else:
+            need(0 < ident <= len(self.messages), 'Unknown mail ID')
+            item = self.messages[ident - 1]
+            need(
+                not item['deleted'] and actor in (u32(item['row'], 16), u32(item['row'], 20)),
+                'Invalid mail access',
+            )
+            if kind == 'R':
+                need(actor == u32(item['row'], 20), 'Invalid read actor')
+                item['read'] = True
             else:
-                need(0 < ident <= len(messages), 'Unknown mail ID')
-                item = messages[ident - 1]
-                need(
-                    not item['deleted'] and actor in (u32(item['row'], 16), u32(item['row'], 20)),
-                    'Invalid mail access',
-                )
-                if kind == 'R':
-                    need(actor == u32(item['row'], 20), 'Invalid read actor')
-                    item['read'] = True
-                else:
-                    item['deleted'] = True
+                item['deleted'] = True
+
+
+def mail_records(stream, stats):
+    need(exact(stream, 8) == b'LNMAIL01', 'Unknown mail format')
+    history = _MailHistory()
+    while prefix := stream.read(128):
+        history.apply(prefix, stream)
+    messages = history.messages
+    drafts = history.drafts
     yield b'LNMAIL01'
     new_sequence = 0
 
@@ -345,7 +367,7 @@ def mail_records(stream, stats):
                 put(row, 8, ident)
                 put(row, 12, actor)
                 yield emit(row, kind)
-    for attachment in sorted(used_attachments):
+    for attachment in sorted(history.used_attachments):
         row = bytearray(124)
         put(row, 8, attachment)
         put(row, 12, 1)
@@ -354,7 +376,7 @@ def mail_records(stream, stats):
         messages=len(messages),
         drafts=len(drafts),
         deleted_bodies_removed=sum(m['deleted'] for m in messages),
-        old_records=sequence,
+        old_records=history.sequence,
         new_records=new_sequence,
     )
 
