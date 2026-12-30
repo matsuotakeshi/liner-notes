@@ -127,54 +127,230 @@ def assert_empty(spool):
     ]
 
 
+def prepare_helper(work_dir, root, receiver, sender, spool):
+    helper = work_dir / 'helper'
+    helper.write_text(
+        '#!/bin/sh\nexec '
+        + shlex.join(
+            [
+                sys.executable,
+                str(root / 'scripts/zmodem_host.py'),
+                '--receiver',
+                receiver,
+                '--sender',
+                sender,
+                '--spool-root',
+                str(spool),
+                '--timeout',
+                '8',
+            ]
+        )
+        + ' -- "$@"\n'
+    )
+    helper.chmod(0o700)
+    return helper
+
+
+def register_alice(binary, data, users, vault):
+    server = Server(binary, data, members=users, vault=vault)
+    member = Client(server.port)
+    try:
+        auth(member, 'alice', True)
+    finally:
+        member.close()
+        server.close()
+
+
+def set_vault_policies(ctl, vault):
+    # Root policy and inherited board read/registration rights.
+    for args in (['-', 'all', 'member'], ['open', 'member', 'member'], ['private', 'l3', 'l3']):
+        subprocess.run([ctl, 'board-set', str(vault)] + args, check=True, capture_output=True)
+
+
+def login_on_terminal(terminal):
+    terminal.until()
+    terminal.cmd('LOGIN alice', b'> ')
+    terminal.cmd(PASSWORD)
+
+
+def check_initial_batch(terminal, sender, source, api, spool):
+    payloads = {
+        'one.bin': b'one' + bytes(range(256)) * 256,
+        'two.bin': b'two' + bytes(range(256)) * 128,
+    }
+    for name, body in payloads.items():
+        (source / name).write_bytes(body)
+    terminal.cmd('ZUPLOADBATCH open|batch description', b'16 GiB total.\r\n')
+    code, out, err = transfer(terminal, sender, ['--'] + list(payloads), source)
+    assert code == 0 and b'Uploaded 2 files' in out, (code, out, err)
+    for ident, body in enumerate(payloads.values(), 1):
+        assert api.info(ident) == (len(body), hashlib.sha256(body).hexdigest())
+    assert_empty(spool)
+    api.protocol.send('FILE 1')
+    rows = []
+    while True:
+        row = api.protocol.line()
+        rows.append(row)
+        if row == b'END FILE':
+            break
+    assert any(b'open' in row for row in rows) and any(
+        b'batch description' in row for row in rows
+    ), rows
+    return payloads
+
+
+def check_denied_batch(terminal, spool):
+    # This check fails before receiving or reserving a private-board file.
+    terminal.cmd('ZUPLOADBATCH private|denied', b'16 GiB total.\r\n')
+    assert b'failed or cancelled' in terminal.until()
+    assert_empty(spool)
+
+
+def interrupt_upload(terminal, sender, source, spool):
+    payload = bytes(range(256)) * 8192
+    name = 'resume.bin'
+    (source / name).write_bytes(payload)
+    terminal.cmd('ZUPLOADIN open|resume description', b'1 GiB.\r\n')
+    interrupt(terminal, sender, source, name, spool=spool)
+    pending = wait_for_partials(spool, [name])
+    assert len(pending) == 1 and 1024 < pending[0].stat().st_size < len(payload)
+    retained = pending[0].stat().st_size
+    return payload, name, retained
+
+
+def check_resumed_upload(terminal, sender, name, source, api, payload, retained, spool):
+    terminal.cmd('ZRESUME open|resume description', b'1 GiB.\r\n')
+    sent = [0]
+    original_send = terminal.send
+
+    def counted(data):
+        sent[0] += len(data)
+        return original_send(data)
+
+    terminal.send = counted
+    code, out, err = transfer(terminal, sender, ['--', name], source)
+    terminal.send = original_send
+    assert code == 0 and b'published' in out, (code, out, err)
+    assert api.info(3) == (len(payload), hashlib.sha256(payload).hexdigest())
+    assert sent[0] < len(payload), (retained, sent[0], len(payload))
+    assert_empty(spool)
+    return sent
+
+
+def interrupt_batch(terminal, sender, source, name, spool):
+    # Batch retry includes the completed first file and interrupted second file.
+    terminal.cmd('ZUPLOADBATCH open|resume batch', b'16 GiB total.\r\n')
+    interrupt(terminal, sender, source, ['one.bin', name], spool=spool)
+    assert len(wait_for_partials(spool, ['one.bin', name])) == 2
+
+
+def check_resumed_batch(terminal, sender, name, source, api, payloads, payload, spool):
+    terminal.cmd('ZUPLOADBATCHRESUME open|resume batch', b'16 GiB total.\r\n')
+    code, out, err = transfer(terminal, sender, ['--', 'one.bin', name], source)
+    assert code == 0 and b'Uploaded 2 files' in out, (code, out, err)
+    assert api.info(4) == (
+        len(payloads['one.bin']),
+        hashlib.sha256(payloads['one.bin']).hexdigest(),
+    )
+    assert api.info(5) == (len(payload), hashlib.sha256(payload).hexdigest())
+    assert_empty(spool)
+
+
+def check_resumed_download(terminal, target, name, payload, receiver):
+    # Receiver preserves its own partial and requests resumption from the sender.
+    (target / name).write_bytes(payload[:1048576])
+    terminal.cmd('ZDOWNLOAD 3', b'1 GiB.\r\n')
+    code, out, err = transfer(terminal, receiver, ['--resume', '--resume'], target)
+    assert code == 0 and b'sent (' in out and (target / name).read_bytes() == payload, (
+        code,
+        out,
+        err,
+    )
+
+
+def check_staging_paths(work_dir, receiver, sender, source):
+    # Even in resume mode, peer-provided parent paths must not escape staging.
+    from test_zmodem import peer
+    from test_zmodem_workflows import fails
+    from zmodem_connector import ZmodemProcess
+
+    stage = work_dir / 'path-check'
+    stage.mkdir()
+    (stage / 'safe.bin').write_bytes(b'partial')
+    outside = work_dir / 'outside.bin'
+    outside.write_bytes(b'outside unchanged')
+    engine = ZmodemProcess(receiver, sender, 5)
+    fails(
+        lambda: peer(
+            sender,
+            ['--full-path', '--', '../outside.bin'],
+            source,
+            lambda fd: engine.receive_resume(stage, fd, fd, lambda: None),
+        )
+    )
+    assert (
+        outside.read_bytes() == b'outside unchanged'
+        and (stage / 'safe.bin').read_bytes() == b'partial'
+    )
+    # Different retained bytes restart from zero instead of mixing contents.
+    replacement = bytes(range(256)) * 64
+    (source / 'safe.bin').write_bytes(replacement)
+    peer(
+        sender,
+        ['--', 'safe.bin'],
+        source,
+        lambda fd: engine.receive_resume(stage, fd, fd, lambda: None),
+    )
+    assert (stage / 'safe.bin').read_bytes() == replacement
+
+
+def interrupt_mail_upload(terminal, sender, source, spool):
+    # Private mail uses its own identity/storage namespace on the same account.
+    private = bytes(range(256)) * 512
+    (source / 'private.bin').write_bytes(private)
+    terminal.cmd('ZMAILUPLOAD private resume', b'1 GiB.\r\n')
+    interrupt(terminal, sender, source, 'private.bin', cut=90000, spool=spool)
+    (private_partial,) = wait_for_partials(spool, ['private.bin'])
+    retained_private = private_partial.stat().st_size
+    assert 1024 < retained_private < len(private), retained_private
+    return private, retained_private
+
+
+def check_resumed_mail(terminal, sender, source, server, private, spool):
+    terminal.cmd('ZMAILRESUME private resume', b'1 GiB.\r\n')
+    code, out, err = transfer(terminal, sender, ['--', 'private.bin'], source)
+    assert code == 0 and b'Private mail file #1 ready' in out, (code, out, err)
+    from transfer_connectors import MailConnector
+
+    private_api = MailConnector('127.0.0.1', server.port, 'alice', PASSWORD)
+    try:
+        assert private_api.info(1) == (len(private), hashlib.sha256(private).hexdigest())
+    finally:
+        private_api.close()
+    assert_empty(spool)
+
+
 def run(binary, ctl, receiver, sender):
     binary, ctl, receiver, sender = [
         str(pathlib.Path(x).resolve()) for x in (binary, ctl, receiver, sender)
     ]
     root = pathlib.Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix='z56-') as directory:
-        p = pathlib.Path(directory)
-        vault = p / 'vault'
-        data = p / 'bbs'
-        users = p / 'users'
-        spool = p / 'spool'
+        work_dir = pathlib.Path(directory)
+        vault = work_dir / 'vault'
+        data = work_dir / 'bbs'
+        users = work_dir / 'users'
+        spool = work_dir / 'spool'
         spool.mkdir()
-        source = p / 'source'
+        source = work_dir / 'source'
         source.mkdir()
-        target = p / 'target'
+        target = work_dir / 'target'
         target.mkdir()
         subprocess.run([ctl, 'init', str(vault)], check=True, capture_output=True)
-        helper = p / 'helper'
-        helper.write_text(
-            '#!/bin/sh\nexec '
-            + shlex.join(
-                [
-                    sys.executable,
-                    str(root / 'scripts/zmodem_host.py'),
-                    '--receiver',
-                    receiver,
-                    '--sender',
-                    sender,
-                    '--spool-root',
-                    str(spool),
-                    '--timeout',
-                    '8',
-                ]
-            )
-            + ' -- "$@"\n'
-        )
-        helper.chmod(0o700)
-        s = Server(binary, data, members=users, vault=vault)
-        a = Client(s.port)
-        try:
-            auth(a, 'alice', True)
-        finally:
-            a.close()
-            s.close()
-        # Root policy and inherited board read/registration rights.
-        for args in (['-', 'all', 'member'], ['open', 'member', 'member'], ['private', 'l3', 'l3']):
-            subprocess.run([ctl, 'board-set', str(vault)] + args, check=True, capture_output=True)
-        s = Server(
+        helper = prepare_helper(work_dir, root, receiver, sender, spool)
+        register_alice(binary, data, users, vault)
+        set_vault_policies(ctl, vault)
+        server = Server(
             binary,
             data,
             members=users,
@@ -184,154 +360,33 @@ def run(binary, ctl, receiver, sender):
             telnet=True,
             language='en',
         )
-        c = Telnet(s.port)
-        api = LineConnector('127.0.0.1', s.port, 'alice', PASSWORD)
+        terminal = Telnet(server.port)
+        api = LineConnector('127.0.0.1', server.port, 'alice', PASSWORD)
         try:
-            c.until()
-            c.cmd('LOGIN alice', b'> ')
-            c.cmd(PASSWORD)
-            payloads = {
-                'one.bin': b'one' + bytes(range(256)) * 256,
-                'two.bin': b'two' + bytes(range(256)) * 128,
-            }
-            for name, body in payloads.items():
-                (source / name).write_bytes(body)
-            c.cmd('ZUPLOADBATCH open|batch description', b'16 GiB total.\r\n')
-            code, out, err = transfer(c, sender, ['--'] + list(payloads), source)
-            assert code == 0 and b'Uploaded 2 files' in out, (code, out, err)
-            for ident, body in enumerate(payloads.values(), 1):
-                assert api.info(ident) == (len(body), hashlib.sha256(body).hexdigest())
-            assert_empty(spool)
-            api.protocol.send('FILE 1')
-            rows = []
-            while True:
-                row = api.protocol.line()
-                rows.append(row)
-                if row == b'END FILE':
-                    break
-            assert any(b'open' in row for row in rows) and any(
-                b'batch description' in row for row in rows
-            ), rows
-            # This check fails before receiving or reserving a private-board file.
-            c.cmd('ZUPLOADBATCH private|denied', b'16 GiB total.\r\n')
-            assert b'failed or cancelled' in c.until()
-            assert_empty(spool)
-            payload = bytes(range(256)) * 8192
-            name = 'resume.bin'
-            (source / name).write_bytes(payload)
-            c.cmd('ZUPLOADIN open|resume description', b'1 GiB.\r\n')
-            interrupt(c, sender, source, name, spool=spool)
-            pending = wait_for_partials(spool, [name])
-            assert len(pending) == 1 and 1024 < pending[0].stat().st_size < len(payload)
-            retained = pending[0].stat().st_size
-            c = Telnet(s.port)
-            c.until()
-            c.cmd('LOGIN alice', b'> ')
-            c.cmd(PASSWORD)
-            c.cmd('ZRESUME open|resume description', b'1 GiB.\r\n')
-            sent = [0]
-            original_send = c.send
-
-            def counted(data):
-                sent[0] += len(data)
-                return original_send(data)
-
-            c.send = counted
-            code, out, err = transfer(c, sender, ['--', name], source)
-            c.send = original_send
-            assert code == 0 and b'published' in out, (code, out, err)
-            assert api.info(3) == (len(payload), hashlib.sha256(payload).hexdigest())
-            assert sent[0] < len(payload), (retained, sent[0], len(payload))
-            assert_empty(spool)
-            # Batch retry includes the completed first file and interrupted second file.
-            c.cmd('ZUPLOADBATCH open|resume batch', b'16 GiB total.\r\n')
-            interrupt(c, sender, source, ['one.bin', name], spool=spool)
-            assert len(wait_for_partials(spool, ['one.bin', name])) == 2
-            c = Telnet(s.port)
-            c.until()
-            c.cmd('LOGIN alice', b'> ')
-            c.cmd(PASSWORD)
-            c.cmd('ZUPLOADBATCHRESUME open|resume batch', b'16 GiB total.\r\n')
-            code, out, err = transfer(c, sender, ['--', 'one.bin', name], source)
-            assert code == 0 and b'Uploaded 2 files' in out, (code, out, err)
-            assert api.info(4) == (
-                len(payloads['one.bin']),
-                hashlib.sha256(payloads['one.bin']).hexdigest(),
-            )
-            assert api.info(5) == (len(payload), hashlib.sha256(payload).hexdigest())
-            assert_empty(spool)
-            # Receiver preserves its own partial and requests resumption from the sender.
-            (target / name).write_bytes(payload[:1048576])
-            c.cmd('ZDOWNLOAD 3', b'1 GiB.\r\n')
-            code, out, err = transfer(c, receiver, ['--resume', '--resume'], target)
-            assert code == 0 and b'sent (' in out and (target / name).read_bytes() == payload, (
-                code,
-                out,
-                err,
-            )
-            # Even in resume mode, peer-provided parent paths must not escape staging.
-            from test_zmodem import peer
-            from test_zmodem_workflows import fails
-            from zmodem_connector import ZmodemProcess
-
-            stage = p / 'path-check'
-            stage.mkdir()
-            (stage / 'safe.bin').write_bytes(b'partial')
-            outside = p / 'outside.bin'
-            outside.write_bytes(b'outside unchanged')
-            engine = ZmodemProcess(receiver, sender, 5)
-            fails(
-                lambda: peer(
-                    sender,
-                    ['--full-path', '--', '../outside.bin'],
-                    source,
-                    lambda fd: engine.receive_resume(stage, fd, fd, lambda: None),
-                )
-            )
-            assert (
-                outside.read_bytes() == b'outside unchanged'
-                and (stage / 'safe.bin').read_bytes() == b'partial'
-            )
-            # Different retained bytes restart from zero instead of mixing contents.
-            replacement = bytes(range(256)) * 64
-            (source / 'safe.bin').write_bytes(replacement)
-            peer(
-                sender,
-                ['--', 'safe.bin'],
-                source,
-                lambda fd: engine.receive_resume(stage, fd, fd, lambda: None),
-            )
-            assert (stage / 'safe.bin').read_bytes() == replacement
-            # Private mail uses its own identity/storage namespace on the same account.
-            private = bytes(range(256)) * 512
-            (source / 'private.bin').write_bytes(private)
-            c.cmd('ZMAILUPLOAD private resume', b'1 GiB.\r\n')
-            interrupt(c, sender, source, 'private.bin', cut=90000, spool=spool)
-            (private_partial,) = wait_for_partials(spool, ['private.bin'])
-            retained_private = private_partial.stat().st_size
-            assert 1024 < retained_private < len(private), retained_private
-            c = Telnet(s.port)
-            c.until()
-            c.cmd('LOGIN alice', b'> ')
-            c.cmd(PASSWORD)
-            c.cmd('ZMAILRESUME private resume', b'1 GiB.\r\n')
-            code, out, err = transfer(c, sender, ['--', 'private.bin'], source)
-            assert code == 0 and b'Private mail file #1 ready' in out, (code, out, err)
-            from transfer_connectors import MailConnector
-
-            private_api = MailConnector('127.0.0.1', s.port, 'alice', PASSWORD)
-            try:
-                assert private_api.info(1) == (len(private), hashlib.sha256(private).hexdigest())
-            finally:
-                private_api.close()
-            assert_empty(spool)
+            login_on_terminal(terminal)
+            payloads = check_initial_batch(terminal, sender, source, api, spool)
+            check_denied_batch(terminal, spool)
+            payload, name, retained = interrupt_upload(terminal, sender, source, spool)
+            terminal = Telnet(server.port)
+            login_on_terminal(terminal)
+            sent = check_resumed_upload(terminal, sender, name, source, api, payload, retained, spool)
+            interrupt_batch(terminal, sender, source, name, spool)
+            terminal = Telnet(server.port)
+            login_on_terminal(terminal)
+            check_resumed_batch(terminal, sender, name, source, api, payloads, payload, spool)
+            check_resumed_download(terminal, target, name, payload, receiver)
+            check_staging_paths(work_dir, receiver, sender, source)
+            private, retained_private = interrupt_mail_upload(terminal, sender, source, spool)
+            terminal = Telnet(server.port)
+            login_on_terminal(terminal)
+            check_resumed_mail(terminal, sender, source, server, private, spool)
             print(
                 f'PASS: real Telnet batch upload/board ACL/description; TCP cut retained {retained} bytes; resumed upload wire {sent[0]} < full payload {len(payload)}; SHA-256 matches; batch/download/private-mail resume ({retained_private} private bytes retained), path rejection and changed-prefix restart'
             )
         finally:
-            c.close()
+            terminal.close()
             api.close()
-            s.close()
+            server.close()
 
 
 if __name__ == '__main__':
