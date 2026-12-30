@@ -470,6 +470,13 @@ def startup_options(binary):
     print('PASS: startup option bounds, flag consumption and first rejection')
 
 
+def check_endpoint_rejection(root, command, reason, context):
+    result = subprocess.run(command, capture_output=True, timeout=10)
+    assert result.returncode == 2 and not result.stdout, (context, result)
+    assert result.stderr.splitlines()[-1].startswith(reason), (context, result)
+    assert not list(root.iterdir()), (context, list(root.iterdir()))
+
+
 def endpoint_before_storage(binary):
     """Validate the argument count and bind address before creating any site files."""
     executable = str(pathlib.Path(binary).resolve())
@@ -497,19 +504,13 @@ def endpoint_before_storage(binary):
             ]
         )
         for positional, reason in cases:
-            result = subprocess.run([*args, *positional], capture_output=True, timeout=10)
-            assert result.returncode == 2 and not result.stdout, (positional, result)
-            assert result.stderr.splitlines()[-1].startswith(reason), (positional, result)
-            assert not list(root.iterdir()), (positional, list(root.iterdir()))
+            check_endpoint_rejection(root, [*args, *positional], reason, positional)
         ssh_error = b'SSH requires members, a host key and numeric IPv4 bind'
         for address in ('localhost', '::1', '256.0.0.1', '127.0.0.1:23'):
             ssh = ['--ssh-port', '2222', '--ssh-host-key', files[3], '--ssh-bind', address]
             for bind, reason in ((address, invalid_bind), ('127.0.0.1', ssh_error)):
                 command = [executable, '--bind', bind, *ssh, '0', *files[:2]]
-                result = subprocess.run(command, capture_output=True, timeout=10)
-                assert result.returncode == 2 and not result.stdout, (command, result)
-                assert result.stderr.splitlines()[-1].startswith(reason), (command, result)
-                assert not list(root.iterdir()), (command, list(root.iterdir()))
+                check_endpoint_rejection(root, command, reason, command)
     print('PASS: endpoint validation precedes database and positional file setup')
 
 
@@ -880,7 +881,7 @@ def decoder_slot_reuse(binary):
     print('PASS: decoder failure releases one slot and preserves the other pending line')
 
 
-def run(binary):
+def check_startup_and_limits(binary):
     startup_options(binary)
     endpoint_before_storage(binary)
     site_display_failures(binary)
@@ -893,99 +894,135 @@ def run(binary):
     slot_capacity(binary)
     decoder_slot_reuse(binary)
     deadline_output(binary)
+
+
+def check_raw_defaults(first):
+    first.send(b'LANG\nUI\n')
+    assert first.line().startswith('表示言語: ja'.encode())
+    first.expect(b'UI rtbbs / FIXED / DEFAULT rtbbs')
+    first.expect(b'  UI rtbbs')
+    print('PASS: unconfigured RAW startup selects Japanese and the fixed RTBBS adapter')
+
+
+def check_partial_input(first, peer):
+    assert first.greeting != peer.greeting
+    first.send(b'ECHO unfinished')
+    peer.send(b'PING\r\nWHO\r\n')
+    peer.expect(b'PONG')
+    peer.expect(b'WHO 2')
+    first.send(b'\r\n')
+    first.expect(b'unfinished')
+    print('PASS: partial input does not block another session')
+
+
+def check_timer_isolation(first, peer):
+    start = time.monotonic()
+    first.send(b'WAIT 1200\r\nECHO after-wait\r\n')
+    first.expect(b'WAITING')
+    peer.send(b'PING\n')
+    peer.expect(b'PONG')
+    assert time.monotonic() - start < 0.8, 'other session blocked by timer'
+    first.expect(b'AWAKE')
+    assert time.monotonic() - start >= 1.1
+    first.expect(b'after-wait')
+    print('PASS: timer yields; queued commands resume in order')
+
+
+def check_echo_sequence(peer):
+    for i in range(50):
+        peer.send(f'ECHO line-{i}\n'.encode())
+        peer.expect(f'line-{i}'.encode())
+    print('PASS: sequential command data remains intact')
+
+
+def check_timer_reconnect(first, connect):
+    first.send(b'WAIT 1200\n')
+    first.expect(b'WAITING')
+    first.close()
+    fresh = connect()
+    fresh.send(b'ECHO fresh\n')
+    fresh.expect(b'fresh')
+    time.sleep(1.3)
+    fresh.send(b'PING\n')
+    fresh.expect(b'PONG')
+    print('PASS: disconnect/reconnect does not inherit old timer or input')
+
+
+def check_overlong_input(connect, peer):
+    bad = connect()
+    bad.send(b'x' * 4097)
+    try:
+        assert bad.sock.recv(1) == b'', 'overlong unfinished input not disconnected'
+    except ConnectionResetError:
+        pass  # Early rejection can leave unread TCP bytes, resulting in RST.
+    peer.send(b'PING\n')
+    peer.expect(b'PONG')
+    print('PASS: bounded input failure is isolated')
+
+
+def check_slow_reader(connect, peer):
+    slow = connect()
+    failures = []
+
+    def flood():
+        try:
+            for _ in range(10000):
+                slow.send(b'ECHO ' + b'x' * 900 + b'\n')
+        except (OSError, TimeoutError):
+            pass
+        except Exception as exc:
+            failures.append(str(exc))
+
+    writer = threading.Thread(target=flood, daemon=True)
+    writer.start()
+    time.sleep(0.2)
+    start = time.monotonic()
+    for _ in range(10):
+        peer.send(b'PING\n')
+        peer.expect(b'PONG')
+    assert time.monotonic() - start < 1, 'slow reader starved peer'
+    slow.close()
+    writer.join(3)
+    assert not failures, failures
+    print('PASS: stalled output/flood does not block peer')
+
+
+def check_pipelines_and_peers(port):
+    pipelined_echo(port)
+    duplex_replies(port)
+    pipelined_suffix(port)
+    split_text(port)
+    pipelined_timers(port)
+    simultaneous_timers(port)
+    changing_peers(port)
+    sparse_peers(port)
+    pipelined_reconnect(port)
+
+
+def run(binary):
+    check_startup_and_limits(binary)
     with probe(binary) as (port, clients):
 
         def connect():
-            c = Client(port)
-            clients.append(c)
-            return c
+            fresh = Client(port)
+            clients.append(fresh)
+            return fresh
 
         slot_tail(port)
         listener_churn(port)
-        a = connect()
-        slot_counts(port, a)
-        a.send(b'LANG\nUI\n')
-        assert a.line().startswith('表示言語: ja'.encode())
-        a.expect(b'UI rtbbs / FIXED / DEFAULT rtbbs')
-        a.expect(b'  UI rtbbs')
-        print('PASS: unconfigured RAW startup selects Japanese and the fixed RTBBS adapter')
-        b = connect()
-        assert a.greeting != b.greeting
-        a.send(b'ECHO unfinished')
-        b.send(b'PING\r\nWHO\r\n')
-        b.expect(b'PONG')
-        b.expect(b'WHO 2')
-        a.send(b'\r\n')
-        a.expect(b'unfinished')
-        print('PASS: partial input does not block another session')
-        start = time.monotonic()
-        a.send(b'WAIT 1200\r\nECHO after-wait\r\n')
-        a.expect(b'WAITING')
-        b.send(b'PING\n')
-        b.expect(b'PONG')
-        assert time.monotonic() - start < 0.8, 'other session blocked by timer'
-        a.expect(b'AWAKE')
-        assert time.monotonic() - start >= 1.1
-        a.expect(b'after-wait')
-        print('PASS: timer yields; queued commands resume in order')
-        for i in range(50):
-            b.send(f'ECHO line-{i}\n'.encode())
-            b.expect(f'line-{i}'.encode())
-        print('PASS: sequential command data remains intact')
-        a.send(b'WAIT 1200\n')
-        a.expect(b'WAITING')
-        a.close()
-        c = connect()
-        c.send(b'ECHO fresh\n')
-        c.expect(b'fresh')
-        time.sleep(1.3)
-        c.send(b'PING\n')
-        c.expect(b'PONG')
-        print('PASS: disconnect/reconnect does not inherit old timer or input')
-        bad = connect()
-        bad.send(b'x' * 4097)
-        try:
-            assert bad.sock.recv(1) == b'', 'overlong unfinished input not disconnected'
-        except ConnectionResetError:
-            pass  # Early rejection can leave unread TCP bytes, resulting in RST.
-        b.send(b'PING\n')
-        b.expect(b'PONG')
-        print('PASS: bounded input failure is isolated')
-        slow = connect()
-        failures = []
-
-        def flood():
-            try:
-                for _ in range(10000):
-                    slow.send(b'ECHO ' + b'x' * 900 + b'\n')
-            except (OSError, TimeoutError):
-                pass
-            except Exception as exc:
-                failures.append(str(exc))
-
-        writer = threading.Thread(target=flood, daemon=True)
-        writer.start()
-        time.sleep(0.2)
-        start = time.monotonic()
-        for _ in range(10):
-            b.send(b'PING\n')
-            b.expect(b'PONG')
-        assert time.monotonic() - start < 1, 'slow reader starved peer'
-        slow.close()
-        writer.join(3)
-        assert not failures, failures
-        print('PASS: stalled output/flood does not block peer')
-        b.quit()
+        first = connect()
+        slot_counts(port, first)
+        check_raw_defaults(first)
+        peer = connect()
+        check_partial_input(first, peer)
+        check_timer_isolation(first, peer)
+        check_echo_sequence(peer)
+        check_timer_reconnect(first, connect)
+        check_overlong_input(connect, peer)
+        check_slow_reader(connect, peer)
+        peer.quit()
         print('PASS: graceful quit drains output')
-        pipelined_echo(port)
-        duplex_replies(port)
-        pipelined_suffix(port)
-        split_text(port)
-        pipelined_timers(port)
-        simultaneous_timers(port)
-        changing_peers(port)
-        sparse_peers(port)
-        pipelined_reconnect(port)
+        check_pipelines_and_peers(port)
 
 
 if __name__ == '__main__':
