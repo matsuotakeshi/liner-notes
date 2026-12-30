@@ -10,24 +10,10 @@ from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_moderation import expect, checksum
-from test_audit import history
+from test_audit import history, prepare_article_audit
 from test_ui import Menu
 from test_telnet import Client as TelnetClient
 from test_list_pager import screens
-
-
-def seed_public_article(binary, data, users):
-    server = Server(binary, data, members=users)
-    alice, bob, carol = [Client(server.port) for _ in range(3)]
-    try:
-        for client, name in [(alice, 'alice'), (bob, 'bob'), (carol, 'carol')]:
-            auth(client, name, True)
-        assert post(bob, 'public', 'body') == 1
-    finally:
-        alice.close()
-        bob.close()
-        carol.close()
-        server.close()
 
 
 def record_filtered_events(alice, bob, carol, guest):
@@ -186,10 +172,9 @@ def run(binary):
     with tempfile.TemporaryDirectory(prefix='audit-filters-') as d:
         directory = pathlib.Path(d)
         data, users, admins, config = [directory / n for n in ('data', 'users', 'admins', 'config')]
-        seed_public_article(binary, data, users)
-        admins.write_text('1\n3\n')
-        config.write_text('1|0|all|member|Public\n2|0|u3|u3|Private\n')
-        server_options = dict(members=users, admins=admins, catalog=config)
+        server_options = prepare_article_audit(
+            binary, data, users, admins, config, 'public', 'body'
+        )
         saved = check_raw_filters(binary, data, server_options)
         snapshot = {
             f: f.read_bytes()

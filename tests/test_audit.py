@@ -36,6 +36,23 @@ def history(c, command='AUDIT'):
     return entries, next_id
 
 
+def prepare_article_audit(binary, data, users, admins, config, title, body):
+    server = Server(binary, data, members=users)
+    alice, bob, carol = [Client(server.port) for _ in range(3)]
+    try:
+        for client, name in [(alice, 'alice'), (bob, 'bob'), (carol, 'carol')]:
+            auth(client, name, True)
+        assert post(bob, title, body) == 1
+    finally:
+        alice.close()
+        bob.close()
+        carol.close()
+        server.close()
+    admins.write_text('1\n3\n')
+    config.write_text('1|0|all|member|Public\n2|0|u3|u3|Private\n')
+    return dict(members=users, admins=admins, catalog=config)
+
+
 def create_audit_accounts(binary, data, users):
     server = Server(binary, data, members=users)
     alice, carol, bob = Client(server.port), Client(server.port), Client(server.port)

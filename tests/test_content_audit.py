@@ -12,7 +12,7 @@ from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_moderation import expect
-from test_audit import history
+from test_audit import history, prepare_article_audit
 from test_ui import Menu
 
 
@@ -40,20 +40,6 @@ def malformed_journals(original):
         checksum(row)
         data[start : start + 512] = row
         yield label, data
-
-
-def seed_public_article(binary, data, users):
-    server = Server(binary, data, members=users)
-    alice, bob, carol = [Client(server.port) for _ in range(3)]
-    try:
-        for client, name in [(alice, 'alice'), (bob, 'bob'), (carol, 'carol')]:
-            auth(client, name, True)
-        assert post(bob, 'original secret', 'secret body') == 1
-    finally:
-        alice.close()
-        bob.close()
-        carol.close()
-        server.close()
 
 
 def record_article_events(alice, bob, carol):
@@ -210,10 +196,9 @@ def run(binary):
             directory / n for n in ('board', 'users', 'admins', 'config')
         ]
         extra = directory / 'board.extras'
-        seed_public_article(binary, data, users)
-        admins.write_text('1\n3\n')
-        config.write_text('1|0|all|member|Public\n2|0|u3|u3|Private\n')
-        server_options = dict(members=users, admins=admins, catalog=config)
+        server_options = prepare_article_audit(
+            binary, data, users, admins, config, 'original secret', 'secret body'
+        )
         check_mixed_history(binary, data, server_options)
         snapshot = snapshot_journals(directory, data, users, extra)
         check_localized_history(binary, data, server_options)
