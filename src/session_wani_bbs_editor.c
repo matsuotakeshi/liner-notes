@@ -60,6 +60,30 @@ static void personal_size(Session *s, int details) {
     session_display_menu_or_notice(s, DISPLAY_WANI_PERSONAL_SIZE, &view);
 }
 
+/* Case is significant here. Leave other input intact for the shared editor. */
+static int personal_editor_command(Session *s, EditorDocument *document, const char *text) {
+    MmmUi *m = &wani(s)->common;
+    if (!strcmp(text, "S")) {
+        wani_store_personal(s, m->body, strlen(m->body));
+        return 1;
+    }
+    if (!strcmp(text, "K")) {
+        wani_store_personal(s, "", 0);
+        return 1;
+    }
+    if (!strcmp(text, "F")) {
+        personal_size(s, 0);
+        return 1;
+    }
+    if (!strcmp(text, "R") || !strcmp(text, "Y")) {
+        if (!insert_personal(document, m->pfile, *text == 'Y')) {
+            session_display_menu_or_notice(s, DISPLAY_WANI_PERSONAL_INSERT_ERROR, NULL);
+        }
+        return 1;
+    }
+    return 0;
+}
+
 static int editor_command(Session *s, char *text) {
     MmmUi *m = &wani(s)->common;
     EditorDocument d = mmm_editor_document(m);
@@ -89,22 +113,7 @@ static int editor_command(Session *s, char *text) {
         mmm_simple_operation(s, BOARD_NOTE_VIEW, 'g', 0, JOB_WANI_SIGNATURE);
         return 1;
     }
-    if (!strcmp(text, "S")) {
-        wani_store_personal(s, m->body, strlen(m->body));
-        return 1;
-    }
-    if (!strcmp(text, "K")) {
-        wani_store_personal(s, "", 0);
-        return 1;
-    }
-    if (!strcmp(text, "F")) {
-        personal_size(s, 0);
-        return 1;
-    }
-    if (!strcmp(text, "R") || !strcmp(text, "Y")) {
-        if (!insert_personal(&d, m->pfile, *text == 'Y')) {
-            session_display_menu_or_notice(s, DISPLAY_WANI_PERSONAL_INSERT_ERROR, NULL);
-        }
+    if (personal_editor_command(s, &d, text)) {
         return 1;
     }
     if (*text == 'E' || (*text && strchr("AUIDLPWQ", *text))) {

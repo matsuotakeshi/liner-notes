@@ -15,6 +15,27 @@ static inline unsigned char command_ascii_lower(unsigned char c) {
     return c >= 'A' && c <= 'Z' ? (unsigned char)(c - 'A' + 'a') : c;
 }
 
+typedef enum { COMMAND_NAME_DIFFERENT, COMMAND_NAME_PREFIX, COMMAND_NAME_EXACT } CommandNameMatch;
+
+/**
+ * @brief Compare a verb span with a command name, folding only ASCII letters.
+ * @param word Borrowed non-NULL input. The argument may follow the verb.
+ * @param length Number of verb bytes, excluding any separator and terminator.
+ * @param name Borrowed non-NULL, NUL-terminated name.
+ * @return Exact match, strict prefix (including an empty prefix), or mismatch.
+ *         The caller decides whether to accept abbreviations.
+ */
+static inline CommandNameMatch command_match_name(const char *word, size_t length,
+                                                  const char *name) {
+    for (size_t i = 0; i < length; i++) {
+        if (!name[i] || command_ascii_upper((unsigned char)word[i]) !=
+                            command_ascii_upper((unsigned char)name[i])) {
+            return COMMAND_NAME_DIFFERENT;
+        }
+    }
+    return name[length] ? COMMAND_NAME_PREFIX : COMMAND_NAME_EXACT;
+}
+
 /** Fold exactly count bytes. The spans must be identical or disjoint.
  * The caller decides whether the span includes the terminating NUL. */
 static inline void command_upper_bytes(char *dst, const char *src, size_t count) {
@@ -32,12 +53,18 @@ static inline void command_upper_bytes(char *dst, const char *src, size_t count)
  * @return 1 on match, 0 without changing the output on mismatch.
  */
 static inline int command_exact_argument(const char *line, const char *key, const char **argument) {
-    size_t length = strlen(key);
-    if (strncmp(line, key, length) || (line[length] && line[length] != ' ')) {
+    while (*key) {
+        if (*line != *key) {
+            return 0;
+        }
+        line++;
+        key++;
+    }
+    if (*line && *line != ' ') {
         return 0;
     }
     if (argument) {
-        *argument = line[length] ? line + length + 1 : NULL;
+        *argument = *line ? line + 1 : NULL;
     }
     return 1;
 }
@@ -90,25 +117,30 @@ typedef struct {
     char *argument;
 } CommandWord;
 
-/** Borrow spans of a NUL-terminated line. Only space and tab separate words.
- * An absent word or argument points at the terminating NUL.
- */
-static inline CommandWord command_word_scan(char *line) {
-    char *word = line + strspn(line, " \t");
-    size_t length = strcspn(word, " \t");
-    char *end = word + length;
-    return (CommandWord){word, length, end + strspn(end, " \t")};
+/** Locate a field at byte zero without changing the line. A leading separator
+ * yields an empty field. Skip separators only between the field and argument. */
+static inline CommandWord command_field_scan(char *line, const char *separators) {
+    size_t length = strcspn(line, separators);
+    char *end = line + length;
+    return (CommandWord){line, length, end + strspn(end, separators)};
 }
 
-/** Split a writable line in place, replacing only the first separator after
- * the word. Both returned pointers borrow the original storage.
- */
-static inline CommandWord command_word_split(char *line) {
-    CommandWord token = command_word_scan(line);
-    if (token.word[token.length]) {
-        token.word[token.length] = '\0';
+/** Terminate just the field in a writable line. Both pointers borrow its storage. */
+static inline CommandWord command_field_split(char *line, const char *separators) {
+    CommandWord token = command_field_scan(line, separators);
+    if (line[token.length]) {
+        line[token.length] = '\0';
     }
     return token;
+}
+
+/** Command grammars that ignore leading spaces and tabs start at the first word. */
+static inline CommandWord command_word_scan(char *line) {
+    return command_field_scan(line + strspn(line, " \t"), " \t");
+}
+
+static inline CommandWord command_word_split(char *line) {
+    return command_field_split(line + strspn(line, " \t"), " \t");
 }
 
 /** Copy the ASCII-folded word into a separate zeroed key of at least two bytes.

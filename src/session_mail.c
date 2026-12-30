@@ -6,11 +6,13 @@
 #include "editor_commands.h"
 #include "editor_view.h"
 #include "classic_input.h"
+#include "command_word.h"
 #include "terminal_pager.h"
 #include "connector_protocol.h"
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "session_mail_request.h"
 #include "bounded_text.h"
 #include "session_display.h"
 #include "content_limits.h"
@@ -312,10 +314,7 @@ MailSessionEvent session_impl_mail_event(int action) {
 
 static void mail_list_request(const Session *s, BoardRequest *q) {
     MailListing plan = mail_navigation_listing(&rtbbs_const(s)->mail_state.mail);
-    q->action = 'L';
-    q->cursor = plan.cursor;
-    q->number = (uint32_t)plan.filter;
-    strcpy(q->title, plan.query);
+    session_mail_page_request(q, plan.filter, plan.cursor, plan.query);
 }
 
 static int mail_scope(const Session *s) {
@@ -334,14 +333,13 @@ void session_impl_mail_submit(Session *s, BoardRequest *q) {
     rtbbs(s)->mail_state.mail_pending = s->core.pending;
 }
 
-static void mail_get(Session *s, const char *line) {
+static void mail_get(Session *s, const char *number) {
     BoardRequest q = {0};
     q.op = '}';
     q.action = 'M';
     q.number = rtbbs(s)->mail_state.mail.current;
     const char *tail;
-    if (!strncmp(line, "GET ", 4) &&
-        (!session_impl_number_arg(line + 4, &q.number, &tail) || *tail)) {
+    if (number && (!session_impl_number_arg(number, &q.number, &tail) || *tail)) {
         session_impl_emit(s, "ERR command\r\n");
         return;
     }
@@ -434,6 +432,46 @@ static MailCommandResult mail_filtered_list(Session *s, BoardRequest *q, MailLis
     return MAIL_SUBMIT;
 }
 
+/* Only + keeps the previous cursor and filter. FROM supplies an explicit cursor. */
+static MailCommandResult mail_listing_command(Session *s, BoardRequest *q, const char *line) {
+    static const struct {
+        const char *verb;
+        MailListMode mode;
+        int with_cursor;
+    } lists[] = {
+        {"L", MAIL_LIST_ALL, 0},
+        {"LIST", MAIL_LIST_ALL, 0},
+        {"SENT", MAIL_LIST_SENT, 0},
+        {"UNREAD", MAIL_LIST_UNREAD, 0},
+        {"INBOX", MAIL_LIST_INBOX, 0},
+        {"NEWS", MAIL_LIST_NEWS, 0},
+        {"NEWSFROM", MAIL_LIST_NEWS, 1},
+        {"SEARCH", MAIL_LIST_SEARCH, 0},
+        {"SEARCHFROM", MAIL_LIST_SEARCH, 1},
+    };
+    if (!strcmp(line, "+")) {
+        mail_list_request(s, q);
+        return MAIL_SUBMIT;
+    }
+    for (size_t i = 0; i < sizeof(lists) / sizeof(*lists); i++) {
+        const char *value;
+        if (!command_exact_argument(line, lists[i].verb, &value)) {
+            continue;
+        }
+        MailListMode mode = lists[i].mode;
+        if (mail_list_uses_filter(mode) != (value != NULL)) {
+            return MAIL_UNHANDLED;
+        }
+        if (value) {
+            return mail_filtered_list(s, q, mode, value, lists[i].with_cursor);
+        }
+        mail_navigation_filter(&rtbbs(s)->mail_state.mail, mode, NULL, 0);
+        mail_list_request(s, q);
+        return MAIL_SUBMIT;
+    }
+    return MAIL_UNHANDLED;
+}
+
 static MailCommandResult mail_send(Session *s, BoardRequest *q, const char *arg) {
     const char *space = strchr(arg, ' ');
     size_t n = space ? (size_t)(space - arg) : strlen(arg);
@@ -455,48 +493,42 @@ static MailCommandResult mail_send(Session *s, BoardRequest *q, const char *arg)
     return MAIL_SUBMIT;
 }
 
+/* Only the short R and K forms can refer to the current message.
+ * A space after either key always starts an explicit number, even if empty. */
 static MailCommandResult mail_message(Session *s, BoardRequest *q, const char *line) {
-    const char *tail = NULL;
-    uint32_t id = 0;
-    const char *arg = line;
-    if (!strncmp(line, "READ ", 5)) {
+    const char *arg;
+    if (command_exact_argument(line, "READ", &arg) && arg) {
         q->action = 'R';
-        arg = line + 5;
-    } else if (!strncmp(line, "REPLY ", 6)) {
+    } else if (command_exact_argument(line, "R", &arg) ||
+               (command_exact_argument(line, "REPLY", &arg) && arg)) {
         q->action = 'Q';
-        arg = line + 6;
-    } else if (!strncmp(line, "R ", 2)) {
-        q->action = 'Q';
-        arg = line + 2;
-    } else if (!strncmp(line, "DELETE ", 7)) {
+    } else if (command_exact_argument(line, "K", &arg) ||
+               (command_exact_argument(line, "DELETE", &arg) && arg)) {
         q->action = 'D';
-        arg = line + 7;
-    } else if (!strncmp(line, "K ", 2)) {
-        q->action = 'D';
-        arg = line + 2;
-    } else if (!strcmp(line, "R") || !strcmp(line, "K")) {
-        q->action = *line == 'R' ? 'Q' : 'D';
-        id = rtbbs(s)->mail_state.mail.current;
-        tail = "";
     } else if (*line >= '0' && *line <= '9') {
         q->action = 'R';
+        arg = line;
     } else {
         return MAIL_UNHANDLED;
     }
-    if (!id && !session_impl_number_arg(arg, &id, &tail)) {
+
+    const char *tail = "";
+    if (!arg) {
+        q->number = rtbbs(s)->mail_state.mail.current;
+    } else if (!session_impl_number_arg(arg, &q->number, &tail)) {
         return MAIL_INVALID;
     }
-    if (!id) {
+    if (!q->number) {
         return MAIL_INVALID;
     }
-    q->number = id;
-    if (q->action == 'Q' && *tail == ' ' && bounded_text_line(tail + 1, 80)) {
+    if (*tail) {
+        if (q->action != 'Q' || *tail != ' ' || !bounded_text_line(tail + 1, 80)) {
+            return MAIL_INVALID;
+        }
         strcpy(q->title, tail + 1);
-    } else if (*tail) {
-        return MAIL_INVALID;
     }
     if (q->action == 'D') {
-        mail_navigation_confirm(&rtbbs(s)->mail_state.mail, id);
+        mail_navigation_confirm(&rtbbs(s)->mail_state.mail, q->number);
         if (!rtbbs(s)->presentation.ui.enabled) {
             session_impl_queue_text(s, "MAIL DELETE CONFIRM Y/N\r\n");
         }
@@ -506,62 +538,53 @@ static MailCommandResult mail_message(Session *s, BoardRequest *q, const char *l
 }
 
 static MailCommandResult mail_request(Session *s, BoardRequest *q, const char *line) {
+    MailCommandResult listing = mail_listing_command(s, q, line);
+    if (listing != MAIL_UNHANDLED) {
+        return listing;
+    }
+    /* Fixed requests require an exact line, including the NOTIFY setting. */
+    static const struct {
+        const char *line;
+        char action;
+        uint32_t number;
+    } fixed[] = {
+        {"NOTIFY", 'U', 0}, {"NOTIFY ON", 'U', 1}, {"NOTIFY OFF", 'U', 2},
+        {"DRAFT", 'F', 0},  {"RESUME", 'O', 0},    {"N", 'N', 0},
+        {"NEXT", 'N', 0},   {"T", 'T', 0},         {"LATEST", 'T', 0},
+    };
+    for (size_t i = 0; i < sizeof(fixed) / sizeof(*fixed); i++) {
+        if (!strcmp(line, fixed[i].line)) {
+            q->action = fixed[i].action;
+            q->number = fixed[i].number;
+            return MAIL_SUBMIT;
+        }
+    }
+
+    const char *arg;
     const char *tail;
-    if (!strncmp(line, "NEWS ", 5)) {
-        return mail_filtered_list(s, q, MAIL_LIST_NEWS, line + 5, 0);
-    }
-    if (!strncmp(line, "NEWSFROM ", 9)) {
-        return mail_filtered_list(s, q, MAIL_LIST_NEWS, line + 9, 1);
-    }
-    if (!strncmp(line, "SEARCH ", 7)) {
-        return mail_filtered_list(s, q, MAIL_LIST_SEARCH, line + 7, 0);
-    }
-    if (!strncmp(line, "SEARCHFROM ", 11)) {
-        return mail_filtered_list(s, q, MAIL_LIST_SEARCH, line + 11, 1);
-    }
-    if (!strcmp(line, "NOTIFY") || !strcmp(line, "NOTIFY ON") || !strcmp(line, "NOTIFY OFF")) {
-        q->action = 'U';
-        q->number = !strcmp(line, "NOTIFY ON") ? 1 : !strcmp(line, "NOTIFY OFF") ? 2 : 0;
-    } else if (!strcmp(line, "FILES") || !strncmp(line, "FILES ", 6)) {
+    if (command_exact_argument(line, "FILES", &arg)) {
         q->action = 'I';
-        if (line[5] && (!session_impl_number_arg(line + 6, &q->cursor, &tail) || *tail)) {
+        if (arg && (!session_impl_number_arg(arg, &q->cursor, &tail) || *tail)) {
             return MAIL_INVALID;
         }
-    } else if (!strncmp(line, "DROP ", 5)) {
+    } else if (command_exact_argument(line, "DROP", &arg) && arg) {
         q->action = 'X';
-        if (!session_impl_number_arg(line + 5, &q->number, &tail) || strcmp(tail, " CONFIRM")) {
+        if (!session_impl_number_arg(arg, &q->number, &tail) || strcmp(tail, " CONFIRM")) {
             return MAIL_INVALID;
         }
-    } else if (!strcmp(line, "DRAFT")) {
-        q->action = 'F';
-    } else if (!strcmp(line, "RESUME")) {
-        q->action = 'O';
-    } else if (!strncmp(line, "DRAFT DELETE ", 13)) {
+    } else if (command_exact_argument(line, "DRAFT DELETE", &arg) && arg) {
         q->action = 'C';
-        if (!session_impl_audit_number(line + 13, &q->mail_revision)) {
+        if (!session_impl_audit_number(arg, &q->mail_revision)) {
             return MAIL_INVALID;
         }
-    } else if (!strcmp(line, "L") || !strcmp(line, "LIST") || !strcmp(line, "SENT") ||
-               !strcmp(line, "INBOX") || !strcmp(line, "UNREAD") || !strcmp(line, "+")) {
-        if (strcmp(line, "+")) {
-            mail_navigation_filter(&rtbbs(s)->mail_state.mail,
-                                   !strcmp(line, "SENT")     ? MAIL_LIST_SENT
-                                   : !strcmp(line, "UNREAD") ? MAIL_LIST_UNREAD
-                                   : !strcmp(line, "INBOX")  ? MAIL_LIST_INBOX
-                                                             : MAIL_LIST_ALL,
-                                   NULL, 0);
+    } else if (command_exact_argument(line, "E", &arg) ||
+               command_exact_argument(line, "SEND", &arg)) {
+        if (arg) {
+            return mail_send(s, q, arg);
         }
-        mail_list_request(s, q);
-    } else if (!strcmp(line, "N") || !strcmp(line, "NEXT")) {
-        q->action = 'N';
-    } else if (!strcmp(line, "T") || !strcmp(line, "LATEST")) {
-        q->action = 'T';
-    } else if (!strcmp(line, "E") || !strcmp(line, "SEND")) {
         memset(&rtbbs(s)->editor.draft, 0, sizeof(rtbbs(s)->editor.draft));
         rtbbs(s)->mail_state.mail_input = MAIL_INPUT_RECIPIENT;
         return MAIL_HANDLED;
-    } else if (!strncmp(line, "SEND ", 5) || !strncmp(line, "E ", 2)) {
-        return mail_send(s, q, line + (*line == 'E' ? 2 : 5));
     } else {
         return mail_message(s, q, line);
     }
@@ -585,9 +608,26 @@ static int mail_dispatch(Session *s, const char *line) {
     return 1;
 }
 
-int session_impl_mail_command(Session *s, char *line) {
+/* GET and SCAN precede delete confirmation, but are data during composition. */
+static int mail_read_shortcut(Session *s, const char *line) {
+    const char *number = NULL;
+    if (!strcmp(line, "G") || command_exact_argument(line, "GET", &number)) {
+        mail_get(s, number);
+        return 1;
+    }
+    if (!strcmp(line, "F") || !strcmp(line, "SCAN") || !strcmp(line, "SCAN ASC") ||
+        !strcmp(line, "SCAN DESC")) {
+        mail_scan(s, !strcmp(line, "SCAN DESC"));
+        return 1;
+    }
+    return 0;
+}
+
+int session_impl_mail_command(Session *s, char *input) {
     SessionMailState *state = &rtbbs(s)->mail_state;
-    int explicit_mail = !strcmp(line, "MAIL") || !strncmp(line, "MAIL ", 5);
+    const char *line = input;
+    const char *arg;
+    int explicit_mail = command_exact_argument(input, "MAIL", &arg);
     if (!state->mail_mode && !explicit_mail) {
         return 0;
     }
@@ -597,17 +637,9 @@ int session_impl_mail_command(Session *s, char *line) {
     }
     if (explicit_mail) {
         state->mail_mode = 1;
-        line = line[4] ? line + 5 : "L";
+        line = arg ? arg : "L";
     }
-    /* GET and SCAN precede delete confirmation, but are data during composition. */
-    if (!state->mail_input &&
-        (!strcmp(line, "G") || !strcmp(line, "GET") || !strncmp(line, "GET ", 4))) {
-        mail_get(s, line);
-        return 1;
-    }
-    if (!state->mail_input && (!strcmp(line, "F") || !strcmp(line, "SCAN") ||
-                               !strcmp(line, "SCAN ASC") || !strcmp(line, "SCAN DESC"))) {
-        mail_scan(s, !strcmp(line, "SCAN DESC"));
+    if (!state->mail_input && mail_read_shortcut(s, line)) {
         return 1;
     }
     if (state->mail.delete_id) {

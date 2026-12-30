@@ -33,21 +33,9 @@ void session_core_init_transfer(const SessionCore *s, OperationRequest *q) {
     bind_actor(s, q);
 }
 
-SessionOperationStatus session_core_submit(SessionCore *s, OperationRequest *q,
-                                           SessionOperationPort port) {
-    if (!session_core_live(s)) {
-        return SESSION_OPERATION_INACTIVE;
-    }
-    if (s->pending || (s->wake && s->now < s->wake)) {
-        return SESSION_OPERATION_BUSY;
-    }
-    if (s->login_required && !s->user && q->op != 'a' && q->op != 'g' && q->op != BOARD_SSH_KEY) {
-        return SESSION_OPERATION_LOGIN_REQUIRED;
-    }
-    int credential_attempt = q->op == 'a' || q->op == 'g' || q->op == 'k' || q->op == BOARD_SSH_KEY;
-    if (credential_attempt && s->now < s->auth_after) {
-        return SESSION_OPERATION_THROTTLED;
-    }
+/* Ordinary requests carry board grants and presentation settings as well
+ * as the identity and vault grants shared with transfer requests. */
+static void bind_submission(const SessionCore *s, OperationRequest *q) {
     q->structured = s->structured;
     bind_actor(s, q);
     memcpy(q->board_grants, s->board_grants, sizeof(q->board_grants));
@@ -58,6 +46,25 @@ SessionOperationStatus session_core_submit(SessionCore *s, OperationRequest *q,
     if (q->op == 'j' && s->now < s->auth_after) {
         q->action = 't';
     }
+}
+
+SessionOperationStatus session_core_submit(SessionCore *s, OperationRequest *q,
+                                           SessionOperationPort port) {
+    if (!session_core_live(s)) {
+        return SESSION_OPERATION_INACTIVE;
+    }
+    if (s->pending || (s->wake && s->now < s->wake)) {
+        return SESSION_OPERATION_BUSY;
+    }
+    int login_or_registration = q->op == 'a' || q->op == 'g' || q->op == BOARD_SSH_KEY;
+    if (s->login_required && !s->user && !login_or_registration) {
+        return SESSION_OPERATION_LOGIN_REQUIRED;
+    }
+    int credential_attempt = login_or_registration || q->op == 'k';
+    if (credential_attempt && s->now < s->auth_after) {
+        return SESSION_OPERATION_THROTTLED;
+    }
+    bind_submission(s, q);
     if (!port.enqueue || !port.enqueue(port.context, q)) {
         return SESSION_OPERATION_UNAVAILABLE;
     }

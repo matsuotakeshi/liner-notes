@@ -1,5 +1,5 @@
 TERMINAL_SOURCES=src/terminal.c src/terminal_charset.c
-TERMINAL_HEADERS=src/terminal.h src/terminal_cells.h src/terminal_charset.h src/terminal_encoding.h
+TERMINAL_HEADERS=src/terminal.h src/terminal_cells.h src/terminal_charset.h src/terminal_encoding.h src/command_word.h
 ICONV_LIBS?=
 BOARD_WORKER_SOURCES= src/board.c src/board_feature_store.c src/board_request.c src/board_mail.c src/board_mail_pages.c src/board_article.c src/board_article_pages.c src/board_traversal.c src/board_vs.c src/board_wani.c src/board_net_cock.c src/board_subscriptions.c src/board_member.c src/board_member_pages.c src/board_authentication.c src/board_chat.c src/board_vault.c src/board_conference.c src/board_worker.c src/board_completion.c src/board_dispatch.c src/storage_health.c src/member_display_name.c src/group_epoch.c src/board_record.c src/board_thread.c src/board_journal.c src/board_index.c src/board_store.c src/board_access.c src/board_moves.c src/board_management.c src/link_adapter.c src/board_link.c src/board_deletions.c src/catalog_group_store.c src/application_store.c src/member_settings_store.c src/mmm_notes_store.c src/board_job.c
 ARTICLE_CORE_SOURCES= src/article_core.c src/article_post_core.c src/article_board_core.c src/article_moderation_core.c src/article_page_core.c
@@ -7,7 +7,7 @@ MEMBER_CORE_SOURCES= src/member_core.c src/member_profile_core.c src/member_sett
 MEMBER_JOURNAL_HEADERS = src/journal_retention.h src/member_index.h src/member_journal.h src/member_frame.h src/group_bits.h src/members.h src/member_startup.h src/preference_record.h src/record_bytes.h src/terminal_limits.h src/registration_policy.h src/chat_preferences.h src/db_index.h src/journal_lock.h src/journal_io.h src/member_record.h src/storage_sqlite.h src/member_login.h src/member_keys.h src/hex_lower.h
 # The publication fault test directly includes the units it instruments.
 VAULT_SOURCES= src/vault.c src/vault_index.c src/vault_snapshot.c src/vault_browse.c src/vault_upload.c src/vault_board_settings.c src/vault_file_edit.c src/vault_access.c src/vault_board_view.c src/vault_files.c src/vault_payload.c src/vault_staging.c src/vault_disk_usage.c src/vault_catalog.c src/vault_file_state.c src/vault_record.c src/vault_filter.c src/vault_policy.c
-SESSION_SOURCES= src/session_display.c src/session_display_lists.c src/session_display_settings.c src/session.c src/session_ui.c src/session_rtbbs.c src/session_mmm.c src/session_mash.c src/session_mmm_editor.c src/session_mmm_results.c src/session_mmm_menu.c src/session_mmm_extensions.c src/session_mmm_services.c src/session_mmm_filer.c src/session_mmm_notes.c src/session_mmm_reader.c src/session_mmm_scan.c src/session_mmm_mail.c src/session_mmm_transfer.c src/session_mmm_personal.c src/session_mmm_chat.c src/session_mmm_conference.c src/session_ktbbs.c src/session_ktbbs_display.c src/ktbbs_input.c src/session_big_model.c src/big_model_input.c src/session_wani_bbs.c src/session_wani_bbs_reader.c src/session_wani_bbs_topic.c src/session_wani_bbs_editor.c src/session_wani_bbs_display.c src/wani_bbs_input.c src/session_net_cock.c src/session_net_cock_reader.c src/session_net_cock_mail.c src/session_net_cock_display.c src/net_cock_input.c src/session_vs.c src/session_vs_results.c src/session_vs_editor.c src/session_vs_telegram.c src/session_vs_display.c src/vs_input.c src/session_wwiv.c src/session_wwiv_display.c src/session_wwiv_pds.c src/wwiv_input.c src/session_erika_k.c src/session_erika_k_board.c src/erika_k_input.c src/session_conference.c src/mmm_input.c src/session_auth.c src/session_board.c src/session_chat.c src/session_classic.c src/session_commands.c src/session_connector.c src/session_web_view.c src/session_web_request.c src/session_web_response.c src/session_web_frame.c src/session_web_update.c src/session_editor.c src/session_extended.c src/session_mail.c src/session_members.c src/session_menu.c src/session_output.c src/session_parse.c src/session_reading.c src/session_results.c src/session_services.c src/session_settings.c src/session_transfer.c src/session_transfer_request.c src/session_transfer_input.c src/session_batch_request.c src/session_check_request.c src/session_vault_input.c src/session_vault_request.c src/session_vault.c
+SESSION_SOURCES= src/session_display.c src/session_display_lists.c src/session_display_settings.c src/session.c src/session_ui.c src/session_rtbbs.c src/session_mmm.c src/session_mash.c src/session_mmm_editor.c src/session_mmm_results.c src/session_mmm_menu.c src/session_mmm_extensions.c src/session_mmm_services.c src/session_mmm_filer.c src/session_mmm_notes.c src/session_mmm_reader.c src/session_mmm_scan.c src/session_mmm_mail.c src/session_mmm_transfer.c src/session_mmm_personal.c src/session_mmm_chat.c src/session_mmm_conference.c src/session_ktbbs.c src/session_ktbbs_reader.c src/session_ktbbs_display.c src/ktbbs_input.c src/session_big_model.c src/big_model_input.c src/session_wani_bbs.c src/session_wani_bbs_reader.c src/session_wani_bbs_topic.c src/session_wani_bbs_editor.c src/session_wani_bbs_display.c src/wani_bbs_input.c src/session_net_cock.c src/session_net_cock_reader.c src/session_net_cock_mail.c src/session_net_cock_display.c src/net_cock_input.c src/session_vs.c src/session_vs_results.c src/session_vs_editor.c src/session_vs_telegram.c src/session_vs_display.c src/vs_input.c src/session_wwiv.c src/session_wwiv_reader.c src/session_wwiv_display.c src/session_wwiv_pds.c src/wwiv_input.c src/session_erika_k.c src/session_erika_k_board.c src/erika_k_input.c src/session_conference.c src/mmm_input.c src/session_auth.c src/session_board.c src/session_chat.c src/session_classic.c src/session_commands.c src/session_connector.c src/session_web_view.c src/session_web_request.c src/session_web_response.c src/session_web_frame.c src/session_web_update.c src/session_editor.c src/session_extended.c src/session_mail.c src/session_members.c src/session_menu.c src/session_output.c src/session_parse.c src/session_reading.c src/session_results.c src/session_services.c src/session_settings.c src/session_transfer.c src/session_transfer_request.c src/session_transfer_input.c src/session_batch_request.c src/session_check_request.c src/session_vault_input.c src/session_vault_request.c src/session_vault.c
 
 CONNECTION_PROTOCOL_SOURCE= src/connection_protocol.c
 UI_FORMAT_SOURCES= src/ui.c src/ui_lists.c src/ui_reports.c
@@ -475,7 +475,7 @@ check: test-article-core
 # Account Core tests: no terminal, credentials or live database.
 runtime test-adapters: src/utf8_plain.h
 test-ui-format test-vault-bridge: src/utf8_plain.h src/utf8_scalar.h src/bounded_text.h
-test-member-fields test-form-flow-core: src/bounded_text.h
+test-member-fields test-form-flow-core test-authentication-core: src/bounded_text.h
 test-terminal-policy test-terminal-codec test-mmm-input: src/utf8_scalar.h
 .PHONY: test-member-fields
 test-member-fields: tests/test_member_fields.c src/member_fields.c src/member_fields.h src/content_limits.h src/date_filter.h src/utf8_scalar.h src/utf8_plain.h
@@ -576,7 +576,7 @@ test-board-wani: tests/test_board_wani.c src/board_wani.c src/wani_bbs_input.c s
 check: test-board-wani
 
 .PHONY: test-board-subscriptions
-test-board-subscriptions: tests/test_board_subscriptions.c src/wani_core.h tests/board_feature_fixture.inc src/board_subscriptions.c src/board_subscriptions.h src/board_feature_store.h src/operation.h src/operation_pages.h src/mmm_notes.h src/article_core.h
+test-board-subscriptions: tests/test_board_subscriptions.c src/wani_core.h tests/board_feature_fixture.inc src/board_subscriptions.c src/board_subscriptions.h src/board_traversal.h src/board_feature_store.h src/operation.h src/operation_pages.h src/mmm_notes.h src/article_core.h
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_subscriptions.c src/board_subscriptions.c $(SQLITE_LIBS) -o test-board-subscriptions
 	./test-board-subscriptions
 check: test-board-subscriptions
@@ -654,7 +654,7 @@ check: test-catalog-group-core test-catalog-group-store
 
 .PHONY: test-activity-core test-activity-store
 runtime test-adapters: src/activity_core.h src/activity_repository.h
-test-activity-core: tests/test_activity_core.c src/activity_core.c src/activity_core.h src/activity_repository.h src/moderation.h
+test-activity-core: tests/test_activity_core.c src/activity_core.c src/activity_core.h src/activity_repository.h src/moderation.h src/app_limits.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_activity_core.c src/activity_core.c -o test-activity-core
 	./test-activity-core
 test-activity-store: tests/test_activity_store.c src/activity_store.c src/activity_core.h src/activity_repository.h src/durable.h
@@ -745,7 +745,7 @@ test-chat-preference-protocol: tests/test_chat_preference_protocol.c src/chat_pr
 	./test-chat-preference-protocol
 check: test-chat-preference-protocol
 
-runtime test-adapters test-chat: src/chat_core.h src/chat_types.h
+runtime test-adapters test-chat test-conference-core test-big-model-input: src/chat_core.h src/chat_types.h
 test-chat test-chat-core test-conference-core test-big-model-input: src/utf8_scalar.h src/utf8_plain.h src/bounded_text.h
 .PHONY: test-chat-core
 test-chat-core: tests/test_chat_core.c src/chat_core.c src/chat_core.h src/chat_types.h src/chat_preferences.h src/app_limits.h
@@ -882,13 +882,13 @@ runtime test-adapters memberctl test-record-bytes test-terminal-policy test-sess
 test-display-template test-display-catalog: src/terminal_limits.h src/terminal_cells.h
 test-terminal-policy test-session-ui-lifecycle: src/terminal_cells.h
 .PHONY: test-terminal-policy
-test-terminal-policy: tests/test_terminal_policy.c src/classic_input.c src/classic_input.h src/terminal_pager.c src/terminal_pager.h
+test-terminal-policy: tests/test_terminal_policy.c src/classic_input.c src/classic_input.h src/command_word.h src/terminal_pager.c src/terminal_pager.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_terminal_policy.c src/classic_input.c src/terminal_pager.c -o test-terminal-policy
 	./test-terminal-policy
 check: test-terminal-policy
 
 # Shared command words and decimal input for arguments, cursors and vault filenames.
-test-mmm-numbers test-mmm-input test-vs-input: src/command_word.h
+test-editor-interface test-ktbbs-input test-mmm-numbers test-mmm-input test-vs-input: src/command_word.h
 runtime test-adapters test-wwiv-input test-erika-k-input test-wani-bbs-input test-net-cock-input test-board-wani: src/command_word.h
 runtime test-adapters test-connector-protocol test-batch-core test-editor-interface: src/decimal_input.h src/content_limits.h
 runtime test-adapters test-connector-protocol test-member-core memberctl: src/member_login.h
@@ -897,6 +897,7 @@ memberctl: src/hex_lower.h src/journal_retention.h
 vaultctl test-vault-core test-upload-core test-transfer-connector test-vault-publication: src/decimal_input.h src/content_limits.h
 test-userlog test-stage61-userlog test-download-store: src/decimal_input.h
 test-erika-k-input test-mmm-input test-mmm-numbers test-wani-bbs-input test-board-wani: src/decimal_input.h src/content_limits.h
+test-ktbbs-input test-vs-input: src/decimal_input.h src/content_limits.h
 
 # Connector wire parsing and typed state snapshot (no Session/store dependency).
 runtime test-adapters: src/connector_protocol.h
@@ -917,7 +918,7 @@ check: test-editor-interface
 
 # Per-session file selection and individual completion receipts.
 runtime test-adapters: src/batch_core.h src/batch_protocol.h src/session_batch_request.h src/session_vault_request.h
-runtime test-adapters: src/session_profile_request.h
+runtime test-adapters: src/session_profile_request.h src/session_mail_request.h
 .PHONY: test-batch-core
 test-batch-core: src/app_limits.h tests/test_batch_core.c src/batch_core.c src/batch_core.h src/batch_protocol.c src/batch_protocol.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_batch_core.c src/batch_core.c src/batch_protocol.c -o test-batch-core
@@ -967,7 +968,7 @@ check: test-list-navigation-core
 
 runtime test-adapters: src/message_flow_core.h
 .PHONY: test-message-flow-core
-test-message-flow-core: tests/test_message_flow_core.c src/message_flow_core.c src/message_flow_core.h
+test-message-flow-core: tests/test_message_flow_core.c src/message_flow_core.c src/message_flow_core.h src/app_limits.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_message_flow_core.c src/message_flow_core.c -o test-message-flow-core
 	./test-message-flow-core
 check: test-message-flow-core
@@ -1001,7 +1002,7 @@ check: test-session-core
 
 # Shared data contracts are independent of the worker lifecycle.
 runtime test-adapters test-session-core: src/operation.h src/operation_pages.h src/preference_core.h src/preference_protocol.h
-runtime test-adapters: src/session_wwiv.h src/wwiv_input.h src/wwiv_core.h src/vs_core.h src/session_vs.h src/vs_input.h src/net_cock_core.h src/board_subscriptions.h src/session_net_cock.h src/net_cock_input.h src/wani_core.h src/session_wani_bbs.h src/wani_bbs_input.h src/session_big_model.h src/big_model_input.h src/session_mmm_internal.h src/mmm_scan_cursor.h src/mmm_notes.h src/mmm_notes_repository.h src/conference_core.h
+runtime test-adapters: src/session_wwiv.h src/wwiv_input.h src/wwiv_core.h src/vs_core.h src/session_vs.h src/vs_input.h src/net_cock_core.h src/board_subscriptions.h src/session_net_cock.h src/net_cock_input.h src/wani_core.h src/session_wani_bbs.h src/wani_bbs_input.h src/session_big_model.h src/big_model_input.h src/ktbbs_input.h src/session_mmm_internal.h src/mmm_scan_cursor.h src/mmm_notes.h src/mmm_notes_repository.h src/conference_core.h
 
 runtime test-adapters: src/session_ui.h src/session_state.h src/session_io.h
 
@@ -1014,7 +1015,7 @@ test-transfer-connector: src/vault_commands.h
 runtime vaultctl test-adapters test-transfer-connector test-vault-bridge: src/upload_status.h src/vault_types.h src/app_limits.h
 runtime test-adapters test-transfer-connector test-vault-bridge test-download-core: src/vault_reply.h
 runtime test-adapters vaultctl test-vault-core test-vault-publication test-upload-core test-transfer-connector test-download-core: src/hex_lower.h
-runtime test-adapters test-vault-bridge test-userlog test-stage61-userlog test-download-core: src/reply_text.h
+runtime test-adapters test-vault-bridge test-userlog test-stage61-userlog test-download-core test-editor-interface test-ui-format test-connector-protocol: src/reply_text.h
 test-article-core test-traversal-core test-userlog test-stage61-userlog: src/member_fields.h src/userlog_types.h
 vaultctl memberctl dbconvert test-download-core test-vault-core test-vault-query-core test-vault-management-core test-mail-core test-upload-core test-transfer-connector test-vault-publication: src/vault_types.h src/app_limits.h
 
@@ -1118,7 +1119,7 @@ check: test-conference-core test-conference test-session-conference
 
 .PHONY: test-mmm-ui
 runtime test-adapters: src/mmm_input.h
-test-mmm-input test-mmm-numbers: src/app_limits.h
+test-mmm-input test-mmm-numbers: src/app_limits.h src/bounded_text.h
 test-mmm-ui: runtime
 	$(PYTHON) tests/test_mmm_ui.py ./runtime
 	$(PYTHON) tests/test_mash_ui.py ./runtime
@@ -1168,7 +1169,7 @@ test-big-model: test-big-model-input runtime vaultctl dbconvert liner-notes-door
 	$(PYTHON) tests/test_big_model_ui.py ./runtime ./vaultctl ./dbconvert
 	$(PYTHON) tests/test_big_model_menu_layout.py ./runtime
 
-test-big-model-input: tests/test_big_model_input.c src/big_model_input.c src/big_model_input.h src/chat_core.c src/date_filter.h
+test-big-model-input: tests/test_big_model_input.c src/big_model_input.c src/big_model_input.h src/command_word.h src/chat_core.c src/date_filter.h src/date_display.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_big_model_input.c src/big_model_input.c src/chat_core.c -o test-big-model-input
 	./test-big-model-input
 .PHONY: test-ktbbs test-ktbbs-input

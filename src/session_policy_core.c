@@ -61,38 +61,52 @@ TransferSelection transfer_check_selection(int mode, unsigned protocol) {
     }
 }
 
-PasswordAction password_flow_action(int mode, int menu, int cancel, size_t bytes, int old,
-                                    int new_value) {
-    if (!mode) {
-        return PASSWORD_NONE;
-    }
-    int special = mode == 'f' || mode == 'v' || mode == 'w' || mode == 'b' || mode == 'o' ||
-                  mode == 'p' || mode == 'c';
-    if (cancel && (special || menu)) {
-        return PASSWORD_CANCEL;
-    }
-    if (bytes < 8 || bytes > 128) {
-        return PASSWORD_LENGTH;
-    }
+/* Identify the requested step without consulting the supplied password.
+ * Only ordinary account prompts require menu mode to allow cancellation. */
+static PasswordAction password_step(int mode) {
     switch (mode) {
+    case 0:
+        return PASSWORD_NONE;
     case 'f':
         return PASSWORD_FILE_UNLOCK;
     case 'v':
         return PASSWORD_FILE_CONFIRM;
     case 'w':
-        return new_value ? PASSWORD_FILE_CHANGE : PASSWORD_MISMATCH;
+        return PASSWORD_FILE_CHANGE;
     case 'b':
         return PASSWORD_BOARD_UNLOCK;
     case 'o':
         return PASSWORD_STORE_OLD;
     case 'p':
-        return old ? PASSWORD_UNCHANGED : PASSWORD_STORE_NEW;
+        return PASSWORD_STORE_NEW;
     case 'c':
-        return new_value ? PASSWORD_CHANGE : PASSWORD_MISMATCH;
+        return PASSWORD_CHANGE;
     default:
         return PASSWORD_ACCOUNT;
     }
 }
+
+PasswordAction password_flow_action(int mode, int menu, int cancel, size_t bytes, int old,
+                                    int new_value) {
+    PasswordAction step = password_step(mode);
+    if (step == PASSWORD_NONE) {
+        return PASSWORD_NONE;
+    }
+    if (cancel && (step != PASSWORD_ACCOUNT || menu)) {
+        return PASSWORD_CANCEL;
+    }
+    if (bytes < 8 || bytes > 128) {
+        return PASSWORD_LENGTH;
+    }
+    if (step == PASSWORD_STORE_NEW && old) {
+        return PASSWORD_UNCHANGED;
+    }
+    if ((step == PASSWORD_FILE_CHANGE || step == PASSWORD_CHANGE) && !new_value) {
+        return PASSWORD_MISMATCH;
+    }
+    return step;
+}
+
 TransferNotice transfer_notice(int success, int receive, unsigned protocol, int recovery) {
     if (!success && transfer_recovery_detail(recovery)) {
         return TRANSFER_DETAIL;

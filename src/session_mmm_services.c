@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_mmm_internal.h"
+#include "app_limits.h"
 #include "utf8_scalar.h"
 #include "session_display.h"
 #include "display_line.h"
@@ -145,18 +146,38 @@ static int profile_field_command(Session *s, const char *name, char *arg) {
     return 1;
 }
 
+static int profile_command(Session *s, const char *name, char *arg) {
+    const MmmUi *m = mmm_view(s);
+    if (!strcmp(name, "profile")) {
+        mmm_profile(s, arg);
+    } else if (!strcmp(name, "more") && !*arg && m->profile_next) {
+        mmm_ui_profile_search(s, m->profile_next);
+    } else if (!strcmp(name, "find") && *arg &&
+               mmm_ui_text_valid(arg, sizeof(m->profile_filter) - 1)) {
+        return mmm_profile_start(s, 0, arg, m->profile_group);
+    } else if (!strcmp(name, "ingroup")) {
+        uint32_t group;
+        if (!mmm_number(arg, &group)) {
+            return 0;
+        }
+        return mmm_profile_start(s, PROFILE_GROUP_SCOPE, "", group);
+    } else if (!strcmp(name, "set") || !strcmp(name, "privacy") || !strcmp(name, "findfield")) {
+        return profile_field_command(s, name, arg);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
 int mmm_ui_term_command(Session *s, char *name, char *arg) {
     MmmUi *m = mmm_state(s);
     if (!strcmp(name, "lang")) {
-        if (session_display_language_list(s, arg) ||
-            session_display_language_save(s, arg, m->language)) {
-            return 1;
+        LanguageCommandResult result = session_display_language_command(s, arg, &m->language);
+        if (result != LANGUAGE_HANDLED) {
+            session_display_menu_or_notice(
+                s, result == LANGUAGE_SELECTED ? DISPLAY_LANGUAGE_CHANGED : DISPLAY_LANGUAGE_ERROR,
+                NULL);
         }
-        if (!session_display_choose_language(s, arg, &m->language)) {
-            session_display_menu_or_notice(s, DISPLAY_LANGUAGE_ERROR, NULL);
-            return 1;
-        }
-        session_display_menu_or_notice(s, DISPLAY_LANGUAGE_CHANGED, NULL);
     } else if (!strcmp(name, "size")) {
         uint32_t cols;
         uint32_t rows;
@@ -169,22 +190,8 @@ int mmm_ui_term_command(Session *s, char *name, char *arg) {
         mmm_simple_operation(s, BOARD_PREFERENCES, 0, BOARD_PREF_LOAD, JOB_PREF);
     } else if (!strcmp(name, "save")) {
         save_preferences(s);
-    } else if (!strcmp(name, "profile")) {
-        mmm_profile(s, arg);
-    } else if (!strcmp(name, "more") && !*arg && m->profile_next) {
-        mmm_ui_profile_search(s, m->profile_next);
-    } else if (!strcmp(name, "find") && *arg && mmm_ui_text_valid(arg, 80)) {
-        return mmm_profile_start(s, 0, arg, m->profile_group);
-    } else if (!strcmp(name, "ingroup")) {
-        uint32_t group;
-        if (!mmm_number(arg, &group)) {
-            return 0;
-        }
-        return mmm_profile_start(s, PROFILE_GROUP_SCOPE, "", group);
-    } else if (!strcmp(name, "set") || !strcmp(name, "privacy") || !strcmp(name, "findfield")) {
-        return profile_field_command(s, name, arg);
     } else {
-        return 0;
+        return profile_command(s, name, arg);
     }
     return 1;
 }
@@ -338,7 +345,7 @@ static int management_fields(ManagementArgument kind, const char *arg, uint32_t 
         return group && mmm_number(group, &fields->cursor);
     }
     case MANAGE_BOARD_TEXT:
-        if (!*arg || !mmm_ui_text_valid(arg, 1023)) {
+        if (!*arg || !mmm_ui_text_valid(arg, BOARD_SETTING_BYTES)) {
             return 0;
         }
         fields->body = arg;

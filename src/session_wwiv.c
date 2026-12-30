@@ -4,7 +4,6 @@
 #include "wwiv_core.h"
 #include "editor_core.h"
 #include "mmm_input.h"
-#include "terminal_pager.h"
 #include "session_policy_core.h"
 #include "chat.h"
 #include <openssl/crypto.h>
@@ -94,176 +93,6 @@ void wwiv_home(Session *s) {
     wwiv_menu(s, 0);
 }
 
-static uint32_t read_board(const Session *s) {
-    const WwivUi *u = wwiv_view(s);
-    return u->scan ? u->reading_board : s->core.board;
-}
-
-/** A scan changes the target board, but not the board where the role was acquired. */
-static OperationRequest *reader_request(Session *s, char op) {
-    OperationRequest *q = mmm_request(s, op);
-    if (q) {
-        q->board = read_board(s);
-        q->role_board = s->core.board;
-    }
-    return q;
-}
-
-static void title_page(Session *s, uint32_t cursor) {
-    WwivUi *u = wwiv_state(s);
-    OperationRequest *q = reader_request(s, BOARD_WWIV);
-    if (!q) {
-        return;
-    }
-    q->action = WWIV_TITLES;
-    q->cursor = cursor;
-    strcpy(q->title, u->filter);
-    if (mmm_submit(s, q, JOB_WWIV_TITLES)) {
-        u->title_list = 1;
-    }
-}
-
-static void read_id(Session *s, uint32_t id) {
-    OperationRequest *q = mmm_scan_article_request(s, read_board(s));
-    if (q) {
-        q->number = id;
-        mmm_submit(s, q, JOB_WWIV_BODY);
-    }
-}
-
-static void next_message(Session *s, uint32_t cursor) {
-    WwivUi *u = wwiv_state(s);
-    OperationRequest *q = reader_request(s, BOARD_NOTE_VIEW);
-    if (!q) {
-        return;
-    }
-    q->action = u->scan ? 'n' : 'F';
-    q->cursor = cursor;
-    q->notes_unread = u->scan != WWIV_IDLE;
-    if (!mmm_submit(s, q, JOB_WWIV_NEXT) && u->scan) {
-        wwiv_home(s);
-    }
-}
-
-/** Discard the article and search position before starting a new scan or changing boards. */
-static void reset_scan_position(WwivUi *u) {
-    u->common.article = 0;
-    u->filter[0] = 0;
-    u->cursor = 0;
-    u->title_next = 0;
-}
-
-static void scan_next_board(Session *s) {
-    WwivUi *u = wwiv_state(s);
-    reset_scan_position(u);
-    if (u->scan_index < u->scan_count) {
-        u->reading_board = u->scan_boards[u->scan_index++];
-        next_message(s, 0);
-    } else if (!u->scan_custom && u->scan_page_next) {
-        mmm_submit_board_page(s, 0, u->scan_page_next, 1, JOB_WWIV_SCAN_BOARDS);
-    } else {
-        if (!session_display_emit(s, DISPLAY_NEWS_COMPLETE)) {
-            session_display_menu_or_notice(s, DISPLAY_DIALOG_WWIV_NEWS_COMPLETE, NULL);
-        }
-        wwiv_home(s);
-    }
-}
-
-static void scan(Session *s, WwivScan scope) {
-    WwivUi *u = wwiv_state(s);
-    u->scan = scope;
-    u->common.screen = NEW_SCREEN;
-    reset_scan_position(u);
-    if (scope == WWIV_SCAN_BOARD) {
-        u->reading_board = s->core.board;
-        next_message(s, 0);
-        return;
-    }
-    u->scan_count = u->scan_index = 0;
-    u->scan_page_next = UINT32_MAX;
-    u->scan_custom = 0;
-    if (wwiv_setting(s, WWIV_SCANLIST_GET, NULL, 0)) {
-        u->scan_selected = 1;
-    } else {
-        wwiv_home(s);
-    }
-}
-
-static void post(Session *s, uint32_t parent) {
-    MmmUi *m = mmm_state(s);
-    OperationRequest *q = reader_request(s, 'e');
-    if (!q) {
-        return;
-    }
-    q->number = parent;
-    uint32_t board = q->board;
-    if (mmm_submit(s, q, JOB_PREPARE)) {
-        m->post_parent = parent;
-        m->note_board = board;
-    }
-}
-
-static void reading_line(Session *s, WwivCommand c) {
-    WwivUi *u = wwiv_state(s);
-    MmmUi *m = &u->common;
-    uint32_t id;
-    if (wwiv_key(c, "Q") && !*c.argument) {
-        wwiv_home(s);
-    } else if (wwiv_key(c, "B") && !*c.argument && u->scan == WWIV_SCAN_ALL) {
-        scan_next_board(s);
-    } else if (wwiv_key(c, "") && (u->scan || m->article || u->reading)) {
-        next_message(s, u->cursor);
-    } else if (wwiv_key(c, "") && u->title_list && u->title_next) {
-        title_page(s, u->title_next);
-    } else if (wwiv_key(c, "T") && !*c.argument) {
-        u->filter[0] = 0;
-        title_page(s, 0);
-    } else if (wwiv_key(c, "MORE") && !*c.argument && u->title_next) {
-        title_page(s, u->title_next);
-    } else if (!*c.argument && mmm_number(c.key, &id)) {
-        read_id(s, id);
-    } else if (wwiv_key(c, "R") && m->article && !*c.argument) {
-        read_id(s, m->article);
-    } else if (wwiv_key(c, "A") && m->article && !*c.argument && board_feature_enabled("mail") &&
-               *u->author) {
-        mmm_mail_begin(s, u->author);
-    } else if (wwiv_key(c, "P") && !*c.argument) {
-        post(s, 0);
-    } else if (wwiv_key(c, "REPLY") && m->article && !*c.argument) {
-        post(s, m->article);
-    } else if (wwiv_key(c, "?")) {
-        wwiv_menu(s, 1);
-    } else {
-        mmm_bad_service_command(s);
-    }
-}
-
-static void await_body_output(Session *s) {
-    if (!session_core_live(&s->core) || !s->core.user) {
-        return;
-    }
-    WwivUi *u = wwiv_state(s);
-    u->seen_article = u->common.article;
-    u->seen_board = read_board(s);
-}
-
-static void page_body(Session *s) {
-    WwivUi *u = wwiv_state(s);
-    char out[CONTENT_BODY + 3];
-    int more = terminal_pager_render(u->article_page, &u->page_offset, s->connection.columns,
-                                     s->connection.rows, out, sizeof(out));
-    session_impl_queue_text(s, out);
-    if (more > 0) {
-        u->question = WWIV_PAGE_MORE;
-    } else {
-        u->question = WWIV_NO_QUESTION;
-        u->page_offset = 0;
-        OPENSSL_cleanse(u->article_page, sizeof(u->article_page));
-        await_body_output(s);
-    }
-    OPENSSL_cleanse(out, sizeof(out));
-}
-
 static void mail_send(Session *s, char *name) {
     WwivUi *u = wwiv_state(s);
     if (!*name) {
@@ -271,6 +100,53 @@ static void mail_send(Session *s, char *name) {
     } else if (!mmm_mail_begin(s, name)) {
         mmm_bad_service_command(s);
     }
+}
+
+static void list_mail(Session *s) {
+    mmm_mail_list(s, wwiv_view(s)->mail_sent ? MAIL_LIST_SENT : MAIL_LIST_INBOX, 0);
+}
+
+static int open_mail(Session *s, WwivCommand c) {
+    if (!board_feature_enabled("mail")) {
+        return 0;
+    }
+    if (!wwiv_key(c, "M") && !wwiv_key(c, "K") && !wwiv_key(c, "E") && !wwiv_key(c, "F")) {
+        return 0;
+    }
+    WwivUi *u = wwiv_state(s);
+    MmmUi *m = &u->common;
+    uint32_t id;
+    m->screen = MAIL_SCREEN;
+    u->mail_sent = wwiv_key(c, "K");
+    u->mail_id = 0;
+    m->service_next = 0;
+    if (wwiv_key(c, "E")) {
+        mail_send(s, c.argument);
+    } else if (wwiv_key(c, "F") && !*c.argument) {
+        mmm_clear_composition(m);
+        u->sysop_mail = 1;
+        m->input = INPUT_TITLE;
+    } else if (wwiv_key(c, "M") && mmm_number(c.argument, &id)) {
+        mmm_mail_numbered(s, MMM_MAIL_READ, id);
+    } else {
+        list_mail(s);
+    }
+    return 1;
+}
+
+/** Sent mail names a message to retract. Inbox deletion uses the displayed message. */
+static int confirm_mail_action(WwivUi *u, WwivCommand c) {
+    uint32_t id;
+    if (wwiv_key(c, "K") && u->mail_sent && mmm_number(c.argument, &id)) {
+        u->target_id = id;
+        u->question = WWIV_RETRACT_MAIL;
+    } else if (wwiv_key(c, "D") && !u->mail_sent && u->mail_id && !*c.argument) {
+        u->target_id = u->mail_id;
+        u->question = WWIV_DELETE_MAIL;
+    } else {
+        return 0;
+    }
+    return 1;
 }
 
 static void mail_line(Session *s, WwivCommand c) {
@@ -281,15 +157,11 @@ static void mail_line(Session *s, WwivCommand c) {
     } else if (wwiv_key(c, "?")) {
         wwiv_menu(s, 1);
     } else if (wwiv_key(c, "L")) {
-        mmm_mail_list(s, u->mail_sent ? MAIL_LIST_SENT : MAIL_LIST_INBOX, 0);
+        list_mail(s);
     } else if (wwiv_key(c, "MORE") && mmm_mail_more(s)) {
         return;
-    } else if (wwiv_key(c, "K") && u->mail_sent && mmm_number(c.argument, &id)) {
-        u->target_id = id;
-        u->question = WWIV_RETRACT_MAIL;
-    } else if (wwiv_key(c, "D") && !u->mail_sent && u->mail_id && !*c.argument) {
-        u->target_id = u->mail_id;
-        u->question = WWIV_DELETE_MAIL;
+    } else if (confirm_mail_action(u, c)) {
+        return;
     } else if (wwiv_key(c, "I") && !u->mail_sent) {
         mmm_ui_mail_command(s, "next", c.argument);
     } else if (wwiv_key(c, "R") && u->mail_id) {
@@ -323,20 +195,6 @@ static void scan_settings(Session *s, char *arg) {
         q->action = WWIV_SCANLIST_SAVE;
         q->mmm_scanlist = targets;
         mmm_submit(s, q, JOB_WWIV_SETTING);
-    }
-}
-
-static void search(Session *s, const char *text) {
-    WwivUi *u = wwiv_state(s);
-    uint32_t id;
-    if (mmm_number(text, &id)) {
-        u->reading = 1;
-        read_id(s, id);
-    } else if (!*text || mmm_ui_text_valid(text, 80)) {
-        strcpy(u->filter, text);
-        title_page(s, 0);
-    } else {
-        mmm_bad_service_command(s);
     }
 }
 
@@ -374,68 +232,42 @@ static int board_command(Session *s, WwivCommand c) {
         m->service_next = 0;
         u->file_next_is_dirs = 0;
         wwiv_pds_menu(s);
-    } else if (wwiv_key(c, "N") && !*c.argument) {
-        scan(s, WWIV_SCAN_ALL);
-    } else if (wwiv_key(c, "Q") && !*c.argument) {
-        scan(s, WWIV_SCAN_BOARD);
-    } else if (wwiv_key(c, "S") || wwiv_key(c, "ST")) {
-        u->reading = u->title_list = 0;
-        m->screen = INDEX_SCREEN;
-        m->article = 0;
-        u->cursor = u->title_next = 0;
-        if (wwiv_key(c, "S") && !*c.argument) {
-            u->question = WWIV_SEARCH;
-        } else {
-            search(s, c.argument);
-        }
-    } else if (wwiv_key(c, "P") && !*c.argument) {
-        post(s, 0);
-    } else if (wwiv_key(c, "R") && mmm_number(c.argument, &id)) {
-        u->target_id = id;
-        u->question = WWIV_WITHDRAW;
+    } else {
+        return wwiv_reader_command(s, c);
+    }
+    return 1;
+}
+
+/** Request both bits together. Only a successful reply changes the displayed settings. */
+static void save_menu_preferences(Session *s, int quiet, int ansi) {
+    unsigned flags = (quiet ? WWIV_MENU_QUIET : 0u) | (ansi ? WWIV_MENU_ANSI : 0u);
+    wwiv_setting(s, WWIV_MENU_SET, NULL, flags);
+}
+
+static int setup_command(Session *s, WwivCommand c) {
+    if (*c.argument) {
+        return 0;
+    }
+    WwivUi *u = wwiv_state(s);
+    if (wwiv_key(c, "X")) {
+        save_menu_preferences(s, !u->quiet, u->ansi);
+    } else if (wwiv_key(c, "D") || wwiv_key(c, "Y")) {
+        mmm_ui_open_setup(s);
+    } else if (wwiv_key(c, "$")) {
+        u->password = 'o';
+    } else if (wwiv_key(c, "I")) {
+        session_display_version(s);
+        mmm_settings_summary(s);
     } else {
         return 0;
     }
     return 1;
 }
 
-static void open_mail(Session *s, WwivCommand c) {
-    WwivUi *u = wwiv_state(s);
-    MmmUi *m = &u->common;
-    uint32_t id;
-    m->screen = MAIL_SCREEN;
-    u->mail_sent = wwiv_key(c, "K");
-    u->mail_id = 0;
-    m->service_next = 0;
-    if (wwiv_key(c, "E")) {
-        mail_send(s, c.argument);
-    } else if (wwiv_key(c, "F") && !*c.argument) {
-        mmm_clear_composition(m);
-        u->sysop_mail = 1;
-        m->input = INPUT_TITLE;
-    } else if (wwiv_key(c, "M") && mmm_number(c.argument, &id)) {
-        mmm_mail_numbered(s, MMM_MAIL_READ, id);
-    } else {
-        mmm_mail_list(s, u->mail_sent ? MAIL_LIST_SENT : MAIL_LIST_INBOX, 0);
-    }
-}
-
-static void main_line(Session *s, WwivCommand c, char *line) {
-    WwivUi *u = wwiv_state(s);
-    MmmUi *m = &u->common;
-    if (board_command(s, c)) {
-        return;
-    }
-    if (wwiv_key(c, "X") && !*c.argument) {
-        wwiv_setting(s, WWIV_MENU_SET, NULL, (unsigned)(!u->quiet + 2 * u->ansi));
-    } else if ((wwiv_key(c, "D") || wwiv_key(c, "Y")) && !*c.argument) {
-        mmm_ui_open_setup(s);
-    } else if (wwiv_key(c, "$") && !*c.argument) {
-        u->password = 'o';
-    } else if (wwiv_key(c, "I") && !*c.argument) {
-        session_display_version(s);
-        mmm_settings_summary(s);
-    } else if (wwiv_key(c, "U")) {
+static int member_command(Session *s, WwivCommand c) {
+    const WwivUi *u = wwiv_view(s);
+    const MmmUi *m = &u->common;
+    if (wwiv_key(c, "U")) {
         if (*c.argument) {
             mmm_profile(s, c.argument);
         } else {
@@ -449,22 +281,25 @@ static void main_line(Session *s, WwivCommand c, char *line) {
         mmm_activity_page(s, *c.argument ? u->log_next : 0, s->core.admin, JOB_WWIV_ACTIVITY);
     } else if (wwiv_key(c, "CHAT") && !*c.argument && board_feature_enabled("chat")) {
         mmm_chat_control(s, MMM_CHAT_JOIN);
-    } else if (wwiv_key(c, ".") && !*c.argument) {
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+static void main_line(Session *s, WwivCommand c, char *line) {
+    if (board_command(s, c) || setup_command(s, c) || member_command(s, c)) {
+        return;
+    }
+    if (wwiv_key(c, ".") && !*c.argument) {
         mmm_games(s, 0);
     } else if (wwiv_key(c, "O") && !*c.argument) {
         mmm_off(s, 1);
-    } else if (wwiv_key(c, "DRAFT")) {
-        mmm_ui_note_draft_command(s, c.argument);
-    } else if (wwiv_key(c, "UI")) {
-        mmm_ui_choose_profile(s, c.argument);
-    } else if (wwiv_key(c, "LOGOUT") || wwiv_key(c, "TALK")) {
-        mmm_ui_shared_command(s, line);
+    } else if (mmm_direct_extension(s, c.key, c.argument, line)) {
+        return;
     } else if (wwiv_key(c, "TOPIC") && session_topic_command(s, line)) {
         return;
-    } else if (board_feature_enabled("mail") &&
-               (wwiv_key(c, "M") || wwiv_key(c, "K") || wwiv_key(c, "E") || wwiv_key(c, "F"))) {
-        open_mail(s, c);
-    } else {
+    } else if (!open_mail(s, c)) {
         mmm_bad_service_command(s);
     }
 }
@@ -472,27 +307,18 @@ static void main_line(Session *s, WwivCommand c, char *line) {
 static void answer_question(Session *s, WwivCommand c, char *line) {
     WwivUi *u = wwiv_state(s);
     if (u->question == WWIV_PAGE_MORE) {
-        if (wwiv_key(c, "")) {
-            page_body(s);
-        } else if (wwiv_key(c, "Q")) {
-            wwiv_refresh(s);
-            wwiv_home(s);
-        }
+        wwiv_reader_answer(s, c, line);
         return;
     }
     if (wwiv_pds_question(s, c, line)) {
         return;
     }
-    WwivQuestion question = u->question;
-    u->question = WWIV_NO_QUESTION;
-    if (question == WWIV_SEARCH) {
-        if (wwiv_key(c, "Q") && !*c.argument) {
-            wwiv_home(s);
-        } else {
-            search(s, line);
-        }
+    if (u->question == WWIV_SEARCH) {
+        wwiv_reader_answer(s, c, line);
         return;
     }
+    WwivQuestion question = u->question;
+    u->question = WWIV_NO_QUESTION;
     if (question == WWIV_RECIPIENT) {
         if (!wwiv_key(c, "/CANCEL") && !wwiv_key(c, "")) {
             mail_send(s, line);
@@ -520,13 +346,14 @@ static int terminal_command(Session *s, WwivCommand c) {
     }
     WwivCommand toggle = wwiv_command(c.argument);
     WwivUi *u = wwiv_state(s);
-    if (*toggle.argument || (!wwiv_key(toggle, "ON") && !wwiv_key(toggle, "OFF"))) {
+    int enabled = wwiv_key(toggle, "ON");
+    if (*toggle.argument || (!enabled && !wwiv_key(toggle, "OFF"))) {
         mmm_bad_service_command(s);
     } else if (wwiv_key(c, "PAGER")) {
-        u->common.pager = wwiv_key(toggle, "ON");
+        u->common.pager = enabled;
         mmm_settings_summary(s);
     } else {
-        wwiv_setting(s, WWIV_MENU_SET, NULL, (unsigned)(u->quiet + 2 * wwiv_key(toggle, "ON")));
+        save_menu_preferences(s, u->quiet, enabled);
     }
     return 1;
 }
@@ -556,7 +383,7 @@ void wwiv_line(Session *s, char *line) {
     case INDEX_SCREEN:
     case OPEN_SCREEN:
     case NEW_SCREEN:
-        reading_line(s, c);
+        wwiv_reading_line(s, c);
         break;
     case MAIL_SCREEN:
         mail_line(s, c);
@@ -700,23 +527,6 @@ static void board_page(Session *s, const ArticleBoardsPage *p) {
     }
 }
 
-static void titles_result(Session *s, const ArticlePage *p) {
-    WwivUi *u = wwiv_state(s);
-    u->title_next = p->next;
-    DisplayListRow rows[DISPLAY_LIST_MAX];
-    for (unsigned i = 0; i < p->count; i++) {
-        const ArticleSummary *article = &p->rows[i];
-        rows[i] = (DisplayListRow){.article = article,
-                                   .author = article->author,
-                                   .unread = (p->unread_mask & (1u << i)) != 0,
-                                   .own = !strcmp(article->author, s->core.username)};
-    }
-    if (!session_display_emit_list(s, DISPLAY_ARTICLE_ROWS, (DisplayListView){.next = p->next},
-                                   rows, p->count)) {
-        session_display_unavailable(s);
-    }
-}
-
 static void today_history(Session *s, const UserlogSessionPage *p) {
     WwivUi *u = wwiv_state(s);
     time_t now = time(NULL);
@@ -754,33 +564,10 @@ static void today_history(Session *s, const UserlogSessionPage *p) {
     }
 }
 
-static void scan_targets(Session *s, const MmmScanList *list) {
-    WwivUi *u = wwiv_state(s);
-    if (u->scan_selected) {
-        if (!mmm_scan_copy_ids(u->scan_boards, u->scan_count, list, &u->scan_count)) {
-            mmm_bad_service_command(s);
-            return;
-        }
-        u->scan_selected = 0;
-        u->scan_custom = list->custom;
-        if (u->scan_custom) {
-            scan_next_board(s);
-        } else {
-            mmm_submit_board_page(s, 0, 0, 1, JOB_WWIV_SCAN_BOARDS);
-        }
-        return;
-    }
-    if (!list->custom) {
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_WWIV_SCAN_ALL, NULL);
-        return;
-    }
-    session_display_scan_rows(s, DISPLAY_SCAN_BOARD_TARGET, list, SCAN_ROWS_WRAPPED);
-}
-
 static void menu_result(Session *s, const OperationResult *r) {
     WwivUi *u = wwiv_state(s);
-    u->quiet = (r->since & 1) != 0;
-    u->ansi = (r->since & 2) != 0;
+    u->quiet = (r->since & WWIV_MENU_QUIET) != 0;
+    u->ansi = (r->since & WWIV_MENU_ANSI) != 0;
     if (r->service_action == WWIV_MENU_GET) {
         u->all_pending = 1;
         mmm_ui_enter_board(s, "", OPEN_BOARD_MENU);
@@ -798,7 +585,8 @@ static void menu_result(Session *s, const OperationResult *r) {
     }
 }
 
-static void setting_result(Session *s, const OperationResult *r, const OperationPage *p) {
+static void setting_result(Session *s, const OperationResult *r, SessionResultView result) {
+    const OperationPage *p = result.page;
     switch (r->service_action) {
     case WWIV_MENU_GET:
     case WWIV_MENU_SET:
@@ -806,7 +594,7 @@ static void setting_result(Session *s, const OperationResult *r, const Operation
         break;
     case WWIV_SCANLIST_GET:
         if (p && p->kind == OPERATION_PAGE_MMM_SCANLIST) {
-            scan_targets(s, &p->data.mmm_scanlist);
+            wwiv_scan_targets(s, &p->data.mmm_scanlist);
         }
         break;
     case WWIV_SCANLIST_SAVE:
@@ -814,7 +602,7 @@ static void setting_result(Session *s, const OperationResult *r, const Operation
         break;
     case WWIV_FILE_DATE_GET:
     case WWIV_FILE_DATE_SET:
-        wwiv_pds_result(s, JOB_WWIV_SETTING, r, (SessionResultView){0});
+        wwiv_pds_result(s, JOB_WWIV_SETTING, r, result);
         break;
     }
 }
@@ -838,71 +626,15 @@ static void failed_job(Session *s, MmmJob job) {
             wwiv_home(s);
         }
         break;
-    case JOB_WWIV_SCAN_BOARDS:
-        wwiv_home(s);
-        break;
-    case JOB_WWIV_BODY:
-    case JOB_WWIV_NEXT:
-    case JOB_WWIV_SEEN:
-        if (u->scan == WWIV_SCAN_ALL) {
-            scan_next_board(s);
-        } else if (u->scan) {
-            wwiv_home(s);
-        }
-        break;
     default:
         break;
     }
 }
 
-static void next_result(Session *s, const ArticlePage *page) {
-    const WwivUi *u = wwiv_view(s);
-    if (page->count) {
-        read_id(s, page->rows[0].id);
-    } else if (page->next) {
-        next_message(s, page->next);
-    } else if (u->scan == WWIV_SCAN_ALL) {
-        scan_next_board(s);
-    } else {
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_WWIV_READ_END, NULL);
-        if (u->scan) {
-            wwiv_home(s);
-        }
-    }
-}
-
-static void body_result(Session *s, SessionResultView result) {
-    WwivUi *u = wwiv_state(s);
-    MmmUi *m = &u->common;
-    const OperationContent *c = result.content;
-    if (!c || c->state != ARTICLE_VISIBLE || !result.body) {
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_MESSAGE_UNAVAILABLE, NULL);
+void wwiv_result(Session *s, MmmJob job, const OperationResult *r, SessionResultView result) {
+    if (wwiv_reader_result(s, job, result)) {
         return;
     }
-    const DisplayListRow row = {.id = c->id, .author = c->author, .title = c->title};
-    session_display_wrapped_menu(
-        s, DISPLAY_ARTICLE_BODY_HEADER,
-        &(DisplayMenuView){.row = &row, .reading = {.scope_board = read_board(s)}});
-    m->article = c->id;
-    u->cursor = c->id + 1;
-    u->reading = 1;
-    u->title_list = 0;
-    strcpy(u->author, c->author);
-    if (!u->scan) {
-        m->screen = OPEN_SCREEN;
-    }
-    if (m->pager && c->size <= CONTENT_BODY) {
-        snprintf(u->article_page, sizeof(u->article_page), "%s\r\n", result.body);
-        u->page_offset = 0;
-        page_body(s);
-    } else {
-        session_impl_queue_text(s, result.body);
-        session_impl_queue_text(s, "\r\n");
-        await_body_output(s);
-    }
-}
-
-void wwiv_result(Session *s, MmmJob job, const OperationResult *r, SessionResultView result) {
     WwivUi *u = wwiv_state(s);
     MmmUi *m = &u->common;
     const OperationPage *p = result.page;
@@ -918,31 +650,7 @@ void wwiv_result(Session *s, MmmJob job, const OperationResult *r, SessionResult
         }
         break;
     case JOB_WWIV_SETTING:
-        setting_result(s, r, p);
-        break;
-    case JOB_WWIV_SCAN_BOARDS:
-        if (p && p->kind == OPERATION_PAGE_BOARDS) {
-            const ArticleBoardsPage *list = &p->data.boards;
-            u->scan_count = u->scan_index = 0;
-            u->scan_page_next = list->next;
-            for (unsigned i = 0; i < list->count; i++) {
-                u->scan_boards[u->scan_count++] = list->rows[i].id;
-            }
-            scan_next_board(s);
-        }
-        break;
-    case JOB_WWIV_TITLES:
-        if (p && p->kind == OPERATION_PAGE_ARTICLES) {
-            titles_result(s, &p->data.articles);
-        }
-        break;
-    case JOB_WWIV_NEXT:
-        if (p && p->kind == OPERATION_PAGE_ARTICLES) {
-            next_result(s, &p->data.articles);
-        }
-        break;
-    case JOB_WWIV_BODY:
-        body_result(s, result);
+        setting_result(s, r, result);
         break;
     case JOB_MAIL:
         if (c && c->kind == 2) {

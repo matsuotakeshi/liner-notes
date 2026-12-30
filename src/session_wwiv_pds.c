@@ -38,6 +38,12 @@ static void enter_dir(Session *s, uint32_t number) {
     }
 }
 
+/** Keep the directory page available for selection when resetting file pagination. */
+static void reset_file_listing(WwivUi *u) {
+    u->file_next = 0;
+    u->file_next_is_dirs = 0;
+}
+
 static void files_page(Session *s, uint32_t cursor) {
     WwivUi *u = wwiv_state(s);
     const MmmUi *m = &u->common;
@@ -51,8 +57,7 @@ static void files_page(Session *s, uint32_t cursor) {
         filter = m->file_filter;
     }
     if (mmm_submit_file_page(s, cursor, filter)) {
-        u->file_next = 0;
-        u->file_next_is_dirs = 0;
+        reset_file_listing(u);
     }
 }
 
@@ -212,41 +217,31 @@ int wwiv_pds_question(Session *s, WwivCommand c, char *raw) {
     return 1;
 }
 
-void wwiv_pds_line(Session *s, WwivCommand c) {
+static void continue_listing(Session *s) {
+    const WwivUi *u = wwiv_view(s);
+    uint32_t next = u->file_next_is_dirs ? u->dir_next : u->file_next;
+    if (!next) {
+        mmm_bad_service_command(s);
+    } else if (u->file_next_is_dirs) {
+        list_dirs(s, next, u->dir_base + u->dir_count);
+    } else {
+        files_page(s, next);
+    }
+}
+
+static int listing_command(Session *s, WwivCommand c) {
     WwivUi *u = wwiv_state(s);
     MmmUi *m = &u->common;
-    uint32_t id;
-    if (u->pds_batch) {
-        batch_command(s, c);
-        return;
-    }
-    if (wwiv_key(c, "?")) {
-        wwiv_pds_menu(s);
-    } else if (wwiv_key(c, "Q")) {
-        wwiv_home(s);
-    } else if (wwiv_key(c, "*")) {
+    uint32_t number;
+    if (wwiv_key(c, "*")) {
         list_dirs(s, 0, 0);
-    } else if (wwiv_key(c, "MORE") && u->file_next_is_dirs && u->dir_next) {
-        list_dirs(s, u->dir_next, u->dir_base + u->dir_count);
-    } else if (wwiv_key(c, "MORE") && !u->file_next_is_dirs && u->file_next) {
-        files_page(s, u->file_next);
-    } else if (!*c.argument && mmm_number(c.key, &id)) {
-        enter_dir(s, id);
+    } else if (wwiv_key(c, "MORE")) {
+        continue_listing(s);
+    } else if (!*c.argument && mmm_number(c.key, &number)) {
+        enter_dir(s, number);
     } else if (wwiv_key(c, "L")) {
         m->file_action = VAULT_CMD_IN;
         files_page(s, 0);
-    } else if (wwiv_key(c, "B") && mmm_number(c.argument, &id)) {
-        file_detail(s, id, 0);
-    } else if (wwiv_key(c, "D") && session_helper_transfer_available(s)) {
-        if (!*c.argument) {
-            u->question = WWIV_FILE_ID;
-        } else {
-            download_id(s, c.argument);
-        }
-    } else if (wwiv_key(c, "U") && session_helper_transfer_available(s) &&
-               mmm_filer_field_valid(c.argument, MMM_FILE_UPLOAD_MAX)) {
-        strcpy(u->upload_text, c.argument);
-        protocol_menu(s, 1);
     } else if ((wwiv_key(c, "S") || wwiv_key(c, "F")) && *c.argument &&
                mmm_filer_field_valid(c.argument, MMM_FILE_FILTER_MAX)) {
         strcpy(m->file_filter, c.argument);
@@ -260,12 +255,54 @@ void wwiv_pds_line(Session *s, WwivCommand c) {
         } else {
             file_date(s, c.argument);
         }
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+/* Opening the batch list does not require a transfer helper. The batch
+ * handler checks availability when a protocol or transfer is requested. */
+static int transfer_command(Session *s, WwivCommand c) {
+    WwivUi *u = wwiv_state(s);
+    if (wwiv_key(c, "D") && session_helper_transfer_available(s)) {
+        if (!*c.argument) {
+            u->question = WWIV_FILE_ID;
+        } else {
+            download_id(s, c.argument);
+        }
+    } else if (wwiv_key(c, "U") && session_helper_transfer_available(s) &&
+               mmm_filer_field_valid(c.argument, MMM_FILE_UPLOAD_MAX)) {
+        strcpy(u->upload_text, c.argument);
+        protocol_menu(s, 1);
     } else if (wwiv_key(c, "X") && !*c.argument) {
         u->pds_batch = 1;
         wwiv_pds_menu(s);
         batch_list(s);
-    } else if (wwiv_key(c, "RESUME") && session_helper_transfer_available(s) &&
-               mmm_ui_filer_command(s, "resume", c.argument)) {
+    } else if (wwiv_key(c, "RESUME") && session_helper_transfer_available(s)) {
+        return mmm_ui_filer_command(s, "resume", c.argument);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+void wwiv_pds_line(Session *s, WwivCommand c) {
+    WwivUi *u = wwiv_state(s);
+    uint32_t id;
+    if (u->pds_batch) {
+        batch_command(s, c);
+        return;
+    }
+    if (wwiv_key(c, "?")) {
+        wwiv_pds_menu(s);
+    } else if (wwiv_key(c, "Q")) {
+        wwiv_home(s);
+    } else if (listing_command(s, c)) {
+        return;
+    } else if (wwiv_key(c, "B") && mmm_number(c.argument, &id)) {
+        file_detail(s, id, 0);
+    } else if (transfer_command(s, c)) {
         return;
     } else if (wwiv_key(c, "UNLOCK") && !*c.argument &&
                mmm_ui_filer_command(s, "unlock", c.argument)) {
@@ -297,30 +334,39 @@ static void show_directories(Session *s, const VaultQueryBoards *boards) {
     }
 }
 
-void wwiv_pds_result(Session *s, MmmJob job, const OperationResult *r, SessionResultView result) {
+static void date_result(Session *s, const OperationResult *r) {
+    WwivUi *u = wwiv_state(s);
+    u->file_since = r->since;
+    if (r->service_action == WWIV_FILE_DATE_GET) {
+        u->common.file_action = VAULT_CMD_NEWS;
+        files_page(s, 0);
+    } else {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_WWIV_DATE_SAVED, NULL);
+    }
+}
+
+static void directory_entered(Session *s) {
     WwivUi *u = wwiv_state(s);
     MmmUi *m = &u->common;
+    strcpy(m->file_path, m->requested_path);
+    u->dir_selected = u->dir_pending;
+    strcpy(u->dir_label, u->pending_label);
+    reset_file_listing(u);
+    wwiv_pds_menu(s);
+}
+
+void wwiv_pds_result(Session *s, MmmJob job, const OperationResult *r, SessionResultView result) {
+    WwivUi *u = wwiv_state(s);
     const OperationPage *p = result.page;
     if (job == JOB_WWIV_SETTING) {
-        u->file_since = r->since;
-        if (r->service_action == WWIV_FILE_DATE_GET) {
-            m->file_action = VAULT_CMD_NEWS;
-            files_page(s, 0);
-        } else {
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_WWIV_DATE_SAVED, NULL);
-        }
+        date_result(s, r);
     } else if (p && p->kind == OPERATION_PAGE_FILE_BOARDS) {
         show_directories(s, &p->data.file_boards);
     } else if (p && p->kind == OPERATION_PAGE_FILES) {
         u->file_next = p->data.files.next;
         mmm_show_vault_files(s, &p->data.files);
     } else if (p && p->kind == OPERATION_PAGE_FILE_CHILDREN) {
-        strcpy(m->file_path, m->requested_path);
-        u->dir_selected = u->dir_pending;
-        strcpy(u->dir_label, u->pending_label);
-        u->file_next = 0;
-        u->file_next_is_dirs = 0;
-        wwiv_pds_menu(s);
+        directory_entered(s);
     } else {
         int detail = p && p->kind == OPERATION_PAGE_FILE_DETAIL;
         mmm_file_result(s, r, p, detail && job == JOB_FILE_ADD);

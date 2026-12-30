@@ -109,3 +109,51 @@ Windows x64、MSYS2 UCRT64、GCC 16.2.0。C11、`-Wall -Wextra -Werror`。
   役割別表示の587,520条件も一致。公開描画関数はRTBBS、MMM、WANI-BBSで16画面を
   8状態ずつ指定し、384条件で描画可否を比較した。保存とlstatの未使用6関数は呼ぶと停止する
   代替を使用。実回線とWebブラウザの動作試験は含まない。
+
+## 配色・パネル定義と旧メニューの管理者表示（2026-12-30）
+
+基準 `399f50b1`、構造変更 `b29be913` と `f6a1e2a9`、整形 `f8138844`。
+
+- 配色ファイルは役割名と重複を確認してから前景色を解釈する。リセットは単独の 0、色は 30～37 と 90～97 の 2 桁に限定する。未指定時の継承、エラー行番号と診断の優先順は同じ。
+- パネルの条件指令の種類を確認する処理を、見出しとセル区切りの検査から分離した。IF の引数と入れ子は引き続きテンプレート検証で扱う。
+- 旧メニューでは管理者区間の表示状態を行ごとに更新し、旧形式の管理者見出しから次の区画までは非表示とする。役割別の案内は挿入位置が複数あっても最初の位置だけに、未指定なら末尾に出す。案内全体が収まらない場合は失敗する。操作の認可は変更していない。
+
+Windows UCRT64 で変更前・変更後・整形後に以下の既存 13 本と表示台帳照合が成功した。対象 C の GCC 16.2.0 C11 最適化ビルドと静的解析も通過した。無効な表示定義の警告は既存試験の期待結果。実際の局別パレットの読み込みと拒否を含む端末統合試験は Hosted CI で別に確認する。
+
+- `test-ui-format`
+- `test-display-template`
+- `test-display-catalog`
+- `test-terminal-policy`
+- `test-terminal-codec`
+- `test-bounded-text`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-preference-core`
+- `test-notification-core`
+- `test-message-flow-core`
+- `test-editor-interface`
+- `test-session-ui-lifecycle`
+
+## 一覧の見出しと本文で使う表示項目（2026-12-30）
+
+基準 `89145f31`、構造変更 `7097ba04`。
+
+- `display_fields.c` の行データがない場合の数値ゼロと NULL を、読取り専用の空の行にまとめた。見出しや末尾を既読扱いしないよう、`ROW_READ_VALUE` は実際の行の有無も参照する。
+- 番号の優先順はボード、記事、汎用の行番号。題名は空文字を含め行側の明示指定を先に使い、未指定ならボード、記事の順で補う。著者名の有無と完全な著者名のポインタの有無も区別する。
+- 会員の承認待ち・停止表示は一覧の対象会員の状態を優先し、その情報がないときだけ権限情報の状態を使う。表示項目の番号・種類、外部テンプレート、認可処理は変更していない。
+
+Windows UCRT64 で変更前後に以下の既存 13 本と表示台帳の照合に合格した。対象 C の GCC 16.2.0 C11 最適化ビルド・静的解析、clang-format 21.1.8 の書式検査も成功した。実際の接続を使う一覧の表示は Hosted CI で別途確認する。
+
+- `test-ui-format`
+- `test-display-template`
+- `test-display-catalog`
+- `test-terminal-policy`
+- `test-terminal-codec`
+- `test-bounded-text`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-preference-core`
+- `test-notification-core`
+- `test-message-flow-core`
+- `test-editor-interface`
+- `test-session-ui-lifecycle`

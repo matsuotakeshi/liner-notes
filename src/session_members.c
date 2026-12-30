@@ -12,6 +12,8 @@
 #include "app_limits.h"
 #include "session_internal.h"
 #include "session_display.h"
+#include "command_word.h"
+#include "decimal_input.h"
 #include "member_fields.h"
 #include "member_removal.h"
 #include "menu.h"
@@ -236,8 +238,8 @@ static void member_lifecycle_command(Session *s, const char *arg, int action,
     BoardRequest q = {0};
     q.op = BOARD_MEMBER_LIFECYCLE;
     q.action = action;
-    const char *tail;
-    if (session_impl_number_arg(arg, &q.number, &tail) && q.number <= MEMBER_MAX) {
+    const char *tail = decimal_prefix(arg, 1, MEMBER_MAX, &q.number);
+    if (tail) {
         if (!*tail && session_rtbbs_display_available(s) &&
             session_display_emit_menu(s, screen, &(DisplayMenuView){.admin_target = q.number})) {
             return;
@@ -254,11 +256,11 @@ static int rights_arguments(BoardRequest *q, const char *arg) {
     if (!arg) {
         return q->action == 'P' || !q->action;
     }
-    const char *tail;
     if (q->action == 'P') {
-        return session_impl_number_arg(arg, &q->cursor, &tail) && !*tail && q->cursor <= MEMBER_MAX;
+        return decimal_bounded_field(arg, 1, MEMBER_MAX, &q->cursor);
     }
-    if (!session_impl_number_arg(arg, &q->number, &tail) || q->number > MEMBER_MAX) {
+    const char *tail = decimal_prefix(arg, 1, MEMBER_MAX, &q->number);
+    if (!tail) {
         return 0;
     }
     if (!q->action || q->action == 'A') {
@@ -290,80 +292,94 @@ static void rights_command(Session *s, int action, const char *arg) {
 }
 
 int session_impl_member_rights_command(Session *s, char *line) {
-    if (!strncmp(line, "RETIRE", 6)) {
+    const char *arg;
+    /* RETIRE owns malformed suffixes too. Other verbs distinguish a missing
+     * separator from an empty argument, which is handled by their parser. */
+    if (!strncmp(line, "RETIRE", sizeof("RETIRE") - 1)) {
         retire_command(s, line);
-    } else if (!strncmp(line, "REJECT ", 7)) {
-        member_lifecycle_command(s, line + 7, MEMBER_REJECT, DISPLAY_ADMIN_MEMBER_REJECT);
-    } else if (!strncmp(line, "DELETEAPPLICATION ", 18)) {
-        member_lifecycle_command(s, line + 18, MEMBER_DELETE_APPLICATION,
+    } else if (command_exact_argument(line, "REJECT", &arg) && arg) {
+        member_lifecycle_command(s, arg, MEMBER_REJECT, DISPLAY_ADMIN_MEMBER_REJECT);
+    } else if (command_exact_argument(line, "DELETEAPPLICATION", &arg) && arg) {
+        member_lifecycle_command(s, arg, MEMBER_DELETE_APPLICATION,
                                  DISPLAY_ADMIN_APPLICATION_DELETE);
-    } else if (!strncmp(line, "DELETEUSER ", 11)) {
-        member_lifecycle_command(s, line + 11, MEMBER_DELETE, DISPLAY_ADMIN_MEMBER_DELETE);
-    } else if (!strcmp(line, "RIGHTS") || !strncmp(line, "RIGHTS ", 7)) {
-        rights_command(s, 0, line[6] ? line + 7 : NULL);
-    } else if (!strcmp(line, "APPLICATIONS") || !strncmp(line, "APPLICATIONS ", 13)) {
-        rights_command(s, 'P', line[12] ? line + 13 : NULL);
-    } else if (!strncmp(line, "LEVEL ", 6)) {
-        rights_command(s, 'L', line + 6);
-    } else if (!strncmp(line, "GROUP ", 6)) {
-        rights_command(s, 'G', line + 6);
-    } else if (!strncmp(line, "UNGROUP ", 8)) {
-        rights_command(s, 'D', line + 8);
-    } else if (!strncmp(line, "APPROVE ", 8)) {
-        rights_command(s, 'A', line + 8);
+    } else if (command_exact_argument(line, "DELETEUSER", &arg) && arg) {
+        member_lifecycle_command(s, arg, MEMBER_DELETE, DISPLAY_ADMIN_MEMBER_DELETE);
+    } else if (command_exact_argument(line, "RIGHTS", &arg)) {
+        rights_command(s, 0, arg);
+    } else if (command_exact_argument(line, "APPLICATIONS", &arg)) {
+        rights_command(s, 'P', arg);
+    } else if (command_exact_argument(line, "LEVEL", &arg) && arg) {
+        rights_command(s, 'L', arg);
+    } else if (command_exact_argument(line, "GROUP", &arg) && arg) {
+        rights_command(s, 'G', arg);
+    } else if (command_exact_argument(line, "UNGROUP", &arg) && arg) {
+        rights_command(s, 'D', arg);
+    } else if (command_exact_argument(line, "APPROVE", &arg) && arg) {
+        rights_command(s, 'A', arg);
     } else {
         return 0;
     }
     return 1;
 }
 
+typedef enum {
+    DIRECTORY_LIST,   /* Optional first member, default 1. */
+    DIRECTORY_MEMBER, /* A separator is required, even for an invalid empty number. */
+    DIRECTORY_ADMIN,  /* Bare command only. */
+    DIRECTORY_ARTICLE /* Optional article, default to the current selection. */
+} DirectoryTarget;
+
+typedef struct {
+    const char *verb;
+    char op;
+    DirectoryTarget target;
+} DirectoryCommand;
+
+static const DirectoryCommand *directory_command(const char *line, const char **number) {
+    static const DirectoryCommand commands[] = {
+        {"MEMBERS", 'l', DIRECTORY_LIST},    {"MEMBER", 't', DIRECTORY_MEMBER},
+        {"SUSPEND", 'x', DIRECTORY_MEMBER},  {"RESUME", 'y', DIRECTORY_MEMBER},
+        {"ADMIN", 'z', DIRECTORY_ADMIN},     {"HIDE", 'h', DIRECTORY_ARTICLE},
+        {"RESTORE", 'r', DIRECTORY_ARTICLE}, {"INSPECT", 'i', DIRECTORY_ARTICLE},
+    };
+    for (size_t i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
+        const DirectoryCommand *cmd = &commands[i];
+        if (!command_exact_argument(line, cmd->verb, number)) {
+            continue;
+        }
+        if ((cmd->target == DIRECTORY_MEMBER && !*number) ||
+            (cmd->target == DIRECTORY_ADMIN && *number)) {
+            return NULL;
+        }
+        return cmd;
+    }
+    return NULL;
+}
+
 int session_impl_member_directory_command(Session *s, char *line) {
-    if (!strcmp(line, "MEMBERS") || !strncmp(line, "MEMBERS ", 8) || !strncmp(line, "MEMBER ", 7) ||
-        !strncmp(line, "SUSPEND ", 8) || !strncmp(line, "RESUME ", 7)) {
-        if (!s->core.board_enabled) {
-            session_impl_emit(s, "ERR no board\r\n");
-            return 1;
-        }
-        BoardRequest q = {0};
-        q.op = !strncmp(line, "MEMBERS", 7)   ? 'l'
-               : !strncmp(line, "MEMBER ", 7) ? 't'
-               : line[0] == 'S'               ? 'x'
-                                              : 'y';
-        q.number = q.op == 'l' ? 1 : 0;
-        const char *arg = strchr(line, ' ');
-        if (arg) {
-            const char *tail;
-            if (!session_impl_number_arg(arg + 1, &q.number, &tail) || *tail ||
-                q.number > MEMBER_MAX) {
-                session_impl_emit(s, "ERR member number\r\n");
-                return 1;
-            }
-        }
+    const char *number;
+    const DirectoryCommand *cmd = directory_command(line, &number);
+    if (!cmd) {
+        return 0;
+    }
+    if (!s->core.board_enabled) {
+        session_impl_emit(s, "ERR no board\r\n");
+        return 1;
+    }
+    const int member = cmd->target == DIRECTORY_LIST || cmd->target == DIRECTORY_MEMBER;
+    BoardRequest q = {.op = cmd->op};
+    const uint32_t maximum = member ? MEMBER_MAX : CONTENT_ID_MAX + 1u;
+    if (!number) {
+        q.number = cmd->target == DIRECTORY_LIST ? 1 : s->core.current;
+    } else if (!decimal_bounded_field(number, 1, maximum, &q.number)) {
+        session_impl_emit(s, member ? "ERR member number\r\n" : "ERR article number\r\n");
+        return 1;
+    }
+    if (member) {
         session_rtbbs_submit_reply(
             s, &q, q.op == 'l' || q.op == 't' ? RTBBS_DISPLAY_REPLY : RTBBS_DEFAULT_REPLY);
-        return 1;
-    }
-    if (!strcmp(line, "ADMIN") || !strcmp(line, "HIDE") || !strncmp(line, "HIDE ", 5) ||
-        !strcmp(line, "RESTORE") || !strncmp(line, "RESTORE ", 8) || !strcmp(line, "INSPECT") ||
-        !strncmp(line, "INSPECT ", 8)) {
-        if (!s->core.board_enabled) {
-            session_impl_emit(s, "ERR no board\r\n");
-            return 1;
-        }
-        BoardRequest q = {0};
-        q.op = !strcmp(line, "ADMIN") ? 'z' : line[0] == 'H' ? 'h' : line[0] == 'R' ? 'r' : 'i';
-        q.number = s->core.current;
-        const char *arg = strchr(line, ' ');
-        if (arg) {
-            const char *tail;
-            if (!session_impl_number_arg(arg + 1, &q.number, &tail) || *tail) {
-                session_impl_emit(s, "ERR article number\r\n");
-                return 1;
-            }
-        }
+    } else {
         session_impl_submit(s, &q);
-        return 1;
     }
-
-    return 0;
+    return 1;
 }

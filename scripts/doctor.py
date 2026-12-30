@@ -562,26 +562,43 @@ class Doctor:
             'SunOS': '/solaris.json',
         }.get(self.system, '/liner-notes.env')
         if self.system == 'SunOS':
-            try:
-                settings = json.loads(self.read(config).decode('utf-8'))
-                arguments = settings['arguments']
-                if not isinstance(arguments, list) or not all(
-                    isinstance(x, str) for x in arguments
-                ):
-                    raise ValueError('arguments')
-                if any(
-                    not isinstance(settings[k], str) or not PurePosixPath(settings[k]).is_absolute()
-                    for k in ('program', 'working_directory')
-                ):
-                    raise ValueError('absolute paths required')
-                self.core = options(shlex.join(arguments))
-                self.program = self.args.program or settings['program']
-                self.data_dir = self.args.data_dir or settings['working_directory']
-            except (OSError, KeyError, TypeError, ValueError):
-                self.add('config', 'syntax', 'error', config)
-            files = []
+            self._load_solaris_config(config)
         else:
-            files = [config]
+            self._read_assignments(config)
+        if self.system == 'FreeBSD':
+            self._load_freebsd_config(config)
+        elif 'LINER_NOTES_OPTIONS' in self.env:
+            try:
+                self.core = options(self.env['LINER_NOTES_OPTIONS'])
+            except ValueError:
+                self.add('config', 'syntax', 'error', config)
+        elif self.system != 'SunOS':
+            self.add('config', 'syntax', 'error', config)
+        self._apply_overrides()
+        self._inspect_systemd()
+        if self.system == 'FreeBSD':
+            self._inspect_freebsd_runtime()
+
+    def _load_solaris_config(self, config):
+        try:
+            settings = json.loads(self.read(config).decode('utf-8'))
+            arguments = settings['arguments']
+            if not isinstance(arguments, list) or not all(isinstance(x, str) for x in arguments):
+                raise ValueError('arguments')
+            if any(
+                not isinstance(settings[k], str) or not PurePosixPath(settings[k]).is_absolute()
+                for k in ('program', 'working_directory')
+            ):
+                raise ValueError('absolute paths required')
+            self.core = options(shlex.join(arguments))
+            self.program = self.args.program or settings['program']
+            self.data_dir = self.args.data_dir or settings['working_directory']
+        except (OSError, KeyError, TypeError, ValueError):
+            self.add('config', 'syntax', 'error', config)
+
+    def _read_assignments(self, config):
+        """The primary file is required; later FreeBSD rc files override it if present."""
+        files = [config]
         if self.system == 'FreeBSD' and not self.args.no_rc_conf:
             files += ['/etc/rc.conf', '/etc/rc.conf.local']
         for number, name in enumerate(files):
@@ -597,43 +614,38 @@ class Doctor:
                 self.add('config', 'syntax', 'error', name)
             except OSError:
                 self.add('config', 'unreadable', 'error', name)
-        if self.system == 'FreeBSD':
-            self.core = {
-                k[len('liner_notes_') :].replace('_', '-'): v
-                for k, v in self.env.items()
-                if k.startswith('liner_notes_')
-            }
-            self.program = self.args.program or self.env.get('liner_notes_program', self.program)
-            self.data_dir = self.args.data_dir or self.env.get(
-                'liner_notes_data_dir', self.data_dir
-            )
-            self.user = self.args.service_user or self.env.get('liner_notes_run_user', self.user)
-            self.core['lang'] = self.core.get('language', 'ja')
-            try:
-                self.core['port'] = int(self.core.get('port', 2222))
-                if not 1 <= self.core['port'] <= 65535:
-                    raise ValueError('port')
-                ipaddress.IPv4Address(self.core.get('bind', '127.0.0.1'))
-                candidate = []
-                for key in VALUES:
-                    if key in self.core and self.core[key] != '':
-                        candidate.extend(['--' + key, str(self.core[key])])
-                candidate.append(str(self.core['port']))
-                options(shlex.join(candidate))
-                if self.core.get('database-mode', 'blocks') not in {'blocks', 'structured'}:
-                    raise ValueError('database mode')
-                for key in ('chat', 'mail', 'vault', 'userlog-public', 'rtbbs-member-policy'):
-                    if self.core.get(key, 'NO') not in {'YES', 'NO'}:
-                        raise ValueError('boolean')
-            except ValueError:
-                self.add('config', 'syntax', 'error', config)
-        elif 'LINER_NOTES_OPTIONS' in self.env:
-            try:
-                self.core = options(self.env['LINER_NOTES_OPTIONS'])
-            except ValueError:
-                self.add('config', 'syntax', 'error', config)
-        elif self.system != 'SunOS':
+
+    def _load_freebsd_config(self, config):
+        self.core = {
+            k[len('liner_notes_') :].replace('_', '-'): v
+            for k, v in self.env.items()
+            if k.startswith('liner_notes_')
+        }
+        self.program = self.args.program or self.env.get('liner_notes_program', self.program)
+        self.data_dir = self.args.data_dir or self.env.get('liner_notes_data_dir', self.data_dir)
+        self.user = self.args.service_user or self.env.get('liner_notes_run_user', self.user)
+        self.core['lang'] = self.core.get('language', 'ja')
+        try:
+            self.core['port'] = int(self.core.get('port', 2222))
+            if not 1 <= self.core['port'] <= 65535:
+                raise ValueError('port')
+            ipaddress.IPv4Address(self.core.get('bind', '127.0.0.1'))
+            candidate = []
+            for key in VALUES:
+                if key in self.core and self.core[key] != '':
+                    candidate.extend(['--' + key, str(self.core[key])])
+            candidate.append(str(self.core['port']))
+            options(shlex.join(candidate))
+            if self.core.get('database-mode', 'blocks') not in {'blocks', 'structured'}:
+                raise ValueError('database mode')
+            for key in ('chat', 'mail', 'vault', 'userlog-public', 'rtbbs-member-policy'):
+                if self.core.get(key, 'NO') not in {'YES', 'NO'}:
+                    raise ValueError('boolean')
+        except ValueError:
             self.add('config', 'syntax', 'error', config)
+
+    def _apply_overrides(self):
+        """Apply explicit paths and mark configured features before inspecting services."""
         if self.args.database:
             self.core.pop('database-structured', None)
             self.core['database'] = self.args.database
@@ -647,6 +659,8 @@ class Doctor:
             self.enabled.add('links')
         if self.args.web_config:
             self.enabled.add('web')
+
+    def _inspect_systemd(self):
         for feature, unit in [
             ('core', 'liner-notes'),
             ('web', 'liner-notes-web'),
@@ -671,40 +685,41 @@ class Doctor:
                 if values.get('MainPID', '').isdigit() and int(values['MainPID']) > 0:
                     self.pid[feature] = int(values['MainPID'])
                 if feature == 'core':
-                    if values.get('User') and values['User'] != self.user:
-                        self.add(
-                            'config',
-                            'mismatch',
-                            'warning',
-                            detail='service User differs; use --service-user for an intentional override',
-                        )
-                    if (
-                        values.get('WorkingDirectory')
-                        and values['WorkingDirectory'] != self.data_dir
-                    ):
-                        self.add(
-                            'config',
-                            'mismatch',
-                            'warning',
-                            detail='service WorkingDirectory differs; use --data-dir for an intentional override',
-                        )
-                    match = re.search(r'path=([^ ;}]+)', values.get('ExecStart', ''))
-                    if match:
-                        self.service_program[feature] = match[1]
-        if self.system == 'FreeBSD':
-            for feature, variable in [
-                ('web', 'liner_notes_web_enable'),
-                ('links', 'liner_notes_link_enable'),
-            ]:
-                if self.env.get(variable, 'NO').upper() in {'YES', 'TRUE', 'ON', '1'}:
-                    self.enabled.add(feature)
-            pidfile = self.core.get('child-pidfile', '/var/run/liner-notes.child.pid')
-            try:
-                value = self.read(pidfile, 40).decode().strip()
-                if value.isdigit() and int(value) > 1:
-                    self.pid['core'] = int(value)
-            except (OSError, ValueError, UnicodeError):
-                pass
+                    self._compare_core_unit(values)
+
+    def _compare_core_unit(self, values):
+        if values.get('User') and values['User'] != self.user:
+            self.add(
+                'config',
+                'mismatch',
+                'warning',
+                detail='service User differs; use --service-user for an intentional override',
+            )
+        if values.get('WorkingDirectory') and values['WorkingDirectory'] != self.data_dir:
+            self.add(
+                'config',
+                'mismatch',
+                'warning',
+                detail='service WorkingDirectory differs; use --data-dir for an intentional override',
+            )
+        match = re.search(r'path=([^ ;}]+)', values.get('ExecStart', ''))
+        if match:
+            self.service_program['core'] = match[1]
+
+    def _inspect_freebsd_runtime(self):
+        for feature, variable in [
+            ('web', 'liner_notes_web_enable'),
+            ('links', 'liner_notes_link_enable'),
+        ]:
+            if self.env.get(variable, 'NO').upper() in {'YES', 'TRUE', 'ON', '1'}:
+                self.enabled.add(feature)
+        pidfile = self.core.get('child-pidfile', '/var/run/liner-notes.child.pid')
+        try:
+            value = self.read(pidfile, 40).decode().strip()
+            if value.isdigit() and int(value) > 1:
+                self.pid['core'] = int(value)
+        except (OSError, ValueError, UnicodeError):
+            pass
 
     def check_config(self):
         machine = 'staged filesystem (target CPU unverified)' if self.staged else platform.machine()
@@ -715,6 +730,18 @@ class Doctor:
         )
         if self.system not in {'FreeBSD', 'Linux', 'SunOS'}:
             self.add('config', 'unsupported', 'warning')
+        self._check_program_version()
+        self._check_package_version()
+        binary = self.path(self.program)
+        self._check_elf_dependencies(binary)
+        self._check_running_program(binary)
+        self.listener('config', 'core', self.core.get('port', 2222))
+        self._check_config_files()
+        if 'web' in self.enabled:
+            self.check_web()
+
+    def _check_program_version(self):
+        """Inspect the configured binary and systemd path without starting the program."""
         self.item('config', self.program, executable=True)
         try:
             binary_data = self.read(self.program, 16777216)
@@ -758,6 +785,8 @@ class Doctor:
                 self.program,
                 detail='systemd ExecStart differs; use --program for an intentional override',
             )
+
+    def _check_package_version(self):
         for name in ('openssl', 'sqlite3'):
             self.add('config', 'ok', detail=name + ' (Python runtime)')
         for tool, args in [
@@ -776,7 +805,9 @@ class Doctor:
                 'warning',
                 detail='package version unavailable; executable is not run',
             )
-        binary = self.path(self.program)
+
+    def _check_elf_dependencies(self, binary):
+        """Report dependencies from the dynamic section and loader cache without ldd."""
         result = self.command('readelf', ['-d', str(binary)]) if binary.is_file() else None
         if result and result[0] == 0:
             needed = re.findall(r'\(NEEDED\).*?\[([A-Za-z0-9_.+\-]+)\]', result[1])
@@ -806,6 +837,8 @@ class Doctor:
                 location=self.program,
                 detail='ELF dependencies inspected without ldd or executing the binary; custom loader paths may need review',
             )
+
+    def _check_running_program(self, binary):
         pid = self.pid.get('core')
         if pid and self.system == 'Linux' and not self.staged:
             try:
@@ -830,7 +863,8 @@ class Doctor:
                 self.add('config', 'mismatch', 'error', self.program)
             else:
                 self.add('config', 'ok', location=self.program, detail='running executable matches')
-        self.listener('config', 'core', self.core.get('port', 2222))
+
+    def _check_config_files(self):
         for field in ('limits', 'menu-dir', 'help-dir', 'admins', 'link-accounts'):
             value = self.core.get(field)
             if value:
@@ -849,8 +883,6 @@ class Doctor:
                 )
             except (ValueError, UnicodeError, OSError):
                 self.add('config', 'syntax', 'error', self.core['admins'])
-        if 'web' in self.enabled:
-            self.check_web()
 
     def check_limits(self, value):
         maxima = dict(
@@ -967,81 +999,14 @@ class Doctor:
         try:
             cfg = tomllib.loads(self.read(file).decode('utf-8'))
             web, bbs = cfg['web'], cfg['bbs']
-            origin = urlsplit(web['origin'].rstrip('/'))
-            if (
-                origin.scheme not in {'http', 'https'}
-                or not origin.netloc
-                or origin.path
-                or origin.query
-                or origin.fragment
-                or origin.username
-            ):
-                raise ValueError('origin')
-            if not re.fullmatch(r'/(?:[A-Za-z0-9_-]+/)*', web.get('base_path', '/notes/')):
-                raise ValueError('base')
-            for port in (web.get('port', 8088), bbs['port']):
-                if type(port) is not int or not 1 <= port <= 65535:
-                    raise ValueError('port')
-            if not web.get('secure_cookies', True) and web.get('listen', '127.0.0.1') not in {
-                '127.0.0.1',
-                '::1',
-            }:
-                raise ValueError('cookie')
-            ZoneInfo(web.get('timezone', 'Asia/Tokyo'))
+            self._validate_web_settings(web, bbs)
             self.add('config', 'ok', location=file)
             self.listener('config', 'web', web.get('port', 8088))
             if bbs.get('host') in {'127.0.0.1', 'localhost'} and bbs['port'] != self.core.get(
                 'port'
             ):
                 self.add('config', 'mismatch', 'error', file)
-            for key in ('spool', 'messages', 'templates'):
-                if key in web:
-                    value = str(PurePosixPath(file).parent / web[key])
-                    self.item(
-                        'config',
-                        value,
-                        user='liner_notes_web',
-                        directory=True,
-                        writable=key == 'spool',
-                        private=key == 'spool',
-                        optional=key == 'templates',
-                    )
-                    if key == 'templates':
-                        for name in ('index.html', 'components.html'):
-                            template = str(PurePosixPath(value) / name)
-                            if not self.path(template).exists():
-                                template = (
-                                    self.prefix + '/share/liner-notes/web/webui/templates/' + name
-                                )
-                            if self.item('config', template, user='liner_notes_web'):
-                                try:
-                                    self.read(template, 2097152).decode('utf-8')
-                                except (UnicodeError, ValueError):
-                                    self.add('config', 'syntax', 'error', template)
-                    if key == 'messages':
-                        for name in ('ja.json', 'en.json'):
-                            message = str(PurePosixPath(value) / name)
-                            if self.item('config', message, user='liner_notes_web'):
-                                content = json.loads(self.read(message, 65536).decode('utf-8'))
-                                if not isinstance(content, dict) or any(
-                                    not isinstance(content.get(k, ''), str)
-                                    for k in (
-                                        'name',
-                                        'tagline',
-                                        'banner',
-                                        'welcome',
-                                        'news',
-                                        'goodbye',
-                                        'system',
-                                        'birthday',
-                                    )
-                                ):
-                                    raise ValueError('messages')
-                                greetings = content.get('greetings', {})
-                                if not isinstance(greetings, dict) or not all(
-                                    isinstance(v, str) for v in greetings.values()
-                                ):
-                                    raise ValueError('greetings')
+            self._check_web_resources(file, web)
             if importlib.util.find_spec('aiohttp') is None:
                 self.add('config', 'library', 'error', detail='aiohttp')
         except (KeyError, TypeError, ValueError, UnicodeError):
@@ -1049,38 +1014,148 @@ class Doctor:
         except OSError:
             self.add('config', 'unreadable', 'error', file)
 
+    @staticmethod
+    def _validate_web_settings(web, bbs):
+        origin = urlsplit(web['origin'].rstrip('/'))
+        if (
+            origin.scheme not in {'http', 'https'}
+            or not origin.netloc
+            or origin.path
+            or origin.query
+            or origin.fragment
+            or origin.username
+        ):
+            raise ValueError('origin')
+        if not re.fullmatch(r'/(?:[A-Za-z0-9_-]+/)*', web.get('base_path', '/notes/')):
+            raise ValueError('base')
+        for port in (web.get('port', 8088), bbs['port']):
+            if type(port) is not int or not 1 <= port <= 65535:
+                raise ValueError('port')
+        if not web.get('secure_cookies', True) and web.get('listen', '127.0.0.1') not in {
+            '127.0.0.1',
+            '::1',
+        }:
+            raise ValueError('cookie')
+        ZoneInfo(web.get('timezone', 'Asia/Tokyo'))
+
+    def _check_web_resources(self, file, web):
+        for key in ('spool', 'messages', 'templates'):
+            if key not in web:
+                continue
+            value = str(PurePosixPath(file).parent / web[key])
+            self.item(
+                'config',
+                value,
+                user='liner_notes_web',
+                directory=True,
+                writable=key == 'spool',
+                private=key == 'spool',
+                optional=key == 'templates',
+            )
+            if key == 'templates':
+                self._check_web_templates(value)
+            elif key == 'messages':
+                self._check_web_messages(value)
+
+    def _check_web_templates(self, directory):
+        """Use the packaged template only when the corresponding local file is missing."""
+        for name in ('index.html', 'components.html'):
+            template = str(PurePosixPath(directory) / name)
+            if not self.path(template).exists():
+                template = self.prefix + '/share/liner-notes/web/webui/templates/' + name
+            if self.item('config', template, user='liner_notes_web'):
+                try:
+                    self.read(template, 2097152).decode('utf-8')
+                except (UnicodeError, ValueError):
+                    self.add('config', 'syntax', 'error', template)
+
+    def _check_web_messages(self, directory):
+        for name in ('ja.json', 'en.json'):
+            message = str(PurePosixPath(directory) / name)
+            if not self.item('config', message, user='liner_notes_web'):
+                continue
+            content = json.loads(self.read(message, 65536).decode('utf-8'))
+            if not isinstance(content, dict) or any(
+                not isinstance(content.get(k, ''), str)
+                for k in (
+                    'name',
+                    'tagline',
+                    'banner',
+                    'welcome',
+                    'news',
+                    'goodbye',
+                    'system',
+                    'birthday',
+                )
+            ):
+                raise ValueError('messages')
+            greetings = content.get('greetings', {})
+            if not isinstance(greetings, dict) or not all(
+                isinstance(v, str) for v in greetings.values()
+            ):
+                raise ValueError('greetings')
+
+    @staticmethod
+    def _snapshot_metadata(sources):
+        """Fingerprint the database and sidecars without following links."""
+        result = {}
+        for p in sources:
+            try:
+                s = p.lstat()
+                if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1:
+                    raise ValueError('unsafe database')
+                result[p] = fingerprint(s)
+            except FileNotFoundError:
+                result[p] = None
+        return result
+
+    @staticmethod
+    def _inspect_snapshot(copy, kind, deadline):
+        """Open only the private copy and apply a common deadline to SQLite checks."""
+        with closing(sqlite3.connect(copy.as_uri() + '?mode=ro', uri=True, timeout=0)) as db:
+            db.execute('PRAGMA query_only=ON')
+            db.execute('PRAGMA trusted_schema=OFF')
+            db.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
+            if db.execute('PRAGMA quick_check').fetchone() != ('ok',):
+                raise ValueError('integrity')
+            tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if kind == 'core':
+                if not {'storage_meta', 'streams', 'blocks'} <= tables:
+                    raise ValueError('schema')
+                versions = list(db.execute('SELECT version FROM storage_meta WHERE id=1'))
+                if len(versions) != 1 or versions[0][0] not in (1, 2, 3, 4, 5):
+                    raise ValueError('version')
+                if versions[0][0] == 5:
+                    from normalized_fields import validate_relations
+
+                    validate_relations(db)
+            elif not {'events', 'cursors'} <= tables:
+                raise ValueError('link schema')
+            if db.execute('PRAGMA foreign_key_check').fetchone() is not None:
+                raise ValueError('foreign key')
+
     def snapshot_database(self, group, value, kind):
         """Never give SQLite the source path: locks/SHM/WAL exist only in temp copy."""
         path = self.path(value)
-        sources = [path, Path(str(path) + '-wal'), Path(str(path) + '-journal')]
+        wal = Path(str(path) + '-wal')
+        journal = Path(str(path) + '-journal')
+        sources = (path, wal, journal)
         before = None
-
-        def metadata():
-            result = {}
-            for p in sources:
-                try:
-                    s = p.lstat()
-                    if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1:
-                        raise ValueError('unsafe database')
-                    result[p] = fingerprint(s)
-                except FileNotFoundError:
-                    result[p] = None
-            return result
 
         def failed(code, status='error'):
             try:
-                changed = before is not None and metadata() != before
+                changed = before is not None and self._snapshot_metadata(sources) != before
             except (OSError, ValueError):
                 changed = before is not None
             self.add(group, 'busy' if changed else code, 'warning' if changed else status, value)
 
         try:
             deadline = time.monotonic() + self.args.database_timeout
-            before = metadata()
+            before = self._snapshot_metadata(sources)
             if before[path] is None:
                 self.add(group, 'missing', 'error', value)
                 return
-            if before[sources[2]] and before[sources[2]][2]:
+            if before[journal] and before[journal][2]:
                 self.add(group, 'busy', 'warning', value)
                 return
             size = sum(v[2] for v in before.values() if v)
@@ -1093,7 +1168,7 @@ class Doctor:
                     self.add(group, 'space', 'warning', value)
                     return
                 copy = Path(temporary) / 'snapshot.sqlite'
-                for src in sources[:2]:
+                for src in (path, wal):
                     if before[src] is None:
                         continue
                     dst = copy if src == path else Path(str(copy) + '-wal')
@@ -1115,36 +1190,11 @@ class Doctor:
                                 return
                             out.write(block)
                             remaining -= len(block)
-                if metadata() != before:
+                if self._snapshot_metadata(sources) != before:
                     self.add(group, 'busy', 'warning', value)
                     return
-                with closing(
-                    sqlite3.connect(copy.as_uri() + '?mode=ro', uri=True, timeout=0)
-                ) as db:
-                    db.execute('PRAGMA query_only=ON')
-                    db.execute('PRAGMA trusted_schema=OFF')
-                    db.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
-                    if db.execute('PRAGMA quick_check').fetchone() != ('ok',):
-                        raise ValueError('integrity')
-                    tables = {
-                        r[0]
-                        for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
-                    }
-                    if kind == 'core':
-                        if not {'storage_meta', 'streams', 'blocks'} <= tables:
-                            raise ValueError('schema')
-                        versions = list(db.execute('SELECT version FROM storage_meta WHERE id=1'))
-                        if len(versions) != 1 or versions[0][0] not in (1, 2, 3, 4, 5):
-                            raise ValueError('version')
-                        if versions[0][0] == 5:
-                            from normalized_fields import validate_relations
-
-                            validate_relations(db)
-                    elif not {'events', 'cursors'} <= tables:
-                        raise ValueError('link schema')
-                    if db.execute('PRAGMA foreign_key_check').fetchone() is not None:
-                        raise ValueError('foreign key')
-                if metadata() != before:
+                self._inspect_snapshot(copy, kind, deadline)
+                if self._snapshot_metadata(sources) != before:
                     self.add(group, 'busy', 'warning', value)
                 else:
                     self.add(
@@ -1191,42 +1241,8 @@ class Doctor:
             cfg = tomllib.loads(self.read(file).decode('utf-8'))
             node, bbs = cfg['node'], cfg['bbs']
             self.link_config = cfg
-            boards = {}
-            for entry in cfg['boards']:
-                ident, local = entry['id'], entry['local']
-                if (
-                    not isinstance(ident, str)
-                    or not re.fullmatch('[0-9a-f]{64}', ident)
-                    or type(local) is not int
-                    or not 1 <= local <= 1024
-                    or ident in boards
-                    or local in boards.values()
-                ):
-                    raise ValueError('board')
-                boards[ident] = local
-            if not boards or not cfg.get('peers'):
-                raise ValueError('empty peers/boards')
-            for port in (node.get('port', 9044), bbs.get('port', 23)):
-                if type(port) is not int or not 1 <= port <= 65535:
-                    raise ValueError('port')
-            if (
-                not isinstance(bbs['login'], str)
-                or not bbs['login']
-                or any(c.isspace() for c in bbs['login'])
-            ):
-                raise ValueError('login')
-            for name, default, low, high in [
-                ('interval', 5, 1, 3600),
-                ('scan_budget', 128, 1, 8192),
-                ('pull_batches', 16, 1, 1024),
-                ('max_events', 1000000, 1, 2**63 - 1),
-                ('max_bytes', 1073741824, 1048576, 2**63 - 1),
-            ]:
-                value = node.get(name, default)
-                if type(value) is not int or not low <= value <= high:
-                    raise ValueError('limits')
-            if type(node.get('rotate_tls', False)) is not bool:
-                raise ValueError('rotation')
+            boards = self._link_boards(cfg)
+            self._validate_link_settings(node, bbs)
             self.add(
                 'links',
                 'ok',
@@ -1238,63 +1254,8 @@ class Doctor:
             self.item('links', secret, user='liner_notes_link', private=True)
             self.read(secret, 8192, secret=True)
             self.check_link_certificates(cfg, boards)
-            self.item(
-                'links',
-                node['identity'],
-                user='liner_notes_link',
-                directory=True,
-                private=True,
-                writable=node.get('rotate_tls', False),
-            )
-            self.item(
-                'links',
-                str(PurePosixPath(node['database']).parent),
-                user='liner_notes_link',
-                directory=True,
-                writable=True,
-                private=True,
-            )
-            self.item(
-                'links', node['database'], user='liner_notes_link', writable=True, private=True
-            )
-            account_file = self.core.get('link-accounts')
-            if account_file:
-                pairs = {}
-                for line in self.read(account_file).decode().splitlines():
-                    if not line.strip() or line.lstrip().startswith('#'):
-                        continue
-                    parts = line.split()
-                    if (
-                        len(parts) != 2
-                        or not all(x.isdigit() for x in parts)
-                        or not 1 <= int(parts[0]) <= 1024
-                        or not 1 <= int(parts[1]) <= 999999
-                    ):
-                        raise ValueError('allowlist')
-                    if int(parts[0]) in pairs:
-                        raise ValueError('duplicate allowlist')
-                    pairs[int(parts[0])] = int(parts[1])
-                if not set(boards.values()) <= set(pairs):
-                    self.add('links', 'mismatch', 'error', account_file)
-                if self.core.get('admins'):
-                    administrator_ids = self.admin_ids(self.core['admins'])
-                    if administrator_ids.intersection(pairs.values()):
-                        self.add(
-                            'links',
-                            'permission',
-                            'error',
-                            account_file,
-                            detail='connector account is also configured as a global administrator',
-                        )
-                self.add(
-                    'links',
-                    'limited',
-                    'warning',
-                    account_file,
-                    'allowlist IDs checked; authentication/account suspension and board ACL require an authorised runtime check',
-                )
-            else:
-                self.add('links', 'missing', 'error', detail='link account allowlist')
+            self._check_link_storage(node)
+            self._check_link_accounts(boards)
             if bbs.get('host') in {'127.0.0.1', 'localhost'} and bbs.get(
                 'port', 23
             ) != self.core.get('port'):
@@ -1306,6 +1267,110 @@ class Doctor:
             self.add('links', 'syntax', 'error', file)
         except OSError:
             self.add('links', 'unreadable', 'error', file)
+
+    @staticmethod
+    def _link_boards(cfg):
+        """Map shared board IDs to distinct local boards before checking any files."""
+        boards = {}
+        for entry in cfg['boards']:
+            ident, local = entry['id'], entry['local']
+            if (
+                not isinstance(ident, str)
+                or not re.fullmatch('[0-9a-f]{64}', ident)
+                or type(local) is not int
+                or not 1 <= local <= 1024
+                or ident in boards
+                or local in boards.values()
+            ):
+                raise ValueError('board')
+            boards[ident] = local
+        if not boards or not cfg.get('peers'):
+            raise ValueError('empty peers/boards')
+        return boards
+
+    @staticmethod
+    def _validate_link_settings(node, bbs):
+        for port in (node.get('port', 9044), bbs.get('port', 23)):
+            if type(port) is not int or not 1 <= port <= 65535:
+                raise ValueError('port')
+        if (
+            not isinstance(bbs['login'], str)
+            or not bbs['login']
+            or any(c.isspace() for c in bbs['login'])
+        ):
+            raise ValueError('login')
+        for name, default, low, high in [
+            ('interval', 5, 1, 3600),
+            ('scan_budget', 128, 1, 8192),
+            ('pull_batches', 16, 1, 1024),
+            ('max_events', 1000000, 1, 2**63 - 1),
+            ('max_bytes', 1073741824, 1048576, 2**63 - 1),
+        ]:
+            value = node.get(name, default)
+            if type(value) is not int or not low <= value <= high:
+                raise ValueError('limits')
+        if type(node.get('rotate_tls', False)) is not bool:
+            raise ValueError('rotation')
+
+    def _check_link_storage(self, node):
+        self.item(
+            'links',
+            node['identity'],
+            user='liner_notes_link',
+            directory=True,
+            private=True,
+            writable=node.get('rotate_tls', False),
+        )
+        self.item(
+            'links',
+            str(PurePosixPath(node['database']).parent),
+            user='liner_notes_link',
+            directory=True,
+            writable=True,
+            private=True,
+        )
+        self.item('links', node['database'], user='liner_notes_link', writable=True, private=True)
+
+    def _check_link_accounts(self, boards):
+        """Check local allowlist coverage and report conflicts with global administrators."""
+        account_file = self.core.get('link-accounts')
+        if not account_file:
+            self.add('links', 'missing', 'error', detail='link account allowlist')
+            return
+        pairs = {}
+        for line in self.read(account_file).decode().splitlines():
+            if not line.strip() or line.lstrip().startswith('#'):
+                continue
+            parts = line.split()
+            if (
+                len(parts) != 2
+                or not all(x.isdigit() for x in parts)
+                or not 1 <= int(parts[0]) <= 1024
+                or not 1 <= int(parts[1]) <= 999999
+            ):
+                raise ValueError('allowlist')
+            if int(parts[0]) in pairs:
+                raise ValueError('duplicate allowlist')
+            pairs[int(parts[0])] = int(parts[1])
+        if not set(boards.values()) <= set(pairs):
+            self.add('links', 'mismatch', 'error', account_file)
+        if self.core.get('admins'):
+            administrator_ids = self.admin_ids(self.core['admins'])
+            if administrator_ids.intersection(pairs.values()):
+                self.add(
+                    'links',
+                    'permission',
+                    'error',
+                    account_file,
+                    detail='connector account is also configured as a global administrator',
+                )
+        self.add(
+            'links',
+            'limited',
+            'warning',
+            account_file,
+            'allowlist IDs checked; authentication/account suspension and board ACL require an authorised runtime check',
+        )
 
     def check_link_certificates(self, cfg, boards):
         try:
@@ -1537,99 +1602,11 @@ class Doctor:
             for line in lines:
                 if not line or line.startswith('#'):
                     continue
-                parts = line.split('|')
-                if len(parts) not in (6, 7, 8) or len(line.encode()) >= 4095 or len(ids) >= 32:
-                    raise ValueError('door syntax')
-                ident, level, seconds, exe, directory, title = parts[:6]
-                if (
-                    not all(x.isdigit() for x in (ident, level, seconds))
-                    or not 1 <= int(ident) <= 86400
-                    or not 0 <= int(level) <= 5
-                    or not 1 <= int(seconds) <= 86400
-                    or int(ident) in ids
-                ):
-                    raise ValueError('door numbers')
-                ids.add(int(ident))
-                if (
-                    not title
-                    or len(title.encode()) > 160
-                    or any(ord(c) < 32 or ord(c) == 127 for c in title)
-                ):
-                    raise ValueError('door title')
+                parts = self._door_fields(line, ids)
                 if len(parts) == 8:
-                    slots = re.fullmatch(r'none:([1-9][0-9]{0,2})', parts[6])
-                    if (
-                        int(ident) != 26
-                        or (exe, directory) != ('-', '-')
-                        or not slots
-                        or int(slots[1]) > 256
-                        or parts[7] != 'route=areapc88'
-                    ):
-                        raise ValueError('AREA-PC88 route')
-                    self.add(
-                        'doors',
-                        'limited',
-                        'warning',
-                        file,
-                        detail='Door 26 uses the dedicated FreeBSD service; check Broker and Isolation readiness separately',
-                    )
-                    continue
-                if (
-                    not PurePosixPath(exe).is_absolute()
-                    or not PurePosixPath(directory).is_absolute()
-                    or len(exe.encode()) > 1023
-                    or len(directory.encode()) > 1023
-                ):
-                    raise ValueError('door fields')
-                drop, slots = 'none', 0
-                if len(parts) == 7:
-                    match = re.fullmatch(r'(none|dorinfo1):([1-9][0-9]*)', parts[6])
-                    if not match or not 1 <= int(match[2]) <= 32:
-                        raise ValueError('slots')
-                    drop, slots = match[1], int(match[2])
-                executable_ok = self.item('doors', exe, user=door_user, executable=True)
-                self.item('doors', directory, user=door_user, directory=True, writable=True)
-                if self.user == 'root':
-                    self.add(
-                        'doors',
-                        'permission',
-                        'error',
-                        file,
-                        detail='runtime refuses Door execution as root',
-                    )
-                try:
-                    if not executable_ok:
-                        continue
-                    with open_regular(self.path(exe)) as stream:
-                        first = stream.readline(4096)
-                    if first.startswith(b'#!'):
-                        interpreter = first[2:].decode().strip().split()[0]
-                        self.item('doors', interpreter, user=door_user, executable=True)
-                    if PurePosixPath(exe).name == 'door_clans.sh':
-                        for name in ('clans', 'clans.cfg'):
-                            self.item(
-                                'doors',
-                                str(PurePosixPath(directory) / name),
-                                user=door_user,
-                                executable=name == 'clans',
-                            )
-                        if drop != 'dorinfo1' or not slots:
-                            self.add(
-                                'doors',
-                                'syntax',
-                                'error',
-                                file,
-                                detail='Clans wrapper requires dorinfo1 and a slot',
-                            )
-                    self.add(
-                        'doors',
-                        'limited',
-                        'warning',
-                        location=exe,
-                        detail=f'drop={drop}; slots={slots}; external game/runtime dependencies require operator review; not executed',
-                    )
-                except (UnicodeError, ValueError):
-                    self.add('doors', 'limited', 'warning', exe)
+                    self._check_area_route(file, parts)
+                else:
+                    self._check_local_door(file, parts, door_user)
             self.add(
                 'doors',
                 'ok',
@@ -1640,6 +1617,109 @@ class Doctor:
             self.add('doors', 'syntax', 'error', file)
         except OSError:
             self.add('doors', 'unreadable', 'error', file)
+
+    @staticmethod
+    def _door_fields(line, ids):
+        """Validate the common catalog columns and reserve the numeric ID for this scan."""
+        parts = line.split('|')
+        if len(parts) not in (6, 7, 8) or len(line.encode()) >= 4095 or len(ids) >= 32:
+            raise ValueError('door syntax')
+        ident, level, seconds, _, _, title = parts[:6]
+        if (
+            not all(x.isdigit() for x in (ident, level, seconds))
+            or not 1 <= int(ident) <= 86400
+            or not 0 <= int(level) <= 5
+            or not 1 <= int(seconds) <= 86400
+            or int(ident) in ids
+        ):
+            raise ValueError('door numbers')
+        ids.add(int(ident))
+        if (
+            not title
+            or len(title.encode()) > 160
+            or any(ord(c) < 32 or ord(c) == 127 for c in title)
+        ):
+            raise ValueError('door title')
+        return parts
+
+    def _check_area_route(self, file, parts):
+        """A dedicated service route has no local executable to inspect."""
+        ident, exe, directory = parts[0], parts[3], parts[4]
+        slots = re.fullmatch(r'none:([1-9][0-9]{0,2})', parts[6])
+        if (
+            int(ident) != 26
+            or (exe, directory) != ('-', '-')
+            or not slots
+            or int(slots[1]) > 256
+            or parts[7] != 'route=areapc88'
+        ):
+            raise ValueError('AREA-PC88 route')
+        self.add(
+            'doors',
+            'limited',
+            'warning',
+            file,
+            detail='Door 26 uses the dedicated FreeBSD service; check Broker and Isolation readiness separately',
+        )
+
+    def _check_local_door(self, file, parts, door_user):
+        exe, directory = parts[3:5]
+        if (
+            not PurePosixPath(exe).is_absolute()
+            or not PurePosixPath(directory).is_absolute()
+            or len(exe.encode()) > 1023
+            or len(directory.encode()) > 1023
+        ):
+            raise ValueError('door fields')
+        drop, slots = 'none', 0
+        if len(parts) == 7:
+            match = re.fullmatch(r'(none|dorinfo1):([1-9][0-9]*)', parts[6])
+            if not match or not 1 <= int(match[2]) <= 32:
+                raise ValueError('slots')
+            drop, slots = match[1], int(match[2])
+        executable_ok = self.item('doors', exe, user=door_user, executable=True)
+        self.item('doors', directory, user=door_user, directory=True, writable=True)
+        if self.user == 'root':
+            self.add(
+                'doors',
+                'permission',
+                'error',
+                file,
+                detail='runtime refuses Door execution as root',
+            )
+        try:
+            if not executable_ok:
+                return
+            with open_regular(self.path(exe)) as stream:
+                first = stream.readline(4096)
+            if first.startswith(b'#!'):
+                interpreter = first[2:].decode().strip().split()[0]
+                self.item('doors', interpreter, user=door_user, executable=True)
+            if PurePosixPath(exe).name == 'door_clans.sh':
+                for name in ('clans', 'clans.cfg'):
+                    self.item(
+                        'doors',
+                        str(PurePosixPath(directory) / name),
+                        user=door_user,
+                        executable=name == 'clans',
+                    )
+                if drop != 'dorinfo1' or not slots:
+                    self.add(
+                        'doors',
+                        'syntax',
+                        'error',
+                        file,
+                        detail='Clans wrapper requires dorinfo1 and a slot',
+                    )
+            self.add(
+                'doors',
+                'limited',
+                'warning',
+                location=exe,
+                detail=f'drop={drop}; slots={slots}; external game/runtime dependencies require operator review; not executed',
+            )
+        except (UnicodeError, ValueError):
+            self.add('doors', 'limited', 'warning', exe)
 
     def check_transfers(self):
         helper = self.core.get('zmodem-helper')
@@ -1750,6 +1830,13 @@ class Doctor:
             )
             return
         self.add('selinux', 'ok', detail='Enforcing')
+        policy_required = self._selinux_policy_required()
+        self._check_selinux_domains(policy_required)
+        for path, expected in self._selinux_labels():
+            self._check_selinux_label(path, expected, policy_required)
+
+    def _selinux_policy_required(self):
+        """An installed policy makes confinement mandatory even without the strict flag."""
         modules = self.command('semodule', ['-l'])
         policy_required = self.args.require_selinux
         if not modules or modules[0] != 0:
@@ -1771,6 +1858,9 @@ class Doctor:
         else:
             policy_required = True
             self.add('selinux', 'ok', detail='liner_notes policy module')
+        return policy_required
+
+    def _check_selinux_domains(self, policy_required):
         for feature, domain in [
             ('core', 'liner_notes_t'),
             ('web', 'liner_notes_web_t'),
@@ -1794,6 +1884,9 @@ class Doctor:
                 )
             except (OSError, ValueError, UnicodeError, IndexError):
                 self.add('selinux', 'unreadable', 'warning', detail=feature)
+
+    def _selinux_labels(self):
+        """Collect all expected labels before inspecting the live system."""
         labels = [(self.program, 'liner_notes_exec_t'), (self.data_dir, 'liner_notes_data_t')]
         if 'transfers' in self.enabled:
             labels.append(
@@ -1821,32 +1914,32 @@ class Doctor:
                     (cfg['bbs']['password_file'], 'liner_notes_link_secret_t'),
                     (cfg['node']['database'], 'liner_notes_link_data_t'),
                 ]
-        for path, expected in labels:
-            current = self.command('ls', ['-Zd', '--', path])
-            mapping = self.command('matchpathcon', ['-n', path])
-            if current and current[0] == 0:
-                tokens = current[1].split()
-                context = next(
-                    (x for x in tokens if re.fullmatch(r'[^: ]+:[^: ]+:[^: ]+:.*', x)), ''
-                )
-                actual = context.split(':')[2] if context else ''
+        return labels
+
+    def _check_selinux_label(self, path, expected, policy_required):
+        current = self.command('ls', ['-Zd', '--', path])
+        mapping = self.command('matchpathcon', ['-n', path])
+        if current and current[0] == 0:
+            tokens = current[1].split()
+            context = next((x for x in tokens if re.fullmatch(r'[^: ]+:[^: ]+:[^: ]+:.*', x)), '')
+            actual = context.split(':')[2] if context else ''
+            self.add(
+                'selinux',
+                'ok' if actual == expected else 'selinux',
+                'ok' if actual == expected else 'error' if policy_required else 'warning',
+                path,
+                'type=' + actual,
+            )
+            if mapping and mapping[0] == 0 and mapping[1].strip() != context:
                 self.add(
                     'selinux',
-                    'ok' if actual == expected else 'selinux',
-                    'ok' if actual == expected else 'error' if policy_required else 'warning',
+                    'selinux',
+                    'warning',
                     path,
-                    'type=' + actual,
+                    detail='label differs from configured mapping; local override is not changed',
                 )
-                if mapping and mapping[0] == 0 and mapping[1].strip() != context:
-                    self.add(
-                        'selinux',
-                        'selinux',
-                        'warning',
-                        path,
-                        detail='label differs from configured mapping; local override is not changed',
-                    )
-            else:
-                self.add('selinux', 'unreadable', 'warning', path)
+        else:
+            self.add('selinux', 'unreadable', 'warning', path)
 
     def run(self):
         self.load()

@@ -8,6 +8,7 @@
 #include "batch_core.h"
 #include "editor_core.h"
 #include "mmm_input.h"
+#include "mail_query.h"
 #include "vault_types.h"
 #include "mmm_scan_cursor.h"
 #include "notification_core.h"
@@ -221,7 +222,7 @@ typedef struct {
     uint32_t mail_to, mail_parent, mail_revision, service_next, file_text_id;
     MailAttachments attachments;
     MailListMode mail_mode;
-    char mail_filter[81], profile_filter[81];
+    char mail_filter[MAIL_FILTER_BYTES + 1], profile_filter[81];
     unsigned profile_scope;
     uint32_t profile_group, profile_next;
     NotificationState notifications;
@@ -386,6 +387,9 @@ int mmm_custom_main(Session *s);
 void mmm_application_prompt(Session *s, const ApplicationForm *form);
 /** Use the input specification only when the active dialect declined its own prompt. */
 void mmm_shared_prompt(Session *s, DisplayScreen prompt);
+/** Show the dialect's body or edit prompt. Return zero for all other inputs,
+ * including titles and confirmations, so the caller can choose its own fallback. */
+int mmm_editor_prompt(Session *s);
 /** Menu fallback for MMM and MASH, after dialect dispatch. */
 void mmm_default_menu(Session *s);
 /** Request the active menu before rendering the shared help hints. */
@@ -567,6 +571,15 @@ typedef struct {
 MmmBoardListing mmm_board_listing(const Session *s);
 void mmm_ui_boards(Session *, uint32_t);
 void mmm_ui_shared_command(Session *, char *);
+/**
+ * @brief Handle UI, DRAFT, LOGOUT and TALK on screens that opt into all four.
+ * @param s Session after the adapter's screen and prompt checks.
+ * @param key Separate, ASCII-uppercase key from the adapter.
+ * @param argument Case-preserving argument borrowed from line.
+ * @param line Original writable input. A handler may split it in place.
+ * @return One for a recognized key even on rejection, zero without changing input otherwise.
+ */
+int mmm_direct_extension(Session *s, const char *key, char *argument, char *line);
 /** Render the usage entry for a parsed command with a help topic. */
 void mmm_command_usage(Session *s, MmmCommand cmd);
 /** Handle a parsed board or note command. Arguments are borrowed and may
@@ -631,7 +644,11 @@ void mmm_next_note(Session *s, int unread);
 void mmm_ui_prepare_post(Session *, uint32_t);
 /** Submit an article withdrawal after the calling UI has checked its confirmation. */
 void mmm_withdraw_confirmed(Session *s, uint32_t id);
-void mmm_ui_auth_start(Session *, const char *, AuthenticationMode);
+/** Start a login or registration with the supplied ID and the site's account policy. */
+void mmm_ui_auth_start(Session *s, const char *name, AuthenticationMode mode);
+/** For signed-out prompts supporting login without an ID, ask for it on the next line.
+ * This applies to the command, not a subsequent empty reply or automatic registration. */
+void mmm_login_command(Session *s, const char *argument);
 void mmm_ui_choose_profile(Session *, char *);
 void mmm_ui_note_draft_command(Session *, const char *);
 void mmm_ui_open_setup(Session *);
@@ -727,6 +744,11 @@ typedef struct {
     MmmArticlePage page;
 } KtbbsUi;
 
+/** Borrow state only while the KTBBS adapter is active. */
+static inline KtbbsUi *ktbbs_state(Session *s) {
+    return s->ui_binding.state;
+}
+
 static inline const KtbbsUi *ktbbs_view(const Session *s) {
     return s->ui_binding.state;
 }
@@ -737,15 +759,23 @@ static inline int ktbbs_active(const Session *s) {
 /** True when no KTBBS-specific question blocks shared input. */
 int ktbbs_ready(const Session *);
 void ktbbs_line(Session *, char *);
-int ktbbs_keys(const Session *);
-void ktbbs_key(Session *, unsigned char);
+/** True when the single-key reader owns the next byte. */
+int ktbbs_keys(const Session *s);
+/** Handle one reader key, giving body paging priority over article movement. */
+void ktbbs_key(Session *s, unsigned char ch);
+/** Consume the borrowed answer. Invalid input leaves the current question active. */
+void ktbbs_reader_answer(Session *s, KtbbsQuestion question, const char *line);
+/** Resume the active search or list using the last page cursor. */
+void ktbbs_continue_index(Session *s);
 int ktbbs_prompt(Session *);
 void ktbbs_menu(Session *, int);
 int ktbbs_editor_line(Session *, char **);
 int ktbbs_board_ready(Session *);
 /** Reset the Enter selection for a new scan or page. Other dialects have no such cursor. */
 void ktbbs_reset_news_cursor(Session *s);
-void ktbbs_render_articles(Session *, const ArticlePage *, int);
+/** Record IDs before rendering the borrowed page or its first title. */
+void ktbbs_render_articles(Session *s, const ArticlePage *page, int title_only);
+/** Consume search and count results even when the projected page is missing. */
 int ktbbs_catalog_result(Session *s, MmmJob job, const OperationPage *page);
 void ktbbs_mail_page(Session *, const MailPage *);
 void ktbbs_mail_read(Session *, uint32_t);

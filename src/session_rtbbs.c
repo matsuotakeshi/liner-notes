@@ -192,7 +192,7 @@ const SessionUiAdapter *session_ui_rtbbs(void) {
     return &adapter;
 }
 
-static NotificationAudience notification_audience(const Session *s) {
+NotificationAudience session_rtbbs_notification_audience(const Session *s) {
     const SessionRtbbsState *ui = rtbbs_const(s);
     NotificationAudience audience = session_notification_audience(s);
     int awaiting_input = ui->presentation.ui.input || ui->presentation.classic_input ||
@@ -214,12 +214,12 @@ void session_rtbbs_mail_notify(Session *s, uint32_t user, int deny, uint32_t rev
 }
 
 void session_rtbbs_mail_arrived(Session *s, uint32_t recipient) {
-    NotificationAudience audience = notification_audience(s);
+    NotificationAudience audience = session_rtbbs_notification_audience(s);
     notification_mail_arrived(&rtbbs(s)->conversation.notifications, &audience, recipient);
 }
 
 void session_rtbbs_announce(Session *s, const char *text) {
-    NotificationAudience audience = notification_audience(s);
+    NotificationAudience audience = session_rtbbs_notification_audience(s);
     notification_announce(&rtbbs(s)->conversation.notifications, &audience, text);
 }
 
@@ -263,13 +263,7 @@ void session_rtbbs_count_notice(Session *s, MessageId id, uint32_t count, uint32
     }
 }
 
-void session_rtbbs_tick(Session *s, uint64_t now) {
-    if (check_traversal_auto_ready(&rtbbs(s)->reading.check, rtbbs(s)->presentation.page[0] != 0,
-                                   s->core.pending, s->core.closing, 1) &&
-        session_output_drained(s)) {
-        session_impl_extended_command(s, "CHECK DONE");
-        return;
-    }
+static void advance_auto_reader(Session *s) {
     if (rtbbs(s)->reading.reader.automatic && s->core.active && !s->core.pending) {
         if (rtbbs(s)->reading.reader.active && rtbbs(s)->reading.scan.cursor) {
             session_rtbbs_submit_scan(s, &rtbbs(s)->reading.scan);
@@ -278,7 +272,9 @@ void session_rtbbs_tick(Session *s, uint64_t now) {
             session_impl_prompt(s);
         }
     }
-    s->core.now = now;
+}
+
+static void expire_editor_upload(Session *s, uint64_t now) {
     if (rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_upload &&
         now >= rtbbs(s)->editor.editor_deadline && !s->core.pending) {
         rtbbs(s)->editor.editor_upload = 0;
@@ -292,7 +288,10 @@ void session_rtbbs_tick(Session *s, uint64_t now) {
         }
         session_impl_prompt(s);
     }
-    NotificationAudience audience = notification_audience(s);
+}
+
+static void deliver_deferred_notifications(Session *s) {
+    NotificationAudience audience = session_rtbbs_notification_audience(s);
     const char *announcement =
         notification_announcement_peek(&rtbbs(s)->conversation.notifications, &audience);
     if (announcement) {
@@ -300,7 +299,7 @@ void session_rtbbs_tick(Session *s, uint64_t now) {
         notification_announcement_clear(&rtbbs(s)->conversation.notifications);
     }
     /* A failed announcement write may abort the session before mail delivery. */
-    audience = notification_audience(s);
+    audience = session_rtbbs_notification_audience(s);
     uint32_t arrivals = notification_mail_take(&rtbbs(s)->conversation.notifications, &audience);
     if (arrivals) {
         rtbbs(s)->conversation.chat_notice = 1;
@@ -310,6 +309,19 @@ void session_rtbbs_tick(Session *s, uint64_t now) {
         rtbbs(s)->conversation.chat_prompting = 0;
         rtbbs(s)->conversation.chat_notice = 0;
     }
+}
+
+void session_rtbbs_tick(Session *s, uint64_t now) {
+    if (check_traversal_auto_ready(&rtbbs(s)->reading.check, rtbbs(s)->presentation.page[0] != 0,
+                                   s->core.pending, s->core.closing, 1) &&
+        session_output_drained(s)) {
+        session_impl_extended_command(s, "CHECK DONE");
+        return;
+    }
+    advance_auto_reader(s);
+    s->core.now = now;
+    expire_editor_upload(s, now);
+    deliver_deferred_notifications(s);
     if (s->core.active && s->core.wake && now >= s->core.wake) {
         s->core.wake = 0;
         session_impl_emit(s, "AWAKE\r\n");
@@ -343,7 +355,8 @@ void session_rtbbs_prepare_request(Session *s, OperationRequest *q) {
     if (q != &rtbbs(s)->reading.scan) {
         q->board = s->core.board;
     }
-    if (q->op == 'Z' && q->until && rtbbs(s)->reading.check.active == 1) {
+    if (q->op == 'Z' && q->until &&
+        check_traversal_kind(&rtbbs(s)->reading.check) == CHECK_TARGET_ARTICLES) {
         q->board = rtbbs(s)->reading.check.board;
     }
     if (q->op == 'v') {

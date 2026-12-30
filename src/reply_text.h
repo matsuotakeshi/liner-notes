@@ -13,6 +13,29 @@ typedef struct {
     int failed;
 } ReplyText;
 
+/**
+ * @brief Append a formatted fragment unless a previous write failed.
+ * @param out Borrowed buffer with sticky failure state.
+ * @param format Internal format string.
+ * @param args Consumed on formatting. The caller still owns va_end.
+ */
+static inline void reply_vappend(ReplyText *out, const char *format, va_list args) {
+    if (out->failed) {
+        return;
+    }
+    if (out->used >= out->capacity) {
+        out->failed = 1;
+        return;
+    }
+    size_t remaining = out->capacity - out->used;
+    int size = vsnprintf(out->text + out->used, remaining, format, args);
+    if (size < 0 || (size_t)size >= remaining) {
+        out->failed = 1;
+        return;
+    }
+    out->used += (size_t)size;
+}
+
 /* Match the formatter selected by the C library, including MinGW's C99 formats. */
 #if defined(__MINGW_PRINTF_FORMAT)
 static inline void reply_append(ReplyText *out, const char *format, ...)
@@ -23,23 +46,10 @@ static inline void reply_append(ReplyText *out, const char *format, ...)
 #endif
 
 static inline void reply_append(ReplyText *out, const char *format, ...) {
-    if (out->failed) {
-        return;
-    }
-    if (out->used >= out->capacity) {
-        out->failed = 1;
-        return;
-    }
-    size_t remaining = out->capacity - out->used;
     va_list args;
     va_start(args, format);
-    int size = vsnprintf(out->text + out->used, remaining, format, args);
+    reply_vappend(out, format, args);
     va_end(args);
-    if (size < 0 || (size_t)size >= remaining) {
-        out->failed = 1;
-        return;
-    }
-    out->used += (size_t)size;
 }
 
 #endif

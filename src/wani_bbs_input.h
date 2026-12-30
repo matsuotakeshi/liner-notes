@@ -8,6 +8,24 @@ typedef struct {
 } WaniCommand;
 WaniCommand wani_command(char *);
 int wani_equal(const char *, const char *);
+
+typedef enum { WANI_SCAN_FLAT, WANI_SCAN_NOTES, WANI_SCAN_INDEX, WANI_SCAN_FALLBACK } WaniScanKind;
+
+typedef struct {
+    WaniScanKind kind;
+    int subscribed;
+    const char *targets;
+} WaniScanInput;
+
+/**
+ * @brief Parse the options of read or open without changing session state.
+ * @param args Writable arguments. Splitting options modifies the separators.
+ * @param open_notes Nonzero for open, which also accepts one of -s, -i or -x.
+ * @param out Receives a borrowed target string only on success.
+ * @return One on valid syntax. The caller checks target text before submission.
+ */
+int wani_scan_input(char *args, int open_notes, WaniScanInput *out);
+
 /** Map one directory shortcut after contextual commands have been handled.
  * Return a constant service name or the unchanged borrowed word. Only uppercase
  * K maps to killmail. The caller still validates arguments and confirmation.

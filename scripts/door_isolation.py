@@ -24,8 +24,6 @@ import struct
 import sys
 import time
 from pathlib import Path
-import grp
-import pwd
 from door_broker import peer_uid, secure_path, check_ready, configuration as broker_configuration
 from door_broker_core import identity, positive, auth_generation
 from door_processes import (
@@ -102,6 +100,9 @@ def send(sock, value):
 
 
 def shared_identity(bbs):
+    import grp
+    import pwd
+
     account = pwd.getpwnam('liner_door')
     uid = positive(account.pw_uid)
     gid = positive(account.pw_gid)
@@ -120,6 +121,76 @@ def shared_identity(bbs):
     return uid, gid
 
 
+def _catalog_slot_options(fields):
+    drop = False
+    nodes = 32
+    if len(fields) > 6:
+        kind, separator, count = fields[6].partition(':')
+        if (
+            not separator
+            or kind not in ('none', 'dorinfo1')
+            or not count.isascii()
+            or not count.isdecimal()
+            or count.startswith('0')
+        ):
+            raise Rejected('catalog slot options')
+        nodes = int(count)
+        drop = kind == 'dorinfo1'
+    return drop, nodes
+
+
+def _shared_game_slots(fields, seen, uid, gid):
+    door, level, seconds, exe, cwd, title = fields[:6]
+    if any(not term.isascii() or not term.isdecimal() for term in (door, level, seconds)):
+        raise Rejected('catalog number')
+    door, level, seconds = map(int, (door, level, seconds))
+    if (
+        not 1 <= door <= 86400
+        or not 0 <= level <= 5
+        or not 1 <= seconds <= 86400
+        or door in seen
+        or not title
+        or len(title.encode()) >= 161
+        or max(len(exe.encode()), len(cwd.encode())) >= 1024
+        or any(ord(char) < 32 or ord(char) == 127 for char in title)
+    ):
+        raise Rejected('catalog value')
+    seen.add(door)
+    drop, nodes = _catalog_slot_options(fields)
+    if len(fields) == 8:
+        if (
+            fields[7] != 'route=areapc88'
+            or door != 26
+            or drop
+            or (exe, cwd) != ('-', '-')
+            or not 1 <= nodes <= AREA_SLOT_MAX
+        ):
+            raise Rejected('catalog dedicated route')
+        return ()  # Dedicated routes never create shared slots.
+    if any('..' in Path(field).parts for field in (exe, cwd)):
+        raise Rejected('relative catalog path component')
+    if not 1 <= nodes <= 32 or not os.access(secure_path(exe, 0), os.X_OK):
+        raise Rejected('catalog executable or slot limit')
+    if secure_path(cwd, uid, True).stat().st_uid != uid:
+        raise Rejected('game directory must belong to liner_door')
+    return (
+        dict(
+            door=door,
+            level=level,
+            seconds=seconds,
+            exe=exe,
+            cwd=cwd,
+            drop=drop,
+            node=node,
+            uid=uid,
+            gid=gid,
+            auth=False,
+            _export_node=node if len(fields) > 6 else 0,
+        )
+        for node in range(1, nodes + 1)
+    )
+
+
 def shared_catalog(path, uid, gid):
     slots = []
     seen = set()
@@ -133,68 +204,7 @@ def shared_catalog(path, uid, gid):
             fields = line.decode('utf8').split('|')
             if not 6 <= len(fields) <= 8 or len(seen) == 32:
                 raise Rejected('catalog fields or count')
-            door, level, seconds, exe, cwd, title = fields[:6]
-            if any(not term.isascii() or not term.isdecimal() for term in (door, level, seconds)):
-                raise Rejected('catalog number')
-            door, level, seconds = map(int, (door, level, seconds))
-            if (
-                not 1 <= door <= 86400
-                or not 0 <= level <= 5
-                or not 1 <= seconds <= 86400
-                or door in seen
-                or not title
-                or len(title.encode()) >= 161
-                or max(len(exe.encode()), len(cwd.encode())) >= 1024
-                or any(ord(char) < 32 or ord(char) == 127 for char in title)
-            ):
-                raise Rejected('catalog value')
-            seen.add(door)
-            drop = False
-            nodes = 32
-            if len(fields) > 6:
-                kind, separator, count = fields[6].partition(':')
-                if (
-                    not separator
-                    or kind not in ('none', 'dorinfo1')
-                    or not count.isascii()
-                    or not count.isdecimal()
-                    or count.startswith('0')
-                ):
-                    raise Rejected('catalog slot options')
-                nodes = int(count)
-                drop = kind == 'dorinfo1'
-            if len(fields) == 8:
-                if (
-                    fields[7] != 'route=areapc88'
-                    or door != 26
-                    or drop
-                    or (exe, cwd) != ('-', '-')
-                    or not 1 <= nodes <= AREA_SLOT_MAX
-                ):
-                    raise Rejected('catalog dedicated route')
-                continue
-            if any('..' in Path(field).parts for field in (exe, cwd)):
-                raise Rejected('relative catalog path component')
-            if not 1 <= nodes <= 32 or not os.access(secure_path(exe, 0), os.X_OK):
-                raise Rejected('catalog executable or slot limit')
-            if secure_path(cwd, uid, True).stat().st_uid != uid:
-                raise Rejected('game directory must belong to liner_door')
-            slots.extend(
-                dict(
-                    door=door,
-                    level=level,
-                    seconds=seconds,
-                    exe=exe,
-                    cwd=cwd,
-                    drop=drop,
-                    node=node,
-                    uid=uid,
-                    gid=gid,
-                    auth=False,
-                    _export_node=node if len(fields) > 6 else 0,
-                )
-                for node in range(1, nodes + 1)
-            )
+            slots.extend(_shared_game_slots(fields, seen, uid, gid))
     if not slots:
         raise Rejected('shared Door catalog is empty')
     return slots
@@ -215,33 +225,7 @@ def shared_config(config):
     return config
 
 
-def config_read(path):
-    config = json.loads(secure_path(path, 0).read_text(encoding='utf8'))
-    if not isinstance(config, dict):
-        raise Rejected('policy must be an object')
-    if config.get('route') == 'shared':
-        return shared_config(config)
-    if set(config) - {'pools', 'max_active', 'route'} != {
-        'bbs_uid',
-        'socket',
-        'socket_gid',
-        'broker_config',
-        'state_dir',
-        'slots',
-    }:
-        raise Rejected('policy fields')
-    policy = broker_configuration(config['broker_config'])
-    bbs = positive(config['bbs_uid'])
-    broker = policy['broker_uid']
-    positive(config['socket_gid'])
-    if bbs != policy['bbs_uid']:
-        raise Rejected('BBS identity mismatch')
-    config['broker_uid'] = broker
-    config['broker_socket'] = policy['socket']
-    if bbs == broker:
-        raise Rejected('UID collision')
-    secure_path(Path(config['socket']).parent, 0, True)
-    secure_path(config['state_dir'], 0, True)
+def _expand_slot_pools(config):
     pools = config.get('pools', [])
     if not isinstance(config['slots'], list) or not isinstance(pools, list):
         raise Rejected('slot lists')
@@ -285,7 +269,10 @@ def config_read(path):
     if 'max_active' in config:
         positive(config['max_active'], len(config['slots']))
     config['_pool_admission'] = bool(pools) or 'max_active' in config
+    return maximum, fixed_slots
 
+
+def _validate_slots(config, maximum, fixed_slots, bbs, broker):
     used = set()
     pairs = set()
     if not 1 <= len(config['slots']) <= maximum:
@@ -335,6 +322,11 @@ def config_read(path):
         if not os.access(slot['exe'], os.X_OK):
             raise Rejected('slot path')
         verify_uid_binding(config, slot)
+    return used
+
+
+def _verify_broker_identities(config, policy, used, bbs, broker):
+    import pwd
 
     try:
         shared = pwd.getpwnam('liner_door')
@@ -350,6 +342,38 @@ def config_read(path):
         raise Rejected('Broker slot identities differ')
     if used & set(policy['consumers']):
         raise Rejected('consumer/slot identity collision')
+
+
+def config_read(path):
+    config = json.loads(secure_path(path, 0).read_text(encoding='utf8'))
+    if not isinstance(config, dict):
+        raise Rejected('policy must be an object')
+    if config.get('route') == 'shared':
+        return shared_config(config)
+    if set(config) - {'pools', 'max_active', 'route'} != {
+        'bbs_uid',
+        'socket',
+        'socket_gid',
+        'broker_config',
+        'state_dir',
+        'slots',
+    }:
+        raise Rejected('policy fields')
+    policy = broker_configuration(config['broker_config'])
+    bbs = positive(config['bbs_uid'])
+    broker = policy['broker_uid']
+    positive(config['socket_gid'])
+    if bbs != policy['bbs_uid']:
+        raise Rejected('BBS identity mismatch')
+    config['broker_uid'] = broker
+    config['broker_socket'] = policy['socket']
+    if bbs == broker:
+        raise Rejected('UID collision')
+    secure_path(Path(config['socket']).parent, 0, True)
+    secure_path(config['state_dir'], 0, True)
+    maximum, fixed_slots = _expand_slot_pools(config)
+    used = _validate_slots(config, maximum, fixed_slots, bbs, broker)
+    _verify_broker_identities(config, policy, used, bbs, broker)
     if 'route' in config:
         validate_area_policy(config, policy)
     return config
@@ -660,6 +684,111 @@ class LaunchTiming:
         return phase
 
 
+def _prepare_run_directory(run, slot, request):
+    run.mkdir(mode=0o700)
+    if slot['drop']:
+        drop = run / 'DORINFO1.DEF'
+        drop.write_text(
+            'Liner notes\r\nSYSOP\r\n\r\nCOM0\r\n0 BAUD,N,8,1\r\n0\r\nLN%09d\r\n\r\n\r\n1\r\n%d\r\n%d\r\n'
+            % (request['user'], request['level'], (slot['seconds'] + 59) // 60),
+            newline='',
+        )
+        os.chmod(drop, 0o600)
+        os.chown(drop, slot['uid'], slot['gid'])
+    os.chown(run, slot['uid'], slot['gid'])
+
+
+def _remove_run_directory(run, slot):
+    if '_nodes' in slot:
+        (run / 'DORINFO1.DEF').unlink(missing_ok=True)
+        run.rmdir()  # unexpected files quarantine the UID and logical node
+        if processes(slot['uid']):
+            raise Rejected('pooled slot still has UID processes')
+    else:
+        with contextlib.suppress(OSError):
+            (run / 'DORINFO1.DEF').unlink()
+            run.rmdir()
+
+
+def _door_environment(slot, request, name, run, *, has_ticket):
+    env = {
+        'PATH': '/usr/local/bin:/usr/bin:/bin',
+        'TERM': 'xterm',
+        'LANG': 'C.UTF-8',
+        'HOME': str(run) if '_nodes' in slot else slot['cwd'],
+        'LINER_USER_ID': str(request['user']),
+        'LINER_USER': name,
+        'LINER_DOOR_ID': str(slot['door']),
+        'LINER_DOOR_NODE': str(slot.get('_export_node', slot['node'])),
+        'LINER_DOOR_DROP_DIR': str(run) if slot['drop'] else '',
+        'COLUMNS': str(request['columns']),
+        'LINES': str(request['rows']),
+    }
+    if '_nodes' in slot:
+        env['TMPDIR'] = str(run)
+    if has_ticket:
+        env['LINER_AUTH_FD'] = '3'  # descriptor number only, never the credential
+    return env
+
+
+def _exec_door(slot, env, slave, ticket_read, gate_read, gate_write):
+    # Only the forked child reaches this point. Wait for scope admission before setup.
+    if gate_read is not None:
+        os.close(gate_write)
+        if os.read(gate_read, 1) != b'1':
+            os._exit(126)
+        os.close(gate_read)
+    os.setsid()
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    import termios
+
+    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+    for fd in (0, 1, 2):
+        os.dup2(slave, fd)
+    if ticket_read is not None:
+        os.dup2(ticket_read, 3)
+        os.set_inheritable(3, True)
+    os.closerange(
+        4 if ticket_read is not None else 3, resource.getrlimit(resource.RLIMIT_NOFILE)[0]
+    )
+    os.setgroups([])
+    os.setgid(slot['gid'])
+    os.setuid(slot['uid'])
+    if os.getuid() != slot['uid'] or os.geteuid() != slot['uid']:
+        os._exit(126)
+    # Prevent a Door from acquiring a different UID through setuid exec.
+    no_new_privileges()
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+    resource.setrlimit(resource.RLIMIT_CPU, (slot['seconds'], slot['seconds'] + 1))
+    os.chdir(slot['cwd'])
+    os.execve(slot['exe'], [slot['exe']], env)
+
+
+def _monitor_door(pid, seconds, connection, issuer, parent_watch):
+    connection.settimeout(None)
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        sockets = (
+            [connection]
+            + ([issuer] if issuer else [])
+            + ([parent_watch] if parent_watch is not None else [])
+        )
+        readable, _, _ = select.select(sockets, [], [], 0.1)
+        if readable:
+            break  # EOF, STOP, unexpected data or Broker death all revoke
+        done, status = os.waitpid(pid, os.WNOHANG)
+        if done:
+            if status:
+                print(
+                    json.dumps(dict(event='door-exit', status=os.waitstatus_to_exitcode(status))),
+                    file=sys.stderr,
+                    flush=True,
+                )
+            break
+
+
 def supervise(config, connection, parent_watch=None):
     slot = None
     lock = None
@@ -667,7 +796,6 @@ def supervise(config, connection, parent_watch=None):
     master = None
     slave = None
     ticket_read = None
-    pid = None
     run = None
     scope = None
     gate_read = None
@@ -701,17 +829,7 @@ def supervise(config, connection, parent_watch=None):
         if slot['drop'] or '_nodes' in slot:
             phase = timing.mark('dropfile')
             run = Path(config['state_dir']) / ('run-' + secrets.token_hex(16))
-            run.mkdir(mode=0o700)
-            if slot['drop']:
-                drop = run / 'DORINFO1.DEF'
-                drop.write_text(
-                    'Liner notes\r\nSYSOP\r\n\r\nCOM0\r\n0 BAUD,N,8,1\r\n0\r\nLN%09d\r\n\r\n\r\n1\r\n%d\r\n%d\r\n'
-                    % (request['user'], request['level'], (slot['seconds'] + 59) // 60),
-                    newline='',
-                )
-                os.chmod(drop, 0o600)
-                os.chown(drop, slot['uid'], slot['gid'])
-            os.chown(run, slot['uid'], slot['gid'])
+            _prepare_run_directory(run, slot, request)
         phase = timing.mark('pty')
         master, slave = pty.openpty()
         fcntl.ioctl(
@@ -719,57 +837,14 @@ def supervise(config, connection, parent_watch=None):
             termios_TIOCSWINSZ(),
             struct.pack('HHHH', request['rows'], request['columns'], 0, 0),
         )
-        env = {
-            'PATH': '/usr/local/bin:/usr/bin:/bin',
-            'TERM': 'xterm',
-            'LANG': 'C.UTF-8',
-            'HOME': str(run) if '_nodes' in slot else slot['cwd'],
-            'LINER_USER_ID': str(request['user']),
-            'LINER_USER': name,
-            'LINER_DOOR_ID': str(slot['door']),
-            'LINER_DOOR_NODE': str(slot.get('_export_node', slot['node'])),
-            'LINER_DOOR_DROP_DIR': str(run) if slot['drop'] else '',
-            'COLUMNS': str(request['columns']),
-            'LINES': str(request['rows']),
-        }
-        if '_nodes' in slot:
-            env['TMPDIR'] = str(run)
-        if token:
-            env['LINER_AUTH_FD'] = '3'  # descriptor number only, never the credential
+        env = _door_environment(slot, request, name, run, has_ticket=ticket_read is not None)
         phase = timing.mark('launch')
         pid = os.fork()
         if pid == 0:
             try:
-                if gate_read is not None:
-                    os.close(gate_write)
-                    if os.read(gate_read, 1) != b'1':
-                        os._exit(126)
-                    os.close(gate_read)
-                os.setsid()
-                signal.signal(signal.SIGTERM, signal.SIG_DFL)
-                signal.signal(signal.SIGINT, signal.SIG_DFL)
-                import termios
-
-                fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
-                for fd in (0, 1, 2):
-                    os.dup2(slave, fd)
-                if ticket_read is not None:
-                    os.dup2(ticket_read, 3)
-                    os.set_inheritable(3, True)
-                os.closerange(4 if token else 3, resource.getrlimit(resource.RLIMIT_NOFILE)[0])
-                os.setgroups([])
-                os.setgid(slot['gid'])
-                os.setuid(slot['uid'])
-                if os.getuid() != slot['uid'] or os.geteuid() != slot['uid']:
-                    os._exit(126)
-                # Prevent a Door from acquiring a different UID through setuid exec.
-                no_new_privileges()
-                resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-                resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
-                resource.setrlimit(resource.RLIMIT_CPU, (slot['seconds'], slot['seconds'] + 1))
-                os.chdir(slot['cwd'])
-                os.execve(slot['exe'], [slot['exe']], env)
-            except BaseException:
+                _exec_door(slot, env, slave, ticket_read, gate_read, gate_write)
+            finally:
+                # A failed exec must never fall through to the parent handoff.
                 os._exit(126)
         if gate_read is not None:
             os.close(gate_read)
@@ -790,29 +865,7 @@ def supervise(config, connection, parent_watch=None):
         os.close(master)
         master = None
         phase = timing.mark('running')
-        connection.settimeout(None)
-        until = time.monotonic() + slot['seconds']
-        while time.monotonic() < until:
-            sockets = (
-                [connection]
-                + ([issuer] if issuer else [])
-                + ([parent_watch] if parent_watch is not None else [])
-            )
-            readable, _, _ = select.select(sockets, [], [], 0.1)
-            if readable:
-                break  # EOF, STOP, unexpected data or Broker death all revoke
-            done, status = os.waitpid(pid, os.WNOHANG)
-            if done:
-                if status:
-                    print(
-                        json.dumps(
-                            dict(event='door-exit', status=os.waitstatus_to_exitcode(status))
-                        ),
-                        file=sys.stderr,
-                        flush=True,
-                    )
-                pid = None
-                break
+        _monitor_door(pid, slot['seconds'], connection, issuer, parent_watch)
     except (OSError, ValueError, KeyError, TypeError) as error:
         failure_event('launch-rejected', phase, error)
         with contextlib.suppress(OSError):
@@ -835,15 +888,8 @@ def supervise(config, connection, parent_watch=None):
             elif slot:
                 raise Rejected('Cleanup scope unavailable; slot stays reserved')
             cleanup_phase = 'dropfile-remove'
-            if run and '_nodes' in slot:
-                (run / 'DORINFO1.DEF').unlink(missing_ok=True)
-                run.rmdir()  # unexpected files quarantine the UID and logical node
-                if processes(slot['uid']):
-                    raise Rejected('pooled slot still has UID processes')
-            elif run:
-                with contextlib.suppress(OSError):
-                    (run / 'DORINFO1.DEF').unlink()
-                    run.rmdir()
+            if run:
+                _remove_run_directory(run, slot)
             cleanup_phase = 'slot-release'
             if lock is not None:
                 os.ftruncate(lock, 0)
@@ -941,6 +987,57 @@ def reap_workers(children):
                     )
 
 
+def _open_listener(endpoint, socket_gid):
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    old = os.umask(0o077)
+    try:
+        listener.bind(str(endpoint))
+    finally:
+        os.umask(old)
+    inode = endpoint.lstat().st_ino
+    os.chown(endpoint, 0, socket_gid)
+    os.chmod(endpoint, 0o660)
+    listener.listen(32)
+    listener.settimeout(0.25)
+    return listener, inode
+
+
+def _serve_workers(config, endpoint, state_guard):
+    listener, inode = _open_listener(endpoint, config['socket_gid'])
+    watch, alive = os.pipe()
+    children = set()
+    stopping = False
+
+    def stop(signum, frame):
+        nonlocal stopping
+        stopping = True
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, stop)
+    try:
+        while not stopping:
+            reap_workers(children)
+            connection = accept_connection(listener)
+            if connection is None:
+                continue
+            try:
+                start_worker(config, connection, listener, watch, alive, children)
+            finally:
+                connection.close()
+    finally:
+        listener.close()
+        os.close(alive)
+        os.close(watch)
+        if endpoint.exists() and endpoint.lstat().st_ino == inode:
+            endpoint.unlink()
+        # Parent death also closes alive, revoking every worker. Do not forcibly
+        # kill a worker and silently make its slot reusable after partial cleanup.
+        while children:
+            reap_workers(children)
+            time.sleep(0.05)
+        os.close(state_guard)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', required=True)
@@ -978,49 +1075,7 @@ def main():
         fcntl.flock(state_guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except (OSError, Rejected):
         parser.exit(1, 'Isolation state directory is unavailable or already in use.\n')
-    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    old = os.umask(0o077)
-    try:
-        listener.bind(str(endpoint))
-    finally:
-        os.umask(old)
-    inode = endpoint.lstat().st_ino
-    os.chown(endpoint, 0, config['socket_gid'])
-    os.chmod(endpoint, 0o660)
-    listener.listen(32)
-    listener.settimeout(0.25)
-    watch, alive = os.pipe()
-    children = set()
-    stopping = False
-
-    def stop(signum, frame):
-        nonlocal stopping
-        stopping = True
-
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(sig, stop)
-    try:
-        while not stopping:
-            reap_workers(children)
-            connection = accept_connection(listener)
-            if connection is None:
-                continue
-            try:
-                start_worker(config, connection, listener, watch, alive, children)
-            finally:
-                connection.close()
-    finally:
-        listener.close()
-        os.close(alive)
-        os.close(watch)
-        if endpoint.exists() and endpoint.lstat().st_ino == inode:
-            endpoint.unlink()
-        # Parent death also closes alive, revoking every worker. Do not forcibly
-        # kill a worker and silently make its slot reusable after partial cleanup.
-        while children:
-            reap_workers(children)
-            time.sleep(0.05)
-        os.close(state_guard)
+    _serve_workers(config, endpoint, state_guard)
 
 
 if __name__ == '__main__':

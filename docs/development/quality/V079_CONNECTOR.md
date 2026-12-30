@@ -118,3 +118,24 @@ ZMODEM長時間試験2件はこの通常実行の対象外。
   バッチ複製先6,144通りの前後比較が一致した。単体試験5本、アダプター37件、
   整形、静的解析、境界64件、品質検査（新規指摘0件）と統合マニュアルを確認。
   実DBと実通信はこの比較に含めない。
+
+## Web コネクタの状態応答と出力容量（2026-12-30）
+
+基準 `ad6deb7a`、構造変更 `aec355b7`、整形 `18af2906`。
+
+- `CONNECTOR STATE` の機能宣言・接続・会員・掲示板・編集・メール・入力・転送・局設定を、書式と引数の対応を確認できる単位に分けた。プロトコル 1 のキー、順序、数値の型、末尾の改行は維持する。
+- 入会結果の検査と整形は従来どおり先に行う。全体を一つの `ReplyText` に書き、途中で容量を超えた場合は以後の書き込みを抑止する。容量が正なら失敗時に先頭を NUL にし、途中までの応答を有効にしない。
+- Makefile で既存のコネクタ試験に共有出力ヘッダーの依存を追加した。既存の試験で応答全体の一致、終端を含む容量の境界、入会結果の有無と不正な結果の拒否を確認した。
+
+Windows UCRT64 で変更前後と整形後に以下の既存 10 本が成功した。対象 C は GCC 16.2.0 の C11 最適化ビルド・静的解析と clang-format 21.1.8 の書式検査を通過した。
+
+- `test-connector-protocol`
+- `test-connector-core`
+- `test-connection-core`
+- `test-link-core`
+- `test-batch-core`
+- `test-bounded-text`
+- `test-session-core`
+- `test-authentication-core`
+- `test-session-policy-core`
+- `test-notification-core`

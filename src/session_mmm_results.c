@@ -56,6 +56,38 @@ static void render_index(Session *s, const ArticleNotesPage *page) {
     }
 }
 
+/* An exhausted search must not advance into an unrelated note. */
+static void browse_miss(Session *s) {
+    MmmUi *m = mmm_state(s);
+    if (m->search_next) {
+        m->search_next = 0;
+    } else if (m->browse == BROWSE_READ && m->browse_root) {
+        if (m->descending) {
+            mmm_ui_read_article(s, m->root);
+            return;
+        }
+        mmm_next_note(s, m->unread);
+        return;
+    }
+    session_display_menu_or_notice(s, DISPLAY_GUIDE_NOTE_NOT_FOUND, NULL);
+}
+
+/* Response numbers count visible rows across pages, not article IDs. */
+static void response_page(Session *s, const ArticlePage *page) {
+    MmmUi *m = mmm_state(s);
+    uint32_t before = m->number_seen;
+    m->number_seen += page->count;
+    if (m->target > before && m->target <= m->number_seen) {
+        mmm_ui_read_article(s, page->rows[m->target - before - 1].id);
+        return;
+    }
+    if (page->next) {
+        mmm_continue_browse(s, page->next);
+        return;
+    }
+    browse_miss(s);
+}
+
 static void browse_result(Session *s, const ArticlePage *page) {
     MmmUi *m = mmm_state(s);
     /* Filtered pages can be empty in every list mode. Follow their cursor first. */
@@ -80,46 +112,31 @@ static void browse_result(Session *s, const ArticlePage *page) {
         return;
     }
     if (m->browse == BROWSE_RESPONSE) {
-        uint32_t before = m->number_seen;
-        m->number_seen += page->count;
-        if (m->target > before && m->target <= m->number_seen) {
-            mmm_ui_read_article(s, page->rows[m->target - before - 1].id);
-            return;
-        }
-        if (page->next) {
-            mmm_continue_browse(s, page->next);
-            return;
-        }
-    } else if (page->count) {
-        uint32_t id = page->rows[0].id;
-        if (m->browse == BROWSE_INDEX) {
-            unsigned end = page->count < 5 ? page->count : 5;
-            mmm_index_page(s, page->rows[end - 1].id);
-            return;
-        }
-        if (m->browse == BROWSE_TITLES) {
-            session_display_article_page(s, page, (DisplayListView){.titles_only = 1});
-            return;
-        }
-        if (m->browse != BROWSE_EXACT || id == m->target) {
-            if (m->search_next) {
-                m->search_next = id > 1 ? id - 1 : 0;
-            }
-            mmm_ui_read_article(s, id);
-            return;
-        }
-    }
-    if (m->search_next) {
-        m->search_next = 0;
-    } else if (m->browse == BROWSE_READ && m->browse_root) {
-        if (m->descending) {
-            mmm_ui_read_article(s, m->root);
-            return;
-        }
-        mmm_next_note(s, m->unread);
+        response_page(s, page);
         return;
     }
-    session_display_menu_or_notice(s, DISPLAY_GUIDE_NOTE_NOT_FOUND, NULL);
+    if (!page->count) {
+        browse_miss(s);
+        return;
+    }
+    uint32_t id = page->rows[0].id;
+    if (m->browse == BROWSE_INDEX) {
+        unsigned end = page->count < 5 ? page->count : 5;
+        mmm_index_page(s, page->rows[end - 1].id);
+        return;
+    }
+    if (m->browse == BROWSE_TITLES) {
+        session_display_article_page(s, page, (DisplayListView){.titles_only = 1});
+        return;
+    }
+    if (m->browse != BROWSE_EXACT || id == m->target) {
+        if (m->search_next) {
+            m->search_next = id > 1 ? id - 1 : 0;
+        }
+        mmm_ui_read_article(s, id);
+        return;
+    }
+    browse_miss(s);
 }
 
 static MmmArticlePage *article_page(Session *s) {

@@ -550,6 +550,7 @@
         "tests/test_session_core.c",
         "tests/test_session_operations.c",
         "src/session_ktbbs.c",
+        "src/session_ktbbs_reader.c",
         "src/session_ktbbs_display.c",
         "src/ktbbs_input.c",
         "src/session_big_model.c",
@@ -644,6 +645,7 @@
       "chapter": 3,
       "sources": [
         "src/session_ktbbs.c",
+        "src/session_ktbbs_reader.c",
         "src/session_ktbbs_display.c",
         "src/session_mmm_scan.c",
         "src/mmm_input.c",
@@ -721,6 +723,7 @@
       "sources": [
         "docs/development/core/WWIV_REFERENCE.md",
         "src/session_wwiv.c",
+        "src/session_wwiv_reader.c",
         "src/session_wwiv_display.c",
         "src/session_wwiv_pds.c",
         "src/board_traversal.c",
@@ -752,6 +755,9 @@
         "WEBUI.md",
         "webui/commands.py",
         "webui/app.py",
+        "webui/identity.py",
+        "webui/operations.py",
+        "webui/composition.py",
         "src/session_web_update.c",
         "webui/static/reports-ui.js",
         "src/session_web_response.c",
@@ -1019,6 +1025,7 @@
         "INSTALL.md",
         "WEBUI.md",
         "webui/example.toml",
+        "webui/identity.py",
         "webui/deployment/apache.conf"
       ]
     },
@@ -1116,6 +1123,7 @@
         "BBS_LINK_OPERATIONS.md",
         "scripts/link_service.py",
         "webui/app.py",
+        "webui/operations.py",
         "scripts/posix_locks.py",
         "scripts/link_maintenance.py",
         "src/link_core.c",

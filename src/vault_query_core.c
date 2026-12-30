@@ -24,40 +24,43 @@ static int scope_visible(Vault *v, const Principal *p, const char *name) {
     return vault_board_get(v, p, name, &board) == VAULT_OK;
 }
 
+/** Check an explicit scope (even the root) before reporting invalid filters.
+ * The repository also enforces read access when it fetches the actual page. */
+static VaultResult validate_file_query(Vault *v, const Principal *p, const VaultQuery *q) {
+    if (!q || (q->check_scope && !q->scope)) {
+        return VAULT_INVALID;
+    }
+    if (q->check_scope && !scope_visible(v, p, q->scope)) {
+        return VAULT_DENIED;
+    }
+    if (q->news ? !q->date_valid : !q->pattern) {
+        return VAULT_INVALID;
+    }
+    return VAULT_OK;
+}
+
 VaultResult vault_query_files(Vault *v, const Principal *p, const VaultQuery *q,
                               VaultQueryFiles *out) {
     VaultResult r = vault_core_begin(v, p, out, sizeof(*out));
     if (r != VAULT_OK) {
         return r;
     }
-    if (!q) {
-        return VAULT_INVALID;
-    }
-    if (q->check_scope) {
-        if (!q->scope) {
-            return VAULT_INVALID;
-        }
-        if (!scope_visible(v, p, q->scope)) {
-            return VAULT_DENIED;
-        }
+    r = validate_file_query(v, p, q);
+    if (r != VAULT_OK) {
+        return r;
     }
     if (q->news) {
-        if (!q->date_valid) {
-            return VAULT_INVALID;
-        }
         r = vault_news_in(v, p, q->cursor, q->since, q->scope, out->rows, &out->count, &out->next);
         if (r == VAULT_OK && q->has_until) {
             apply_news_cutoff(out, q->until);
         }
     } else {
-        if (!q->pattern) {
-            return VAULT_INVALID;
-        }
         r = vault_search_field(v, p, q->cursor, q->pattern, q->scope, q->field, out->rows,
                                &out->count, &out->next);
     }
     return vault_core_finish(r, out, sizeof(*out));
 }
+
 typedef struct {
     uint64_t files;
     uint64_t file_bytes;

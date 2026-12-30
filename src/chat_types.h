@@ -9,6 +9,8 @@
 
 /** Maximum message bytes, excluding the NUL terminator. */
 #define CHAT_TEXT 512
+/** Maximum UTF-8 bytes in a connection memo, excluding the terminator. */
+enum { CHAT_MEMO_BYTES = 80 };
 /** Number of recent room events retained for replay, including joins and leaves. */
 #define CHAT_HISTORY 20
 
@@ -33,7 +35,7 @@ typedef struct {
     int in_chat;              /**< Nonzero while in the public room. */
     char login[33];           /**< Member login. */
     char name[81];            /**< Display name. */
-    char memo[81];            /**< One-line memo, possibly empty. */
+    char memo[CHAT_MEMO_BYTES + 1]; /**< One-line memo, possibly empty. */
 } ChatPresenceRow;
 
 /** @brief Snapshot in peer slot order. Only rows below count are valid. */

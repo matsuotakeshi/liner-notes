@@ -16,15 +16,10 @@ from urllib.parse import urlsplit, quote
 
 from aiohttp import web, WSMsgType
 from .bridge import Bridge, BridgeError, empty_view, response_data
-from .commands import (
-    COMMANDS,
-    CORE_UPDATES,
-    RUNTIME_UPDATES,
-    SESSION_UPDATES,
-    action_arguments,
-    core_update,
-    visible,
-)
+from .commands import COMMANDS, visible
+from .composition import Composition
+from .identity import SessionIdentity
+from .operations import FormAction, UpdateRequest, ViewRequest, parse_query, validate_link_action
 from .presentation import Presentation
 from .terminal import relay
 from .transfers import (
@@ -211,128 +206,49 @@ def create_app(config):
         response.headers['Cache-Control'] = 'no-store'
         return response
 
-    @web.middleware
-    async def identity_boundary(request, handler):
-        ident = request.cookies.get(cookie, '')
-        session = sessions.get(ident)
-        if not session or not request.path.startswith(base + 'api/'):
-            return await handler(request)
-        if request.path in (base + 'api/terminal', base + 'api/events'):
-            # The event stream checks its admission cookie for its whole lifetime.
-            # The terminal has its own BBS connection and login.
-            return await handler(request)
-        if session.member:
-            # An interactive logout retires the bridge along with its outstanding work.
-            try:
-                if session.bridge.state.get('user') != session.member:
-                    raise web.HTTPUnauthorized(text='Session expired')
-                reply = await handler(request)
-                member = session.bridge.state.get('user')
-                if member and member != session.member:
-                    raise web.HTTPUnauthorized(text='Session changed')
-                return reply
-            finally:
-                if session.bridge.state.get('user') != session.member and sessions.pop(ident, None):
-                    if session.terminal_ws is not None and session.terminal_ws.prepared:
-                        await session.terminal_ws.close()
-                    await session.bridge.close()
-
-        async with session.guest_lock:
-            if sessions.get(ident) is not session:
-                raise web.HTTPUnauthorized(text='Session expired')
-            try:
-                reply = await handler(request)
-                member = session.bridge.state.get('user')
-                if not member:
-                    return reply
-                # Any guest dialogue can finish authentication, including a
-                # detailed application or password prompt. Rotate before replying.
-                payload = json.loads(reply.body)
-                if payload.get('state', {}).get('user') != member:
-                    raise BridgeError('Sign-in result unavailable; please reconnect')
-                async with session.bridge.lock:
-                    games = await session.bridge.exchange('GAMES')
-                if sessions.get(ident) is not session or session.bridge.state.get('user') != member:
-                    raise web.HTTPUnauthorized(text='Session expired')
-                session.games = [
-                    {'id': int(m[1]), 'title': m[2].rstrip('\r')}
-                    for m in re.finditer(r'^GAME (\d+) \d+ (.*)\r?$', games['text'], re.M)
-                ]
-                if session.terminal_ws is not None and session.terminal_ws.prepared:
-                    await session.terminal_ws.close()
-                if sessions.get(ident) is not session:
-                    raise web.HTTPUnauthorized(text='Session expired')
-                session.downloads.clear()
-                session.member = member
-                session.csrf = secrets.token_urlsafe(32)
-                payload['csrf'] = session.csrf
-                payload['state']['games'] = session.games
-                result = web.json_response(payload)
-                new_id = secrets.token_urlsafe(32)
-                result.set_cookie(
-                    cookie, new_id, httponly=True, secure=secure, samesite='Strict', path=base
-                )
-                del sessions[ident]
-                sessions[new_id] = session
-                return result
-            except BaseException as error:
-                if session.bridge.state.get('user') or isinstance(error, asyncio.CancelledError):
-                    sessions.pop(ident, None)
-                    await session.bridge.close()
-                raise
-
-    app = web.Application(middlewares=[boundary, identity_boundary], client_max_size=400000)
+    identity = SessionIdentity(sessions, cookie, base, secure)
+    app = web.Application(middlewares=[boundary, identity.check], client_max_size=400000)
     app['sessions'] = sessions
+
+    def require_link_admin(request, session):
+        if current(request, mutate=request.method == 'POST') is not session:
+            raise web.HTTPUnauthorized(text='Session changed')
+        state = session.bridge.state
+        if not session.member or state.get('user') != session.member or not state.get('admin'):
+            raise web.HTTPForbidden(text='Administrator required')
+        if any(
+            state.get(k)
+            for k in (
+                'editing',
+                'secret',
+                'chat',
+                'gather',
+                'input',
+                'confirmation',
+                'talk',
+                'door',
+                'binary',
+            )
+        ):
+            raise BridgeError('Finish the current dialogue before managing links')
 
     async def link_control(request):
         session = current(request, mutate=request.method == 'POST')
 
-        def require_link_admin():
-            if current(request, mutate=request.method == 'POST') is not session:
-                raise web.HTTPUnauthorized(text='Session changed')
-            state = session.bridge.state
-            if not session.member or state.get('user') != session.member or not state.get('admin'):
-                raise web.HTTPForbidden(text='Administrator required')
-            if any(
-                state.get(k)
-                for k in (
-                    'editing',
-                    'secret',
-                    'chat',
-                    'gather',
-                    'input',
-                    'confirmation',
-                    'talk',
-                    'door',
-                    'binary',
-                )
-            ):
-                raise BridgeError('Finish the current dialogue before managing links')
-
-        require_link_admin()
+        require_link_admin(request, session)
         path = cfg.get('link_control_socket')
         if not path:
             raise web.HTTPNotFound(text='Link management is not configured')
         body = await object_body(request) if request.method == 'POST' else {'action': 'status'}
-        if set(body) - {'action', 'peer'} or body.get('action') not in (
-            'status',
-            'pause',
-            'resume',
-            'retry',
-        ):
-            raise ValueError('Unknown link action')
-        if body['action'] != 'status' and not re.fullmatch(
-            '[0-9a-f]{64}', str(body.get('peer', ''))
-        ):
-            raise ValueError('Invalid peer identity')
+        validate_link_action(body)
         async with asyncio.timeout(8):
             reader, writer = await asyncio.open_unix_connection(path, limit=1048576)
             try:
                 async with session.bridge.lock:
-                    require_link_admin()
+                    require_link_admin(request, session)
                     await session.bridge.exchange('PING')
                     # No await between the renewed authority check and handoff.
-                    require_link_admin()
+                    require_link_admin(request, session)
                     writer.write(json.dumps(body).encode() + b'\n')
                 await writer.drain()
                 raw = await reader.readline()
@@ -416,7 +332,7 @@ def create_app(config):
             ident = secrets.token_urlsafe(32)
             sessions[ident] = session
         result = response(session)
-        result.set_cookie(cookie, ident, httponly=True, secure=secure, samesite='Strict', path=base)
+        identity.set_cookie(result, ident)
         return result
 
     async def session_info(request):
@@ -482,257 +398,36 @@ def create_app(config):
             # Detailed application forms continue through the interactive form.
         return response(session, result)
 
-    # Typed result lists share the action form and return the Core's opaque next position.
-    discovery = {
-        'board.news': ('board_news', '{date}', 'NEWSFROM {cursor} {date}'),
-        'mail.news': ('mail_news', '{date}', 'MAIL NEWSFROM {cursor} {date}'),
-        'mail.inbox': ('mail_inbox', '', 'MAIL +'),
-        'mail.sent': ('mail_sent', '', 'MAIL +'),
-        'mail.unread': ('mail_unread', '', 'MAIL +'),
-        'file.boards': ('file_boards', '', 'FILEBOARDS {cursor}'),
-        'file.list': ('files', '', 'FILES {cursor}'),
-        'file.subtree': ('files', '{path}', 'FILESINFROM {cursor} {path}'),
-        'file.search': ('file_search', '{query}', 'FILESEARCHFROM {cursor} {query}'),
-        'file.search_in': (
-            'file_search',
-            '{path}|{query}',
-            'FILESEARCHFROM {cursor} {path}|{query}',
-        ),
-        'file.news': ('file_news', '{path}|{date}', 'FILENEWSFROM {cursor} {path}|{date}'),
-        'profile.list': ('profiles', '*', 'PROFILESFROM {cursor} *'),
-        'profile.search': ('profiles', '{query}', 'PROFILESFROM {cursor} {query}'),
-        'profile.find': ('profile_find', '{field} {query}', 'PROFILESFROM {cursor} {query}'),
-        'profile.group': ('profile_group', '', 'PROFILESFROM {cursor} *'),
-    }
-    extra_views = {
-        'board.unread': ('article_unread', '', 'UNREAD 0 {cursor}', 'board'),
-        'profile.self': ('profile_login', '', 'PROFILE', ''),
-        'profile.view': ('profile_login', '{login}', 'PROFILE {login}', ''),
-        'settings.prefs': ('preferences', '', 'PREFS', ''),
-        'admin.application': ('application', '', 'APPLICATION {user}', 'user'),
-        'admin.connections': ('connections', '', 'CONNECTIONS', ''),
-        'board.new': ('article_new', '', 'NEW', 'board'),
-        'board.prev': ('article_prev', '', 'PREV', 'article'),
-        'board.next': ('article_next', '', 'NEXT', 'article'),
-        'board.parent': ('article_parent', '', 'PARENT', 'article'),
-        'board.child': ('article_child', '', 'CHILD', 'article'),
-        'board.scan': (
-            'article_scan',
-            '{order} {scope} {author} {query}',
-            'SCAN {order} {scope} {author} {query}',
-            'board',
-        ),
-        'mail.scan': ('mail_scan', '{order}', 'MAIL SCAN {order}', ''),
-        'mail.prev': ('mail_previous', '', 'MAIL P', 'mail_current'),
-        'mail.next': ('mail_next', '', 'MAIL N', ''),
-        'mail.repeat': ('mail_read', '', 'MAIL L', 'mail_current'),
-        'mail.attachments': ('mail_files', '', 'MAIL FILES {cursor}', ''),
-        'file.children': ('file_children', '{path}', 'FILECHILDREN {path}', ''),
-        'file.detail': ('file_detail', '', 'FILE {id}', 'id'),
-        'file.text': ('file_text', '', 'FILETYPE {id} {cursor}', 'id'),
-        'file.audit': ('file_audit', '', 'FILEAUDIT {cursor}', ''),
-        'file.history': ('file_history', '', 'FILEHISTORY 0 {cursor}', ''),
-        'file.stats': ('file_stats', '', 'FILESTATS 0 {cursor}', ''),
-        'admin.audit': ('article_audit', '', 'AUDIT {cursor}', ''),
-        'admin.audit_article': ('article_audit', '', 'AUDIT {cursor} ARTICLE {id}', 'id'),
-        'admin.audit_actor': ('article_audit', '{login}', 'AUDIT {cursor} ACTOR {login}', ''),
-        'admin.members': ('member_list', '', 'MEMBERS {cursor}', ''),
-        'admin.applications': ('applications', '', 'APPLICATIONS {cursor}', ''),
-    }
-    search_actions = ('board.search', 'board.author', 'mail.search')
-    check_start = {
-        'board.check': 'ARTICLES {scope}',
-        'mail.check': 'MAIL',
-        'file.check': 'FILES {path}',
-    }
-    check_control = {
-        'check.next': 'check_next',
-        'check.done': 'check_done',
-        'check.cancel': 'check_cancel',
-    }
-    session_views = {
-        'chat.online': 'chat_online',
-        'chat.room': 'chat_room',
-        'chat.preferences': 'chat_prefs',
-        'chat.status': 'chat_status',
-        'online': 'chat_online',
-        'file.batch_list': 'batch_list',
-        'board.resume': 'article_draft',
-        'mail.resume': 'mail_draft',
-    }
-    upload_views = {'file.upload_status': 'upload_status', 'mail.upload_status': 'mail_upload'}
-    connection_history = {
-        'userlog': 'userlog',
-        'userstats': 'userstats',
-        'admin.userlog': 'userlog',
-        'admin.userstats': 'userstats',
-    }
-
-    def search_positions(payload, state):
-        cursor = payload.get('cursor', 0)
-        board = payload.get('search_board', state.get('board', 0))
-        for position in (cursor, board):
-            if type(position) is not int or not 0 <= position <= 2147483646:
-                raise ValueError('Invalid search position')
-        return cursor, board
+    async def apply_update(bridge, update):
+        result = await bridge.update(update.key, flag=update.confirmed, **update.fields)
+        # Cleanup follows the BBS acknowledgement. A local failure cannot undo cancellation.
+        if update.key in ('file.upload_cancel', 'mail.upload_cancel') and result['mutation']['ok']:
+            try:
+                kind = 'mail' if update.key.startswith('mail.') else 'public'
+                resumes.remove(bridge.state, kind, update.fields['id'])
+            except OSError:
+                LOG.warning('Upload cancelled but its Web resume record could not be removed')
+        return result
 
     async def operate(request):
         session = current(request, mutate=True)
         payload = await object_body(request)
         key = payload['action']
         async with session.bridge.lock:
-            args, item = action_arguments(
-                key,
-                payload.get('values', {}),
-                {**session.bridge.state, 'vault_sigop': session.vault_sigop},
-                payload.get('confirmed') is True,
-            )
-            group = item['group']
-            if session.bridge.state.get('chat') and group != 'chat':
-                raise BridgeError('Leave the chat before this operation')
             state = session.bridge.state
-            if state.get('secret'):
-                raise BridgeError('Finish or cancel the current password prompt first')
-            if state.get('core_runtime_controls') == 1:
-                if key == 'usertable':
-                    cursor, _ = search_positions(payload, state)
-                    return response(session, await session.bridge.view('usertable', 0, cursor))
-                if key in RUNTIME_UPDATES:
-                    return response(
-                        session,
-                        await session.bridge.update(
-                            key, flag=item['confirm'], **core_update(key, args)
-                        ),
-                    )
-            if state.get('core_session_controls') == 1:
-                if key in session_views:
-                    return response(session, await session.bridge.view(session_views[key], 0, 0))
-                if key in connection_history:
-                    cursor, _ = search_positions(payload, state)
-                    return response(
-                        session,
-                        await session.bridge.view(
-                            connection_history[key],
-                            0,
-                            cursor,
-                            'ALL' if key.startswith('admin.') else '',
-                        ),
-                    )
-                if key in upload_views:
-                    ident = args['id']
-                    if not re.fullmatch(r'[0-9]{1,10}', ident) or not 1 <= int(ident) <= 2147483646:
-                        raise ValueError('Invalid upload ID')
-                    return response(
-                        session, await session.bridge.view(upload_views[key], int(ident), 0)
-                    )
-                if key in SESSION_UPDATES:
-                    fields = core_update(key, args)
-                    result = await session.bridge.update(key, flag=item['confirm'], **fields)
-                    if (
-                        key in ('file.upload_cancel', 'mail.upload_cancel')
-                        and result['mutation']['ok']
-                    ):
-                        try:
-                            resumes.remove(
-                                session.bridge.state,
-                                'mail' if key.startswith('mail.') else 'public',
-                                fields['id'],
-                            )
-                        except OSError:
-                            LOG.warning(
-                                'Upload cancelled but its Web resume record could not be removed'
-                            )
-                    return response(session, result)
-            typed = state.get('core_updates') == 1 and key in CORE_UPDATES
-            if typed and (key != 'profile.handle' or state.get('user')):
-                return response(
-                    session,
-                    await session.bridge.update(
-                        key, flag=item['confirm'], **core_update(key, args)
-                    ),
-                )
-            if state.get('mail') and group != 'mail':
-                await session.bridge.exchange('MAIL EXIT')
-            command = item['command'].format(**args).rstrip()
-            if session.bridge.state.get('core_operations') == 1:
-                if key in check_start:
-                    _, board = search_positions(payload, session.bridge.state)
-                    scope = check_start[key].format(**args)
-                    return response(
-                        session, await session.bridge.view('check_start', board, 0, scope)
-                    )
-                if key in check_control:
-                    return response(session, await session.bridge.view(check_control[key], 0, 0))
-            if key in extra_views:
-                state = session.bridge.state
-                cursor, board = search_positions(payload, state)
-                kind, path, continuation, source = extra_views[key]
-                if state.get('core_operations') == 1:
-                    if source in ('id', 'user'):
-                        value = args[source]
-                        if (
-                            not re.fullmatch(r'[0-9]{1,10}', value)
-                            or not 1 <= int(value) <= 2147483646
-                        ):
-                            raise ValueError('Invalid target ID')
-                        ident = int(value)
-                    else:
-                        ident = board if source == 'board' else state.get(source, 0)
-                    return response(
-                        session, await session.bridge.view(kind, ident, cursor, path.format(**args))
-                    )
-                if cursor:
-                    command = continuation.format(cursor=cursor, **args)
-            elif key in discovery:
-                cursor, board = search_positions(payload, session.bridge.state)
-                kind, parameters, continuation = discovery[key]
-                if session.bridge.state.get('core_discovery') == 1:
-                    ident = board if kind == 'board_news' else 0
-                    if kind == 'profile_group':
-                        group_id = args['group']
-                        if (
-                            not re.fullmatch(r'[0-9]{1,3}', group_id)
-                            or not 1 <= int(group_id) <= 100
-                        ):
-                            raise ValueError('Invalid member group')
-                        ident = int(group_id)
-                    if kind == 'profile_find':
-                        args['field'] = args['field'].upper()
-                    return response(
-                        session,
-                        await session.bridge.view(
-                            kind, ident, cursor, parameters.format(**args).rstrip()
-                        ),
-                    )
-                if cursor:
-                    command = continuation.format(cursor=cursor, **args)
-            elif key in search_actions:
-                cursor, board = search_positions(payload, session.bridge.state)
-                if key == 'mail.search':
-                    query = args['query'].strip()
-                    kind, board, parameters = 'mail_search', 0, query
-                    if cursor:
-                        command = f'MAIL SEARCHFROM {cursor} {query}'
-                else:
-                    scope = args['scope'].upper()
-                    author = args.get('author', '*').strip()
-                    query = args.get('query', '*').strip()
-                    if (
-                        scope not in ('HERE', 'SUBTREE', 'ALL')
-                        or not 0 < len(author.encode()) <= 32
-                        or any(c.isspace() for c in author)
-                    ):
-                        raise ValueError('Invalid article search filter')
-                    kind, parameters = 'find', f'{scope} {author} {query}'
-                    command = f'FINDFROM {cursor} {parameters}' if cursor else f'FIND {parameters}'
-                if not 0 < len(query.encode()) <= 80:
-                    raise ValueError('Search text must be 1 to 80 bytes')
-                if session.bridge.state.get('core_search') == 1:
-                    return response(
-                        session, await session.bridge.view(kind, board, cursor, parameters)
-                    )
-            result = await session.bridge.exchange(command)
-            if item['edit'] and session.bridge.state.get('editing'):
+            form = FormAction.parse(key, payload, state, session.vault_sigop)
+            control = form.control(state)
+            if isinstance(control, UpdateRequest):
+                return response(session, await apply_update(session.bridge, control))
+            if control is None:
+                if state.get('mail') and form.item['group'] != 'mail':
+                    await session.bridge.exchange('MAIL EXIT')
+                # MAIL EXIT may replace the state, including capabilities and current IDs.
+                control = form.navigation(session.bridge.state)
+            if isinstance(control, ViewRequest):
+                return response(session, await control.fetch(session.bridge))
+            result = await session.bridge.exchange(control)
+            if form.item['edit'] and session.bridge.state.get('editing'):
                 preview = await session.bridge.exchange('/PREVIEW')
                 result['preview'] = preview['text']
         return response(session, result)
@@ -761,36 +456,7 @@ def create_app(config):
     async def query(request):
         session = current(request, mutate=True)
         payload = await object_body(request)
-        kind = payload['kind']
-        # Explicit operations; all of these still pass the core's ACL checks.
-        number = int(payload.get('id', 1))
-        cursor = int(payload.get('cursor', 0 if kind in ('mail', 'tree') else 1))
-        if not 0 <= number <= 2147483646 or not 0 <= cursor <= 2147483646:
-            raise ValueError('Invalid number')
-        commands = {
-            'boards': f'BOARDS {max(cursor, 1)}',
-            'notes': f'NOTES {max(cursor, 1)}',
-            'read': f'READ {number}',
-            'mail': 'MAIL +' if cursor else 'MAIL LIST',
-            'mail_read': f'MAIL READ {number}',
-            'files': f'FILES {max(cursor, 1)}',
-            'profile': f'PROFILEID {number}',
-            'tree': f'TREE {number}' + (f' {cursor}' if cursor else ''),
-            'readglobal': f'READGLOBAL {number}',
-        }
-        if kind not in commands:
-            raise ValueError('Invalid view')
-        path = ''
-        if kind == 'files' and payload.get('path'):
-            path = payload['path']
-            if (
-                not isinstance(path, str)
-                or len(path.encode()) > 48
-                or any(ord(c) < 32 for c in path)
-                or '|' in path
-            ):
-                raise ValueError('Invalid file board')
-            commands[kind] = f'FILESINFROM {max(cursor, 1)} {path}'
+        view, command = parse_query(payload)
         async with session.bridge.lock:
             if (
                 session.bridge.state.get('editing')
@@ -803,13 +469,13 @@ def create_app(config):
                 selected = await session.bridge.exchange('BOARD ' + str(int(payload['board'])))
                 if 'ERR ' in selected['text'] or session.bridge.state.get('secret'):
                     return response(session, selected)
-            if session.bridge.state.get('mail') and kind not in ('mail', 'mail_read'):
+            if session.bridge.state.get('mail') and view.kind not in ('mail', 'mail_read'):
                 await session.bridge.exchange('MAIL EXIT')
             if session.bridge.state.get('core_views') == 1:
-                result = await session.bridge.view(kind, number, cursor, path)
+                result = await view.fetch(session.bridge)
             else:
-                result = await session.bridge.exchange(commands[kind])
-            if kind == 'files':
+                result = await session.bridge.exchange(command)
+            if view.kind == 'files':
                 await file_role(session, payload.get('path', '-'))
         return response(session, result)
 
@@ -932,131 +598,19 @@ def create_app(config):
     async def compose(request):
         session = current(request, mutate=True)
         payload = await object_body(request)
-        text = payload.get('body', '')
-        title = payload.get('title', '')
-        kind = payload.get('kind', 'article')
-        if not isinstance(text, str) or not isinstance(title, str):
-            raise ValueError('Invalid text')
-        text = text.replace('\r\n', '\n')
-        lines = text.split('\n')
-        if text.endswith('\n'):
-            lines.pop()
-        allow_empty = kind == 'editing' and session.bridge.state.get('editor_kind') in (40, 41, 89)
-        if not text and allow_empty:
-            lines = []
-        if (not text and not allow_empty) or any(
-            len(line.encode()) > 4096 or any(ord(c) < 32 or ord(c) == 127 for c in line)
-            for line in lines
-        ):
-            raise BridgeError('Body lines must be text, at most 4096 bytes per line')
-        if sum(len(line.encode()) + 2 for line in lines) > 262144:
-            raise BridgeError('Body exceeds 256 KiB')
-        if (
-            not title
-            or len(title.encode()) > 80
-            or any(ord(c) < 32 or ord(c) == 127 for c in title)
-        ):
-            raise BridgeError('Title must be 1–80 bytes')
-        attachments = payload.get('attachments', [])
-        if (
-            not isinstance(attachments, list)
-            or len(attachments) > 16
-            or any(type(x) is not int or not 1 <= x <= 2147483646 for x in attachments)
-        ):
-            raise ValueError('Invalid attachments')
+        composition = Composition.parse(payload, session.bridge.state)
         async with session.bridge.lock:
             if session.bridge.state.get('secret'):
                 raise BridgeError('Finish or cancel the current password prompt first')
             if session.bridge.state.get('core_updates') == 1:
-                if kind not in ('article', 'mail', 'reply_mail', 'editing'):
-                    raise ValueError('Invalid compose kind')
-                if kind == 'editing' and not session.bridge.state.get('editing'):
-                    raise BridgeError('No active editor')
-                recipient = payload.get('recipient', '') if kind == 'mail' else ''
-                if kind == 'mail' and (
-                    not isinstance(recipient, str)
-                    or not re.fullmatch(r'[a-z0-9_-]{1,32}', recipient)
-                ):
-                    raise ValueError('Invalid recipient')
-                board = int(payload.get('board') or 0) if kind == 'article' else 0
-                parent = int(payload.get('parent') or 0) if kind in ('article', 'reply_mail') else 0
-                if (
-                    not 0 <= board <= 1024
-                    or not 0 <= parent <= 2147483646
-                    or (kind == 'reply_mail' and not parent)
-                ):
-                    raise ValueError('Invalid number')
-                result = await session.bridge.update(
-                    kind,
-                    board=board,
-                    id=parent,
-                    flag=payload.get('draft') is True,
-                    recipient=recipient,
-                    title=title,
-                    body=''.join(line + '\r\n' for line in lines),
-                    attachments=tuple(dict.fromkeys(attachments)),
-                )
-                return response(session, result)
-            if kind == 'editing':
-                if not session.bridge.state.get('editing'):
-                    raise BridgeError('No active editor')
-                # Replace using core editing operations; do not discard a saved draft on error.
-                if session.bridge.state.get('editor_kind') not in (40, 41, 89):
-                    await session.bridge.exchange('/TITLE ' + title)
-                result = await session.bridge.exchange('/N')
-                if 'ERR ' in result['text']:
-                    return response(session, result)
-            else:
-                if any(
-                    session.bridge.state.get(k) for k in ('editing', 'secret', 'chat', 'gather')
-                ):
-                    raise BridgeError('Finish the current dialogue first')
-                if session.bridge.state.get('mail') and kind == 'article':
-                    await session.bridge.exchange('MAIL EXIT')
-                if kind == 'mail':
-                    recipient = payload.get('recipient', '')
-                    if not re.fullmatch(r'[a-z0-9_-]{1,32}', recipient):
-                        raise ValueError('Invalid recipient')
-                    command = 'MAIL SEND ' + recipient + ' ' + title
-                elif kind == 'reply_mail':
-                    command = 'MAIL REPLY ' + str(int(payload['parent'])) + ' ' + title
-                elif kind == 'article':
-                    if payload.get('board'):
-                        selected = await session.bridge.exchange(
-                            'BOARD ' + str(int(payload['board']))
-                        )
-                        if 'ERR ' in selected['text'] or session.bridge.state.get('secret'):
-                            return response(session, selected)
-                    command = (
-                        'REPLY ' + str(int(payload['parent'])) + ' '
-                        if payload.get('parent')
-                        else 'POST '
-                    ) + title
-                else:
-                    raise ValueError('Invalid compose kind')
-                result = await session.bridge.exchange(command)
-                if not session.bridge.state.get('editing'):
-                    return response(session, result)
-            for line in lines:
-                result = await session.bridge.literal(line)
-                if 'ERR ' in result['text']:
-                    return response(session, result)
-            if session.bridge.state.get('editor_kind') == 109:
-                result = await session.bridge.exchange('/DETACH')
-                if 'ERR ' in result['text'] or 'MAIL ERROR' in result['text']:
-                    return response(session, result)
-            for ident in attachments:
-                result = await session.bridge.exchange('/ATTACH ' + str(ident))
-                if 'ERR ' in result['text'] or 'MAIL ERROR' in result['text']:
-                    return response(session, result)
-            result = await session.bridge.exchange('/SAVE' if payload.get('draft') else '.')
-            if (
-                payload.get('draft')
-                and result['text'].startswith('DRAFT STORED ')
-                and session.bridge.state.get('editing')
-            ):
-                finished = await session.bridge.exchange('/CANCEL')
-                result['state'] = finished['state']
+                return response(session, await composition.update(session.bridge))
+            stopped = await composition.open_editor(session.bridge)
+            if stopped is not None:
+                return response(session, stopped)
+            stopped = await composition.write_editor(session.bridge)
+            if stopped is not None:
+                return response(session, stopped)
+            result = await composition.finish_editor(session.bridge)
         return response(session, result)
 
     async def messages(request):

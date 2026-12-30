@@ -26,6 +26,13 @@ ArticleOutcome article_finish_text(ArticleOutcome result, void *out, size_t size
                                    size_t capacity);
 
 /**
+ * @brief Read the upper bound for a scan, leaving room for a one-past cursor.
+ * @param[out] count Last article ID, or zero for an empty repository. Use only on success.
+ * @return Nonzero for a representable bound. Posting limits are checked separately.
+ */
+int article_scan_count(uint32_t *count);
+
+/**
  * @brief Check read state after scope and visibility checks, without marking the article.
  * @param[in] user User ID as selected by the caller's browsing policy.
  * @param[in] id Visible article ID.
@@ -81,6 +88,40 @@ static inline ArticleOutcome article_check_board(const ArticleActor *actor, Arti
         return result;
     }
     return catalog_read(board, actor ? actor->user : 0) ? ARTICLE_OK : ARTICLE_BOARD_DENIED;
+}
+
+/**
+ * @brief Find an article on the specified board without checking access or visibility.
+ * @param[in] board Required board ID.
+ * @param[in] id Article ID to look up.
+ * @param[out] article Caller-owned metadata. Use only on success.
+ * @return Nonzero on a match. Callers distinguish missing targets from broken links.
+ */
+static inline int article_find_on_board(uint32_t board, uint32_t id, ArticleMetadata *article) {
+    return article_repository_find(id, article) && article->board == board;
+}
+
+/**
+ * @brief Resolve a board-local thread reference after board admission.
+ * @param board Required board ID.
+ * @param target Root or reply selected by the caller.
+ * @param count Validated article count for this scan.
+ * @param root Output root ID, written only on success.
+ * @return ARTICLE_NOT_FOUND for a missing target, ARTICLE_STORAGE for a broken root.
+ * @note The reference selects a thread. Each reader checks visibility of the
+ *       individual articles before returning them.
+ */
+static inline ArticleOutcome article_thread_root(uint32_t board, uint32_t target, uint32_t count,
+                                                 uint32_t *root) {
+    ArticleMetadata article;
+    if (!article_find_on_board(board, target, &article)) {
+        return ARTICLE_NOT_FOUND;
+    }
+    if (!article.root || article.root > count) {
+        return ARTICLE_STORAGE;
+    }
+    *root = article.root;
+    return ARTICLE_OK;
 }
 
 /**

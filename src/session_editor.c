@@ -7,9 +7,7 @@
 #include "vault_types.h"
 #include "session_internal.h"
 #include "session_vault_request.h"
-#include "bounded_text.h"
 #include "session_display.h"
-#include "chat.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -241,106 +239,59 @@ int session_impl_board_editor_result(Session *s, const BoardResult *completion, 
     return 0;
 }
 
-int session_impl_editor_preinput(Session *s, char **input, char *scratch) {
-    char *line = *input;
-    if (rtbbs(s)->editor.editing && rtbbs(s)->conversation.memo_input) {
+/* Memo answers consume the entire line, including editor commands. */
+static int editor_memo(Session *s, const char *line, int line_command) {
+    if (rtbbs(s)->conversation.memo_input) {
         rtbbs(s)->conversation.memo_input = 0;
         if (!strcmp(line, "/CANCEL")) {
             return 1;
         }
-        BoardRequest q = {0};
-        q.op = '&';
-        q.action = 'M';
-        if (!bounded_text_line(line, 80)) {
+        if (!session_impl_chat_memo(s, line)) {
             session_impl_emit(s, "ERR memo\r\n");
-            return 1;
         }
-        strcpy(q.body, line);
-        session_impl_submit(s, &q);
-        rtbbs(s)->conversation.chat_pending = s->core.pending;
         return 1;
     }
-    if (rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_line &&
-        !rtbbs(s)->editor.editor_input && !strcmp(line, "\\")) {
+    if (line_command && !strcmp(line, "\\")) {
         rtbbs(s)->conversation.memo_input = 1;
         editor_notice(s, DISPLAY_EDITOR_MEMO_PROMPT, "Connection memo > ", "接続者メモ > ");
         return 1;
     }
-    if (rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_line &&
-        !rtbbs(s)->editor.editor_input && !rtbbs(s)->editor.editor_confirm &&
-        (!strcmp(line, "W") || !strcmp(line, "T") || !strncmp(line, "T ", 2) ||
-         !strcmp(line, "#"))) {
-        snprintf(scratch, (INPUT_LINE_MAX + 2), "/%s", line);
-        line = scratch;
-    }
-
-    if (rtbbs(s)->editor.editing && (!strcmp(line, "/BUFFER") || !strcmp(line, "/TOBUFFER"))) {
-        BoardRequest q = {0};
-        q.op = ')';
-        q.action = !strcmp(line, "/BUFFER") ? 'E' : 'C';
-        q.scope = 1;
-        if (q.action == 'C') {
-            strcpy(q.body, rtbbs(s)->editor.draft.body);
-        }
-        session_impl_submit(s, &q);
-        return 1;
-    }
-    *input = line;
-
     return 0;
 }
 
-static void editor_chat_request(Session *s, char action, const char *argument) {
+static void editor_buffer_request(Session *s, const char *line) {
     BoardRequest q = {0};
-    q.op = '&';
-    q.action = action;
-    if (action == 'V') {
-        if (!board_feature_enabled("chat")) {
-            session_impl_emit(s, "ERR feature disabled\r\n");
-            return;
-        }
-        if (argument && !session_impl_talk_number(argument, &q.chat_target)) {
-            session_impl_emit(s, "ERR command\r\n");
-            return;
-        }
-        if (q.chat_target) {
-            q.chat_generation = chat_target_generation(s->core.id, q.chat_target);
-        }
-    } else if (action == 'M') {
-        const char *memo = argument;
-        if (!bounded_text_line(memo, 80)) {
-            session_impl_emit(s, "ERR command\r\n");
-            return;
-        }
-        strcpy(q.body, memo);
-    } else if (action == 'C') {
-        strcpy(q.body, "SYSOP");
+    q.op = ')';
+    q.action = !strcmp(line, "/BUFFER") ? 'E' : 'C';
+    q.scope = 1;
+    if (q.action == 'C') {
+        strcpy(q.body, rtbbs(s)->editor.draft.body);
     }
     session_impl_submit(s, &q);
-    rtbbs(s)->conversation.chat_pending = s->core.pending;
 }
 
-static int editor_conversation(Session *s, const char *line) {
-    if (*line != '/') {
+int session_impl_editor_preinput(Session *s, char **input, char *scratch) {
+    const SessionEditor *editor = &rtbbs(s)->editor;
+    if (!editor->editing) {
         return 0;
     }
-    if (!strcmp(line, "/#") || !strcmp(line, "/STATUS")) {
-        session_impl_session_status(s);
-    } else if (editor_command_word(line, "/TALK") || editor_command_word(line, "/T")) {
-        rtbbs(s)->conversation.talk_once = strncmp(line, "/TALK", 5) != 0;
-        rtbbs(s)->conversation.talk_return_editor = rtbbs(s)->conversation.talk_once;
-        const char *separator = strchr(line, ' ');
-        editor_chat_request(s, 'V', separator ? separator + 1 : NULL);
-    } else if (!strncmp(line, "/MEMO ", 6)) {
-        editor_chat_request(s, 'M', line + 6);
-    } else if (!strcmp(line, "/CALL")) {
-        editor_chat_request(s, 'C', NULL);
-    } else if (!strcmp(line, "/ONLINE") || !strcmp(line, "/W")) {
-        editor_chat_request(s, 'O', NULL);
-    } else {
-        return 0;
+    char *line = *input;
+    int line_command = editor->editor_line && !editor->editor_input;
+    if (editor_memo(s, line, line_command)) {
+        return 1;
     }
-    return 1;
+    if (line_command && !editor->editor_confirm &&
+        (!strcmp(line, "W") || !strcmp(line, "T") || !strncmp(line, "T ", 2) ||
+         !strcmp(line, "#"))) {
+        snprintf(scratch, INPUT_LINE_MAX + 2, "/%s", line);
+        line = scratch;
+    }
+    if (!strcmp(line, "/BUFFER") || !strcmp(line, "/TOBUFFER")) {
+        editor_buffer_request(s, line);
+        return 1;
+    }
+    *input = line;
+    return 0;
 }
 
 static void submit_editor_mail(Session *s, int action) {
@@ -815,7 +766,7 @@ int session_impl_editor_input(Session *s, char *line) {
         return 0;
     }
     /* Conversation commands are available even at an editor confirmation prompt. */
-    if (editor_conversation(s, line)) {
+    if (session_impl_editor_chat(s, line)) {
         return 1;
     }
     if (editor->editor_upload_question) {

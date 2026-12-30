@@ -167,6 +167,20 @@ static const char *next_report_line(const char *line) {
     return end ? end + 2 : NULL;
 }
 
+typedef enum { REPORT_NEXT_ONLY, REPORT_SHOW_END } ReportFooter;
+
+static void report_page_end(const Ui *u, const char *row, UiOutput *t, ReportFooter footer) {
+    unsigned next;
+    if (sscanf(row, "END NEXT %u", &next) != 1) {
+        return;
+    }
+    if (next) {
+        report_next(t, u, next);
+    } else if (footer == REPORT_SHOW_END) {
+        ui_reply(t, u, MSG_REPORT_END, 0, 0);
+    }
+}
+
 static int access_report(const Ui *u, const char *wire, UiOutput *t) {
     unsigned id;
     char stamp[40];
@@ -183,9 +197,7 @@ static int access_report(const Ui *u, const char *wire, UiOutput *t) {
                           action == 'P' ? ui_text(u, MSG_ACCESS_POST) : ui_text(u, MSG_ACCESS_READ),
                           article);
             }
-            if (sscanf(p, "END NEXT %u", &id) == 1 && id) {
-                report_next(t, u, id);
-            }
+            report_page_end(u, p, t, REPORT_NEXT_ONLY);
         }
         return 1;
     }
@@ -204,16 +216,10 @@ static int management_report(const Ui *u, const char *wire, UiOutput *t) {
     }
     if (!strncmp(wire, "SIGOPS\r\n", 8)) {
         ui_append(t, "%s", ui_text(u, MSG_SIGOPS_HEADER));
-        const char *p = wire + 8;
-        while (*p) {
+        for (const char *p = wire + 8; p && *p; p = next_report_line(p)) {
             if (sscanf(p, "SIGOP %u %u", &id, &user) == 2) {
                 ui_append(t, ui_text(u, MSG_SIGOP_ROW), id, user);
             }
-            const char *end = strstr(p, "\r\n");
-            if (!end) {
-                break;
-            }
-            p = end + 2;
         }
         return 1;
     }
@@ -237,7 +243,7 @@ static int management_report(const Ui *u, const char *wire, UiOutput *t) {
 }
 
 static int activity_report(const Ui *u, const char *wire, UiOutput *t) {
-    unsigned id, connection, user;
+    unsigned connection, user;
     unsigned long long value, elapsed, at;
     char stamp[40];
     if (sscanf(wire, "USERSTATS %u LOGINS %llu SECONDS %llu LAST %llu", &user, &value, &elapsed,
@@ -266,21 +272,45 @@ static int activity_report(const Ui *u, const char *wire, UiOutput *t) {
                                                        : "online",
                           seconds, count, transport);
             }
-            if (sscanf(p, "END NEXT %u", &id) == 1 && id) {
-                report_next(t, u, id);
-            }
+            report_page_end(u, p, t, REPORT_NEXT_ONLY);
         }
         return 1;
     }
     return 0;
 }
 
-static int history_report(const Ui *u, const char *wire, UiOutput *t) {
+static void history_row(const Ui *u, const char *row, UiOutput *t) {
     unsigned id, connection, user, file, bytes;
     unsigned long long value, elapsed, at;
     char stamp[40], subject[80], protocol[12], kind;
     int used = 0;
 
+    if (sscanf(row, "USERROW %u %u %u %c %llu %llu", &id, &connection, &user, &kind, &at,
+               &elapsed) == 6) {
+        MessageId label = kind == 'C'   ? MSG_LOG_CONNECT
+                          : kind == 'L' ? MSG_LOG_LOGIN
+                          : kind == 'O' ? MSG_LOG_LOGOUT
+                          : kind == 'X' ? MSG_LOG_CRASH
+                                        : MSG_LOG_END;
+        report_stamp(at, stamp);
+        ui_append(t, ui_text(u, MSG_USERLOG_ROW), id, connection, user, ui_text(u, label), stamp,
+                  elapsed);
+    } else if (sscanf(row, "DOWNLOADCOUNT %u %llu", &file, &value) == 2) {
+        ui_append(t, ui_text(u, MSG_DOWNLOAD_COUNT), file, value);
+    } else if (sscanf(row, "DOWNLOADROW %u %u %79s %llu %u %11s", &id, &file, subject, &at, &bytes,
+                      protocol) == 6) {
+        report_stamp(at, stamp);
+        ui_append(t, ui_text(u, MSG_DOWNLOAD_ROW), id, file, subject, stamp, bytes);
+        ui_append(t, "  %s\r\n", protocol);
+    } else if (sscanf(row, "BOARDCHANGE %u %u %llu %n", &id, &user, &at, &used) == 3 && used) {
+        report_stamp(at, stamp);
+        ui_append(t, ui_text(u, MSG_BOARDLOG_ROW), id, user, stamp, row + used);
+    } else {
+        report_page_end(u, row, t, REPORT_SHOW_END);
+    }
+}
+
+static int history_report(const Ui *u, const char *wire, UiOutput *t) {
     MessageId header;
     if (!strncmp(wire, "USERLOG\r\n", 9)) {
         header = MSG_USERLOG_HEADER;
@@ -302,33 +332,7 @@ static int history_report(const Ui *u, const char *wire, UiOutput *t) {
         }
         memcpy(row, p, n);
         row[n] = 0;
-        if (sscanf(row, "USERROW %u %u %u %c %llu %llu", &id, &connection, &user, &kind, &at,
-                   &elapsed) == 6) {
-            MessageId label = kind == 'C'   ? MSG_LOG_CONNECT
-                              : kind == 'L' ? MSG_LOG_LOGIN
-                              : kind == 'O' ? MSG_LOG_LOGOUT
-                              : kind == 'X' ? MSG_LOG_CRASH
-                                            : MSG_LOG_END;
-            report_stamp(at, stamp);
-            ui_append(t, ui_text(u, MSG_USERLOG_ROW), id, connection, user, ui_text(u, label),
-                      stamp, elapsed);
-        } else if (sscanf(row, "DOWNLOADCOUNT %u %llu", &file, &value) == 2) {
-            ui_append(t, ui_text(u, MSG_DOWNLOAD_COUNT), file, value);
-        } else if (sscanf(row, "DOWNLOADROW %u %u %79s %llu %u %11s", &id, &file, subject, &at,
-                          &bytes, protocol) == 6) {
-            report_stamp(at, stamp);
-            ui_append(t, ui_text(u, MSG_DOWNLOAD_ROW), id, file, subject, stamp, bytes);
-            ui_append(t, "  %s\r\n", protocol);
-        } else if (sscanf(row, "BOARDCHANGE %u %u %llu %n", &id, &user, &at, &used) == 3 && used) {
-            report_stamp(at, stamp);
-            ui_append(t, ui_text(u, MSG_BOARDLOG_ROW), id, user, stamp, row + used);
-        } else if (sscanf(row, "END NEXT %u", &id) == 1) {
-            if (id) {
-                report_next(t, u, id);
-            } else {
-                ui_reply(t, u, MSG_REPORT_END, 0, 0);
-            }
-        }
+        history_row(u, row, t);
     }
     return 1;
 }

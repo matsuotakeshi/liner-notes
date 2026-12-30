@@ -163,16 +163,10 @@ int wwiv_prompt(Session *s) {
     if (wwiv_receipt_pending(s)) {
         return 1;
     }
-    DisplayScreen prompt = DISPLAY_SCREEN_COUNT;
-    if (m->input == INPUT_EDITOR) {
-        prompt = DISPLAY_EDITOR_PROMPT;
-    } else if (m->input == INPUT_BODY) {
-        prompt = DISPLAY_EDITOR_BODY_PROMPT;
-    } else if (m->input != INPUT_NONE) {
-        return 0;
-    } else {
-        prompt = question_prompt(u);
+    if (m->input != INPUT_NONE) {
+        return mmm_editor_prompt(s);
     }
+    DisplayScreen prompt = question_prompt(u);
     if (prompt != DISPLAY_SCREEN_COUNT) {
         session_display_menu_or_notice(s, prompt, NULL);
         return 1;

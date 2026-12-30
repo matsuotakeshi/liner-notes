@@ -719,48 +719,73 @@ static void render_content(ReplyText *out, const OperationContent *r, const char
     reply_append(out, "}");
 }
 
-void session_web_view_reply(Session *s, const char *nonce, const char *text, SessionResultView view,
-                            const CheckTraversal *check) {
-    size_t body = view.content ? view.content->size : 0;
+/* Reserve six bytes per possible escape, including for a concealed body.
+ * An oversized body must abort the reply even if another field would win.
+ * The vault bounds file text to the fixed OperationFileText buffer. */
+static size_t view_capacity(size_t body, const OperationPage *page) {
     if (body > CONTENT_BODY) {
-        session_abort(s);
-        return;
+        return 0;
     }
-    size_t capacity = VIEW_BASE_BYTES + JSON_ESCAPE_BYTES * body;
-    if (view.page && view.page->kind == OPERATION_PAGE_FILE_TEXT) {
-        capacity += JSON_ESCAPE_BYTES * view.page->data.file_text.size;
+    size_t base = VIEW_BASE_BYTES + JSON_ESCAPE_BYTES * body;
+    if (!page) {
+        return base;
     }
-    if (view.page && view.page->kind == OPERATION_PAGE_CONNECTIONS) {
-        capacity += VIEW_BASE_BYTES;
+    switch (page->kind) {
+    case OPERATION_PAGE_FILE_TEXT:
+        return base + JSON_ESCAPE_BYTES * page->data.file_text.size;
+    case OPERATION_PAGE_CONNECTIONS:
+        return base + VIEW_BASE_BYTES;
+    case OPERATION_PAGE_GATHER:
+        return base + JSON_ESCAPE_BYTES * sizeof(page->data.gather);
+    case OPERATION_PAGE_APPLICATION:
+        return base + JSON_ESCAPE_BYTES * sizeof(page->data.application);
+    default:
+        return base;
     }
-    if (view.page && view.page->kind == OPERATION_PAGE_GATHER) {
-        capacity += JSON_ESCAPE_BYTES * sizeof(view.page->data.gather);
-    }
-    if (view.page && view.page->kind == OPERATION_PAGE_APPLICATION) {
-        capacity += JSON_ESCAPE_BYTES * sizeof(view.page->data.application);
-    }
-    int content =
-        view.content && (view.content->kind == 2 || view.content->state == ARTICLE_VISIBLE);
-    ReplyText out;
-    if (!start_frame(&out, capacity, nonce, content || view.page ? "" : text)) {
-        session_abort(s);
-        return;
-    }
+}
+
+/* Mail state denotes read status. Only article state gates body display. */
+static int show_content(const OperationContent *content) {
+    return content && (content->kind == 2 || content->state == ARTICLE_VISIBLE);
+}
+
+static void render_view_data(ReplyText *out, const SessionResultView *view,
+                             const CheckTraversal *check) {
     /* A page may have no Web representation. Only emitted fields need a separator. */
-    size_t data_start = out.used;
-    if (content) {
-        render_content(&out, view.content, view.body);
-        if (view.sequence_next) {
-            reply_append(&out, ",\"next\":%u", view.sequence_next);
+    size_t data_start = out->used;
+    if (view->content) {
+        render_content(out, view->content, view->body);
+        if (view->sequence_next) {
+            reply_append(out, ",\"next\":%u", view->sequence_next);
         }
-    } else if (view.page) {
-        render_page(&out, view.page);
+    } else if (view->page) {
+        render_page(out, view->page);
     }
     if (check) {
-        reply_append(&out, "%s\"check\":{\"active\":%s,\"finished\":%s}",
-                     out.used != data_start ? "," : "", check->active ? "true" : "false",
+        reply_append(out, "%s\"check\":{\"active\":%s,\"finished\":%s}",
+                     out->used != data_start ? "," : "", check->active ? "true" : "false",
                      check->finished ? "true" : "false");
     }
+}
+
+void session_web_view_reply(Session *s, const char *nonce, const char *text, SessionResultView view,
+                            const CheckTraversal *check) {
+    size_t capacity = view_capacity(view.content ? view.content->size : 0, view.page);
+    if (!capacity) {
+        session_abort(s);
+        return;
+    }
+    /* Filter only the local view. Keep the borrowed result untouched. */
+    if (!show_content(view.content)) {
+        view.content = NULL;
+        view.body = NULL;
+    }
+    ReplyText out;
+    if (!start_frame(&out, capacity, nonce, view.content || view.page ? "" : text)) {
+        session_abort(s);
+        return;
+    }
+    render_view_data(&out, &view, check);
     finish_frame(s, &out);
 }
 
@@ -792,6 +817,31 @@ void session_web_batch_report(Session *s, const char *nonce) {
     report_end(s, &out);
 }
 
+static void render_chat_settings(ReplyText *out, const ChatPreferences *preferences) {
+    reply_append(out, "[\"receive\",\"%s\"]", preferences->deny ? "OFF" : "ON");
+    for (unsigned i = 0; i < sizeof(preferences->muted) / sizeof(*preferences->muted); i++) {
+        if (!preferences->muted[i][0]) {
+            continue;
+        }
+        reply_append(out, ",[\"muted\",");
+        string(out, preferences->muted[i]);
+        reply_append(out, "]");
+    }
+}
+
+static void render_presence(ReplyText *out, const ChatPresence *presence) {
+    for (unsigned i = 0; i < presence->count; i++) {
+        const ChatPresenceRow *row = &presence->rows[i];
+        reply_append(out, "%s[\"%lu\",", i ? "," : "", row->connection);
+        string(out, row->login);
+        reply_append(out, ",");
+        string(out, row->name);
+        reply_append(out, ",");
+        string(out, row->memo);
+        reply_append(out, "]");
+    }
+}
+
 void session_web_chat_report(Session *s, const char *nonce, const OperationResult *r,
                              int preferences) {
     ReplyText out = {0};
@@ -800,16 +850,7 @@ void session_web_chat_report(Session *s, const char *nonce, const OperationResul
             session_abort(s);
             return;
         }
-        reply_append(&out, "[\"receive\",\"%s\"]", r->chat_preferences.deny ? "OFF" : "ON");
-        for (unsigned i = 0;
-             i < sizeof(r->chat_preferences.muted) / sizeof(*r->chat_preferences.muted); i++) {
-            if (!r->chat_preferences.muted[i][0]) {
-                continue;
-            }
-            reply_append(&out, ",[\"muted\",");
-            string(&out, r->chat_preferences.muted[i]);
-            reply_append(&out, "]");
-        }
+        render_chat_settings(&out, &r->chat_preferences);
     } else {
         ChatPresence *presence = malloc(sizeof(*presence));
         if (!presence) {
@@ -827,16 +868,7 @@ void session_web_chat_report(Session *s, const char *nonce, const OperationResul
             session_abort(s);
             return;
         }
-        for (unsigned i = 0; i < presence->count; i++) {
-            const ChatPresenceRow *row = &presence->rows[i];
-            reply_append(&out, "%s[\"%lu\",", i ? "," : "", row->connection);
-            string(&out, row->login);
-            reply_append(&out, ",");
-            string(&out, row->name);
-            reply_append(&out, ",");
-            string(&out, row->memo);
-            reply_append(&out, "]");
-        }
+        render_presence(&out, presence);
         free(presence);
     }
     report_end(s, &out);
@@ -844,12 +876,9 @@ void session_web_chat_report(Session *s, const char *nonce, const OperationResul
 
 void session_web_draft_report(Session *s, const char *nonce, const OperationResult *r) {
     size_t size = strlen(r->draft_body);
-    if (size > CONTENT_BODY) {
-        session_abort(s);
-        return;
-    }
+    size_t capacity = view_capacity(size, NULL);
     ReplyText out;
-    if (!start_frame(&out, VIEW_BASE_BYTES + JSON_ESCAPE_BYTES * size, nonce, "")) {
+    if (!capacity || !start_frame(&out, capacity, nonce, "")) {
         session_abort(s);
         return;
     }

@@ -87,58 +87,68 @@ static void list_fields(const DisplayContext *view, DisplayValue *values) {
     values[36] = flag_field("LIST_CAN_CONTINUE", list->continuation);
 }
 
+/* Headers and footers have no current row. Their row fields default to zero
+ * or NULL. Test presence separately before treating a row as read. */
+static const DisplayListRow *list_row_or_empty(const DisplayContext *view) {
+    static const DisplayListRow empty = {0};
+    return view->menu.row ? view->menu.row : &empty;
+}
+
 /* Board and article IDs take precedence over the generic row ID.
  * An explicit row title, even an empty string, still overrides either title. */
 static uint64_t item_id(const DisplayListRow *row) {
-    if (!row) {
-        return 0;
-    }
     if (row->board) {
         return row->board->id;
     }
     return row->article ? row->article->id : row->id;
 }
 
+static const char *item_title(const DisplayListRow *row) {
+    if (row->title) {
+        return row->title;
+    }
+    if (row->board) {
+        return row->board->title;
+    }
+    return row->article ? row->article->title : NULL;
+}
+
 static void item_fields(const DisplayContext *view, DisplayValue *values) {
     const DisplayListView *list = &view->menu.list;
-    const DisplayListRow *row = view->menu.row;
-    const ArticleBoardRow *board = row ? row->board : NULL;
-    const ArticleSummary *article = row ? row->article : NULL;
-    const char *title = row ? row->title : NULL;
-    if (!title) {
-        title = board ? board->title : (article ? article->title : NULL);
-    }
-    values[37] = number_field("ROW_NUMBER", row ? row->number : 0);
+    const DisplayListRow *row = list_row_or_empty(view);
+    const ArticleBoardRow *board = row->board;
+    const ArticleSummary *article = row->article;
+    values[37] = number_field("ROW_NUMBER", row->number);
     values[38] = number_field("ITEM_ID", item_id(row));
-    values[39] = text_field("ITEM_TITLE", title);
+    values[39] = text_field("ITEM_TITLE", item_title(row));
     values[40] = flag_field("ROW_HAS_CHILDREN", board && board->has_children);
     values[41] = flag_field("ROW_HAS_UNREAD_COUNT", board && board->unread_known);
     values[42] = number_field("ROW_UNREAD_COUNT", board ? board->unread : 0);
-    values[43] = flag_field("ROW_UNREAD", row && row->unread);
-    values[44] = flag_field("ROW_OWN", row && row->own);
-    values[45] = text_field("ROW_AUTHOR", row ? row->author : NULL);
-    values[46] = text_field("ROW_DATE", row ? row->date : NULL);
-    values[47] = number_field("ROW_REPLIES", row ? row->replies : 0);
-    values[48] = text_field("ROW_GROUP", row ? row->group : NULL);
-    values[49] = text_field("ROW_INDENT", row ? row->indent : NULL);
-    values[50] = flag_field("ROW_HAS_AUTHOR", row && row->author && *row->author);
+    values[43] = flag_field("ROW_UNREAD", row->unread != 0);
+    values[44] = flag_field("ROW_OWN", row->own != 0);
+    values[45] = text_field("ROW_AUTHOR", row->author);
+    values[46] = text_field("ROW_DATE", row->date);
+    values[47] = number_field("ROW_REPLIES", row->replies);
+    values[48] = text_field("ROW_GROUP", row->group);
+    values[49] = text_field("ROW_INDENT", row->indent);
+    values[50] = flag_field("ROW_HAS_AUTHOR", row->author && *row->author);
     values[51] = flag_field("ROW_HAS_PARENT", article && article->parent);
     values[52] = flag_field("LIST_IS_FLAT", list->flat);
-    values[53] = flag_field("ROW_WRITABLE", board ? board->writable : row && row->writable);
-    values[54] = number_field("ROW_DEPTH", row ? row->depth : 0);
-    values[55] = flag_field("ROW_DEEP", row && row->depth > 12);
+    values[53] = flag_field("ROW_WRITABLE", board ? board->writable : row->writable != 0);
+    values[54] = number_field("ROW_DEPTH", row->depth);
+    values[55] = flag_field("ROW_DEEP", row->depth > 12);
     values[56] = number_field("ITEM_BOARD", article ? article->board : 0);
-    values[57] = text_field("ROW_NUMBER_TEXT", row ? row->number_text : NULL);
-    values[58] = text_field("ROW_CLOCK", row ? row->clock : NULL);
-    values[59] = text_field("ROW_FULL_AUTHOR", row ? row->full_author : NULL);
-    values[60] = flag_field("ROW_HAS_FULL_AUTHOR", row && row->full_author);
-    values[61] = flag_field("ROW_TRUNCATED", row && row->truncated);
-    values[62] = flag_field("ROW_IS_APPEND", row && row->append);
+    values[57] = text_field("ROW_NUMBER_TEXT", row->number_text);
+    values[58] = text_field("ROW_CLOCK", row->clock);
+    values[59] = text_field("ROW_FULL_AUTHOR", row->full_author);
+    values[60] = flag_field("ROW_HAS_FULL_AUTHOR", row->full_author != NULL);
+    values[61] = flag_field("ROW_TRUNCATED", row->truncated != 0);
+    values[62] = flag_field("ROW_IS_APPEND", row->append != 0);
 }
 
 static void scan_fields(const DisplayContext *view, DisplayValue *values) {
     const DisplayListView *list = &view->menu.list;
-    const DisplayListRow *row = view->menu.row;
+    const DisplayListRow *row = list_row_or_empty(view);
     const char *path = view->menu.file_path;
     values[63] = flag_field("LIST_COMPACT", list->compact);
     values[64] = flag_field("LIST_DETAIL", list->details);
@@ -150,11 +160,11 @@ static void scan_fields(const DisplayContext *view, DisplayValue *values) {
     values[70] = flag_field("SCAN_HAS_PROGRESS", list->scan_total != 0);
     values[71] = number_field("SCAN_POSITION", list->scan_position);
     values[72] = number_field("SCAN_TOTAL", list->scan_total);
-    values[73] = number_field("ITEM_SIZE", row ? row->size : 0);
-    values[74] = text_field("ROW_RECIPIENT", row ? row->recipient : NULL);
-    values[75] = text_field("ROW_DESCRIPTION", row ? row->description : NULL);
+    values[73] = number_field("ITEM_SIZE", row->size);
+    values[74] = text_field("ROW_RECIPIENT", row->recipient);
+    values[75] = text_field("ROW_DESCRIPTION", row->description);
     values[76] = number_field("LIST_NEXT", list->next);
-    values[77] = flag_field("ROW_HAS_NUMBER", row && row->number != 0);
+    values[77] = flag_field("ROW_HAS_NUMBER", row->number != 0);
     values[78] = flag_field("HAS_FILE_LOCATION", path != NULL);
     values[79] = text_field("LIST_QUERY", list->query);
     values[80] = number_field("LIST_UNREAD_COUNT", list->unread_count);
@@ -164,23 +174,23 @@ static void scan_fields(const DisplayContext *view, DisplayValue *values) {
 }
 
 static void file_fields(const DisplayContext *view, DisplayValue *values) {
-    const DisplayListRow *row = view->menu.row;
-    values[84] = number_field("ROW_READ_VALUE", row && !row->unread);
-    values[85] = flag_field("ROW_ACTIVE", row && row->active);
-    values[86] = flag_field("ROW_ASCII", row && row->ascii);
-    values[87] = number_field("ROW_DOWNLOADS", row ? row->downloads : 0);
-    values[88] = text_field("ROW_CATEGORY", row ? row->category : NULL);
-    values[89] = text_field("ROW_PROTOCOL", row ? row->protocol : NULL);
-    values[90] = text_field("ROW_SHA256", row ? row->sha256 : NULL);
-    values[91] = number_field("ROW_PARENT_ID", row ? row->parent : 0);
-    values[92] = flag_field("ROW_HAS_PROTOCOL", row && row->protocol && *row->protocol);
-    values[93] = text_field("ROW_ACTION_LABEL", row ? row->action_label : NULL);
-    values[94] = text_field("ROW_BEFORE", row ? row->before : NULL);
-    values[95] = text_field("ROW_AFTER", row ? row->after : NULL);
-    values[96] = flag_field("ROW_CATEGORY_CHANGED", row && row->category_changed);
-    values[97] = flag_field("ROW_PROTOCOL_CHANGED", row && row->protocol_changed);
-    values[98] = number_field("ROW_FILE_COUNT", row ? row->file_count : 0);
-    values[99] = flag_field("ROW_HAS_DESCRIPTION", row && row->description && *row->description);
+    const DisplayListRow *row = list_row_or_empty(view);
+    values[84] = number_field("ROW_READ_VALUE", view->menu.row && !row->unread);
+    values[85] = flag_field("ROW_ACTIVE", row->active != 0);
+    values[86] = flag_field("ROW_ASCII", row->ascii != 0);
+    values[87] = number_field("ROW_DOWNLOADS", row->downloads);
+    values[88] = text_field("ROW_CATEGORY", row->category);
+    values[89] = text_field("ROW_PROTOCOL", row->protocol);
+    values[90] = text_field("ROW_SHA256", row->sha256);
+    values[91] = number_field("ROW_PARENT_ID", row->parent);
+    values[92] = flag_field("ROW_HAS_PROTOCOL", row->protocol && *row->protocol);
+    values[93] = text_field("ROW_ACTION_LABEL", row->action_label);
+    values[94] = text_field("ROW_BEFORE", row->before);
+    values[95] = text_field("ROW_AFTER", row->after);
+    values[96] = flag_field("ROW_CATEGORY_CHANGED", row->category_changed != 0);
+    values[97] = flag_field("ROW_PROTOCOL_CHANGED", row->protocol_changed != 0);
+    values[98] = number_field("ROW_FILE_COUNT", row->file_count);
+    values[99] = flag_field("ROW_HAS_DESCRIPTION", row->description && *row->description);
 }
 
 static void peer_fields(const DisplayContext *view, DisplayValue *values) {
@@ -224,7 +234,7 @@ static void admin_fields(const DisplayContext *view, DisplayValue *values) {
 }
 
 static void vault_fields(const DisplayContext *view, DisplayValue *values) {
-    const DisplayListRow *row = view->menu.row;
+    const DisplayListRow *row = list_row_or_empty(view);
     const VaultBoard *file_board = view->menu.vault_board;
     const DisplayTransferView *transfer = view->menu.transfer;
     values[126] = text_field("VAULT_BOARD_PATH",
@@ -240,8 +250,8 @@ static void vault_fields(const DisplayContext *view, DisplayValue *values) {
     values[134] = flag_field("VAULT_BOARD_LOCKED", file_board && file_board->locked);
     values[135] = flag_field("VAULT_BOARD_EXTENDED", view->menu.vault_board_extended);
     values[136] = number_field("LIST_ROW_COUNT", view->menu.row_count);
-    values[137] = flag_field("ROW_TRANSFER_DONE", row && row->transfer_done);
-    values[138] = flag_field("ROW_COPY_DONE", row && row->copy_done);
+    values[137] = flag_field("ROW_TRANSFER_DONE", row->transfer_done != 0);
+    values[138] = flag_field("ROW_COPY_DONE", row->copy_done != 0);
     values[139] = text_field("TRANSFER_PROTOCOL", transfer ? transfer->protocol : NULL);
     values[140] = number_field("TRANSFER_NUMBER", transfer ? transfer->number : 0);
     values[141] = number_field("TRANSFER_BYTES", transfer ? transfer->bytes : 0);
@@ -249,9 +259,18 @@ static void vault_fields(const DisplayContext *view, DisplayValue *values) {
     values[143] = number_field("TRANSFER_PERCENT", transfer ? transfer->percent : 0);
 }
 
+/* A member list describes the member in the row, even when the caller
+ * also supplied the rights of a different member. */
+static int member_state_is(const DisplayContext *view, MemberState expected) {
+    const MemberSummary *member = list_row_or_empty(view)->member;
+    if (member) {
+        return member->state == expected;
+    }
+    return view->menu.rights && view->menu.rights->state == expected;
+}
+
 static void preferences_fields(const DisplayContext *view, DisplayValue *values) {
     const DisplayReadingView *reading = &view->menu.reading;
-    const DisplayListRow *row = view->menu.row;
     const MemberRights *rights = view->menu.rights;
     values[144] = text_field("LANGUAGE_LIST", view->menu.language_list);
     values[145] = text_field("SAVED_LANGUAGE", view->menu.saved_language);
@@ -270,12 +289,8 @@ static void preferences_fields(const DisplayContext *view, DisplayValue *values)
     values[158] = flag_field("IN_CONFERENCE_ROOM", view->menu.conference_room != 0);
     values[159] = flag_field("MAIL_NOTIFY_ON", view->menu.mail_notify);
     values[160] = number_field("MEMBER_LEVEL", rights ? (unsigned)rights->level : 0);
-    values[161] = flag_field("MEMBER_PENDING",
-                             row && row->member ? row->member->state == MEMBER_STATE_PENDING
-                                                : rights && rights->state == MEMBER_STATE_PENDING);
-    values[162] = flag_field(
-        "MEMBER_SUSPENDED", row && row->member ? row->member->state == MEMBER_STATE_SUSPENDED
-                                               : rights && rights->state == MEMBER_STATE_SUSPENDED);
+    values[161] = flag_field("MEMBER_PENDING", member_state_is(view, MEMBER_STATE_PENDING));
+    values[162] = flag_field("MEMBER_SUSPENDED", member_state_is(view, MEMBER_STATE_SUSPENDED));
     values[163] = flag_field("APPLICATION_REJECTED", view->menu.member_removal == MEMBER_REJECT);
     values[164] =
         flag_field("APPLICATION_REMOVED", view->menu.member_removal == MEMBER_DELETE_APPLICATION);
@@ -288,8 +303,8 @@ static void preferences_fields(const DisplayContext *view, DisplayValue *values)
 static void activity_fields(const DisplayContext *view, DisplayValue *values) {
     const DisplayListView *list = &view->menu.list;
     const DisplayReadingView *reading = &view->menu.reading;
-    const DisplayListRow *row = view->menu.row;
-    const DisplayActivityView *activity = row ? row->activity : NULL;
+    const DisplayListRow *row = list_row_or_empty(view);
+    const DisplayActivityView *activity = row->activity;
     values[169] = text_field("REPORT_TIMEZONE", list->timezone);
     values[170] = number_field("REPORT_EVENT", activity ? activity->id : 0);
     values[171] = number_field("REPORT_CONNECTION", activity ? activity->connection : 0);
@@ -309,7 +324,7 @@ static void activity_fields(const DisplayContext *view, DisplayValue *values) {
 }
 
 static void prompt_fields(const DisplayContext *view, DisplayValue *values) {
-    const DisplayListRow *row = view->menu.row;
+    const DisplayListRow *row = list_row_or_empty(view);
     values[185] = text_field("PREVIOUS_LOGIN", view->menu.previous_login);
     values[186] = text_field("CURRENT_LOGIN", view->menu.current_login);
     values[187] = flag_field("HAS_UNREAD_MAIL", view->menu.unread_mail);
@@ -317,7 +332,7 @@ static void prompt_fields(const DisplayContext *view, DisplayValue *values) {
     values[189] = flag_field("IS_DIRECTORY_INDEX", view->menu.directory_index);
     values[190] = text_field("MANAGEMENT_LINE", view->menu.management_line);
     values[191] = flag_field("MANAGEMENT_LINE_END", view->menu.management_line_end);
-    values[192] = number_field("DOWNLOAD_SEQUENCE", row ? row->sequence : 0);
+    values[192] = number_field("DOWNLOAD_SEQUENCE", row->sequence);
     values[193] = text_field("UI_NAME", view->ui);
     values[194] = text_field("UI_POLICY", view->menu.ui_policy);
     values[195] = text_field("DEFAULT_UI", view->menu.default_ui);
@@ -337,9 +352,9 @@ static void prompt_fields(const DisplayContext *view, DisplayValue *values) {
 
 static void navigation_fields(const DisplayContext *view, DisplayValue *values) {
     const DisplayReadingView *reading = &view->menu.reading;
-    const DisplayListRow *row = view->menu.row;
+    const DisplayListRow *row = list_row_or_empty(view);
     values[207] = number_field("ARTICLE_ROOT_ID", reading->root_id);
-    values[208] = flag_field("HAS_REPLY_PARENT", row && row->parent != 0);
+    values[208] = flag_field("HAS_REPLY_PARENT", row->parent != 0);
     values[209] = text_field("SCAN_LABEL", reading->scan_label);
     values[210] = flag_field("HAS_SCAN_LABEL", reading->scan_label && *reading->scan_label);
     values[211] = flag_field("SCAN_INDEX_MODE", reading->scan_index);
@@ -356,11 +371,11 @@ static void navigation_fields(const DisplayContext *view, DisplayValue *values) 
 
 static void audit_fields(const DisplayContext *view, DisplayValue *values) {
     const DisplayListView *list = &view->menu.list;
-    const DisplayListRow *row = view->menu.row;
-    const ArticleAuditRow *audit = row ? row->audit : NULL;
+    const DisplayListRow *row = list_row_or_empty(view);
+    const ArticleAuditRow *audit = row->audit;
     values[221] = flag_field("AUDIT_FILTER_BY_ACTOR", list->audit_actor != 0);
     values[222] = number_field("AUDIT_FILTER_ACTOR", list->audit_actor);
-    values[223] = flag_field("ROW_HAS_DATE", row && row->date && *row->date);
+    values[223] = flag_field("ROW_HAS_DATE", row->date && *row->date);
     values[224] = number_field("AUDIT_ACTOR", audit ? audit->actor : 0);
     values[225] = number_field("AUDIT_BOARD", audit ? audit->board : 0);
     values[226] = flag_field("AUDIT_ON_BOARD", audit && audit->board);

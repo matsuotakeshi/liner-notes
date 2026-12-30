@@ -22,7 +22,14 @@
 #include <limits.h>
 #include <openssl/crypto.h>
 
-static int utility_command(Session *s, char *line);
+int session_rtbbs_defer_exit(Session *s, PreferenceExit action) {
+    if (!preference_exit_begin(&rtbbs(s)->presentation.preferences, s->core.user, action)) {
+        return 0;
+    }
+    session_rtbbs_command(s, "PREFS SAVE");
+    preference_exit_submitted(&rtbbs(s)->presentation.preferences, s->core.pending);
+    return 1;
+}
 
 static int utility_command(Session *s, char *line) {
     char out[128];
@@ -46,10 +53,7 @@ static int utility_command(Session *s, char *line) {
             session_impl_emit(s, "WAITING\r\n");
         }
     } else if (!strcmp(line, "QUIT")) {
-        if (preference_exit_begin(&rtbbs(s)->presentation.preferences, s->core.user,
-                                  PREF_EXIT_QUIT)) {
-            session_rtbbs_command(s, "PREFS SAVE");
-            preference_exit_submitted(&rtbbs(s)->presentation.preferences, s->core.pending);
+        if (session_rtbbs_defer_exit(s, PREF_EXIT_QUIT)) {
             return 1;
         }
         rtbbs(s)->presentation.preferences.exit_action = PREF_EXIT_NONE;

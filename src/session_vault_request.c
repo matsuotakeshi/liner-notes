@@ -140,53 +140,39 @@ static int parse_vault_description(OperationRequest *q, const char *tail) {
     return 1;
 }
 
-int session_vault_prepare_request(OperationRequest *q, const RtbbsVaultInput *input) {
-    q->op = 'Y';
-    q->action = input->action;
-    VaultArguments kind = input->arguments;
-    const char *argument = input->argument;
-    if (kind == VAULT_OPTIONAL_REPORT) {
-        ReportArguments fields;
-        if (!report_arguments_parse(argument, 1, &fields)) {
-            return 0;
-        }
-        /* Both omitted and explicit ALL use zero for the vault target.
-         * The worker also expects the decimal continuation in the title. */
-        q->number = fields.target;
-        q->cursor = fields.cursor;
-        snprintf(q->title, sizeof(q->title), "%u", fields.cursor);
-        return 1;
+static int parse_vault_report(OperationRequest *q, const char *argument) {
+    ReportArguments fields;
+    if (!report_arguments_parse(argument, 1, &fields)) {
+        return 0;
     }
-    if (!argument) {
-        return kind == VAULT_OPTIONAL_NUMBER;
+    /* Both omitted and explicit ALL use zero for the vault target.
+     * The worker also expects the decimal continuation in the title. */
+    q->number = fields.target;
+    q->cursor = fields.cursor;
+    snprintf(q->title, sizeof(q->title), "%u", fields.cursor);
+    return 1;
+}
+
+static int parse_vault_path(OperationRequest *q, VaultArguments kind, const char *argument) {
+    /* FILEBOARDINFO accepts an empty field. A navigation command with a
+     * separator but no path must not silently select the root. */
+    if ((kind == VAULT_OPTIONAL_PATH && !*argument) ||
+        !bounded_text_line(argument, VAULT_CATEGORY_BYTES)) {
+        return 0;
     }
-    if (kind == VAULT_OPTIONAL_PATH || (kind == VAULT_TEXT && q->action == VAULT_CMD_BOARDINFO)) {
-        /* FILEBOARDINFO accepts an empty field. A navigation command with a
-         * separator but no path must not silently select the root. */
-        if ((kind == VAULT_OPTIONAL_PATH && !*argument) ||
-            !bounded_text_line(argument, VAULT_CATEGORY_BYTES)) {
-            return 0;
-        }
-        if (q->action == VAULT_CMD_CHILDREN) {
-            session_vault_children_request(q, argument, 0);
-        } else if (q->action == VAULT_CMD_BOARDINFO) {
-            strcpy(q->title, argument);
-        } else {
-            return 0;
-        }
-        return 1;
+    if (q->action == VAULT_CMD_CHILDREN) {
+        session_vault_children_request(q, argument, 0);
+    } else if (q->action == VAULT_CMD_BOARDINFO) {
+        strcpy(q->title, argument);
+    } else {
+        return 0;
     }
-    /* Extended commands accept the end cursor. Ordinary commands additionally
-     * enforce the vault file ID limit before looking at the suffix. */
-    if (kind == VAULT_OPTION_FIELDS) {
-        return parse_options(q, argument);
-    }
-    if (kind == VAULT_METADATA_FIELDS) {
-        return parse_vault_metadata(q, argument);
-    }
-    if (kind == VAULT_TEXT) {
-        return parse_vault_text(q, argument);
-    }
+    return 1;
+}
+
+/* Ordinary file commands enforce the file ID limit before checking the suffix.
+ * Extended option and metadata parsers also accept the end cursor. */
+static int parse_vault_number(OperationRequest *q, VaultArguments kind, const char *argument) {
     const char *tail = NULL;
     if (!decimal_content_prefix(argument, &q->number, &tail) || q->number > VAULT_ID_MAX) {
         return 0;
@@ -203,5 +189,33 @@ int session_vault_prepare_request(OperationRequest *q, const RtbbsVaultInput *in
         return *tail == ' ' && parse_vault_text(q, tail + 1);
     default:
         return 0;
+    }
+}
+
+int session_vault_prepare_request(OperationRequest *q, const RtbbsVaultInput *input) {
+    q->op = 'Y';
+    q->action = input->action;
+    VaultArguments kind = input->arguments;
+    const char *argument = input->argument;
+    if (kind == VAULT_OPTIONAL_REPORT) {
+        return parse_vault_report(q, argument);
+    }
+    if (!argument) {
+        return kind == VAULT_OPTIONAL_NUMBER;
+    }
+    switch (kind) {
+    case VAULT_OPTION_FIELDS:
+        return parse_options(q, argument);
+    case VAULT_METADATA_FIELDS:
+        return parse_vault_metadata(q, argument);
+    case VAULT_OPTIONAL_PATH:
+        return parse_vault_path(q, kind, argument);
+    case VAULT_TEXT:
+        if (q->action == VAULT_CMD_BOARDINFO) {
+            return parse_vault_path(q, kind, argument);
+        }
+        return parse_vault_text(q, argument);
+    default:
+        return parse_vault_number(q, kind, argument);
     }
 }

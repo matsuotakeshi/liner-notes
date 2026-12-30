@@ -1,5 +1,6 @@
 #include "terminal.h"
 #include "terminal_cells.h"
+#include "command_word.h"
 #include <string.h>
 #include <openssl/crypto.h>
 int terminal_init(Terminal *t, TerminalMode mode, ByteSink write, void *context) {
@@ -177,6 +178,22 @@ static int receive_encoded(Terminal *t, unsigned char byte, int echo) {
     return ok ? 0 : -1;
 }
 
+/* Only the first byte of a character can be a command letter. A trailing
+ * byte in a legacy encoding can have the same value as an ASCII letter. */
+static int append_line_byte(Terminal *t, unsigned char byte, int echo, int secret) {
+    if (t->uppercase && !secret && !t->charset.used) {
+        byte = command_ascii_upper(byte);
+    }
+    if (legacy_text(t)) {
+        return receive_encoded(t, byte, echo);
+    }
+    if (t->size >= INPUT_LINE_MAX) {
+        return -1;
+    }
+    t->line[t->size++] = (char)byte;
+    return !echo || terminal_write(t, &byte, 1) ? 0 : -1;
+}
+
 static int receive_line_byte(Terminal *t, unsigned char byte, int echo, int secret) {
     if (byte == 8 || byte == 127) {
         return erase(t, echo) ? 0 : -1;
@@ -196,26 +213,43 @@ static int receive_line_byte(Terminal *t, unsigned char byte, int echo, int secr
         }
         return 0;
     }
-    if (t->uppercase && !secret && !t->charset.used && byte >= 'a' && byte <= 'z') {
-        byte = (unsigned char)(byte - 'a' + 'A');
+    return append_line_byte(t, byte, echo, secret);
+}
+
+/* Telnet EL and Ctrl-U discard any unfinished character before erasing
+ * the buffered line. Stop at the first echo failure. */
+static int erase_line(Terminal *t, int echo) {
+    terminal_charset_reset(&t->charset);
+    while (t->size) {
+        if (!erase(t, echo)) {
+            return -1;
+        }
     }
-    if (legacy_text(t)) {
-        return receive_encoded(t, byte, echo);
+    return 0;
+}
+
+static int receive_key(Terminal *t, unsigned char byte) {
+    if (!byte || byte >= 128) {
+        return 0;
     }
-    if (t->size >= INPUT_LINE_MAX) {
-        return -1;
+    t->key = byte;
+    t->after_cr = byte == '\r';
+    return TERMINAL_KEY;
+}
+
+/* Decode the transport once. Text and binary consumers apply different
+ * rules to edit events and negotiation changes. */
+static int transport_event(Terminal *t, unsigned char *byte) {
+    if (t->mode == TERMINAL_TELNET) {
+        return telnet_receive(&t->telnet, *byte, byte);
     }
-    t->line[t->size++] = (char)byte;
-    return !echo || terminal_write(t, &byte, 1) ? 0 : -1;
+    return TN_DATA;
 }
 
 int terminal_receive(Terminal *t, unsigned char byte, int secret) {
-    int event = TN_DATA;
-    if (t->mode == TERMINAL_TELNET) {
-        event = telnet_receive(&t->telnet, byte, &byte);
-        if (event <= 0) {
-            return event;
-        }
+    int event = transport_event(t, &byte);
+    if (event <= 0) {
+        return event;
     }
     if (t->mode == TERMINAL_RAW && !t->keys) {
         return receive_raw(t, byte);
@@ -230,26 +264,12 @@ int terminal_receive(Terminal *t, unsigned char byte, int secret) {
         return erase(t, echo) ? 0 : -1;
     }
     if (event == TN_KILL || byte == 21) {
-        terminal_charset_reset(&t->charset);
-        while (t->size) {
-            if (!erase(t, echo)) {
-                return -1;
-            }
-        }
-        return 0;
+        return erase_line(t, echo);
     }
     if (t->escape || byte == 27) {
         return receive_escape(t, byte);
     }
-    if (!t->keys) {
-        return receive_line_byte(t, byte, echo, secret);
-    }
-    if (!byte || byte >= 128) {
-        return 0;
-    }
-    t->key = byte;
-    t->after_cr = byte == '\r';
-    return TERMINAL_KEY;
+    return t->keys ? receive_key(t, byte) : receive_line_byte(t, byte, echo, secret);
 }
 
 int terminal_receive_interrupt(Terminal *t, const unsigned char *data, size_t size) {
@@ -281,10 +301,7 @@ void terminal_set_binary(Terminal *t, int enabled) {
     }
 }
 int terminal_binary_receive(Terminal *t, unsigned char byte, unsigned char *out) {
-    int event = TN_DATA;
-    if (t->mode == TERMINAL_TELNET) {
-        event = telnet_receive(&t->telnet, byte, &byte);
-    }
+    int event = transport_event(t, &byte);
     if (event < 0 || !terminal_binary_ready(t)) {
         return -1;
     }

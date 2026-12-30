@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "app_limits.h"
 #include "board_features.h"
+#include "command_word.h"
 #include "list_navigation_protocol.h"
 #include "session_internal.h"
 #include "session_display.h"
@@ -57,16 +58,15 @@ static void selection_notice(Session *s, DisplayScreen notice, int interactive, 
 }
 
 /* The selected adapter can change during session_ui_apply_choice. Capture display settings first. */
-static void choose_ui(Session *s, const char *line) {
+static void choose_ui(Session *s, const char *input) {
     int en = rtbbs(s)->presentation.ui.language == LANGUAGE_EN;
     int interactive = session_rtbbs_display_available(s);
-    if (!strcmp(line, "UI")) {
+    if (!input) {
         session_ui_list_choices(s, rtbbs(s)->presentation.ui.enabled);
         session_impl_prompt(s);
         return;
     }
     char name[UI_PROFILE_NAME_MAX + 1];
-    const char *input = line + 3;
     int reset = !strcmp(input, "RESET");
     if (rtbbs(s)->presentation.ui.enabled && !strcmp(input, "CANCEL")) {
         session_impl_prompt(s);
@@ -107,35 +107,41 @@ static void choose_ui(Session *s, const char *line) {
     session_impl_prompt(s);
 }
 
+/* Both continuous reading and disabling pagination emit the remainder
+ * before clearing it. Only continuous reading suppresses the next prompt. */
+static void flush_page(Session *s) {
+    const SessionRtbbsState *state = rtbbs_const(s);
+    session_impl_queue_text(s, state->presentation.page + state->presentation.page_offset);
+    session_impl_page_clear(s);
+}
+
+static void cancel_page(Session *s) {
+    int help = rtbbs(s)->presentation.help_page;
+    rtbbs(s)->reading.reader.active = 0;
+    if (!help) {
+        rtbbs(s)->reading.check.active = 0;
+    }
+    session_impl_page_clear(s);
+    if (help) {
+        session_rtbbs_simple_notice(s, DISPLAY_GUIDE_RT_HELP_CLOSED, MSG_HELP_CLOSED);
+    } else {
+        session_impl_emit(s, rtbbs(s)->editor.editing ? "PREVIEW CLOSED\r\n" : "CANCELLED\r\n");
+    }
+}
+
 static void pager_input(Session *s, const char *line) {
     if (rtbbs(s)->reading.reader.active && (!strcmp(line, "F") || !strcmp(line, "f"))) {
-        session_impl_queue_text(s,
-                                rtbbs(s)->presentation.page + rtbbs(s)->presentation.page_offset);
-        session_impl_page_clear(s);
+        flush_page(s);
         rtbbs(s)->reading.reader.automatic = 1;
         return;
     }
     if (!*line) {
         session_impl_page_next(s);
     } else if (!strcmp(line, "Q") || !strcmp(line, "q") || !strcmp(line, "/CANCEL")) {
-        int help = rtbbs(s)->presentation.help_page;
-        rtbbs(s)->reading.reader.active = 0;
-        if (!help) {
-            rtbbs(s)->reading.check.active = 0;
-        }
-        session_impl_page_clear(s);
-        if (!help) {
-            session_impl_emit(s, rtbbs(s)->editor.editing ? "PREVIEW CLOSED\r\n" : "CANCELLED\r\n");
-        } else if (session_rtbbs_display_available(s)) {
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_RT_HELP_CLOSED, NULL);
-        } else {
-            session_impl_queue_text(s, ui_text(&rtbbs(s)->presentation.ui, MSG_HELP_CLOSED));
-        }
+        cancel_page(s);
     } else if (!strcmp(line, "PAGER OFF") || !strcmp(line, "OFF")) {
         rtbbs(s)->presentation.pager_enabled = 0;
-        session_impl_queue_text(s,
-                                rtbbs(s)->presentation.page + rtbbs(s)->presentation.page_offset);
-        session_impl_page_clear(s);
+        flush_page(s);
         session_impl_emit(s, "PAGER OFF\r\n");
     } else {
         session_rtbbs_page_prompt(s);
@@ -145,11 +151,7 @@ static void pager_input(Session *s, const char *line) {
 
 static void move_reader(Session *s, ReaderMove move, uint32_t distance) {
     SessionReading *reading = &rtbbs(s)->reading;
-    ReaderPosition next =
-        reading->scan.op == 'm'
-            ? mail_navigation_move(&rtbbs(s)->mail_state.mail, move, reading->scan.descending,
-                                   distance)
-            : reader_move(move, s->core.current, reading->scan.descending, distance);
+    ReaderPosition next = session_rtbbs_reader_position(s, &reading->scan, move, distance);
     reading->scan.cursor = next.cursor;
     reading->scan.descending = next.descending;
 }
@@ -165,40 +167,53 @@ static void continue_reader(Session *s) {
     }
 }
 
+/* Repeating a page or stepping back keeps the reader open even at the
+ * boundary. Forward continuation closes it when the cursor runs out. */
+static void revisit_page(Session *s, ReaderMove move) {
+    SessionReading *reading = &rtbbs(s)->reading;
+    reading->reader.automatic = 0;
+    move_reader(s, move, 1);
+    if (reading->scan.cursor) {
+        session_rtbbs_submit_scan(s, &reading->scan);
+    } else {
+        session_impl_emit(s, "SCAN END\r\n");
+    }
+}
+
+/* Automatic reading consumes Enter and STOP without the manual stop notice.
+ * Other input still belongs to the reader after discarding the queued page. */
+static int interrupt_automatic_reader(Session *s, const char *line) {
+    SessionReading *reading = &rtbbs(s)->reading;
+    if (!reading->reader.automatic) {
+        return 0;
+    }
+    reading->reader.automatic = 0;
+    session_impl_page_clear(s);
+    if (*line && strcmp(line, "STOP")) {
+        return 0;
+    }
+    reading->reader.active = 0;
+    session_impl_prompt(s);
+    return 1;
+}
+
 /* Other commands leave the reader and continue through the normal input path. */
 static int reader_input(Session *s, const char *line) {
     SessionReading *reading = &rtbbs(s)->reading;
     if (!strcmp(line, "P") || !strcmp(line, "L")) {
-        reading->reader.automatic = 0;
-        ReaderMove move = *line == 'P' ? READER_PREVIOUS : READER_REPEAT;
-        move_reader(s, move, 1);
-        if (reading->scan.cursor) {
-            session_rtbbs_submit_scan(s, &reading->scan);
-        } else {
-            session_impl_emit(s, "SCAN END\r\n");
-        }
+        revisit_page(s, *line == 'P' ? READER_PREVIOUS : READER_REPEAT);
         return 1;
     }
     if (!strcmp(line, "F")) {
         reading->reader.automatic = 1;
         return 1;
     }
-    if (reading->reader.automatic) {
-        reading->reader.automatic = 0;
-        session_impl_page_clear(s);
-        if (!*line || !strcmp(line, "STOP")) {
-            reading->reader.active = 0;
-            session_impl_prompt(s);
-            return 1;
-        }
+    if (interrupt_automatic_reader(s, line)) {
+        return 1;
     }
     if (*line == '+' || *line == '-') {
-        uint32_t distance = 1;
-        const char *tail;
-        if (line[1] &&
-            (!session_impl_number_arg(line + 1, &distance, &tail) || *tail || !distance)) {
-            session_impl_emit(s, "ERR relative distance\r\n");
-            session_impl_prompt(s);
+        uint32_t distance;
+        if (!session_rtbbs_relative_distance(s, line + 1, &distance)) {
             return 1;
         }
         ReaderMove move = *line == '-' ? READER_BACKWARD : READER_FORWARD;
@@ -225,15 +240,15 @@ static int awaiting_field(const SessionRtbbsState *state) {
            state->mail_state.mail_input || state->mail_state.mail.delete_id;
 }
 
-static void language_command(Session *s, const char *line) {
+static void language_command(Session *s, const char *argument) {
     char mapped[MENU_COMMAND_CAPACITY];
     Language *language = &rtbbs(s)->presentation.ui.language;
-    if (line[4] && (session_display_language_list(s, line + 5) ||
-                    session_display_language_save(s, line + 5, *language))) {
+    LanguageCommandResult result = session_display_language_command(s, argument, language);
+    if (result == LANGUAGE_HANDLED) {
         session_impl_prompt(s);
         return;
     }
-    int selected = !line[4] || session_display_choose_language(s, line + 5, language);
+    int selected = result == LANGUAGE_SELECTED;
     if (session_rtbbs_display_available(s)) {
         session_display_menu_or_notice(
             s, selected ? DISPLAY_LANGUAGE_CHANGED : DISPLAY_LANGUAGE_ERROR, NULL);
@@ -622,44 +637,62 @@ static void main_menu_input(Session *s, char *line) {
     session_impl_prompt(s);
 }
 
-void session_impl_command(Session *s, char *line) {
-    if ((!strcmp(line, "UI") || !strncmp(line, "UI ", 3)) && !session_secret(s) &&
-        !rtbbs(s)->editor.editing) {
-        choose_ui(s, line);
-        return;
-    }
+/* Preserve the owner of interactive input. A reader can relinquish a line
+ * to the ordinary command path after leaving the scan. */
+static int interaction_input(Session *s, char *line) {
     if (rtbbs(s)->conversation.chatting) {
         session_impl_chat_input(s, line);
-        return;
+        return 1;
     }
     if (rtbbs(s)->presentation.page[0]) {
         pager_input(s, line);
-        return;
+        return 1;
     }
     if (rtbbs(s)->conversation.gather.mode) {
         session_impl_gather_input(s, line);
         session_impl_prompt(s);
-        return;
+        return 1;
     }
     if (rtbbs(s)->reading.reader.active && reader_input(s, line)) {
-        return;
+        return 1;
     }
     if (rtbbs(s)->auth.password_mode || rtbbs(s)->editor.editing ||
         rtbbs(s)->auth.application.step) {
         session_rtbbs_command(s, line);
         session_impl_prompt(s);
+        return 1;
+    }
+    return 0;
+}
+
+/* Shortcuts must not reinterpret a pending field as a menu command. */
+static int menu_shortcut(Session *s, const char *line) {
+    if (awaiting_field(rtbbs(s))) {
+        return 0;
+    }
+    const char *argument;
+    if (command_exact_argument(line, "LANG", &argument)) {
+        language_command(s, argument);
+        return 1;
+    }
+    if (rtbbs(s)->presentation.ui.enabled && !*s->connection.connector_token &&
+        (!strcmp(line, "GAME") || !strcmp(line, "GAMES"))) {
+        enter_games(s);
+        return 1;
+    }
+    return 0;
+}
+
+void session_impl_command(Session *s, char *line) {
+    /* A bare command and a trailing space have different meanings for both UI and LANG. */
+    const char *argument;
+    if (command_exact_argument(line, "UI", &argument) && !session_secret(s) &&
+        !rtbbs(s)->editor.editing) {
+        choose_ui(s, argument);
         return;
     }
-    if (!awaiting_field(rtbbs(s))) {
-        if (!strcmp(line, "LANG") || !strncmp(line, "LANG ", 5)) {
-            language_command(s, line);
-            return;
-        }
-        if (rtbbs(s)->presentation.ui.enabled && !*s->connection.connector_token &&
-            (!strcmp(line, "GAME") || !strcmp(line, "GAMES"))) {
-            enter_games(s);
-            return;
-        }
+    if (interaction_input(s, line) || menu_shortcut(s, line)) {
+        return;
     }
     if (rtbbs(s)->presentation.game_menu) {
         game_input(s, line);

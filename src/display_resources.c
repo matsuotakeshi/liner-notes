@@ -85,12 +85,17 @@ static int ui_name(const char *name) {
     return n && n <= 31 && strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789-") == n;
 }
 
+/* Allocation and teardown use the same two layers and the extra common UI slot. */
+static size_t catalog_slot_count(const DisplayResources *catalog) {
+    return 2 * (catalog->ui_count + 1) * catalog->language_count * DISPLAY_SCREEN_COUNT;
+}
+
 void display_resources_free(DisplayResources *catalog) {
     if (!catalog) {
         return;
     }
     if (catalog->site) {
-        size_t count = 2 * (catalog->ui_count + 1) * catalog->language_count * DISPLAY_SCREEN_COUNT;
+        size_t count = catalog_slot_count(catalog);
         for (size_t i = 0; i < count; i++) {
             free(catalog->site[i].source);
         }
@@ -302,19 +307,20 @@ size_t display_language_list(const DisplayResources *catalog,
     return count;
 }
 
-static size_t line_length(const char *p, size_t remaining) {
-    size_t n = 0;
-    while (n < remaining && p[n] != '\n' && p[n] != '\r') {
-        n++;
+/* Borrow one unterminated row at *pos < length, consuming CRLF as one break.
+ * Advance before interpreting the row, including comments and skipped defaults. */
+static const char *resource_row(const char *data, size_t length, size_t *pos, size_t *size) {
+    size_t start = *pos;
+    size_t end = start;
+    while (end < length && data[end] != '\n' && data[end] != '\r') {
+        end++;
     }
-    return n;
-}
-
-static size_t next_line(const char *p, size_t n, size_t remaining) {
-    if (n == remaining) {
-        return n;
+    *size = end - start;
+    if (end < length) {
+        end += data[end] == '\r' && end + 1 < length && data[end + 1] == '\n' ? 2 : 1;
     }
-    return n + (p[n] == '\r' && n + 1 < remaining && p[n + 1] == '\n' ? 2 : 1);
+    *pos = end;
+    return data + start;
 }
 
 static int load_languages(DisplayResources *catalog, const char *root) {
@@ -331,9 +337,8 @@ static int load_languages(DisplayResources *catalog, const char *root) {
     uint32_t seen = 0;
     unsigned line = 1;
     for (size_t pos = 0; pos < length; line++) {
-        size_t n = line_length(bytes + pos, length - pos);
-        const char *tag = bytes + pos;
-        pos += next_line(tag, n, length - pos);
+        size_t n;
+        const char *tag = resource_row(bytes, length, &pos, &n);
         if (!n || *tag == '#') {
             continue;
         }
@@ -362,6 +367,17 @@ static int load_languages(DisplayResources *catalog, const char *root) {
     return 1;
 }
 
+/* Palette values are exact ASCII tokens. The reset is a single zero. */
+static int palette_foreground(const char *value, size_t length) {
+    if (length == 1 && value[0] == '0') {
+        return 0;
+    }
+    if (length != 2 || (value[0] != '3' && value[0] != '9') || value[1] < '0' || value[1] > '7') {
+        return -1;
+    }
+    return (value[0] - '0') * 10 + (value[1] - '0');
+}
+
 static int load_palette(DisplayPalette *palette, const char *root, const char *relative) {
     char bytes[DISPLAY_SOURCE_MAX + 1];
     size_t length = 0;
@@ -374,32 +390,27 @@ static int load_palette(DisplayPalette *palette, const char *root, const char *r
     }
     unsigned seen = 0, line = 1;
     for (size_t pos = 0; pos < length; line++) {
-        const char *row = bytes + pos;
-        size_t size = line_length(row, length - pos);
-        if (size && *row != '#') {
-            const char *sep = memchr(row, '=', size);
-            int role = sep ? display_style_role(row, (size_t)(sep - row)) : -1;
-            if (role < 0) {
-                return resource_error(root, relative, line, "unknown palette role");
-            }
-            unsigned bit = 1u << role;
-            if (seen & bit) {
-                return resource_error(root, relative, line, "duplicate palette role");
-            }
-            seen |= bit;
-            size_t digits = (size_t)(row + size - sep - 1);
-            unsigned code = 0;
-            if (digits == 2 && sep[1] >= '0' && sep[1] <= '9' && sep[2] >= '0' && sep[2] <= '9') {
-                code = (unsigned)(sep[1] - '0') * 10 + (unsigned)(sep[2] - '0');
-            }
-            if (!((digits == 1 && sep[1] == '0') || (code >= 30 && code <= 37) ||
-                  (code >= 90 && code <= 97))) {
-                return resource_error(root, relative, line,
-                                      "expected foreground SGR 0, 30..37 or 90..97");
-            }
-            palette->foreground[role] = (unsigned char)code;
+        size_t size;
+        const char *row = resource_row(bytes, length, &pos, &size);
+        if (!size || *row == '#') {
+            continue;
         }
-        pos += next_line(row, size, length - pos);
+        const char *sep = memchr(row, '=', size);
+        int role = sep ? display_style_role(row, (size_t)(sep - row)) : -1;
+        if (role < 0) {
+            return resource_error(root, relative, line, "unknown palette role");
+        }
+        unsigned bit = 1u << role;
+        if (seen & bit) {
+            return resource_error(root, relative, line, "duplicate palette role");
+        }
+        seen |= bit;
+        int code = palette_foreground(sep + 1, (size_t)(row + size - sep - 1));
+        if (code < 0) {
+            return resource_error(root, relative, line,
+                                  "expected foreground SGR 0, 30..37 or 90..97");
+        }
+        palette->foreground[role] = (unsigned char)code;
     }
     return 1;
 }
@@ -437,6 +448,13 @@ static int store_template(DisplayResources *catalog, DisplayResource *item, cons
     return 1;
 }
 
+/* Panel syntax restricts the directive family. The template parser
+ * still validates the IF operand and the nesting of conditions. */
+static int panel_condition(const char *key, size_t length) {
+    return (length >= 3 && !memcmp(key, "IF ", 3)) || (length == 4 && !memcmp(key, "ELSE", 4)) ||
+           (length == 5 && !memcmp(key, "ENDIF", 5));
+}
+
 /* Only fixed display text and boolean conditions may form cells. */
 static int valid_panel_row(const char *root, const char *path, const char *row, size_t n,
                            unsigned line) {
@@ -447,14 +465,12 @@ static int valid_panel_row(const char *root, const char *path, const char *row, 
                                   "panel rows accept flags, not value interpolation");
         }
         if (row[i] == '@') {
-            const char *end = memchr(row + i + 1, '@', n - i - 1);
+            const char *key = row + i + 1;
+            const char *end = memchr(key, '@', n - i - 1);
             if (!end) {
                 return resource_error(root, path, line, "unterminated panel condition");
             }
-            size_t len = (size_t)(end - (row + i + 1));
-            if (!(len >= 3 && !memcmp(row + i + 1, "IF ", 3)) &&
-                !(len == 4 && !memcmp(row + i + 1, "ELSE", 4)) &&
-                !(len == 5 && !memcmp(row + i + 1, "ENDIF", 5))) {
+            if (!panel_condition(key, (size_t)(end - key))) {
                 return resource_error(root, path, line, "expected IF, ELSE or ENDIF");
             }
             i = (size_t)(end - row);
@@ -477,15 +493,14 @@ static int valid_panel(const char *root, const char *path, const char *data, siz
     }
     unsigned line = 1;
     for (size_t pos = 0; pos < size; line++) {
-        const char *row = data + pos;
-        size_t n = line_length(row, size - pos);
+        size_t n;
+        const char *row = resource_row(data, size, &pos, &n);
         if (line > 48) {
             return resource_error(root, path, line, "too many panel rows");
         }
         if (!valid_panel_row(root, path, row, n, line)) {
             return 0;
         }
-        pos += next_line(row, n, size - pos);
     }
     return 1;
 }
@@ -505,12 +520,48 @@ static DisplayScreen message_screen(const char *key, size_t length) {
     return DISPLAY_SCREEN_COUNT;
 }
 
+/* Catalog rows share the destination slots of this UI, language and layer.
+ * Check the ID before excluding stock errors and before checking duplicates. */
+static int load_messages(DisplayResources *catalog, const ResourceSource *source, size_t lang,
+                         const char *relative, const char *bytes, size_t length) {
+    const char *root = source->root;
+    unsigned line = 1;
+    for (size_t pos = 0; pos < length; line++) {
+        size_t size;
+        const char *row = resource_row(bytes, length, &pos, &size);
+        if (!size || *row == '#') {
+            continue;
+        }
+        const char *separator = memchr(row, '=', size);
+        if (!separator) {
+            return resource_error(root, relative, line, "expected MESSAGE_ID=template");
+        }
+        size_t key_length = (size_t)(separator - row);
+        DisplayScreen which = message_screen(row, key_length);
+        if (which == DISPLAY_SCREEN_COUNT) {
+            return resource_error(root, relative, line, "unknown message ID");
+        }
+        if (source->stock_only && which >= DISPLAY_ERROR_COMMAND &&
+            which <= DISPLAY_ERROR_FEATURE) {
+            continue;
+        }
+        DisplayResource *item = slot(catalog, source->layer, source->ui, lang, which);
+        if (item->source) {
+            return resource_error(root, relative, line, "duplicate message ID");
+        }
+        if (!store_template(catalog, item, root, relative, separator + 1, size - key_length - 1,
+                            line, 1, which)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int load_resource(DisplayResources *catalog, const ResourceSource *source,
                          const char *directory, size_t lang, DisplayScreen screen,
                          const char *catalog_file) {
     const char *root = source->root;
     size_t layer = source->layer, ui = source->ui;
-    int stock_only = source->stock_only;
     int messages = files[screen] == NULL;
     char relative[128], bytes[DISPLAY_SOURCE_MAX + 1];
     int n = snprintf(relative, sizeof(relative), "%s/%s/%s", directory,
@@ -537,36 +588,7 @@ static int load_resource(DisplayResources *catalog, const ResourceSource *source
         return store_template(catalog, slot(catalog, layer, ui, lang, screen), root, relative,
                               bytes, length, 1, 0, screen);
     }
-    unsigned line = 1;
-    for (size_t pos = 0; pos < length; line++) {
-        const char *row = bytes + pos;
-        size_t size = line_length(row, length - pos);
-        if (size && *row != '#') {
-            const char *separator = memchr(row, '=', size);
-            if (!separator) {
-                return resource_error(root, relative, line, "expected MESSAGE_ID=template");
-            }
-            size_t key_length = (size_t)(separator - row);
-            DisplayScreen which = message_screen(row, key_length);
-            if (which == DISPLAY_SCREEN_COUNT) {
-                return resource_error(root, relative, line, "unknown message ID");
-            }
-            if (stock_only && which >= DISPLAY_ERROR_COMMAND && which <= DISPLAY_ERROR_FEATURE) {
-                pos += next_line(row, size, length - pos);
-                continue;
-            }
-            DisplayResource *item = slot(catalog, layer, ui, lang, which);
-            if (item->source) {
-                return resource_error(root, relative, line, "duplicate message ID");
-            }
-            if (!store_template(catalog, item, root, relative, separator + 1, size - key_length - 1,
-                                line, 1, which)) {
-                return 0;
-            }
-        }
-        pos += next_line(row, size, length - pos);
-    }
-    return 1;
+    return load_messages(catalog, source, lang, relative, bytes, length);
 }
 
 /* Shared defaults fill an absent UI slot only. Never substitute a common
@@ -612,6 +634,53 @@ static int load_ui(DisplayResources *catalog, const ResourceSource *source) {
     return 1;
 }
 
+static int load_catalog_defaults(DisplayResources *next, const char *const roots[2],
+                                 int stock_only) {
+    next->palettes[DISPLAY_THEME_DEFAULT] = (DisplayPalette){.foreground = {36, 33, 31}};
+    next->palettes[DISPLAY_THEME_CONTRAST] = (DisplayPalette){.foreground = {97, 96, 93}};
+    next->palettes[DISPLAY_THEME_MONOCHROME] = (DisplayPalette){.monochrome = 1};
+    for (size_t layer = 0; !stock_only && layer < 2; layer++) {
+        if (!roots[layer]) {
+            continue;
+        }
+        if (!load_palette(&next->palettes[DISPLAY_THEME_DEFAULT], roots[layer],
+                          "themes/default/palette.txt") ||
+            !load_palette(&next->palettes[DISPLAY_THEME_CONTRAST], roots[layer],
+                          "themes/contrast/palette.txt")) {
+            return 0;
+        }
+    }
+    add_language(next, "ja", 1);
+    add_language(next, "en", 1);
+    for (size_t layer = 0; !stock_only && layer < 2; layer++) {
+        if (roots[layer] && !load_languages(next, roots[layer])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int load_catalog_screens(DisplayResources *next, const char *const roots[2],
+                                int stock_only) {
+    next->site = calloc(catalog_slot_count(next), sizeof(*next->site));
+    if (!next->site) {
+        return 0;
+    }
+    for (size_t layer = 0; layer < 2; layer++) {
+        if (!roots[layer]) {
+            continue;
+        }
+        for (size_t ui = 0; ui <= next->ui_count; ui++) {
+            const ResourceSource source = {
+                .root = roots[layer], .layer = layer, .ui = ui, .stock_only = stock_only};
+            if (!load_ui(next, &source)) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
 /* Build a complete replacement before freeing the previously active catalog. */
 static int load_catalog(DisplayResources **out, const char *standard, const char *local,
                         const char *const *uis, size_t ui_count, int stock_only) {
@@ -638,47 +707,10 @@ static int load_catalog(DisplayResources **out, const char *standard, const char
         next->uis[i] = uis[i];
     }
     const char *roots[] = {standard, local};
-    next->palettes[DISPLAY_THEME_DEFAULT] = (DisplayPalette){.foreground = {36, 33, 31}};
-    next->palettes[DISPLAY_THEME_CONTRAST] = (DisplayPalette){.foreground = {97, 96, 93}};
-    next->palettes[DISPLAY_THEME_MONOCHROME] = (DisplayPalette){.monochrome = 1};
-    for (size_t layer = 0; !stock_only && layer < 2; layer++) {
-        if (!roots[layer]) {
-            continue;
-        }
-        if (!load_palette(&next->palettes[DISPLAY_THEME_DEFAULT], roots[layer],
-                          "themes/default/palette.txt") ||
-            !load_palette(&next->palettes[DISPLAY_THEME_CONTRAST], roots[layer],
-                          "themes/contrast/palette.txt")) {
-            display_resources_free(next);
-            return 0;
-        }
-    }
-    add_language(next, "ja", 1);
-    add_language(next, "en", 1);
-    for (size_t layer = 0; !stock_only && layer < 2; layer++) {
-        if (roots[layer] && !load_languages(next, roots[layer])) {
-            display_resources_free(next);
-            return 0;
-        }
-    }
-    size_t count = 2 * (ui_count + 1) * next->language_count * DISPLAY_SCREEN_COUNT;
-    next->site = calloc(count, sizeof(*next->site));
-    if (!next->site) {
+    if (!load_catalog_defaults(next, roots, stock_only) ||
+        !load_catalog_screens(next, roots, stock_only)) {
         display_resources_free(next);
         return 0;
-    }
-    for (size_t layer = 0; layer < 2; layer++) {
-        if (!roots[layer]) {
-            continue;
-        }
-        for (size_t ui = 0; ui <= ui_count; ui++) {
-            const ResourceSource source = {
-                .root = roots[layer], .layer = layer, .ui = ui, .stock_only = stock_only};
-            if (!load_ui(next, &source)) {
-                display_resources_free(next);
-                return 0;
-            }
-        }
     }
     display_resources_free(*out);
     *out = next;

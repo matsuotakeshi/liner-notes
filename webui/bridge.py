@@ -23,10 +23,8 @@ def empty_view():
     }
 
 
-def response_data(text):
-    """Interpret documented raw records. Never turn user content into HTML."""
-    lines = text.splitlines()
-    data = empty_view()
+def _read_list_rows(data, text, lines):
+    """Apply details to prior rows only, retaining the last continuation position."""
     for line in lines:
         m = re.fullmatch(r'VBOARD ([01]) (\S+)(?: \| (.*))?', line)
         if m:
@@ -67,12 +65,20 @@ def response_data(text):
         m = re.fullmatch(r'(\d+) (\d+) (\d+) (.*)', line)
         if m and text.startswith(('FIND ', 'NEWS ')):
             data['matches'].append(dict(zip(('id', 'board', 'parent', 'title'), m.groups())))
+
+
+def _sized_body(text, start, length):
+    """The record offset is in characters, the body length is in UTF-8 bytes."""
+    return text[start:].encode('utf-8')[: int(length)].decode('utf-8')
+
+
+def _read_article(data, text):
     m = re.search(
         r'(?:^|\r\n)ARTICLE (\d+) PARENT (\d+)([^\r\n]*)\r\nTITLE ([^\r\n]*)\r\nBODY (\d+)\r\n',
         text,
     )
     if m:
-        body = text[m.end() :].encode('utf-8')[: int(m[5])].decode('utf-8')
+        body = _sized_body(text, m.end(), m[5])
         data['article'] = {
             'id': int(m[1]),
             'parent': int(m[2]),
@@ -80,6 +86,10 @@ def response_data(text):
             'title': m[4],
             'body': body,
         }
+
+
+def _read_mail(data, text):
+    """Only attachment records preceding the message header belong to the envelope."""
     m = re.search(
         r'(?:^|\r\n)MAIL ITEM (\d+) FROM (\S+) TO (\S+) READ (\d+) REPLY (\d+)\r\nTITLE ([^\r\n]*)\r\nBODY\r\n',
         text,
@@ -102,6 +112,9 @@ def response_data(text):
             'body': text[m.end() : end],
             'attachments': attachments,
         }
+
+
+def _read_profiles(data, text, lines):
     if text.startswith('PROFILES '):
         for line in lines[1:]:
             m = re.fullmatch(r'(\d+) (\S+) (.*)', line)
@@ -118,8 +131,18 @@ def response_data(text):
                 profile['fields'][key] = value
         bio = re.search(r'\r\nPROFILEBODY (\d+)\r\n', text)
         if bio:
-            profile['fields']['BIO'] = text[bio.end() :].encode()[: int(bio[1])].decode()
+            profile['fields']['BIO'] = _sized_body(text, bio.end(), bio[1])
         data['profile'] = profile
+
+
+def response_data(text):
+    """Interpret documented raw records. Never turn user content into HTML."""
+    lines = text.splitlines()
+    data = empty_view()
+    _read_list_rows(data, text, lines)
+    _read_article(data, text)
+    _read_mail(data, text)
+    _read_profiles(data, text, lines)
     report = parse_report(text)
     if report:
         data['report'] = report

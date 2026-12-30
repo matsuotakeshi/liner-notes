@@ -3,6 +3,7 @@
 #include "app_limits.h"
 #include "session_internal.h"
 #include "bounded_text.h"
+#include "command_word.h"
 #include "session_policy_core.h"
 #include "registration_policy.h"
 #include "menu.h"
@@ -52,34 +53,31 @@ static void classic_ask(Session *s, int input, MessageId message) {
 }
 
 static void classic_read(Session *s, int descending, uint32_t distance, int repeat) {
-    uint32_t current =
-        rtbbs(s)->mail_state.mail_mode ? rtbbs(s)->mail_state.mail.current : s->core.current;
+    SessionRtbbsState *state = rtbbs(s);
+    const int mail = state->mail_state.mail_mode;
+    uint32_t current = mail ? state->mail_state.mail.current : s->core.current;
     if (!current) {
         session_impl_emit(s, "ERR no current article\r\n");
         session_impl_prompt(s);
         return;
     }
     BoardRequest q = {0};
-    q.op = rtbbs(s)->mail_state.mail_mode ? 'm' : 'Z';
-    q.action = rtbbs(s)->mail_state.mail_mode ? 'f' : EXTRA_SCAN;
+    q.op = mail ? 'm' : 'Z';
+    q.action = mail ? 'f' : EXTRA_SCAN;
     q.descending = descending;
-    if (rtbbs(s)->mail_state.mail_mode) {
-        q.scope = (int)rtbbs(s)->presentation.ui.language + 1;
+    if (mail) {
+        q.scope = (int)state->presentation.ui.language + 1;
     }
     strcpy(q.username, "*");
     strcpy(q.title, "*");
     ReaderMove move = repeat ? READER_REPEAT : descending ? READER_BACKWARD : READER_FORWARD;
-    ReaderPosition next =
-        rtbbs(s)->mail_state.mail_mode
-            ? mail_navigation_move(&rtbbs(s)->mail_state.mail, move, descending, distance)
-            : reader_move(move, current, descending, distance);
-    q.cursor = next.cursor;
+    q.cursor = session_rtbbs_reader_position(s, &q, move, distance).cursor;
     if (!q.cursor) {
         session_impl_emit(s, "SCAN END\r\n");
         session_impl_prompt(s);
         return;
     }
-    rtbbs(s)->presentation.classic_direction = descending;
+    state->presentation.classic_direction = descending;
     session_rtbbs_start_scan(s, &q);
 }
 
@@ -113,48 +111,46 @@ static void classic_error(Session *s) {
     session_impl_prompt(s);
 }
 
-static void classic_profile_input(Session *s, int mode, const char *line) {
-    if (mode == CI_PROF_TARGET) {
-        const char *end;
-        uint32_t target = 0;
-        if (*line && (!session_impl_number_arg(line, &target, &end) || *end)) {
-            rtbbs(s)->presentation.classic_input = CI_PROF_TARGET;
-            session_display_menu_or_notice(s, DISPLAY_PROFILE_TARGET_INPUT, NULL);
-            return;
-        }
-        profile_form_target(&rtbbs(s)->reading.profile_form, target);
-        profile_fields(s, 0);
+static void classic_profile_target(Session *s, const char *line) {
+    const char *end;
+    uint32_t target = 0;
+    if (*line && (!session_impl_number_arg(line, &target, &end) || *end)) {
+        rtbbs(s)->presentation.classic_input = CI_PROF_TARGET;
+        session_display_menu_or_notice(s, DISPLAY_PROFILE_TARGET_INPUT, NULL);
         return;
     }
-    if (mode == CI_PROF_NEXT) {
-        if (!strcmp(line, "0") || !strcmp(line, "N")) {
-            rtbbs(s)->reading.profile_walk.active = 0;
-            session_impl_prompt(s);
-            return;
-        }
-        session_impl_profile_continue(s);
+    profile_form_target(&rtbbs(s)->reading.profile_form, target);
+    profile_fields(s, 0);
+}
+
+static void classic_profile_next(Session *s, const char *line) {
+    if (!strcmp(line, "0") || !strcmp(line, "N")) {
+        rtbbs(s)->reading.profile_walk.active = 0;
+        session_impl_prompt(s);
         return;
     }
-    if (mode == CI_PROF_FIELD || mode == CI_SEARCH_FIELD) {
-        if (!strcmp(line, "0")) {
-            session_impl_prompt(s);
-            return;
-        }
-        uint32_t field;
-        const char *end;
-        if (!session_impl_number_arg(line, &field, &end) || *end ||
-            !profile_form_select(&rtbbs(s)->reading.profile_form, mode == CI_SEARCH_FIELD, field)) {
-            profile_fields(s, mode == CI_SEARCH_FIELD);
-            return;
-        }
-        rtbbs(s)->presentation.classic_input =
-            mode == CI_SEARCH_FIELD ? CI_SEARCH_VALUE : CI_PROF_VALUE;
-        session_display_menu_or_notice(s, DISPLAY_PROFILE_VALUE_INPUT, NULL);
+    session_impl_profile_continue(s);
+}
+
+static void classic_profile_field(Session *s, int search, const char *line) {
+    if (!strcmp(line, "0")) {
+        session_impl_prompt(s);
         return;
     }
+    uint32_t field;
+    const char *end;
+    if (!session_impl_number_arg(line, &field, &end) || *end ||
+        !profile_form_select(&rtbbs(s)->reading.profile_form, search, field)) {
+        profile_fields(s, search);
+        return;
+    }
+    rtbbs(s)->presentation.classic_input = search ? CI_SEARCH_VALUE : CI_PROF_VALUE;
+    session_display_menu_or_notice(s, DISPLAY_PROFILE_VALUE_INPUT, NULL);
+}
+
+static void classic_profile_value(Session *s, int search, const char *line) {
     char text[INPUT_LINE_MAX + 128];
-    ProfileFormRequest request =
-        profile_form_request(&rtbbs(s)->reading.profile_form, mode == CI_SEARCH_VALUE);
+    ProfileFormRequest request = profile_form_request(&rtbbs(s)->reading.profile_form, search);
     if (request.kind == PROFILE_FORM_SEARCH) {
         rtbbs(s)->reading.profile_walk.active = 1;
     }
@@ -199,6 +195,44 @@ static void classic_file_action(Session *s, const char *line) {
     classic_run(s, text);
 }
 
+/* Only the batch menu accepts single-key choices. Follow-up prompts pass
+ * filenames, paths and patterns through unchanged. */
+static void classic_batch_choice(Session *s, const char *line) {
+    int prompt = CI_BATCH;
+    switch (*line && !line[1] ? *line : 0) {
+    case '1':
+        prompt = CI_BATCH_ADD;
+        break;
+    case '2':
+        prompt = CI_BATCH_REMOVE;
+        break;
+    case '3':
+        prompt = CI_BATCH_MATCH;
+        break;
+    case '4':
+    case 'L':
+        classic_run(s, "BATCH LIST");
+        return;
+    case '5':
+    case 'C':
+        prompt = CI_BATCH_CLEAR;
+        break;
+    case '6':
+    case 'D':
+        s->connection.upload_batch = 1;
+        prompt = CI_SEND_PROTOCOL;
+        break;
+    case 'M':
+        prompt = CI_BATCH_COPY;
+        break;
+    case '0':
+        rtbbs(s)->files.batch_screen = 0;
+        session_impl_prompt(s);
+        return;
+    }
+    session_rtbbs_file_prompt(s, prompt);
+}
+
 static void classic_batch_input(Session *s, int mode, const char *line) {
     char text[INPUT_LINE_MAX + 128];
     if (mode == CI_BATCH_COPY) {
@@ -215,30 +249,6 @@ static void classic_batch_input(Session *s, int mode, const char *line) {
         }
         return;
     }
-    if (mode == CI_BATCH) {
-        if (!strcmp(line, "1")) {
-            session_rtbbs_file_prompt(s, CI_BATCH_ADD);
-        } else if (!strcmp(line, "2")) {
-            session_rtbbs_file_prompt(s, CI_BATCH_REMOVE);
-        } else if (!strcmp(line, "3")) {
-            session_rtbbs_file_prompt(s, CI_BATCH_MATCH);
-        } else if (!strcmp(line, "4") || !strcmp(line, "L")) {
-            classic_run(s, "BATCH LIST");
-        } else if (!strcmp(line, "5") || !strcmp(line, "C")) {
-            session_rtbbs_file_prompt(s, CI_BATCH_CLEAR);
-        } else if (!strcmp(line, "6") || !strcmp(line, "D")) {
-            s->connection.upload_batch = 1;
-            session_rtbbs_file_prompt(s, CI_SEND_PROTOCOL);
-        } else if (!strcmp(line, "M")) {
-            session_rtbbs_file_prompt(s, CI_BATCH_COPY);
-        } else if (!strcmp(line, "0")) {
-            rtbbs(s)->files.batch_screen = 0;
-            session_impl_prompt(s);
-        } else {
-            session_rtbbs_file_prompt(s, CI_BATCH);
-        }
-        return;
-    }
     snprintf(text, sizeof(text), "BATCH %s %s",
              mode == CI_BATCH_ADD      ? "ADD"
              : mode == CI_BATCH_REMOVE ? "REMOVE"
@@ -247,20 +257,12 @@ static void classic_batch_input(Session *s, int mode, const char *line) {
     classic_run(s, text);
 }
 
-static void classic_uppercase(char *value) {
-    for (char *p = value; *p; p++) {
-        if (*p >= 'a' && *p <= 'z') {
-            *p -= 32;
-        }
-    }
-}
-
 static void classic_protocol_input(Session *s, int mode, const char *line) {
     unsigned selected = s->connection.transfer_protocol;
     if (*line) {
         char protocol[32];
         snprintf(protocol, sizeof(protocol), "%s", line);
-        classic_uppercase(protocol);
+        command_upper_bytes(protocol, protocol, strlen(protocol));
         if (*line >= '1' && *line <= '8' && !line[1]) {
             selected = (unsigned)(*line - '1');
         } else if (!transfer_protocol_parse(protocol, TRANSFER_UPPER, &selected)) {
@@ -360,8 +362,7 @@ static void classic_preference_input(Session *s, int mode, const char *line) {
         classic_error(s);
         return;
     }
-    strcpy(value, line);
-    classic_uppercase(value);
+    command_upper_bytes(value, line, strlen(line) + 1);
     char text[INPUT_LINE_MAX + 128];
     snprintf(text, sizeof(text), "%s %s", mode == CI_EDITOR ? "EDITOR" : "MENUMODE", value);
     classic_run(s, text);
@@ -457,16 +458,24 @@ int session_impl_classic_input(Session *s, const char *line) {
     }
     switch (mode) {
     case CI_PROF_TARGET:
+        classic_profile_target(s, line);
+        break;
     case CI_PROF_NEXT:
+        classic_profile_next(s, line);
+        break;
     case CI_PROF_FIELD:
     case CI_SEARCH_FIELD:
+        classic_profile_field(s, mode == CI_SEARCH_FIELD, line);
+        break;
     case CI_PROF_VALUE:
     case CI_SEARCH_VALUE:
-        classic_profile_input(s, mode, line);
+        classic_profile_value(s, mode == CI_SEARCH_VALUE, line);
+        break;
+    case CI_BATCH:
+        classic_batch_choice(s, line);
         break;
     case CI_BATCH_COPY:
     case CI_BATCH_CLEAR:
-    case CI_BATCH:
     case CI_BATCH_ADD:
     case CI_BATCH_REMOVE:
     case CI_BATCH_MATCH:
@@ -520,58 +529,57 @@ static void classic_audit_refresh(Session *s) {
     session_impl_prompt(s);
 }
 
+static void classic_auth_entry(Session *s, int registration) {
+    if (s->core.user) {
+        session_impl_emit(s, "ERR logout first\r\n");
+    } else if (!s->core.member_mode) {
+        session_impl_emit(s, "ERR members disabled\r\n");
+    } else if (registration && (members_auto_ids() || members_registration_closed())) {
+        session_rtbbs_command(s, "REGISTER");
+    } else {
+        rtbbs(s)->presentation.ui.input = registration ? UI_REGISTER : UI_LOGIN;
+    }
+}
+
+static void classic_post_entry(Session *s, int reply) {
+    rtbbs(s)->presentation.classic_area = CM_BOARD;
+    if (reply && !s->core.current) {
+        session_impl_emit(s, "ERR no current article\r\n");
+    } else if (s->core.member_mode && !s->core.user) {
+        BoardRequest q = {0};
+        q.op = 'e';
+        q.action = '?';
+        q.number = reply ? s->core.current : 0;
+        session_impl_submit(s, &q);
+    } else {
+        rtbbs(s)->presentation.ui.input = reply ? UI_REPLY : UI_POST;
+    }
+}
+
 static int classic_direct(Session *s, const char *line) {
     if (!strcmp(line, "REGISTER") || !strcmp(line, "LOGIN")) {
-        if (s->core.user) {
-            session_impl_emit(s, "ERR logout first\r\n");
-        } else if (!s->core.member_mode) {
-            session_impl_emit(s, "ERR members disabled\r\n");
-        } else if (*line == 'R' && (members_auto_ids() || members_registration_closed())) {
-            session_rtbbs_command(s, "REGISTER");
-        } else {
-            rtbbs(s)->presentation.ui.input = *line == 'R' ? UI_REGISTER : UI_LOGIN;
-        }
-        session_impl_prompt(s);
-        return 1;
-    }
-    if (!strcmp(line, "POST") || !strcmp(line, "REPLY")) {
-        rtbbs(s)->presentation.classic_area = CM_BOARD;
-        if (*line == 'R' && !s->core.current) {
-            session_impl_emit(s, "ERR no current article\r\n");
-        } else if (s->core.member_mode && !s->core.user) {
-            BoardRequest q = {0};
-            q.op = 'e';
-            q.action = '?';
-            q.number = *line == 'R' ? s->core.current : 0;
-            session_impl_submit(s, &q);
-        } else {
-            rtbbs(s)->presentation.ui.input = *line == 'R' ? UI_REPLY : UI_POST;
-        }
-        session_impl_prompt(s);
-        return 1;
-    }
-    if (!strcmp(line, "SEARCH")) {
+        classic_auth_entry(s, *line == 'R');
+    } else if (!strcmp(line, "POST") || !strcmp(line, "REPLY")) {
+        classic_post_entry(s, *line == 'R');
+    } else if (!strcmp(line, "SEARCH")) {
         rtbbs(s)->presentation.ui.input = UI_SEARCH_INPUT;
-        session_impl_prompt(s);
-        return 1;
-    }
-    if (!strcmp(line, "SEEN NEXT")) {
+    } else if (!strcmp(line, "SEEN NEXT")) {
         rtbbs(s)->presentation.ui.next_after_seen = 1;
         classic_run(s, "SEEN");
         return 1;
+    } else {
+        return 0;
     }
-    return 0;
+    session_impl_prompt(s);
+    return 1;
 }
 
 static int classic_reader_key(Session *s, const char *line) {
     if (!*line || !strcmp(line, "P") || !strcmp(line, "L") || !strcmp(line, "F") || *line == '+' ||
         *line == '-') {
         uint32_t distance = 1;
-        const char *tail;
-        if ((*line == '+' || *line == '-') && line[1] &&
-            (!session_impl_number_arg(line + 1, &distance, &tail) || *tail || !distance)) {
-            session_impl_emit(s, "ERR relative distance\r\n");
-            session_impl_prompt(s);
+        if ((*line == '+' || *line == '-') &&
+            !session_rtbbs_relative_distance(s, line + 1, &distance)) {
             return 1;
         }
         int direction = *line == 'P' || *line == '-' ? 1
@@ -597,9 +605,6 @@ static int classic_mail_key(Session *s, const char *line) {
     if (!strcmp(line, "T")) {
         classic_run(s, "MAIL SCAN DESC");
         return 1;
-    }
-    if (!strcmp(line, "0") || !strcmp(line, "EXIT")) {
-        rtbbs(s)->presentation.classic_area = CM_MAIN;
     }
     return 0;
 }
@@ -630,9 +635,6 @@ static int classic_vault_key(Session *s, const char *line) {
         s->connection.upload_batch = !strcmp(line, "UB");
         session_rtbbs_file_prompt(s, CI_PROTOCOL);
         return 1;
-    }
-    if (!strcmp(line, "0") || !strcmp(line, "EXIT")) {
-        rtbbs(s)->presentation.classic_area = CM_MAIN;
     }
     return 0;
 }
@@ -918,6 +920,41 @@ static int classic_shortcut(Session *s, const char *line) {
     return 1;
 }
 
+/* Select the return screen only. The command handler validates the argument. */
+static int classic_board_command(const char *line) {
+    if (!strcmp(line, "BOARDS") || command_exact_argument(line, "NOTES", NULL)) {
+        return 1;
+    }
+    /* These keys change screens only with a separator, even for an empty argument. */
+    static const char *const commands[] = {"BOARD", "READ", "SCAN", "POST", "REPLY"};
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+        const char *argument;
+        if (command_exact_argument(line, commands[i], &argument) && argument) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The service still owns the exit command. Only reset the displayed area
+ * when neither a dialog nor a shortcut consumed it. */
+static int classic_service_key(Session *s, const char *line, int mail_busy) {
+    if (rtbbs(s)->mail_state.mail_mode) {
+        if (mail_busy) {
+            return 0;
+        }
+        if (classic_mail_key(s, line)) {
+            return 1;
+        }
+    } else if (classic_vault_key(s, line)) {
+        return 1;
+    }
+    if (!strcmp(line, "0") || !strcmp(line, "EXIT")) {
+        rtbbs(s)->presentation.classic_area = CM_MAIN;
+    }
+    return 0;
+}
+
 int session_impl_classic_commands(Session *s, const char *line) {
     if (!rtbbs(s)->presentation.ui.enabled || rtbbs(s)->presentation.ui.input) {
         return 0;
@@ -944,20 +981,15 @@ int session_impl_classic_commands(Session *s, const char *line) {
         state->presentation.classic_area = CM_MAIN;
         return 0;
     }
-    if (!strcmp(line, "BOARDS") || !strncmp(line, "BOARD ", 6) || !strcmp(line, "NOTES") ||
-        !strncmp(line, "NOTES ", 6) || !strncmp(line, "READ ", 5) || !strncmp(line, "SCAN ", 5) ||
-        !strncmp(line, "POST ", 5) || !strncmp(line, "REPLY ", 6)) {
+    if (classic_board_command(line)) {
         state->presentation.classic_area = CM_BOARD;
     }
     if (!mail_busy && (!strcmp(line, "O") || !strcmp(line, "Q"))) {
         classic_ask(s, CI_EXIT, MSG_EXIT_CONFIRM);
         return 1;
     }
-    if (state->mail_state.mail_mode) {
-        return mail_busy ? 0 : classic_mail_key(s, line);
-    }
-    if (state->files.vault_mode) {
-        return classic_vault_key(s, line);
+    if (state->mail_state.mail_mode || state->files.vault_mode) {
+        return classic_service_key(s, line, mail_busy);
     }
     if (classic_navigation(s, line)) {
         return 1;

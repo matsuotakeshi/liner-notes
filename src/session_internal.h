@@ -185,9 +185,17 @@ int session_impl_status_result(Session *s, const BoardResult *completion, uint64
  * @return Nonzero if the session was awaiting a chat result.
  */
 int session_impl_chat_result(Session *s, const BoardResult *completion, uint64_t now);
+/** Snapshot RTBBS input and transport state for one notification decision.
+ * Call again after output. Mail, announcements and chat use different deferral masks. */
+NotificationAudience session_rtbbs_notification_audience(const Session *s);
+/** Return zero on rejection or disconnect. Ignored room traffic counts as handled. */
 int session_impl_chat_event(void *context, const ChatEvent *e);
-int session_impl_talk_number(const char *text, unsigned long *id);
-void session_impl_session_status(Session *s);
+/** Submit a borrowed connection memo. Return zero only for invalid text.
+ * Queue refusal is handled by the regular submit path, without retry. */
+int session_impl_chat_memo(Session *s, const char *text);
+/** Consume a recognized editor chat shortcut, including invalid arguments.
+ * Return zero for ordinary text and unrelated editor commands. */
+int session_impl_editor_chat(Session *s, const char *line);
 /**
  * @brief Handle one memo, room or private conversation line.
  * @param s Session owning the conversation, target and connection generation.
@@ -232,6 +240,11 @@ int session_impl_profile_walk_result(Session *s, const BoardResult *completion, 
 int session_impl_report_result(Session *s, const BoardResult *completion, uint64_t now);
 int session_impl_article_result(Session *, const BoardResult *, SessionResultView);
 int session_rtbbs_mail_scan_display(Session *, SessionResultView);
+/** Read the suffix of a signed reader key. Prompt once on invalid input. */
+int session_rtbbs_relative_distance(Session *s, const char *digits, uint32_t *distance);
+/** Compute the next position without modifying the current article or mail scan. */
+ReaderPosition session_rtbbs_reader_position(const Session *s, const BoardRequest *scan,
+                                             ReaderMove move, uint32_t distance);
 /** Submit a fresh scan and retain the prepared request while pending. */
 void session_rtbbs_start_scan(Session *s, BoardRequest *request);
 /** Submit a scan without changing reader state, including a continuation in place. */
@@ -296,6 +309,14 @@ int session_impl_door_command(Session *s, char *line);
  */
 void session_impl_command(Session *s, char *line);
 void session_rtbbs_command(Session *s, char *line);
+/**
+ * @brief Submit a required preference save before leaving RTBBS.
+ * @param s Session owning the current preferences and pending operation.
+ * @param action PREF_EXIT_LOGOUT or PREF_EXIT_QUIT.
+ * @return 1 if the caller must stop here, even when submission failed.
+ *         Only a successful save resumes the action. Zero permits immediate exit.
+ */
+int session_rtbbs_defer_exit(Session *s, PreferenceExit action);
 /**
  * @brief Apply a validated Gather or SYSOP mail response once.
  * @param s Session owning the interaction and draft.
@@ -380,6 +401,20 @@ int session_impl_audit_number(const char *p, uint32_t *out);
 int session_impl_audit_arguments(const char *args, BoardRequest *q);
 void session_impl_audit_command(const Ui *ui, uint32_t cursor, char *out, size_t size);
 int session_impl_safe_text(const char *p);
+/**
+ * @brief Read a literal ASC or DESC without deciding whether a filter is required.
+ * @param arg Borrowed, NUL-terminated argument starting at the direction.
+ * @param[out] descending One for DESC, zero for ASC.
+ * @param[out] filter Borrowed suffix after one space, possibly empty. NULL for a bare direction.
+ * @return One on match, zero with both outputs unchanged otherwise.
+ */
+int session_impl_scan_direction(const char *arg, int *descending, const char **filter);
+/**
+ * @brief Decode the required scope, author and title for FIND or SCAN.
+ * @param arg Borrowed text beginning with the scope. The caller checks transport controls.
+ * @param[out] q Request being prepared. A valid scope may be set before a later error.
+ * @return One on success, zero if the caller must discard the request.
+ */
 int session_impl_find_arguments(const char *arg, BoardRequest *q);
 /**
  * @brief Route RTBBS extended commands in their original priority order.

@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "app_limits.h"
+#include "group_bits.h"
 #include "command_word.h"
 #include "session_internal.h"
 #include "session_batch_request.h"
@@ -63,56 +64,6 @@ static int text_valid(const char *text, int multiline) {
     return 1;
 }
 
-static int conference_action(OperationRequest *q, const char *kind, uint32_t room,
-                             uint32_t cursor) {
-    ConferenceRequest *request = &q->conference;
-    size_t length = strlen(q->body);
-    if (!strncmp(kind, "topic.", 6)) {
-        if (room) {
-            return 0;
-        }
-        if (!strcmp(kind, "topic.post")) {
-            if (cursor || !length || length > CONFERENCE_TEXT) {
-                return 0;
-            }
-            request->action = TOPIC_POST;
-            memcpy(request->text, q->body, length + 1);
-        } else {
-            if (!cursor || length) {
-                return 0;
-            }
-            if (!strcmp(kind, "topic.seen")) {
-                request->action = TOPIC_SEEN;
-            } else if (!strcmp(kind, "topic.delete")) {
-                request->action = TOPIC_DELETE;
-            } else {
-                return 0;
-            }
-        }
-    } else if (!strcmp(kind, "conference.seen")) {
-        if (!cursor || length) {
-            return 0;
-        }
-        request->action = CONFERENCE_SEEN;
-    } else {
-        if (!room || cursor || !length || length > CONFERENCE_TEXT) {
-            return 0;
-        }
-        if (!strcmp(kind, "conference.post")) {
-            request->action = CONFERENCE_POST;
-        } else if (!strcmp(kind, "conference.create")) {
-            request->action = CONFERENCE_CREATE;
-        } else {
-            return 0;
-        }
-        memcpy(request->text, q->body, length + 1);
-    }
-    request->room = room;
-    request->cursor = cursor;
-    q->op = BOARD_CONFERENCE;
-    return 1;
-}
-
 static int switch_value(const char *value) {
     if (!strcmp(value, "ON")) {
         return 1;
@@ -133,7 +84,7 @@ typedef struct {
     size_t limit;
 } WebAction;
 
-enum { WEB_GROUP_MAX = 100, WEB_LEVEL_MAX = 5 };
+enum { WEB_LEVEL_MAX = 5 };
 
 static const WebAction actions[] = {
     {"board.seen", 's', 0, 0, 0, 0},
@@ -151,7 +102,7 @@ static const WebAction actions[] = {
     {"admin.board_delete_tree", '}', 'D', 1, 0, 0},
     {"admin.board_guest", '}', 'p', 0, 0, 3},
     {"admin.sigop_group", '}', 'G', 1, 1, 0},
-    {"admin.board_set", '!', 'b', 0, 0, 1023},
+    {"admin.board_set", '!', 'b', 0, 0, BOARD_SETTING_BYTES},
     {"admin.board_options", '(', 'O', 0, 0, 120},
     {"admin.board_pass_clear", '(', 'C', 1, 0, 0},
     {"admin.board_group", '}', 'g', 1, 1, 3},
@@ -181,7 +132,7 @@ static const WebAction actions[] = {
     {"file.restore", 'Y', VAULT_CMD_RESTORE, 1, 0, 0},
     {"admin.file_owner", 'Y', VAULT_CMD_OWNER, 1, 1, 0},
     {"admin.file_name", 'Y', VAULT_CMD_BOARDNAME, 0, 0, VAULT_BOARD_DISPLAY_BYTES},
-    {"admin.file_board", 'Y', VAULT_CMD_BOARDSET, 0, 0, 255},
+    {"admin.file_board", 'Y', VAULT_CMD_BOARDSET, 0, 0, FILE_BOARD_SETTING_BYTES},
     {"admin.file_options", 'Y', VAULT_CMD_OPTIONS, 0, 0, 110},
     {"admin.file_pass_clear", 'Y', VAULT_CMD_PASSWORD, 1, 0, 0},
     {"admin.file_sigop", 'Y', VAULT_CMD_BOARDSIGOP, 1, 0, 10},
@@ -194,6 +145,11 @@ static const WebAction actions[] = {
     {"settings.save", BOARD_PREFERENCES, 1, 0, 0, 0},
 };
 
+/** Decode the numeric form value. Keep zero valid at the framing layer. */
+static int cursor_value(OperationRequest *q, uint32_t maximum) {
+    return session_web_frame_number(q->body, &q->cursor) && q->cursor <= maximum;
+}
+
 static int vault_board_action(OperationRequest *q, size_t size) {
     size_t prefix = strlen(q->title);
     if (q->number || !prefix || prefix > VAULT_CATEGORY_BYTES || strchr(q->title, '|') ||
@@ -201,7 +157,7 @@ static int vault_board_action(OperationRequest *q, size_t size) {
         return 0;
     }
     if (q->action == VAULT_CMD_BOARDSIGOP) {
-        return session_web_frame_number(q->body, &q->cursor) && q->cursor <= MEMBER_MAX;
+        return cursor_value(q, MEMBER_MAX);
     }
     return session_vault_pair(q, q->title, prefix, q->body, size);
 }
@@ -244,64 +200,83 @@ static int action_target_valid(const OperationRequest *q, uint32_t id, uint32_t 
         return 0;
     }
     if (q->op == ')' && q->action == 'G') {
-        return id <= WEB_GROUP_MAX && arg <= WEB_GROUP_MAX;
+        return group_number_valid(id) && group_number_valid(arg);
     }
     if ((q->op == '%' && strchr("GD", q->action)) || (q->op == '}' && q->action == 'G')) {
-        return arg <= WEB_GROUP_MAX;
+        return group_number_valid(arg);
     }
     return 1;
 }
 
-static int action_value(OperationRequest *q, uint32_t id, uint32_t arg, size_t size) {
-    if (q->op == '%' && q->action == 'L') {
-        return session_web_frame_number(q->body, &q->cursor) && q->cursor <= WEB_LEVEL_MAX;
+/** Board guest access uses a boolean cursor. Board group changes also carry
+ * a second group number, which must be present in the submitted text. */
+static int board_action_value(OperationRequest *q, uint32_t arg) {
+    if (q->action == 'g') {
+        return group_number_valid(arg) && session_web_frame_number(q->body, &q->audit_actor) &&
+               group_number_valid(q->audit_actor);
     }
-    if (q->op == '}' && q->action == 'p') {
+    if (q->action == 'p') {
         int on = switch_value(q->body);
         if (on < 0) {
             return 0;
         }
         q->cursor = (uint32_t)on;
     }
-    if (q->op == '}' && q->action == 'g') {
-        return arg <= WEB_GROUP_MAX && session_web_frame_number(q->body, &q->audit_actor) &&
-               q->audit_actor && q->audit_actor <= WEB_GROUP_MAX;
-    }
-    if (q->op == '!' && q->action == 's') {
-        return session_web_frame_number(q->body, &q->cursor) && q->cursor <= MEMBER_MAX;
-    }
-    if (q->op == 'Y' && !size &&
-        (q->action == VAULT_CMD_CATEGORY || q->action == VAULT_CMD_COPY ||
-         q->action == VAULT_CMD_RENAME)) {
-        return 0;
-    }
-    if (q->op == 'X') {
-        q->cursor = id;
-    }
-    if (q->op == '(' && (q->action == 'M' || q->action == 'B')) {
-        q->number = q->board;
-        q->cursor = id;
-        q->audit_article = arg;
-    }
-    if (q->op == 'm' && q->action == 'C') {
+    return 1;
+}
+
+/** Mail uses a separate draft revision and encodes notifications as 1 (on) or 2 (off). */
+static int mail_action_value(OperationRequest *q, uint32_t id) {
+    if (q->action == 'C') {
         q->mail_revision = id;
-    }
-    if (q->op == 'm' && q->action == 'U') {
+    } else if (q->action == 'U') {
         int on = switch_value(q->body);
         if (on < 0) {
             return 0;
         }
         q->number = on ? 1 : 2;
     }
-    if (q->op == 'Z') {
+    return 1;
+}
+
+/** Translate a validated target and form payload into the worker's operation fields.
+ * The default mapping is number = id and cursor = arg, already set by form_action. */
+static int action_value(OperationRequest *q, uint32_t id, uint32_t arg, size_t size) {
+    switch (q->op) {
+    case '%':
+        return q->action != 'L' || cursor_value(q, WEB_LEVEL_MAX);
+    case '}':
+        return board_action_value(q, arg);
+    case '!':
+        return q->action != 's' || cursor_value(q, MEMBER_MAX);
+    case 'Y':
+        if (q->action == VAULT_CMD_CATEGORY || q->action == VAULT_CMD_COPY ||
+            q->action == VAULT_CMD_RENAME) {
+            return size != 0;
+        }
+        break;
+    case 'X':
+        q->cursor = id;
+        break;
+    case '(':
+        if (q->action == 'M' || q->action == 'B') {
+            q->number = q->board;
+            q->cursor = id;
+            q->audit_article = arg;
+        }
+        break;
+    case 'm':
+        return mail_action_value(q, id);
+    case 'Z':
         if (q->action == EXTRA_WITHDRAW) {
             q->cursor = 1;
-        } else {
-            if (q->action == EXTRA_RETITLE && !size) {
-                return 0;
-            }
-            strcpy(q->title, q->body);
+            break;
         }
+        if (q->action == EXTRA_RETITLE && !size) {
+            return 0;
+        }
+        strcpy(q->title, q->body);
+        break;
     }
     return 1;
 }
@@ -539,10 +514,71 @@ static int parse_frame(Session *s, char *payload, WebUpdate *update) {
     return 1;
 }
 
+/** These frames can carry a body and numeric arguments. The operation
+ * still decides which numbers and whether a body are allowed. */
+static int plain_update_fields(const OperationRequest *q, const WebUpdateFrame *u) {
+    return !u->board && !u->flag && !*q->username && !*q->title && !q->mail_attachments.count;
+}
+
+/** Gated by the exact operation name and explicit confirmation. Ownership
+ * checks remain with the selected transfer operation. */
+static UpdateResult cancel_upload(OperationRequest *q, const WebUpdateFrame *u, char op) {
+    if (u->board || !u->id || u->id > VAULT_ID_MAX || u->arg || !u->flag || *q->username ||
+        *q->title || *q->body || q->mail_attachments.count) {
+        return UPDATE_INVALID;
+    }
+    q->op = op;
+    q->action = 'C';
+    q->number = u->id;
+    return UPDATE_SUBMIT;
+}
+
+/** Seen and delete take a cursor instead of text. TOPIC has no room number.
+ * At this boundary conference.seen accepts both zero and a specific room. */
+static UpdateResult conference_update(OperationRequest *q, const WebUpdateFrame *u) {
+    if (!plain_update_fields(q, u)) {
+        return UPDATE_INVALID;
+    }
+    ConferenceRequest *request = &q->conference;
+    const char *kind = u->kind;
+    if (u->arg) {
+        if (*q->body) {
+            return UPDATE_INVALID;
+        }
+        if (!strcmp(kind, "conference.seen")) {
+            request->action = CONFERENCE_SEEN;
+        } else if (!u->id && !strcmp(kind, "topic.seen")) {
+            request->action = TOPIC_SEEN;
+        } else if (!u->id && !strcmp(kind, "topic.delete")) {
+            request->action = TOPIC_DELETE;
+        } else {
+            return UPDATE_INVALID;
+        }
+    } else {
+        size_t length = strlen(q->body);
+        if (!length || length > CONFERENCE_TEXT) {
+            return UPDATE_INVALID;
+        }
+        if (!u->id && !strcmp(kind, "topic.post")) {
+            request->action = TOPIC_POST;
+        } else if (u->id && !strcmp(kind, "conference.post")) {
+            request->action = CONFERENCE_POST;
+        } else if (u->id && !strcmp(kind, "conference.create")) {
+            request->action = CONFERENCE_CREATE;
+        } else {
+            return UPDATE_INVALID;
+        }
+        memcpy(request->text, q->body, length + 1);
+    }
+    request->room = u->id;
+    request->cursor = u->arg;
+    q->op = BOARD_CONFERENCE;
+    return UPDATE_SUBMIT;
+}
+
 static UpdateResult chat_update(const Session *s, OperationRequest *q, const WebUpdate *update) {
     const WebUpdateFrame *u = &update->frame;
-    if (u->board || u->id || u->arg || u->flag || *q->title || *q->username ||
-        q->mail_attachments.count) {
+    if (u->id || u->arg || !plain_update_fields(q, u)) {
         return UPDATE_INVALID;
     }
     q->op = '&';
@@ -593,7 +629,7 @@ static UpdateResult admin_update(OperationRequest *q, const WebUpdateFrame *u) {
         }
         q->action = 'A';
     } else if (!strcmp(u->kind, "admin.shutdown")) {
-        if (!u->id || u->id > 86400 || !chat_text_valid(q->body)) {
+        if (!u->id || u->id > SHUTDOWN_MAX_SECONDS || !chat_text_valid(q->body)) {
             return UPDATE_INVALID;
         }
         q->action = 'S';
@@ -625,40 +661,37 @@ static UpdateResult named_update(OperationRequest *q, const WebUpdateFrame *u) {
     return UPDATE_INVALID;
 }
 
-static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *update) {
+/** Match requests leave the current selection intact until the worker replies. */
+static UpdateResult batch_match_update(OperationRequest *q, WebUpdate *update) {
     const WebUpdateFrame *u = &update->frame;
-    if (!s->core.user) {
-        return UPDATE_LOGIN;
-    }
-    if (!board_feature_enabled("vault")) {
-        return UPDATE_DISABLED;
-    }
-    if (u->board || u->arg || *q->username || q->mail_attachments.count) {
+    if (u->id || u->flag || !*q->title || !*q->body ||
+        !bounded_text_pipe_field(q->title, VAULT_CATEGORY_BYTES) ||
+        !bounded_text_pipe_field(q->body, BOARD_TITLE) || !text_valid(q->title, 0) ||
+        !text_valid(q->body, 0) || !session_batch_match_request(q, q->title, q->body)) {
         return UPDATE_INVALID;
     }
-    BatchSelection *batch = &rtbbs(s)->files.batch;
-    const char *op = u->kind + strlen("file.batch_");
-    if (!strcmp(op, "match")) {
-        if (u->id || u->flag || !*q->title || !*q->body ||
-            !bounded_text_pipe_field(q->title, VAULT_CATEGORY_BYTES) ||
-            !bounded_text_pipe_field(q->body, BOARD_TITLE) || !text_valid(q->title, 0) ||
-            !text_valid(q->body, 0) || !session_batch_match_request(q, q->title, q->body)) {
-            return UPDATE_INVALID;
-        }
-        update->batch_update = WEB_BATCH_MATCH;
-        return UPDATE_SUBMIT;
+    update->batch_update = WEB_BATCH_MATCH;
+    return UPDATE_SUBMIT;
+}
+
+/** A resumed copy may already be complete. Only queued work needs a copy result. */
+static UpdateResult batch_copy_update(OperationRequest *q, WebUpdate *update,
+                                      BatchSelection *batch) {
+    const WebUpdateFrame *u = &update->frame;
+    if (u->id || !u->flag || *q->title || !text_valid(q->body, 0) || !batch->count) {
+        return UPDATE_INVALID;
     }
-    if (!strcmp(op, "copy")) {
-        if (u->id || !u->flag || *q->title || !text_valid(q->body, 0) || !batch->count) {
-            return UPDATE_INVALID;
-        }
-        int copying = session_batch_start_copy(q, batch, q->body);
-        if (copying <= 0) {
-            return copying < 0 ? UPDATE_INVALID : UPDATE_COPY_COMPLETE;
-        }
-        update->batch_update = WEB_BATCH_COPY;
-        return UPDATE_SUBMIT;
+    int copying = session_batch_start_copy(q, batch, q->body);
+    if (copying <= 0) {
+        return copying < 0 ? UPDATE_INVALID : UPDATE_COPY_COMPLETE;
     }
+    update->batch_update = WEB_BATCH_COPY;
+    return UPDATE_SUBMIT;
+}
+
+/** Selection edits complete locally and cannot carry a destination or match pattern. */
+static UpdateResult batch_selection_update(const OperationRequest *q, const WebUpdateFrame *u,
+                                           BatchSelection *batch, const char *op) {
     if (u->flag || *q->body || *q->title) {
         return UPDATE_INVALID;
     }
@@ -675,10 +708,43 @@ static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *upd
     return session_batch_edit(batch, edit, u->id) ? UPDATE_BATCH_CHANGED : UPDATE_INVALID;
 }
 
+static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *update) {
+    const WebUpdateFrame *u = &update->frame;
+    if (!s->core.user) {
+        return UPDATE_LOGIN;
+    }
+    if (!board_feature_enabled("vault")) {
+        return UPDATE_DISABLED;
+    }
+    if (u->board || u->arg || *q->username || q->mail_attachments.count) {
+        return UPDATE_INVALID;
+    }
+    BatchSelection *batch = &rtbbs(s)->files.batch;
+    const char *op = u->kind + strlen("file.batch_");
+    if (!strcmp(op, "match")) {
+        return batch_match_update(q, update);
+    }
+    if (!strcmp(op, "copy")) {
+        return batch_copy_update(q, update, batch);
+    }
+    return batch_selection_update(q, u, batch, op);
+}
+
+/** Local preferences take effect immediately. Check login before inspecting payload fields. */
+static UpdateResult local_update(Session *s, const OperationRequest *q, const WebUpdateFrame *u,
+                                 LocalSetting setting) {
+    if (!s->core.user) {
+        return UPDATE_LOGIN;
+    }
+    if (!plain_update_fields(q, u) || !apply_local_setting(s, setting, u->id, u->arg, q->body)) {
+        return UPDATE_INVALID;
+    }
+    return UPDATE_PREFERENCES;
+}
+
 static UpdateResult settings_update(OperationRequest *q, WebUpdate *update) {
     const WebUpdateFrame *u = &update->frame;
-    if (u->board || u->id || u->arg || u->flag || *q->username || *q->title ||
-        q->mail_attachments.count) {
+    if (u->id || u->arg || !plain_update_fields(q, u)) {
         return UPDATE_INVALID;
     }
     if (!strcmp(u->kind, "settings.load")) {
@@ -704,42 +770,31 @@ static UpdateResult prepare_update(Session *s, OperationRequest *q, WebUpdate *u
     if (!strcmp(kind, "chat_send") || update->chat_pref) {
         return chat_update(s, q, update);
     }
-    if (!strcmp(kind, "file.upload_cancel") || !strcmp(kind, "mail.upload_cancel")) {
-        if (u->board || !u->id || u->id > VAULT_ID_MAX || u->arg || !u->flag || *q->username ||
-            *q->title || *q->body || q->mail_attachments.count) {
-            return UPDATE_INVALID;
-        }
-        q->op = !strcmp(kind, "mail.upload_cancel") ? BOARD_MAIL_TRANSFER : '^';
-        q->action = 'C';
-        q->number = u->id;
-        return UPDATE_SUBMIT;
+    if (!strcmp(kind, "file.upload_cancel")) {
+        return cancel_upload(q, u, '^');
+    }
+    if (!strcmp(kind, "mail.upload_cancel")) {
+        return cancel_upload(q, u, BOARD_MAIL_TRANSFER);
     }
     if (!strncmp(kind, "file.batch_", strlen("file.batch_"))) {
         return batch_update(s, q, update);
     }
     LocalSetting setting = local_setting(kind);
     if (setting != WEB_LOCAL_NONE) {
-        if (!s->core.user) {
-            return UPDATE_LOGIN;
-        }
-        if (u->board || u->flag || *q->username || *q->title || q->mail_attachments.count ||
-            !apply_local_setting(s, setting, u->id, u->arg, q->body)) {
-            return UPDATE_INVALID;
-        }
-        return UPDATE_PREFERENCES;
+        return local_update(s, q, u, setting);
     }
     if (!strcmp(kind, "settings.load") || !strcmp(kind, "settings.menu")) {
         return settings_update(q, update);
     }
-    if (!strncmp(kind, "conference.", 11) || !strncmp(kind, "topic.", 6)) {
-        if (u->board || u->flag || *q->title || *q->username || q->mail_attachments.count ||
-            !conference_action(q, kind, u->id, u->arg)) {
-            return UPDATE_INVALID;
-        }
-    } else if (strchr(kind, '.')) {
+    if (!strncmp(kind, "conference.", strlen("conference.")) ||
+        !strncmp(kind, "topic.", strlen("topic."))) {
+        return conference_update(q, u);
+    }
+    if (strchr(kind, '.')) {
         return named_update(q, u);
-    } else if (u->arg || (strcmp(kind, "mail") && *q->username) ||
-               !compose(s, q, kind, u->board, u->id, (int)u->flag)) {
+    }
+    if (u->arg || (strcmp(kind, "mail") && *q->username) ||
+        !compose(s, q, kind, u->board, u->id, (int)u->flag)) {
         return UPDATE_INVALID;
     }
     return UPDATE_SUBMIT;

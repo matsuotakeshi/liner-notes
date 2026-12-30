@@ -11,7 +11,9 @@
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "article_core.h"
 #include "bounded_text.h"
+#include "command_word.h"
 #include "content_limits.h"
 #include "decimal_input.h"
 #include "menu.h"
@@ -72,6 +74,18 @@ static int audit_actor_name(const char *name) {
     return 1;
 }
 
+/* ACTOR and ACTORID share a single selector slot, independent of ARTICLE. */
+static int audit_actor_filter(BoardRequest *q, const char *key, const char *value) {
+    if (!strcmp(key, "ACTORID")) {
+        return session_impl_audit_number(value, &q->audit_actor) && q->audit_actor <= MEMBER_MAX;
+    }
+    if (strcmp(key, "ACTOR") || !audit_actor_name(value)) {
+        return 0;
+    }
+    strcpy(q->title, value);
+    return 1;
+}
+
 int session_impl_audit_arguments(const char *args, BoardRequest *q) {
     if (!strcmp(args, "ALL")) {
         return 1;
@@ -105,21 +119,12 @@ int session_impl_audit_arguments(const char *args, BoardRequest *q) {
                 q->audit_article > CONTENT_ID_MAX) {
                 return 0;
             }
-        } else if (!strcmp(key, "ACTORID")) {
-            if (actor_set || !session_impl_audit_number(value, &q->audit_actor) ||
-                q->audit_actor > MEMBER_MAX) {
-                return 0;
-            }
-            actor_set = 1;
-        } else if (!strcmp(key, "ACTOR")) {
-            if (actor_set || !audit_actor_name(value)) {
-                return 0;
-            }
-            strcpy(q->title, value);
-            actor_set = 1;
-        } else {
+            continue;
+        }
+        if (actor_set || !audit_actor_filter(q, key, value)) {
             return 0;
         }
+        actor_set = 1;
     }
     return 1;
 }
@@ -141,32 +146,40 @@ int session_impl_safe_text(const char *p) {
     return bounded_text_line(p, SIZE_MAX);
 }
 
-int session_impl_find_arguments(const char *arg, BoardRequest *q) {
-    const char *p = strchr(arg, ' ');
-    if (!p) {
-        return 0;
-    }
-    size_t n = (size_t)(p - arg);
-    if (n == 3 && !strncmp(arg, "ALL", 3)) {
-        q->scope = 1;
-    } else if (n == 4 && !strncmp(arg, "HERE", 4)) {
-        q->scope = 0;
-    } else if (n == 7 && !strncmp(arg, "SUBTREE", 7)) {
-        q->scope = 2;
+int session_impl_scan_direction(const char *arg, int *descending, const char **filter) {
+    if (command_exact_argument(arg, "DESC", filter)) {
+        *descending = 1;
+    } else if (command_exact_argument(arg, "ASC", filter)) {
+        *descending = 0;
     } else {
         return 0;
     }
-    arg = p + 1;
-    p = strchr(arg, ' ');
-    if (!p) {
+    return 1;
+}
+
+int session_impl_find_arguments(const char *arg, BoardRequest *q) {
+    const char *author;
+    if (command_exact_argument(arg, "ALL", &author) && author) {
+        q->scope = ARTICLE_ALL;
+    } else if (command_exact_argument(arg, "HERE", &author) && author) {
+        q->scope = ARTICLE_HERE;
+    } else if (command_exact_argument(arg, "SUBTREE", &author) && author) {
+        q->scope = ARTICLE_SUBTREE;
+    } else {
         return 0;
     }
-    n = (size_t)(p - arg);
-    if (!n || n > 32 || !p[1] || !bounded_text_line(p + 1, 80)) {
+
+    const char *separator = strchr(author, ' ');
+    if (!separator || separator == author) {
         return 0;
     }
-    memcpy(q->username, arg, n);
-    q->username[n] = 0;
-    strcpy(q->title, p + 1);
+    size_t length = (size_t)(separator - author);
+    const char *title = separator + 1;
+    if (length >= sizeof(q->username) || !*title || !bounded_text_line(title, BOARD_TITLE)) {
+        return 0;
+    }
+    memcpy(q->username, author, length);
+    q->username[length] = 0;
+    strcpy(q->title, title);
     return 1;
 }

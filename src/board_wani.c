@@ -2,6 +2,7 @@
 #include "board_traversal.h"
 #include "board_subscriptions.h"
 #include "board_request.h"
+#include "command_word.h"
 #include "catalog.h"
 #include <string.h>
 #include "members.h"
@@ -41,6 +42,11 @@ static ArticleOutcome unread_roots(const BoardRequest *q, const ArticleActor *ac
     if (outcome != ARTICLE_OK) {
         return outcome;
     }
+    /* Notes and article pages have independent capacities. Never publish a partial index. */
+    if (notes.count > sizeof(notes.rows) / sizeof(notes.rows[0]) ||
+        notes.count > sizeof(page->rows) / sizeof(page->rows[0])) {
+        return ARTICLE_STORAGE;
+    }
     memset(page, 0, sizeof(*page));
     page->next = notes.next;
     for (unsigned i = 0; i < notes.count; i++) {
@@ -56,36 +62,40 @@ static ArticleOutcome unread_roots(const BoardRequest *q, const ArticleActor *ac
 
 static ArticleOutcome browse_page(const BoardRequest *q, const ArticleActor *actor,
                                   ArticlePage *page) {
-    if (q->scope == 0) {
+    if (q->scope == WANI_BROWSE_FLAT) {
         return article_browse_board(actor, q->board, q->cursor, q->descending, page);
     }
-    if (q->scope == 3) {
+    if (q->scope == WANI_BROWSE_NEWS) {
         return article_news_filtered(actor, q->board, ARTICLE_HERE, q->cursor, q->since, q->until,
                                      q->notes_unread, page);
     }
-    if (q->scope == 1 && q->notes_unread) {
+    if (q->scope == WANI_BROWSE_ROOTS && q->notes_unread) {
         return unread_roots(q, actor, page);
     }
-    return article_browse_notes(actor, q->board, q->scope == 2 ? q->number : 0, q->cursor,
-                                q->descending, q->notes_unread, *q->title ? q->title : NULL, page);
+    uint32_t root = q->scope == WANI_BROWSE_PAGES ? q->number : 0;
+    return article_browse_notes(actor, q->board, root, q->cursor, q->descending, q->notes_unread,
+                                *q->title ? q->title : NULL, page);
 }
 
-/* The existing minimum for a shortened name is two bytes, not two characters. */
-static int title_prefix(const ArticleBoardEntry *entry, const char *query) {
-    size_t n = strlen(query);
-    if (n < 2 || n > strlen(entry->title)) {
-        return 0;
+/* An exact name can be shorter than the two-byte abbreviation minimum.
+ * Check the parent only after access has been revalidated for this ID. */
+static CommandNameMatch board_name_match(const BoardRequest *q, uint32_t id, const char *title) {
+    if (q->number && catalog_parent(id) != q->number) {
+        return COMMAND_NAME_DIFFERENT;
     }
-    char candidate[sizeof(entry->title)];
-    memcpy(candidate, entry->title, n);
-    candidate[n] = 0;
-    return wani_equal(candidate, query);
+    size_t length = strlen(q->title);
+    CommandNameMatch match = command_match_name(q->title, length, title);
+    if (match == COMMAND_NAME_PREFIX && length < 2) {
+        return COMMAND_NAME_DIFFERENT;
+    }
+    return match;
 }
 
 /* A prefix remains provisional until the entire authorized search succeeds.
  * Scans use the same access checks but omit menus and password boards. */
 static ArticleOutcome query_boards(const BoardRequest *q, const ArticleActor *actor,
                                    BoardResult *r) {
+    int resolve = q->action == WANI_RESOLVE;
     MmmScanList list = {0};
     uint32_t prefix = 0;
     for (uint32_t id = 1; id <= CATALOG_MAX; id++) {
@@ -93,38 +103,34 @@ static ArticleOutcome query_boards(const BoardRequest *q, const ArticleActor *ac
             continue;
         }
         ArticleBoardEntry entry;
-        ArticleOutcome outcome = article_enter_board(actor, id, &entry);
+        /* Name resolution also visits menus and granted password boards. */
+        ArticleOutcome outcome =
+            resolve ? article_enter_board(actor, id, &entry) : board_scan_target(actor, id, &entry);
         if (outcome == ARTICLE_BOARD_DENIED) {
             continue;
         }
         if (outcome != ARTICLE_OK) {
             return outcome;
         }
-        if (q->action == WANI_RESOLVE) {
-            if (q->number && catalog_parent(id) != q->number) {
-                continue;
-            }
-            if (wani_equal(entry.title, q->title)) {
+        if (resolve) {
+            CommandNameMatch match = board_name_match(q, id, entry.title);
+            if (match == COMMAND_NAME_EXACT) {
                 r->service_number = id;
                 return ARTICLE_OK;
             }
-            if (!prefix && title_prefix(&entry, q->title)) {
+            if (!prefix && match == COMMAND_NAME_PREFIX) {
                 prefix = id;
             }
             continue;
         }
-        if (entry.menu || entry.password_board ||
-            (*q->title && !wani_pattern(q->title, entry.title, id))) {
+        if (*q->title && !wani_pattern(q->title, entry.title, id)) {
             continue;
         }
-        if (list.count == MMM_SCAN_MAX) {
+        if (!board_scan_append(&list, id, &entry)) {
             return ARTICLE_INVALID_QUERY;
         }
-        MmmScanBoard *row = &list.rows[list.count++];
-        row->board = id;
-        memcpy(row->title, entry.title, sizeof(row->title));
     }
-    if (q->action == WANI_RESOLVE) {
+    if (resolve) {
         if (!prefix) {
             return ARTICLE_BOARD_DENIED;
         }
@@ -156,17 +162,40 @@ static void wani_queries(const BoardRequest *q, BoardResult *r) {
     }
 }
 
-static void configure_view(const BoardRequest *q, BoardResult *r) {
+/** Read-side views and subscription changes both require a live scan target.
+ * Only subscription changes require a member after the target check. */
+static void access_board_setting(const BoardRequest *q, BoardResult *r, const ArticleActor *actor) {
+    ArticleBoardEntry entry;
+    ArticleOutcome result = board_scan_target(actor, q->number, &entry);
+    if (result != ARTICLE_OK) {
+        board_post_result(result, r);
+        return;
+    }
     if (q->action == WANI_VIEW_GET) {
         if (!board_wani_view_get(q->number, &r->service_number)) {
             r->feedback.failed = 1;
         }
         return;
     }
-    if (q->action != WANI_VIEW_SET) {
+    if (!q->user || !board_subscription_save(SUBSCRIPTIONS_WANI, q->user, q->number,
+                                             q->action == WANI_SUBSCRIBE)) {
+        r->feedback.failed = 1;
+    }
+}
+
+static void list_subscriptions(const BoardRequest *q, BoardResult *r, const ArticleActor *actor) {
+    if (!q->user || members_pending(q->user) ||
+        moderation_session_revoked(q->user, q->user_epoch)) {
         r->feedback.failed = 1;
         return;
     }
+    if (!board_subscription_list(SUBSCRIPTIONS_WANI, actor, r)) {
+        r->feedback.failed = 1;
+    }
+}
+
+/** Layout changes use catalog management rights, including the site-wide default. */
+static void save_view(const BoardRequest *q, BoardResult *r) {
     CatalogActor manager = {q->user, q->user_epoch};
     CatalogOutcome permission =
         q->number ? catalog_core_manage(&manager, q->number) : catalog_core_admin(&manager);
@@ -214,37 +243,14 @@ void board_wani_execute(const BoardRequest *q, BoardResult *r) {
         }
         return;
     }
-    uint32_t board = q->number;
-    ArticleBoardEntry entry;
-    ArticleOutcome result = ARTICLE_OK;
     r->service_action = q->action;
     if (q->action == WANI_VIEW_GET || q->action == WANI_SUBSCRIBE ||
         q->action == WANI_UNSUBSCRIBE) {
-        result = article_enter_board(&article, board, &entry);
-        if (result == ARTICLE_OK && (entry.password_board || entry.menu)) {
-            result = ARTICLE_BOARD_DENIED;
-        }
-        if (result != ARTICLE_OK) {
-            board_post_result(result, r);
-            return;
-        }
-    }
-    if (q->action == WANI_VIEW_GET || q->action == WANI_VIEW_SET) {
-        configure_view(q, r);
+        access_board_setting(q, r, &article);
+    } else if (q->action == WANI_VIEW_SET) {
+        save_view(q, r);
     } else if (q->action == WANI_SUBSCRIPTIONS) {
-        if (!q->user || members_pending(q->user) ||
-            moderation_session_revoked(q->user, q->user_epoch)) {
-            r->feedback.failed = 1;
-            return;
-        }
-        if (!board_subscription_list(SUBSCRIPTIONS_WANI, &article, r)) {
-            r->feedback.failed = 1;
-        }
-    } else if (q->action == WANI_SUBSCRIBE || q->action == WANI_UNSUBSCRIBE) {
-        if (!q->user || !board_subscription_save(SUBSCRIPTIONS_WANI, q->user, board,
-                                                 q->action == WANI_SUBSCRIBE)) {
-            r->feedback.failed = 1;
-        }
+        list_subscriptions(q, r, &article);
     } else if (q->action >= WANI_SEQUENCE_GET && q->action <= WANI_SEQUENCE_ADVANCE) {
         configure_sequence(q, r);
     } else {

@@ -65,3 +65,87 @@ UTF-8、CP932、Shift_JIS、EUC-JPの4種、CR直後・一文字入力・大文�
   元の2つの幅判定を取り出し、0〜0x1fffffの各2,097,152値で新しい判定と一致した。
   この比較は数値の分類を対象とする。Unicode範囲外の入力を許す仕様変更はない。
   表示テンプレート、MMMとWANI-BBSの入力試験も実施した。
+
+## Telnet の制御バイトと入力行の処理（2026-12-30）
+
+比較元 `de3b3838`。コマンドと副交渉内の IAC を `f740e31a` で分離し、
+行全体の消去とキーの確定を `afd89684` で整理した。
+
+- 通常データ中の IAC IAC は 1 バイトの受信データに戻す。副交渉内では
+  同じ並びをオプションの値に加える。NAWS の交渉が有効で 4 バイトがそろい、
+  正しい終端を受けたときだけ幅と高さを反映する。
+- 行消去時は未確定文字を先にリセットし、エコー失敗で中止する。
+  キー入力時の文字消去は従来どおり Backspace にマップする。
+  RAW、改行の後続バイト、秘密入力、エスケープの優先関係を維持した。
+
+Windows UCRT64 で変更前後に以下の既存 6 本と GCC C11 最適化ビルド、
+静的解析と書式を確認した。整形差分なし。terminal-codec は NAWS で幅 255、
+バイナリの IAC、分割入力と文字変換を含む。実回線の PTY 確認は別試験。
+
+- `test-terminal-codec`
+- `test-terminal-policy`
+- `test-bounded-text`
+- `test-connector-core`
+- `test-connector-protocol`
+- `test-session-policy-core`
+
+## MMM の省略入力と RTBBS の本文入力（2026-12-30）
+
+基準 `b70de432`、構造変更 `26c395ec` と `5a50e85a`。
+
+- MMM は入力中の画面で使える語だけを照合し、完全一致を優先する。省略形が複数候補に一致した場合は曖昧とする。MASH の完全一致や NET-COCK の最初の候補を使う規則とは独立して、同じ ASCII 比較を使う。番号選択・引数の大小文字と `-?` は従来どおり。
+- RTBBS の行編集・チャット・GATHER・個別トークでの入力判定をエコーと確定時で共有した。スラッシュ付きのコマンド、二重スラッシュ、行エディタのコマンドと本文を区別する。パスワード・選択・入会の優先順を維持した。
+
+Windows UCRT64 で変更前後に以下の既存 12 本と表示台帳の照合が成功した。対象 C 2 ファイルで GCC 16.2.0 C11 最適化ビルドと静的解析を通過し、clang-format 21.1.8 の整形差分はなかった。
+
+- `test-mmm-input`
+- `test-mmm-numbers`
+- `test-ktbbs-input`
+- `test-net-cock-input`
+- `test-big-model-input`
+- `test-wani-bbs-input`
+- `test-vs-input`
+- `test-erika-k-input`
+- `test-wwiv-input`
+- `test-terminal-policy`
+- `test-terminal-codec`
+- `test-editor-interface`
+
+## パスワード入力の中止と確認（2026-12-30）
+
+基準 `39fe27f7`、構造変更 `309ec1cd`。
+
+- `session_policy_core.c` の入力モードと処理の対応を一か所で管理する。入力待ちでなければ何もしない。通常のアカウント入力ではメニュー使用時だけ中止を受け付け、ファイル・ボードの解錠や変更手順では従来どおり中止できる。
+- 中止を長さ検査より優先し、8～128 バイトの範囲を確認してから旧値との同一性、確認入力の一致を扱う。Core が受け取るのは長さと比較結果であり、秘密入力の取り扱いと認証処理は変更していない。
+
+Windows UCRT64 で変更前後に以下の既存 10 本が成功した。対象 C は GCC 16.2.0 C11 最適化ビルドと静的解析を通過し、clang-format 21.1.8 の整形差分はなかった。
+
+- `test-session-policy-core`
+- `test-authentication-core`
+- `test-session-core`
+- `test-form-flow-core`
+- `test-preference-core`
+- `test-terminal-policy`
+- `test-transfer-connector-unit`
+- `test-batch-core`
+- `test-connector-core`
+- `test-message-flow-core`
+
+## テキスト入力とバイナリ転送の受信境界（2026-12-30）
+
+基準 `574cde1e`、構造変更 `1feb5c9b`。
+
+- Telnet の受信処理を一か所にまとめた。テキスト側は編集イベントを解釈し、バイナリ側はネゴシエーション後の状態を必ず確認してからデータだけを渡す。CR に続く LF または NUL を消費する位置は維持した。
+- 通常行の入力で編集キーと文字の追記を分けた。大文字化の設定がある場合でも、秘密入力中と従来の文字コードの後続バイトでは ASCII の大文字化を行わない。RAW の行処理、キー入力、転送のデータにはこの変換を適用しない。
+
+Windows UCRT64 で変更前後に以下の既存 9 本が成功した。対象 C は GCC 16.2.0 の C11 最適化ビルド・静的解析と clang-format 21.1.8 の書式検査を通過した。
+
+- `test-terminal-codec`
+- `test-terminal-policy`
+- `test-connector-core`
+- `test-connector-protocol`
+- `test-batch-core`
+- `test-session-policy-core`
+- `test-session-core`
+- `test-bounded-text`
+- `test-editor-interface`

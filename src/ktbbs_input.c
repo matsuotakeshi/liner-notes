@@ -1,4 +1,6 @@
 #include "ktbbs_input.h"
+#include "command_word.h"
+#include "decimal_input.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -16,10 +18,7 @@ KtbbsInput ktbbs_input(const char *line) {
     if (!strcmp(line, "//")) {
         return (KtbbsInput){'/', line + 2};
     }
-    unsigned char key = (unsigned char)*line++;
-    if (key >= 'a' && key <= 'z') {
-        key -= 'a' - 'A';
-    }
+    unsigned char key = command_ascii_upper((unsigned char)*line++);
     if (!((key >= 'A' && key <= 'Z') || strchr("0?#@+-", key))) {
         return (KtbbsInput){0, line};
     }
@@ -37,20 +36,15 @@ int ktbbs_id(const char *text, uint32_t *number) {
     if (*text == '#') {
         text++;
     }
-    if (!digit(*text)) {
+    return decimal_field(text, 1, number);
+}
+
+int ktbbs_row_index(const char *text, unsigned count, unsigned *index) {
+    uint32_t number;
+    if (!ktbbs_id(text, &number) || number > count) {
         return 0;
     }
-    uint64_t value = 0;
-    for (; digit(*text); text++) {
-        value = value * 10 + (unsigned)(*text - '0');
-        if (value > UINT32_MAX) {
-            return 0;
-        }
-    }
-    if (*text || !value) {
-        return 0;
-    }
-    *number = (uint32_t)value;
+    *index = number - 1;
     return 1;
 }
 

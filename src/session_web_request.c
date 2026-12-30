@@ -5,7 +5,7 @@
 #include "app_limits.h"
 #include "command_word.h"
 #include "date_filter.h"
-#include "mail_query.h"
+#include "session_mail_request.h"
 #include "member_fields.h"
 #include "session_profile_request.h"
 #include "vault_commands.h"
@@ -14,6 +14,11 @@
 #include <string.h>
 
 enum { VIEW_LOGIN_BYTES = 32 };
+
+/** The audit and profile views accept an empty field but never a second word. */
+static int view_login_field(const char *arg) {
+    return bounded_text_line(arg, VIEW_LOGIN_BYTES) && !strchr(arg, ' ');
+}
 
 /** Both article scans and searches use the same scope, author and title grammar. */
 static int article_query(OperationRequest *q, uint32_t board, const char *filter, int action) {
@@ -30,23 +35,61 @@ static int article_query(OperationRequest *q, uint32_t board, const char *filter
 /** Zero requests the first item in the chosen direction. Only article scans take a filter. */
 static int scan_request(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
                         const char *arg) {
-    const char *space = strchr(arg, ' ');
-    size_t length = space ? (size_t)(space - arg) : strlen(arg);
-    if (length == strlen("DESC") && !strncmp(arg, "DESC", length)) {
-        q->descending = 1;
-    } else if (length != strlen("ASC") || strncmp(arg, "ASC", length)) {
+    const char *filter;
+    if (!session_impl_scan_direction(arg, &q->descending, &filter)) {
         return 0;
     }
-    q->cursor = cursor ? cursor : q->descending ? UINT32_MAX : 1;
+    q->cursor = cursor ? cursor : (q->descending ? UINT32_MAX : 1);
     if (!strcmp(kind, "mail_scan")) {
-        if (space || id) {
+        if (filter || id) {
             return 0;
         }
         q->op = 'm';
         q->action = 'f';
         return 1;
     }
-    return space && article_query(q, id, space + 1, EXTRA_SCAN);
+    return filter && article_query(q, id, filter, EXTRA_SCAN);
+}
+
+/** Reads use a nonzero article number. Only a tree consumes the page cursor. */
+static int article_by_number(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor) {
+    if (!id) {
+        return 0;
+    }
+    if (!strcmp(kind, "read")) {
+        q->op = 'R';
+    } else if (!strcmp(kind, "readglobal")) {
+        q->op = 'Z';
+        q->action = EXTRA_DIRECT;
+    } else if (!strcmp(kind, "tree")) {
+        q->op = 'T';
+        q->cursor = cursor;
+    } else {
+        return 0;
+    }
+    q->number = id;
+    return 1;
+}
+
+/** Catalog pages ignore the legacy ID. Unread and new views take a board scope. */
+static int article_browse(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor) {
+    if (!strcmp(kind, "boards") || !strcmp(kind, "notes")) {
+        q->op = !strcmp(kind, "boards") ? 'b' : 'O';
+        q->number = cursor ? cursor : 1;
+        return 1;
+    }
+    if (!strcmp(kind, "article_unread") && id <= CATALOG_MAX) {
+        q->op = 'v';
+        q->board = id;
+        q->cursor = cursor;
+        return 1;
+    }
+    if (!strcmp(kind, "article_new") && id <= CATALOG_MAX && !cursor) {
+        q->op = 'n';
+        q->board = id;
+        return 1;
+    }
+    return article_by_number(q, kind, id, cursor);
 }
 
 static int article_request(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
@@ -68,7 +111,7 @@ static int article_request(OperationRequest *q, const char *kind, uint32_t id, u
         return 1;
     }
     if (!strcmp(kind, "article_audit")) {
-        if (!bounded_text_line(arg, VIEW_LOGIN_BYTES) || strchr(arg, ' ') || (id && *arg)) {
+        if (!view_login_field(arg) || (id && *arg)) {
             return 0;
         }
         q->op = 'A';
@@ -77,34 +120,7 @@ static int article_request(OperationRequest *q, const char *kind, uint32_t id, u
         strcpy(q->title, arg);
         return 1;
     }
-    if (*arg) {
-        return 0;
-    }
-    if (!strcmp(kind, "article_unread") && id <= CATALOG_MAX) {
-        q->op = 'v';
-        q->board = id;
-        q->cursor = cursor;
-    } else if (!strcmp(kind, "article_new") && id <= CATALOG_MAX && !cursor) {
-        q->op = 'n';
-        q->board = id;
-    } else if (!strcmp(kind, "boards") || !strcmp(kind, "notes")) {
-        q->op = !strcmp(kind, "boards") ? 'b' : 'O';
-        q->number = cursor ? cursor : 1;
-    } else if (!strcmp(kind, "read") && id) {
-        q->op = 'R';
-        q->number = id;
-    } else if (!strcmp(kind, "readglobal") && id) {
-        q->op = 'Z';
-        q->action = EXTRA_DIRECT;
-        q->number = id;
-    } else if (!strcmp(kind, "tree") && id) {
-        q->op = 'T';
-        q->number = id;
-        q->cursor = cursor;
-    } else {
-        return 0;
-    }
-    return 1;
+    return !*arg && article_browse(q, kind, id, cursor);
 }
 
 /** A vault filter is either a term/date alone or a directory followed by | and the filter. */
@@ -123,24 +139,49 @@ static int file_filter(OperationRequest *q, const char *arg, uint32_t cursor, in
     return 1;
 }
 
+/** The legacy file list ignores ID and accepts the root. Children require a named parent. */
+static int file_directory(OperationRequest *q, const char *path, uint32_t id, uint32_t cursor,
+                          int children) {
+    if (!bounded_text_pipe_field(path, VAULT_CATEGORY_BYTES)) {
+        return 0;
+    }
+    if (children) {
+        if (id || !*path) {
+            return 0;
+        }
+        session_vault_children_request(q, path, cursor);
+    } else {
+        q->action = *path ? VAULT_CMD_IN : VAULT_CMD_LIST;
+        q->number = cursor ? cursor : 1;
+        strcpy(q->title, path);
+    }
+    return 1;
+}
+
+/** History and statistics carry their position as decimal text in the worker request. */
+static int file_report(OperationRequest *q, const char *kind, uint32_t cursor) {
+    if (!strcmp(kind, "file_history") || !strcmp(kind, "file_stats")) {
+        q->action = !strcmp(kind, "file_history") ? VAULT_CMD_HISTORY : VAULT_CMD_STATS;
+        snprintf(q->title, sizeof(q->title), "%u", cursor);
+        return 1;
+    }
+    if (!strcmp(kind, "file_boards")) {
+        q->action = VAULT_CMD_BOARDS;
+    } else if (!strcmp(kind, "file_audit")) {
+        q->action = VAULT_CMD_AUDIT;
+    } else {
+        return 0;
+    }
+    q->number = cursor;
+    return 1;
+}
+
 static int file_request(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
                         const char *arg) {
     q->op = 'Y';
-    if (!strcmp(kind, "files") || !strcmp(kind, "file_children")) {
-        if (!bounded_text_pipe_field(arg, VAULT_CATEGORY_BYTES)) {
-            return 0;
-        }
-        if (!strcmp(kind, "file_children")) {
-            if (id || !*arg) {
-                return 0;
-            }
-            session_vault_children_request(q, arg, cursor);
-        } else {
-            q->action = *arg ? VAULT_CMD_IN : VAULT_CMD_LIST;
-            q->number = cursor ? cursor : 1;
-            strcpy(q->title, arg);
-        }
-        return 1;
+    int children = !strcmp(kind, "file_children");
+    if (children || !strcmp(kind, "files")) {
+        return file_directory(q, arg, id, cursor, children);
     }
     if (!strcmp(kind, "file_search") || !strcmp(kind, "file_news")) {
         return !id && file_filter(q, arg, cursor, !strcmp(kind, "file_news"));
@@ -148,41 +189,51 @@ static int file_request(OperationRequest *q, const char *kind, uint32_t id, uint
     if (*arg) {
         return 0;
     }
-    if (!strcmp(kind, "file_boards") && !id) {
-        q->action = VAULT_CMD_BOARDS;
-        q->number = cursor;
-    } else if ((!strcmp(kind, "file_history") || !strcmp(kind, "file_stats")) && !id) {
-        q->action = !strcmp(kind, "file_history") ? VAULT_CMD_HISTORY : VAULT_CMD_STATS;
-        snprintf(q->title, sizeof(q->title), "%u", cursor);
-    } else if (!strcmp(kind, "file_audit") && !id) {
-        q->action = VAULT_CMD_AUDIT;
-        q->number = cursor;
-    } else if (!strcmp(kind, "file_text") && id) {
-        q->action = VAULT_CMD_TEXT;
-        q->number = id;
-        snprintf(q->body, sizeof(q->body), "%u", cursor);
-    } else {
+    if (!id) {
+        return file_report(q, kind, cursor);
+    }
+    if (strcmp(kind, "file_text")) {
         return 0;
     }
+    q->action = VAULT_CMD_TEXT;
+    q->number = id;
+    snprintf(q->body, sizeof(q->body), "%u", cursor);
     return 1;
 }
 
 /** Legacy mailbox listings accept an unused ID. Search and date filters require zero. */
-static int mail_request(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
+static int mail_listing(OperationRequest *q, MailListMode mode, uint32_t id, uint32_t cursor,
                         const char *arg) {
-    q->op = 'm';
-    if (!strcmp(kind, "mail_search") || !strcmp(kind, "mail_news")) {
-        int news = !strcmp(kind, "mail_news");
+    const char *query = NULL;
+    if (mail_list_uses_filter(mode)) {
         uint64_t stamp;
-        if (id || !*arg || !bounded_text_line(arg, BOARD_TITLE) ||
-            (news && !date_filter(arg, &stamp))) {
+        if (id || !mail_filter_text_valid(arg) ||
+            (mode == MAIL_LIST_NEWS && !date_filter(arg, &stamp))) {
             return 0;
         }
-        q->action = 'L';
-        q->number = news ? MAIL_LIST_NEWS : MAIL_LIST_SEARCH;
-        q->cursor = cursor;
-        strcpy(q->title, arg);
-        return 1;
+        query = arg;
+    } else if (*arg) {
+        return 0;
+    }
+    session_mail_page_request(q, mode, cursor, query);
+    return 1;
+}
+
+static int mail_request(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
+                        const char *arg) {
+    static const struct {
+        const char *kind;
+        MailListMode mode;
+    } lists[] = {
+        {"mail", MAIL_LIST_ALL},           {"mail_inbox", MAIL_LIST_INBOX},
+        {"mail_sent", MAIL_LIST_SENT},     {"mail_unread", MAIL_LIST_UNREAD},
+        {"mail_search", MAIL_LIST_SEARCH}, {"mail_news", MAIL_LIST_NEWS},
+    };
+    q->op = 'm';
+    for (size_t i = 0; i < sizeof(lists) / sizeof(*lists); i++) {
+        if (!strcmp(kind, lists[i].kind)) {
+            return mail_listing(q, lists[i].mode, id, cursor, arg);
+        }
     }
     if (*arg) {
         return 0;
@@ -197,40 +248,14 @@ static int mail_request(OperationRequest *q, const char *kind, uint32_t id, uint
     } else if (!strcmp(kind, "mail_read") && id) {
         q->action = 'R';
         q->number = id;
-    } else if (!strcmp(kind, "mail") || !strcmp(kind, "mail_inbox") || !strcmp(kind, "mail_sent") ||
-               !strcmp(kind, "mail_unread")) {
-        q->action = 'L';
-        q->cursor = cursor;
-        q->number = !strcmp(kind, "mail_inbox")    ? MAIL_LIST_INBOX
-                    : !strcmp(kind, "mail_sent")   ? MAIL_LIST_SENT
-                    : !strcmp(kind, "mail_unread") ? MAIL_LIST_UNREAD
-                                                   : MAIL_LIST_ALL;
     } else {
         return 0;
     }
     return 1;
 }
 
-static int profile_request(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
+static int profile_listing(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
                            const char *arg) {
-    if (!strcmp(kind, "profile")) {
-        if (*arg || !id || id > MEMBER_MAX) {
-            return 0;
-        }
-        q->op = 'Z';
-        q->action = EXTRA_PROFILE;
-        q->number = id;
-        return 1;
-    }
-    if (!strcmp(kind, "profile_login")) {
-        if (id || cursor || !bounded_text_line(arg, VIEW_LOGIN_BYTES) || strchr(arg, ' ')) {
-            return 0;
-        }
-        q->op = 'Z';
-        q->action = EXTRA_PROFILE;
-        strcpy(q->username, arg);
-        return 1;
-    }
     if (cursor > MEMBER_MAX || !session_impl_safe_text(arg)) {
         return 0;
     }
@@ -262,23 +287,53 @@ static int profile_request(OperationRequest *q, const char *kind, uint32_t id, u
     return 1;
 }
 
-static int member_report(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
-                         const char *arg) {
-    if (!strcmp(kind, "userlog") || !strcmp(kind, "userstats") || !strcmp(kind, "usertable")) {
-        if (id > MEMBER_MAX || (*arg && (id || strcmp(arg, "ALL"))) ||
-            (!strcmp(kind, "userstats") && cursor)) {
+/** Only a login lookup forbids the cursor outright. Numeric lookups ignore it. */
+static int profile_request(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
+                           const char *arg) {
+    if (!strcmp(kind, "profile")) {
+        if (*arg || !id || id > MEMBER_MAX) {
             return 0;
         }
-        q->op = '!';
-        q->action = !strcmp(kind, "usertable") ? 'u' : !strcmp(kind, "userstats") ? 'V' : 'U';
+        q->op = 'Z';
+        q->action = EXTRA_PROFILE;
         q->number = id;
-        q->cursor = cursor;
-        q->notes_unread = !!*arg;
         return 1;
     }
-    if (*arg) {
+    if (!strcmp(kind, "profile_login")) {
+        if (id || cursor || !view_login_field(arg)) {
+            return 0;
+        }
+        q->op = 'Z';
+        q->action = EXTRA_PROFILE;
+        strcpy(q->username, arg);
+        return 1;
+    }
+    return profile_listing(q, kind, id, cursor, arg);
+}
+
+/* Only activity reports accept ALL, and only in place of a member ID. */
+static int activity_report(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
+                           const char *arg) {
+    if (id > MEMBER_MAX || (*arg && (id || strcmp(arg, "ALL")))) {
         return 0;
     }
+    if (!strcmp(kind, "userlog")) {
+        q->action = 'U';
+    } else if (!strcmp(kind, "usertable")) {
+        q->action = 'u';
+    } else if (!strcmp(kind, "userstats") && !cursor) {
+        q->action = 'V';
+    } else {
+        return 0;
+    }
+    q->op = '!';
+    q->number = id;
+    q->cursor = cursor;
+    q->notes_unread = !!*arg;
+    return 1;
+}
+
+static int member_report(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor) {
     if (!strcmp(kind, "application") && id && id <= MEMBER_MAX && !cursor) {
         q->op = '}';
         q->action = 'A';
@@ -376,9 +431,11 @@ int session_web_request(OperationRequest *q, const char *kind, uint32_t id, uint
     if (has_prefix(kind, "profile")) {
         return profile_request(q, kind, id, cursor, arg);
     }
-    if (has_prefix(kind, "user") || has_prefix(kind, "application") ||
-        !strcmp(kind, "member_list")) {
-        return member_report(q, kind, id, cursor, arg);
+    if (has_prefix(kind, "user")) {
+        return activity_report(q, kind, id, cursor, arg);
+    }
+    if (has_prefix(kind, "application") || !strcmp(kind, "member_list")) {
+        return !*arg && member_report(q, kind, id, cursor);
     }
     if (has_prefix(kind, "topic_") || has_prefix(kind, "conf_")) {
         return !*arg && conference_request(q, kind, id, cursor);

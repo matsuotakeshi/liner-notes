@@ -101,3 +101,50 @@ Windows UCRT64で認証、会員、会員設定ストア、チャット、一行
 Windows UCRT64で関連make試験13件、ワーカー40単位のコンパイルと部分リンク、セッション
 9単位のコンパイル、セッション境界25件、日英カタログ、品質検査（新規指摘0件）に合格した。
 POSIX宣言は作業ツリー外で補った。実ワーカーの実行結果はHosted CIで確認する。
+
+## 認証 Core の受付、会員照合と入会結果（2026-12-30）
+
+`778a5391` を基準に、`602c7e63` で認証の各段階を分け、`576b5242` で整形した。
+
+- `authentication_core` は出力を初期化し、要求の読み取りに先立ってストアと
+  利用制限情報を確認する。障害を検出した時点で対応するエラーを返す。
+- `authenticate_member` は入会停止、フォームの検査、認証情報の有無を従来の順で
+  確認する。SSH 公開鍵照合とパスワード照合の振り分け、入会時だけの採番を維持した。
+- `finish_authentication` は入会時に確保した ID と採番方式を申請内容の保存より
+  先に受領情報に残す。保存失敗や承認待ちではセッションを作らない。
+  利用停止の確認を経てからログイン情報を取得し、最後に局の現地日付で誕生日を判定する。
+
+Windows UCRT64 で変更前後と整形後に以下の既存 7 本を実行した。
+認証 Core は保存先を模擬してエラーの優先順、承認待ち、部分保存、起動時の情報取得と
+後処理を検査する。GCC 16.2.0 の C11 最適化ビルドと静的解析、clang-format による
+書式検査も実施した。SSH の実接続はこの単体試験の範囲に含めない。
+
+- `test-authentication-core`
+- `test-member-fields`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-form-flow-core`
+- `test-preference-core`
+- `test-bounded-text`
+
+## 詳細入会フォームの記録と読み取り（2026-12-30）
+
+基準 `08c6b366`、構造変更 `10493d50`。
+
+- 入力中の回答を追加する処理を、確認・再入力・中止・次の質問への遷移から分離した。既存の 320 バイト上限と制御文字の検査には共通の一行検査を使う。フィールド名、区切り、改行、終端を含む全体が収まると確認してから書き込む。
+- 旧形式の読み取りでは 8192 バイトの上限と末尾の終端を含めてコピーし、区切りを当該行内だけで探す。値の中の二つ目以降の縦棒、重複項目の順序と型付きの参照の寿命を維持した。Makefile に共有ヘッダーの依存関係を反映した。
+- 入会方法、認可、プロフィールの検証、保存形式と利用者の操作は変更していない。
+
+Windows UCRT64 で変更前後に以下の既存 11 本が成功した。対象 C 2 ファイルは GCC 16.2.0 の C11 最適化ビルド・静的解析を通過し、clang-format 21.1.8 の整形差分はなかった。
+
+- `test-mail-core`
+- `test-board-mail-pages`
+- `test-mail-navigation-core`
+- `test-list-navigation-core`
+- `test-authentication-core`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-message-flow-core`
+- `test-form-flow-core`
+- `test-bounded-text`
+- `test-member-fields`

@@ -1,8 +1,18 @@
+/** @file
+ * @brief Session-local GATHER and SYSOP mail transitions without storage or transport.
+ */
 #ifndef MESSAGE_FLOW_CORE_H
 #define MESSAGE_FLOW_CORE_H
 #include <stddef.h>
 #include <stdint.h>
-/* Session-event-loop values. No credentials, persistence, UI or transport. */
+/** Legacy values shared by the session mode and the outstanding request. */
+enum {
+    GATHER_IDLE = 0,           /**< No active mode or no outstanding request. */
+    GATHER_READ_THEN_EDIT = 1, /**< Open the editor after the last page. */
+    GATHER_READ_ONLY = 2,      /**< Return to the menu after the last page. */
+    GATHER_POSTING = 3         /**< Await the result of saving a draft. */
+};
+/** Session-event-loop state. The draft remains owned by the caller. */
 typedef struct {
     int mode, pending;
     uint32_t cursor;
@@ -28,17 +38,24 @@ typedef enum {
     GATHER_FAILED
 } GatherEffect;
 typedef enum { GATHER_RESPONSE_OTHER, GATHER_RESPONSE_PAGE, GATHER_RESPONSE_SAVED } GatherResponse;
-/* Read-only uses legacy mode 2; read-then-write uses mode 1; post waits as 3.
- * Queue rejection must not create a pending completion. */
-void gather_flow_read_submitted(GatherFlow *, int read_only, int accepted);
-void gather_flow_post_submitted(GatherFlow *, int accepted);
-/* line_valid is the existing Activity Core validator result. text and the
- * terminated caller-owned body must not overlap. Body changes only on append;
- * caller clears the complete draft on EDIT/ABORTED/SAVED as before. */
-GatherEffect gather_flow_input(GatherFlow *, GatherInput, const char *text, int line_valid,
+/** Track the requested reading mode only if the queue accepted the request. */
+void gather_flow_read_submitted(GatherFlow *g, int read_only, int accepted);
+/** Track an accepted post without discarding the draft on queue rejection. */
+void gather_flow_post_submitted(GatherFlow *g, int accepted);
+/**
+ * @brief Route a line to the current page or draft and return the next action.
+ * @param g Current session's flow state.
+ * @param input Parsed action. Navigation keys become text while composing.
+ * @param text Input line, disjoint from the terminated caller-owned body.
+ * @param line_valid Activity Core validation result, used only for draft lines.
+ * @param body Changed only on append. Caller clears the draft on EDIT, ABORTED or SAVED.
+ * @param capacity Buffer size in bytes, including the terminating NUL.
+ * @return Requested session effect. Rejection leaves draft and line count intact.
+ */
+GatherEffect gather_flow_input(GatherFlow *g, GatherInput input, const char *text, int line_valid,
                                char *body, size_t capacity);
-/* Caller MUST check completion session/slot before applying it. */
-GatherEffect gather_flow_complete(GatherFlow *, GatherResponse, uint32_t next);
+/** Consume a pending result once. Caller must first verify the session and slot. */
+GatherEffect gather_flow_complete(GatherFlow *g, GatherResponse response, uint32_t next);
 
 typedef struct {
     int pending;

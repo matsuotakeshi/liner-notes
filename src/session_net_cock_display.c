@@ -98,11 +98,11 @@ int net_cock_prompt(Session *s) {
     DisplayScreen prompt;
     if (m->input == INPUT_TITLE) {
         prompt = DISPLAY_EDITOR_TITLE_PROMPT;
-    } else if (m->input == INPUT_BODY) {
-        prompt = DISPLAY_EDITOR_BODY_PROMPT;
-    } else if (m->input == INPUT_EDITOR) {
-        prompt = u->input == NC_BODY_EDIT ? DISPLAY_EDITOR_PROMPT : DISPLAY_EDITOR_CONFIRM_PROMPT;
-    } else if (m->input != INPUT_NONE || m->screen == TALK_SCREEN) {
+    } else if (m->input == INPUT_EDITOR && u->input != NC_BODY_EDIT) {
+        prompt = DISPLAY_EDITOR_CONFIRM_PROMPT;
+    } else if (m->input != INPUT_NONE) {
+        return mmm_editor_prompt(s);
+    } else if (m->screen == TALK_SCREEN) {
         return 0;
     } else if (u->restore_mode || u->continuous) {
         return 1;

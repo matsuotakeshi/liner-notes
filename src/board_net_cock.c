@@ -31,9 +31,8 @@ static void next_subscription(const BoardRequest *q, BoardResult *r, const Artic
         if (!catalog_exists(board)) {
             continue;
         }
-        outcome = article_enter_board(actor, board, &entry);
-        if (outcome == ARTICLE_BOARD_DENIED ||
-            (outcome == ARTICLE_OK && (entry.password_board || entry.menu))) {
+        outcome = board_scan_target(actor, board, &entry);
+        if (outcome == ARTICLE_BOARD_DENIED) {
             continue;
         }
         if (outcome != ARTICLE_OK) {
@@ -50,46 +49,33 @@ static void next_subscription(const BoardRequest *q, BoardResult *r, const Artic
     }
 }
 
-void board_net_cock_execute(const BoardRequest *q, BoardResult *r) {
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-    ArticleOutcome outcome = ARTICLE_OK;
-    r->service_action = q->action;
-    if (q->action == NET_HEADER) {
-        ArticleView view;
-        outcome = article_header(&actor, q->board, q->number, &view);
-        if (outcome == ARTICLE_OK && view.state == ARTICLE_VISIBLE) {
-            board_reply_article_header(&r->content, &view);
-        } else if (outcome == ARTICLE_OK) {
-            outcome = ARTICLE_NOT_FOUND;
-        }
-        if (outcome != ARTICLE_OK) {
-            board_post_result(outcome, r);
-        }
-        return;
+/** Header-only reading never publishes the metadata of a hidden article. */
+static ArticleOutcome read_header(const BoardRequest *q, BoardResult *r,
+                                  const ArticleActor *actor) {
+    ArticleView view;
+    ArticleOutcome outcome = article_header(actor, q->board, q->number, &view);
+    if (outcome != ARTICLE_OK) {
+        return outcome;
     }
-    if (q->action == NET_LOOKUP) {
-        outcome = article_board_named_folded(&actor, q->title, &r->service_number);
-        if (outcome != ARTICLE_OK) {
-            board_post_result(outcome, r);
-        }
-        return;
+    if (view.state != ARTICLE_VISIBLE) {
+        return ARTICLE_NOT_FOUND;
     }
-    if (q->action == NET_WITHDRAW) {
-        outcome = article_net_withdraw(&actor, q->board, q->number, q->cursor == 1);
-        if (outcome != ARTICLE_OK) {
-            board_post_result(outcome, r);
-        }
-        return;
-    }
+    board_reply_article_header(&r->content, &view);
+    return ARTICLE_OK;
+}
+
+/** Explicit movement sets the sequencer directly. All other settings and
+ * scan operations require a fresh member window, including scan completion. */
+static void scan_settings(const BoardRequest *q, BoardResult *r, const ArticleActor *actor) {
     MemberActor own = {q->user, q->user_epoch};
-    MemberCheckWindow window;
-    MemberOutcome member = q->action == NET_MOVE
-                               ? member_core_sequencer_set(&own, MEMBER_CHECK_NET_COCK, q->until)
-                               : member_core_check_begin(&own, MEMBER_CHECK_NET_COCK, "", &window);
-    if (board_member_failed(member, r)) {
+    if (q->action == NET_MOVE) {
+        MemberOutcome moved = member_core_sequencer_set(&own, MEMBER_CHECK_NET_COCK, q->until);
+        board_member_failed(moved, r);
         return;
     }
-    if (q->action == NET_MOVE) {
+    MemberCheckWindow window;
+    MemberOutcome member = member_core_check_begin(&own, MEMBER_CHECK_NET_COCK, "", &window);
+    if (board_member_failed(member, r)) {
         return;
     }
     if (q->action == NET_SCAN_COMMIT) {
@@ -105,21 +91,40 @@ void board_net_cock_execute(const BoardRequest *q, BoardResult *r) {
         configure_mode(q, r);
     } else if (q->action == NET_SUBSCRIBE && q->number && (q->scope == 0 || q->scope == 1)) {
         ArticleBoardEntry entry;
-        outcome = article_enter_board(&actor, q->number, &entry);
-        if (outcome != ARTICLE_OK || entry.password_board || entry.menu) {
-            board_post_result(outcome == ARTICLE_OK ? ARTICLE_BOARD_DENIED : outcome, r);
+        ArticleOutcome outcome = board_scan_target(actor, q->number, &entry);
+        if (outcome != ARTICLE_OK) {
+            board_post_result(outcome, r);
             return;
         }
         if (!board_subscription_save(SUBSCRIPTIONS_NET_COCK, q->user, q->number, q->scope)) {
             r->feedback.failed = 1;
         }
     } else if (q->action == NET_SUBSCRIPTION_NEXT) {
-        next_subscription(q, r, &actor);
+        next_subscription(q, r, actor);
     } else if (q->action == NET_SCANLIST || q->action == NET_SCAN_WINDOW) {
-        if (!board_subscription_list(SUBSCRIPTIONS_NET_COCK, &actor, r)) {
+        if (!board_subscription_list(SUBSCRIPTIONS_NET_COCK, actor, r)) {
             r->feedback.failed = 1;
         }
     } else {
         r->feedback.failed = 1;
+    }
+}
+
+void board_net_cock_execute(const BoardRequest *q, BoardResult *r) {
+    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    r->service_action = q->action;
+    ArticleOutcome outcome;
+    if (q->action == NET_HEADER) {
+        outcome = read_header(q, r, &actor);
+    } else if (q->action == NET_LOOKUP) {
+        outcome = article_board_named_folded(&actor, q->title, &r->service_number);
+    } else if (q->action == NET_WITHDRAW) {
+        outcome = article_net_withdraw(&actor, q->board, q->number, q->cursor == 1);
+    } else {
+        scan_settings(q, r, &actor);
+        return;
+    }
+    if (outcome != ARTICLE_OK) {
+        board_post_result(outcome, r);
     }
 }

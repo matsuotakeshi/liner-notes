@@ -318,6 +318,43 @@ int session_rtbbs_download_display(Session *s, const OperationPage *page) {
     return 1;
 }
 
+/* The list renderer borrows the formatted dates until the entire page
+ * has been rendered. Keep the storage with its row in the caller. */
+typedef struct {
+    DisplayActivityView view;
+    char date[80];
+    char logout[80];
+} ActivityRow;
+
+static int session_history_row(Session *s, const UserlogSessionRow *source, ActivityRow *row) {
+    if (!history_date(s, source->login_at, row->date) ||
+        !history_date(s, source->logout_at, row->logout)) {
+        return 0;
+    }
+    row->view = (DisplayActivityView){.connection = source->connection,
+                                      .member = source->user,
+                                      .seconds = source->seconds,
+                                      .count = source->ordinal,
+                                      .date = row->date,
+                                      .logout = row->logout,
+                                      .transport = source->transport,
+                                      .online = source->logout_at == 0};
+    return 1;
+}
+
+static int activity_log_row(Session *s, const UserlogRow *source, ActivityRow *row) {
+    if (!history_date(s, source->at, row->date)) {
+        return 0;
+    }
+    row->view = (DisplayActivityView){.id = source->id,
+                                      .connection = source->connection,
+                                      .member = source->user,
+                                      .seconds = source->seconds,
+                                      .date = row->date,
+                                      .event = source->kind};
+    return 1;
+}
+
 int session_display_activity_page(Session *s, const OperationPage *page) {
     const int classic = s->ui_binding.active == session_ui_rtbbs();
     if (classic && !session_rtbbs_display_available(s)) {
@@ -345,42 +382,16 @@ int session_display_activity_page(Session *s, const OperationPage *page) {
         return 0;
     }
 
-    DisplayActivityView activity[DISPLAY_LIST_MAX];
+    ActivityRow activity[DISPLAY_LIST_MAX];
     DisplayListRow rows[DISPLAY_LIST_MAX];
-    char dates[DISPLAY_LIST_MAX][2][80];
     for (unsigned i = 0; i < count; i++) {
-        if (table) {
-            const UserlogSessionRow *source = &page->data.usertable.rows[i];
-            if (!history_date(s, source->login_at, dates[i][0])) {
-                session_display_unavailable(s);
-                return 1;
-            }
-            if (!history_date(s, source->logout_at, dates[i][1])) {
-                session_display_unavailable(s);
-                return 1;
-            }
-            activity[i] = (DisplayActivityView){.connection = source->connection,
-                                                .member = source->user,
-                                                .seconds = source->seconds,
-                                                .count = source->ordinal,
-                                                .date = dates[i][0],
-                                                .logout = dates[i][1],
-                                                .transport = source->transport,
-                                                .online = source->logout_at == 0};
-        } else {
-            const UserlogRow *source = &page->data.userlog.rows[i];
-            if (!history_date(s, source->at, dates[i][0])) {
-                session_display_unavailable(s);
-                return 1;
-            }
-            activity[i] = (DisplayActivityView){.id = source->id,
-                                                .connection = source->connection,
-                                                .member = source->user,
-                                                .seconds = source->seconds,
-                                                .date = dates[i][0],
-                                                .event = source->kind};
+        int ready = table ? session_history_row(s, &page->data.usertable.rows[i], &activity[i])
+                          : activity_log_row(s, &page->data.userlog.rows[i], &activity[i]);
+        if (!ready) {
+            session_display_unavailable(s);
+            return 1;
         }
-        rows[i] = (DisplayListRow){.activity = &activity[i]};
+        rows[i] = (DisplayListRow){.activity = &activity[i].view};
     }
     const DisplayListKind kind = table ? DISPLAY_ACTIVITY_TABLE_ROWS : DISPLAY_ACTIVITY_LOG_ROWS;
     const DisplayListView view = {.next =
@@ -500,33 +511,55 @@ static const char *legacy_menu(Session *s) {
     return ui_menu(&rtbbs(s)->presentation.ui, admin, hints);
 }
 
+static void queue_legacy_menu(Session *s, const char *text) {
+    if (rtbbs(s)->presentation.ui.enabled && !s->connection.binary && s->connection.columns >= 20 &&
+        s->connection.columns < 80) {
+        session_menu_wrap(s, text);
+    } else {
+        session_impl_queue_text(s, text);
+    }
+}
+
+static MenuSection current_section(const Session *s) {
+    const SessionRtbbsState *state = rtbbs_const(s);
+    switch (state->presentation.classic_area) {
+    case CM_BOARD:
+        return state->presentation.ui.view == UI_ARTICLE ? MENU_SECTION_READER : MENU_SECTION_BOARD;
+    case CM_SETTINGS:
+        return MENU_SECTION_SETTINGS;
+    case CM_PROFILE:
+        return MENU_SECTION_PROFILE;
+    default:
+        return s->core.admin ? MENU_SECTION_ADMIN : MENU_SECTION_SIGOP;
+    }
+}
+
+static void show_section(Session *s, MenuSection part) {
+    static const struct {
+        DisplayScreen screen;
+        const char *help;
+    } sections[] = {
+        [MENU_SECTION_BOARD] = {DISPLAY_BOARD_MENU, "READ"},
+        [MENU_SECTION_READER] = {DISPLAY_READER_MENU, "READ"},
+        [MENU_SECTION_SETTINGS] = {DISPLAY_SETTINGS_MENU, "SETTINGS"},
+        [MENU_SECTION_PROFILE] = {DISPLAY_PROFILE_MENU, "PROFILE"},
+        [MENU_SECTION_ADMIN] = {DISPLAY_ADMIN_MENU, "ADMIN"},
+        [MENU_SECTION_SIGOP] = {DISPLAY_SIGOP_MENU, "SIGOP"},
+    };
+    if (session_display_emit(s, sections[part].screen)) {
+        return;
+    }
+    const char *text = menu_section_text(rtbbs(s)->presentation.ui.language, part);
+    if (text) {
+        queue_legacy_menu(s, text);
+    } else {
+        session_rtbbs_help(s, sections[part].help);
+    }
+}
+
 void session_rtbbs_menu(Session *s, int explicit_request) {
     if (rtbbs(s)->presentation.classic_area) {
-        unsigned part = rtbbs(s)->presentation.classic_area == CM_BOARD
-                            ? (rtbbs(s)->presentation.ui.view == UI_ARTICLE ? 1 : 0)
-                        : rtbbs(s)->presentation.classic_area == CM_SETTINGS ? 2
-                        : rtbbs(s)->presentation.classic_area == CM_PROFILE  ? 3
-                        : s->core.admin                                      ? 4
-                                                                             : 5;
-        static const char *const help_topics[] = {"READ",    "READ",  "SETTINGS",
-                                                  "PROFILE", "ADMIN", "SIGOP"};
-        static const DisplayScreen resources[] = {DISPLAY_BOARD_MENU,    DISPLAY_READER_MENU,
-                                                  DISPLAY_SETTINGS_MENU, DISPLAY_PROFILE_MENU,
-                                                  DISPLAY_ADMIN_MENU,    DISPLAY_SIGOP_MENU};
-        if (session_display_emit(s, resources[part])) {
-            return;
-        }
-        const char *text = menu_section_text(rtbbs(s)->presentation.ui.language, part);
-        if (!text) {
-            session_rtbbs_help(s, help_topics[part]);
-            return;
-        }
-        if (rtbbs(s)->presentation.ui.enabled && !s->connection.binary &&
-            s->connection.columns >= 20 && s->connection.columns < 80) {
-            session_menu_wrap(s, text);
-        } else {
-            session_impl_queue_text(s, text);
-        }
+        show_section(s, current_section(s));
         return;
     }
     if (explicit_request || !rtbbs(s)->presentation.menu_mode ||
@@ -537,11 +570,8 @@ void session_rtbbs_menu(Session *s, int explicit_request) {
                 session_impl_queue_text(s,
                                         ui_text(&rtbbs(s)->presentation.ui, MSG_MENU_UNAVAILABLE));
                 session_rtbbs_help(s, "");
-            } else if (rtbbs(s)->presentation.ui.enabled && !s->connection.binary &&
-                       s->connection.columns >= 20 && s->connection.columns < 80) {
-                session_menu_wrap(s, text);
             } else {
-                session_impl_queue_text(s, text);
+                queue_legacy_menu(s, text);
             }
         }
         session_ui_menu_hint(s);

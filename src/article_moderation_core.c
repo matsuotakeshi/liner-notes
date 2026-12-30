@@ -69,8 +69,7 @@ static ArticleOutcome copy_audit_row(const ModerationEntry *entry, uint32_t id,
     default:
         return mod_sequence ? ARTICLE_MODERATION_STORAGE : ARTICLE_EXTRAS_STORAGE;
     }
-    const char *name = members_name(entry->actor);
-    if (!name || article_text_length(name, ARTICLE_NAME_BYTES) > ARTICLE_NAME_BYTES) {
+    if (!bounded_text_copy(row->actor_name, sizeof(row->actor_name), members_name(entry->actor))) {
         return ARTICLE_MEMBER_STORAGE;
     }
     row->sequence = id;
@@ -78,7 +77,29 @@ static ArticleOutcome copy_audit_row(const ModerationEntry *entry, uint32_t id,
     row->target = entry->target;
     row->board = entry->board;
     row->time = entry->time;
-    strcpy(row->actor_name, name);
+    return ARTICLE_OK;
+}
+
+/* Resolve only after board management permission has been checked.
+ * A zero ID without a name leaves the audit unrestricted by operator. */
+static ArticleOutcome resolve_audit_operator(uint32_t *id, const char *operator_name) {
+    uint32_t operator_id = *id;
+    if (operator_name && *operator_name) {
+        if (operator_id || !bounded_text_fits(operator_name, ARTICLE_NAME_BYTES)) {
+            return ARTICLE_INVALID_QUERY;
+        }
+        operator_id = members_find(operator_name);
+        if (members_broken()) {
+            return ARTICLE_MEMBER_STORAGE;
+        }
+        if (!operator_id) {
+            return ARTICLE_INVALID_QUERY;
+        }
+    }
+    if (operator_id && !members_name(operator_id)) {
+        return ARTICLE_INVALID_QUERY;
+    }
+    *id = operator_id;
     return ARTICLE_OK;
 }
 
@@ -93,21 +114,9 @@ static ArticleOutcome audit_page(const ArticleActor *actor, uint32_t board, uint
     if (!user || !catalog_manage(board, user)) {
         return ARTICLE_ADMIN_REQUIRED;
     }
-    if (operator_name && *operator_name) {
-        if (operator_id ||
-            article_text_length(operator_name, ARTICLE_NAME_BYTES) > ARTICLE_NAME_BYTES) {
-            return ARTICLE_INVALID_QUERY;
-        }
-        operator_id = members_find(operator_name);
-        if (members_broken()) {
-            return ARTICLE_MEMBER_STORAGE;
-        }
-        if (!operator_id) {
-            return ARTICLE_INVALID_QUERY;
-        }
-    }
-    if (operator_id && !members_name(operator_id)) {
-        return ARTICLE_INVALID_QUERY;
+    result = resolve_audit_operator(&operator_id, operator_name);
+    if (result != ARTICLE_OK) {
+        return result;
     }
     uint32_t mod_count = moderation_count();
     uint64_t total = (uint64_t)mod_count + extras_audit_count();
@@ -157,15 +166,22 @@ ArticleOutcome article_audit(const ArticleActor *actor, uint32_t current_board, 
     return article_finish_output(result, out, sizeof(*out));
 }
 
-static ArticleOutcome authorize(const ArticleActor *actor, uint32_t board, uint32_t id) {
+/* A change request must not distinguish an unreadable board from a missing
+ * article. Caller checks the actor and any operation-specific permissions. */
+static int find_change_target(const ArticleActor *actor, uint32_t board, uint32_t id,
+                              ArticleMetadata *article) {
+    return article_find_on_board(board, id, article) && catalog_read(board, actor->user);
+}
+
+static ArticleOutcome authorize_owner_or_manager(const ArticleActor *actor, uint32_t board,
+                                                 uint32_t id) {
     ArticleOutcome result = article_check_actor(actor, ARTICLE_MEMBER_ONLY);
     if (result != ARTICLE_OK) {
         return result;
     }
     const char *name = members_name(actor->user);
     ArticleMetadata article;
-    if (!article_repository_find(id, &article) || article.board != board ||
-        !catalog_read(board, actor->user)) {
+    if (!find_change_target(actor, board, id, &article)) {
         return ARTICLE_NOT_FOUND;
     }
     int owner = *article.author && strcmp(article.author, "guest") && !strcmp(article.author, name);
@@ -175,9 +191,17 @@ static ArticleOutcome authorize(const ArticleActor *actor, uint32_t board, uint3
     return ARTICLE_OK;
 }
 
+/* Retitling and WANI changes require visibility even for a manager.
+ * Ordinary withdrawal deliberately checks only ownership or management here. */
+static ArticleOutcome authorize_visible_change(const ArticleActor *actor, uint32_t board,
+                                               uint32_t id) {
+    ArticleOutcome result = authorize_owner_or_manager(actor, board, id);
+    return result == ARTICLE_OK ? article_require_visible(id) : result;
+}
+
 static ArticleOutcome withdraw(const ArticleActor *actor, uint32_t board, uint32_t id,
                                int confirmed) {
-    ArticleOutcome result = authorize(actor, board, id);
+    ArticleOutcome result = authorize_owner_or_manager(actor, board, id);
     if (result != ARTICLE_OK) {
         return result;
     }
@@ -196,11 +220,7 @@ static ArticleOutcome withdraw(const ArticleActor *actor, uint32_t board, uint32
 
 static ArticleOutcome retitle(const ArticleActor *actor, uint32_t board, uint32_t id,
                               const char *title) {
-    ArticleOutcome result = authorize(actor, board, id);
-    if (result != ARTICLE_OK) {
-        return result;
-    }
-    result = article_require_visible(id);
+    ArticleOutcome result = authorize_visible_change(actor, board, id);
     if (result != ARTICLE_OK) {
         return result;
     }
@@ -235,7 +255,7 @@ ArticleOutcome article_retitle(const ArticleActor *actor, uint32_t board, uint32
 
 static ArticleOutcome net_withdraw(const ArticleActor *actor, uint32_t board, uint32_t id,
                                    int confirmed) {
-    ArticleOutcome result = authorize(actor, board, id);
+    ArticleOutcome result = authorize_owner_or_manager(actor, board, id);
     if (result != ARTICLE_OK) {
         return result;
     }
@@ -259,11 +279,7 @@ ArticleOutcome article_net_withdraw(const ArticleActor *actor, uint32_t board, u
 
 static ArticleOutcome wani_change(const ArticleActor *actor, uint32_t board, uint32_t id,
                                   int confirmed, const char *title) {
-    ArticleOutcome result = authorize(actor, board, id);
-    if (result != ARTICLE_OK) {
-        return result;
-    }
-    result = article_require_visible(id);
+    ArticleOutcome result = authorize_visible_change(actor, board, id);
     if (result != ARTICLE_OK) {
         return result;
     }
@@ -298,8 +314,7 @@ static ArticleOutcome moderate(const ArticleActor *actor, uint32_t board, uint32
         return ARTICLE_ADMIN_REQUIRED;
     }
     ArticleMetadata article;
-    if (!article_repository_find(id, &article) || article.board != board ||
-        !catalog_read(board, actor->user)) {
+    if (!find_change_target(actor, board, id, &article)) {
         return ARTICLE_NOT_FOUND;
     }
     if (extras_removed(id)) {
@@ -346,13 +361,11 @@ ArticleOutcome article_author_set(const ArticleActor *actor, uint32_t id, uint32
     if (!members_approved(target) || moderation_suspended(target)) {
         return ARTICLE_MANAGEMENT_INVALID;
     }
-    const char *name = members_name(target);
-    if (!name || !*name || article_text_length(name, ARTICLE_NAME_BYTES) > ARTICLE_NAME_BYTES) {
+    /* Copy metadata before publication: no repository cache pointer survives. */
+    char author[ARTICLE_NAME_BYTES + 1];
+    if (!bounded_text_copy(author, sizeof(author), members_name(target)) || !*author) {
         return ARTICLE_MANAGEMENT_INVALID;
     }
-    /* Copy metadata before publication: no repository cache pointer survives. */
-    char author[33];
-    strcpy(author, name);
     if (!extras_set('A', id, actor->user, author)) {
         return ARTICLE_SETTINGS_STORAGE;
     }

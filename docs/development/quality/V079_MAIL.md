@@ -114,3 +114,134 @@ MSYS2 UCRT64 GCC 16.2.0。変更前後に `make test-mail-core` と同じソー�
   さらにモード8通り、長さ83通り、最終バイト256通りで応答と状態を比較した。
   169,984条件の出力14,278,656バイトが一致。実際のメール配送は対象に含めない。
 - アダプター37件、境界64件、静的解析、品質検査（新規0件）、統合マニュアルを確認。
+
+## 読書位置と本文、下書きの再開（2026-12-30）
+
+`095c42bb` を起点に [メールの操作](../../manual/mail.md) と照合した。
+要求・応答の型、既読の条件、永続形式に変更はない。
+
+- `810decd5` では読書モードから開始 ID を決める処理と、既読更新後に
+  取り直したメッセージから応答を作る処理を分けた。連続読書で ID が
+  見つからなければ、保存障害がない場合のみ正常な終端を返す。それ以外の
+  モードは ID が 0 でも従来の本人確認を伴う取得処理へ進む。
+  本文の容量を確認してから既読を更新し、再取得した行の要約、本文、添付の
+  順でコピーする。途中で失敗すれば出力を消去する。更新済みの既読は戻さない。
+- `53a6f9bb` では本人の下書きの取得と再開可否の判定を、応答の組み立てから
+  分けた。返信元の照会でキャッシュが再利用される前に下書きを複製する。
+  版の確認だけなら本文は取得しない。再開時は宛先と返信元を確認し、
+  受信済みメールとは異なる本文欠落時のエラー区分を維持する。
+- `8c01c1a9` は宛先名のコピーの折り返しのみ。
+
+Windows UCRT64、GCC 16.2 の C11 で各変更前後と整形後に既存の
+`test-mail-core`、`test-session-policy-core`、`test-mail-navigation-core`、`test-board-mail-pages`、
+`test-bounded-text`、`test-session-core`、`test-notification-core`、`test-message-flow-core`
+の 8 本に合格した。メール Core の試験は保存先を模擬し、既読後の再取得失敗、
+順次読書の終端、下書きの所有者と本文容量、保存障害時の部分出力消去を扱う。
+試験コードは変更していない。`mail_core.c` の `-O2` ビルド、
+`-fanalyzer` と clang-format の照合にも成功した。
+
+## 端末・Web・CHECK のメール一覧要求（2026-12-30）
+
+変更前は `ebe6da41`。一覧の操作、モード番号、開始位置、照会文字列を
+`session_mail_page_request` で組み立てる（`929314c0`）。文字列が NULL なら
+要求の題名欄をそのままにし、空文字列なら明示的に空にする。
+検索語の最大長と終端が収まることをコンパイル時に確認する。
+
+- RTBBS は従来のナビゲーション結果を使う。Web は検索・日付指定のとき
+  未使用 ID がゼロであることを引き続き確認し、通常一覧では旧仕様を維持する。
+- CHECK は日付文字列の代わりに専用のマーカーを使い、時間範囲は別に渡す。
+  どの入口でも会員、権限、要求の送信と巡回位置の確定は従来の担当に残す。
+- MMM 系（`2239cfc3`）は検索と NEWS の元の文字列を送信前に保持し、
+  要求が受理されたときだけ一覧モードを変更する。添付の単独・一括・
+  再開はコマンド名で区別し、単独 240 バイト、一括と再開 80 バイトの
+  引数制限と転送方式の確認順を維持する。
+
+Windows UCRT64、GCC 16.2、C11 で既存の `web_request_test` を共有ライブラリから
+直接実行した。編集中の差分でコンパイル失敗を検出し、該当箇所を直して
+同じ試験を再実行した。変更前と各コミット時点で次の既存 15 本も成功した。
+
+`test-list-navigation-core`、
+`test-member-fields`、
+`test-mail-navigation-core`、
+`test-bounded-text`、
+`test-traversal-core`、
+`test-connector-core`、
+`test-connector-protocol`、
+`test-session-core`、
+`test-board-mail-pages`、
+`test-mmm-input`、
+`test-mmm-numbers`、
+`test-editor-interface`、
+`test-session-conference`、
+`test-transfer-connector-unit`、
+`test-mail-core`。
+
+C 4 本の最適化ビルドと静的解析、新規ヘッダを含む整形検査に合格した。
+テストコードの変更はない。Web の要求試験は HTTP での送受信や実局の巡回を
+含まない。統合動作は Hosted CI で別途確認する。
+
+## 返信元と SYSOP 宛先の確認（2026-12-30）
+
+基準 `efbb686c`、構造変更 `6f185aa0`。
+
+- 返信の開始と下書きの再開で、本人の受信したメールかを同じ関数で確かめる。取得した参照は次のメール検索までに使い終える。再開時は元の差出人と下書きの宛先も照合する。親のない下書きは従来どおり返信元を検索しない。
+- 通常送信・下書き・SYSOP 宛で局の本文長制限を共有した。ゲストの SYSOP 宛送信は専用の認可を通し、空件名・空本文は引き続き拒否する。
+- SYSOP 宛先は入力の検査後に会員番号の小さい順で探し、配送可能な最初の管理者を選ぶ。会員数異常と宛先なしを区別し、送信記録の確定後にだけ宛先と番号を返す。通常メールの添付整理や下書きの削除をこの経路には追加していない。
+
+Windows UCRT64 で変更前後に以下の既存 10 本が成功した。GCC 16.2.0 の C11 最適化ビルドと静的解析を通過し、clang-format 21.1.8 の整形差分はなかった。
+
+- `test-mail-core`
+- `test-board-mail-pages`
+- `test-mail-navigation-core`
+- `test-list-navigation-core`
+- `test-authentication-core`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-message-flow-core`
+- `test-form-flow-core`
+- `test-bounded-text`
+
+## 会員メールの結果初期化と添付解除（2026-12-30）
+
+基準 `43900c10`、構造変更 `4a4b5d04`。
+
+- 作成準備、下書き取得、添付選択、メール一覧、読書、添付一覧・詳細・一括取得、着信確認の 9 操作で、出力先の有無、結果全体の消去、会員認可の順を共通化した。
+- 読書と下書きは従来どおり結果構造体より先に本文領域を消去する。ゲストを許す SYSOP 宛と、別の転送結果も初期化する操作は独自の入口を維持した。
+- 添付解除は元の並びを保ったまま指定番号を除く。追加時は重複でも所有者確認を行い、解除時は既に失われたファイルも選択から外せる。
+
+Windows UCRT64 で変更前後に以下の既存 12 本が成功した。対象 C は GCC 16.2.0 の C11 最適化ビルド・静的解析と clang-format 21.1.8 の書式検査を通過した。転送は既存の `tests/test_transfer_connector.c` と `src/transfer_line.c` を libcrypto と結合して実行した。通常の Makefile が追加で結合する `storage_sqlite.c` は Windows で POSIX の `O_CLOEXEC` 等を使えずビルドできないため、通常構成は Hosted CI で確認する。
+
+- `test-mail-core`
+- `test-board-mail-pages`
+- `test-mail-navigation-core`
+- `test-list-navigation-core`
+- `test-authentication-core`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-message-flow-core`
+- `test-form-flow-core`
+- `test-bounded-text`
+- `test-transfer-connector`
+- `test-batch-core`
+
+## 下書きと受信本文の消去・連続読書の続き（2026-12-30）
+
+基準 `33be4822`、構造変更 `3c16448a`。
+
+- 本文の初期化とコピー失敗時の後処理を、下書きとメール読書で共有した。認可前に本文領域を消去し、コピーに失敗したら結果構造体と本文を両方消去する。下書きの情報だけを取得するときは本文の出力先を省略できる。
+- 連続読書で閲覧対象を探すときと、読書後に次の位置を返すときに同じ番号計算を用いる。降順の先頭と昇順の末尾は 0 で終了する。権限の確認、本文容量の検査、既読記録とその後の再取得の順は変えていない。既読記録後に再取得やコピーが失敗しても記録を取り消さない。
+
+Windows UCRT64 で変更前後に以下の既存 12 本が成功した。対象 C は GCC 16.2.0 の C11 最適化ビルド・静的解析と clang-format 21.1.8 の書式検査を通過した。
+
+- `test-mail-core`
+- `test-mail-navigation-core`
+- `test-board-mail-pages`
+- `test-message-flow-core`
+- `test-bounded-text`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-preference-core`
+- `test-notification-core`
+- `test-editor-interface`
+- `test-vault-query-core`
+- `test-vault-management-core`

@@ -166,14 +166,21 @@ void mmm_reader_number(Session *s, const char *text) {
 
 static void index_key(Session *s, MmmReadKey input) {
     MmmUi *m = mmm_state(s);
-    if (input.action == MMM_READ_NUMBER && input.digit <= m->row_count) {
+    MmmReadAction action = input.action;
+    if (action == MMM_READ_POST) {
+        mmm_ui_prepare_post(s, 0);
+    } else if (action == MMM_READ_BASE || action == MMM_READ_REFRESH) {
+        mmm_index_page(s, action == MMM_READ_BASE ? 0 : m->page_start);
+    } else if (action == MMM_READ_UNREAD || action == MMM_READ_UNREAD_ALL) {
+        mmm_ui_browse(s, BROWSE_READ, (MmmBrowseRange){.unread = 1});
+    } else if (action == MMM_READ_NUMBER && input.digit <= m->row_count) {
         mmm_ui_read_article(s, m->rows[input.digit - 1]);
-    } else if (input.action == MMM_READ_NEXT && m->next) {
+    } else if (action == MMM_READ_NEXT && m->next) {
         mmm_index_page(s, m->next);
-    } else if (input.action == MMM_READ_PREVIOUS) {
+    } else if (action == MMM_READ_PREVIOUS) {
         uint32_t start = m->page_start > 1 ? m->page_start - 1 : 1;
         mmm_ui_browse(s, BROWSE_INDEX, (MmmBrowseRange){.start = start, .descending = 1});
-    } else if (input.action == MMM_READ_LAST) {
+    } else if (action == MMM_READ_LAST) {
         mmm_ui_browse(s, BROWSE_INDEX, (MmmBrowseRange){.descending = 1});
     }
 }
@@ -181,7 +188,26 @@ static void index_key(Session *s, MmmReadKey input) {
 static void article_key(Session *s, MmmReadKey input) {
     MmmUi *m = mmm_state(s);
     MmmReadAction action = input.action;
-    if (action == MMM_READ_NEXT_NOTE) {
+    if (action == MMM_READ_PARENT && mmm_is_mash(s)) {
+        if (m->note_parent) {
+            mmm_ui_read_article(s, m->note_parent);
+        } else {
+            session_display_menu_or_notice(s, DISPLAY_GUIDE_BASE_NOTE, NULL);
+        }
+    } else if (action == MMM_READ_POST) {
+        uint32_t parent = mmm_is_mash(s) ? m->article : m->root;
+        mmm_ui_prepare_post(s, parent);
+    } else if (action == MMM_READ_SAVE && m->article) {
+        mmm_read_global_article(s, m->article, JOB_PFILE_APPEND);
+    } else if (action == MMM_READ_INDEX) {
+        mmm_index_page(s, m->page_start);
+    } else if (action == MMM_READ_BASE || action == MMM_READ_REFRESH) {
+        mmm_ui_read_article(s, action == MMM_READ_BASE ? m->root : m->article);
+    } else if (action == MMM_READ_UNREAD || action == MMM_READ_UNREAD_ALL) {
+        uint32_t root = action == MMM_READ_UNREAD_ALL ? 0 : m->root;
+        mmm_ui_browse(s, BROWSE_READ,
+                      (MmmBrowseRange){.root = root, .start = m->article + 1, .unread = 1});
+    } else if (action == MMM_READ_NEXT_NOTE) {
         mmm_next_note(s, 0);
     } else if (action == MMM_READ_LAST) {
         mmm_ui_browse(s, BROWSE_READ, (MmmBrowseRange){.root = m->root, .descending = 1});
@@ -211,32 +237,8 @@ static void reader_key(Session *s, MmmReadKey input, int index) {
         mmm_menu(s, 1);
     } else if (action == MMM_READ_HELP) {
         mmm_shared_help(s, "");
-    } else if (action == MMM_READ_PARENT && mmm_is_mash(s)) {
-        if (m->note_parent) {
-            mmm_ui_read_article(s, m->note_parent);
-        } else {
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_BASE_NOTE, NULL);
-        }
-    } else if (action == MMM_READ_POST) {
-        uint32_t parent = mmm_is_mash(s) ? m->article : m->root;
-        mmm_ui_prepare_post(s, index ? 0 : parent);
-    } else if (action == MMM_READ_SAVE && m->article) {
-        mmm_read_global_article(s, m->article, JOB_PFILE_APPEND);
     } else if (action == MMM_READ_NOTE) {
         m->input = INPUT_NOTE;
-    } else if (action == MMM_READ_INDEX) {
-        mmm_index_page(s, m->page_start);
-    } else if (action == MMM_READ_UNREAD || action == MMM_READ_UNREAD_ALL) {
-        uint32_t root = index || action == MMM_READ_UNREAD_ALL ? 0 : m->root;
-        mmm_ui_browse(
-            s, BROWSE_READ,
-            (MmmBrowseRange){.root = root, .start = index ? 0 : m->article + 1, .unread = 1});
-    } else if (action == MMM_READ_BASE || action == MMM_READ_REFRESH) {
-        if (index) {
-            mmm_index_page(s, action == MMM_READ_BASE ? 0 : m->page_start);
-        } else {
-            mmm_ui_read_article(s, action == MMM_READ_BASE ? m->root : m->article);
-        }
     } else if (index) {
         index_key(s, input);
     } else {

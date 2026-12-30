@@ -58,3 +58,52 @@ Windows x64、MSYS2 UCRT64、GCC 16.2.0、C11、`-Wall -Wextra -Werror`。
 規約検査は基準8,628件、変更後7,350件、新規指摘0件。整形前後で禁止経路9件をそれぞれ拒否した。
 統合マニュアル7章54ページ、4,511リンク、MarkdownとHTMLの一致、旧URLとZIP生成を確認した。
 全OSでの実行と79-14のAPI文書生成はこの手元の検証に含めない。
+
+## 端末応答と共通出力バッファの失敗状態（2026-12-30）
+
+基準 `ad16f016`、構造変更 `f934f635`。
+
+- `UiOutput` は既存の `ReplyText` と描画コールバック・呼び出し元の状態をまとめる。互換表示と描画コールバックは使用済みバイト数と失敗状態を共有する。
+- `reply_vappend` に残量判定と書式処理を集約した。可変長引数の開始と終了は各呼び出し元が管理する。既存の `reply_append` のコンパイラ向け書式指定を維持した。
+- 応答種別を認識した後に容量不足や描画拒否が起きても、別の表示経路へ渡さない。一覧の状態遷移と出力失敗は引き続き別に扱う。Makefile で既存表示試験に共有ヘッダーへの依存を追加した。
+
+Windows UCRT64 で変更前後に以下の既存 14 本と表示台帳照合が成功した。無効な表示定義の拒否は試験の期待結果。端末書式 3 ファイル、エディタ表示とダウンロードの C 5 ファイルで GCC 16.2.0 の C11 最適化ビルドと静的解析を確認した。変更した C とヘッダーは clang-format 21.1.8 の整形差分なし。
+
+- `test-ui-format`
+- `test-display-template`
+- `test-display-catalog`
+- `test-terminal-policy`
+- `test-terminal-codec`
+- `test-bounded-text`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-preference-core`
+- `test-notification-core`
+- `test-message-flow-core`
+- `test-editor-interface`
+- `test-download-core`
+- `test-session-ui-lifecycle`
+
+## 検索語・一覧の操作案内とプロフィールの本文境界（2026-12-30）
+
+基準 `243b995d`、構造変更 `d778c9bd`、整形 `e55012c9`。
+
+- ファイル、記事、プロフィールなど 7 種類の検索応答で、見出しとページ送りに同じ保存先の検索語を使う。従来の上限はファイル 129、NEWS と FIND 159、PROFILES と SEARCH 80 バイト。保管庫以外の検索ではファイルの表示モードを変えない。
+- 保管庫の履歴・ボード・カテゴリは表で見出しと操作案内を対応付ける。空表示を先に出し、続きがあれば別行に案内する。通常一覧の操作案内と監査専用の追加案内は従来どおり。
+- INFO の終端行と PROFILEBODY のバイト数を別々に扱い、本文が不完全でも認識済みの見出しは保つ。定型応答の完全一致判定を共用し、パスワード変更の 4 行は描画コールバックや改行を加えずに出力する。
+
+Windows UCRT64 で変更前後と整形後に以下の既存 13 本が成功した。対象 C は GCC 16.2.0 の C11 最適化ビルド・静的解析と clang-format 21.1.8 の書式検査を通過した。各段階で表示台帳も照合した。無効な表示定義への警告は既存の拒否試験の期待結果。
+
+- `test-ui-format`
+- `test-display-template`
+- `test-display-catalog`
+- `test-terminal-policy`
+- `test-terminal-codec`
+- `test-bounded-text`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-preference-core`
+- `test-notification-core`
+- `test-message-flow-core`
+- `test-editor-interface`
+- `test-session-ui-lifecycle`

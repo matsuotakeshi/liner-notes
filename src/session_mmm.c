@@ -260,6 +260,14 @@ void mmm_ui_auth_start(Session *s, const char *name, AuthenticationMode mode) {
     }
 }
 
+void mmm_login_command(Session *s, const char *argument) {
+    if (!*argument) {
+        mmm_state(s)->input = INPUT_LOGIN;
+        return;
+    }
+    mmm_ui_auth_start(s, argument, AUTH_LOGIN);
+}
+
 static void application_value(Session *s, const char *line) {
     MmmUi *m = mmm_state(s);
     ApplicationEffect result =
@@ -486,11 +494,10 @@ static int account_command(Session *s, MmmInput input) {
             session_display_menu_or_notice(s, DISPLAY_DIALOG_LOG_OUT_FIRST, NULL);
             break;
         }
-        if (input.command == MMM_LOGIN && !*input.argument) {
-            mmm_state(s)->input = INPUT_LOGIN;
+        if (input.command == MMM_LOGIN) {
+            mmm_login_command(s, input.argument);
         } else {
-            mmm_ui_auth_start(s, input.argument,
-                              input.command == MMM_REGISTER ? AUTH_REGISTER : AUTH_LOGIN);
+            mmm_ui_auth_start(s, input.argument, AUTH_REGISTER);
         }
         break;
     case MMM_OFF:
@@ -542,6 +549,20 @@ void mmm_ui_shared_command(Session *s, char *text) {
     } else {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_COMMAND_UNKNOWN, NULL);
     }
+}
+
+int mmm_direct_extension(Session *s, const char *key, char *argument, char *line) {
+    if (!strcmp(key, "UI")) {
+        mmm_ui_choose_profile(s, argument);
+    } else if (!strcmp(key, "DRAFT")) {
+        mmm_ui_note_draft_command(s, argument);
+    } else if (!strcmp(key, "LOGOUT") || !strcmp(key, "TALK")) {
+        /* Let the active service parse the original line, including its separators. */
+        mmm_ui_shared_command(s, line);
+    } else {
+        return 0;
+    }
+    return 1;
 }
 
 static void reset_adapter_state(Session *s, Language language) {

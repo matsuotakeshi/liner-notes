@@ -1,16 +1,20 @@
 #include "authentication_form.h"
+#include "bounded_text.h"
 #include <string.h>
 void authentication_form_decode(const char *body, AuthenticationDecodedForm *out) {
     memset(out, 0, sizeof(*out));
     out->form.fields = out->fields;
-    if (!body || strlen(body) > AUTH_FORM_BYTES) {
+    if (!bounded_text_copy(out->text, sizeof(out->text), body)) {
         return;
     }
-    strcpy(out->text, body);
     char *line = out->text;
     while (*line) {
-        char *end = strchr(line, '\n'), *bar = strchr(line, '|');
-        if (!end || !bar || bar > end || out->form.count == AUTH_FORM_FIELDS) {
+        char *end = strchr(line, '\n');
+        if (!end || out->form.count == AUTH_FORM_FIELDS) {
+            return;
+        }
+        char *bar = memchr(line, '|', (size_t)(end - line));
+        if (!bar) {
             return;
         }
         *end = 0;

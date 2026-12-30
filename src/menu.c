@@ -5,7 +5,11 @@
 #include <errno.h>
 
 static char menus[LANGUAGE_COUNT][8192];
-static const char *section_names[] = {"board", "reader", "settings", "profile", "admin", "sigop"};
+static const char *const section_names[] = {
+    [MENU_SECTION_BOARD] = "board",       [MENU_SECTION_READER] = "reader",
+    [MENU_SECTION_SETTINGS] = "settings", [MENU_SECTION_PROFILE] = "profile",
+    [MENU_SECTION_ADMIN] = "admin",       [MENU_SECTION_SIGOP] = "sigop",
+};
 enum { SECTION_COUNT = sizeof(section_names) / sizeof(*section_names) };
 static char sections[LANGUAGE_COUNT][SECTION_COUNT][8192];
 const char *menu_section_text(Language language, unsigned section) {
@@ -18,6 +22,19 @@ const char *menu_text(Language language) {
     return language >= 0 && language < LANGUAGE_COUNT && menus[language][0] ? menus[language]
                                                                             : NULL;
 }
+
+/* Both an input line break and the implicit final break need room for
+ * CRLF followed by the document terminator. */
+static int append_line_break(char *out, size_t maximum, size_t *used) {
+    if (*used >= maximum || maximum - *used <= 2) {
+        return 0;
+    }
+    out[*used] = '\r';
+    out[*used + 1] = '\n';
+    *used += 2;
+    return 1;
+}
+
 static int normalize(const unsigned char *input, size_t size, char *out, size_t maximum) {
     size_t i = 0;
     size_t n = 0;
@@ -27,11 +44,9 @@ static int normalize(const unsigned char *input, size_t size, char *out, size_t 
     while (i < size) {
         unsigned c = input[i];
         if (c == '\r' || c == '\n') {
-            if (n + 2 >= maximum) {
+            if (!append_line_break(out, maximum, &n)) {
                 return 0;
             }
-            out[n++] = '\r';
-            out[n++] = '\n';
             i++;
             if (c == '\r' && i < size && input[i] == '\n') {
                 i++;
@@ -50,12 +65,8 @@ static int normalize(const unsigned char *input, size_t size, char *out, size_t 
     if (!n) {
         return 0;
     }
-    if (out[n - 1] != '\n') {
-        if (n + 2 >= maximum) {
-            return 0;
-        }
-        out[n++] = '\r';
-        out[n++] = '\n';
+    if (out[n - 1] != '\n' && !append_line_break(out, maximum, &n)) {
+        return 0;
     }
     out[n] = 0;
     return 1;
@@ -89,6 +100,22 @@ static int read_document(FILE *file, unsigned char *input, size_t capacity, char
         return policy == DOCUMENT_ALLOW_EMPTY || policy == DOCUMENT_LEGACY_BANNER;
     }
     return normalize(input, size, out, maximum);
+}
+
+/* An absent station file selects the caller's fallback. A present but
+ * empty file may instead suppress it. Record presence at open time, even
+ * if a later read fails, as required by banner and goodbye handling. */
+static int load_optional_document(const char *path, char *out, size_t maximum,
+                                  DocumentPolicy policy, int *present) {
+    FILE *file = fopen(path, "rb");
+    if (present) {
+        *present = file != NULL;
+    }
+    if (!file) {
+        return errno == ENOENT;
+    }
+    unsigned char input[4097];
+    return read_document(file, input, sizeof(input), out, maximum, policy);
 }
 
 static int load_section(const char *directory, Language language, unsigned part) {
@@ -158,13 +185,8 @@ const char *banner_text(void) {
 }
 int banner_load(const char *path) {
     banner[0] = 0;
-    FILE *f = fopen(path, "rb");
-    have_banner = f != NULL;
-    if (!f) {
-        return errno == ENOENT;
-    }
-    unsigned char input[4097];
-    return read_document(f, input, sizeof(input), banner, sizeof(banner), DOCUMENT_LEGACY_BANNER);
+    return load_optional_document(path, banner, sizeof(banner), DOCUMENT_LEGACY_BANNER,
+                                  &have_banner);
 }
 
 static const char *help_topics[] = {
@@ -249,19 +271,8 @@ int site_load(const char *info, const char *bye) {
     have_goodbye = 0;
     memset(site_messages, 0, sizeof(site_messages));
     for (unsigned i = 0; i < 2; i++) {
-        FILE *f = fopen(paths[i], "rb");
-        if (!f) {
-            if (errno == ENOENT) {
-                continue;
-            }
-            return 0;
-        }
-        if (i == 1) {
-            have_goodbye = 1;
-        }
-        unsigned char input[4097];
-        if (!read_document(f, input, sizeof(input), site_messages[i], sizeof(site_messages[i]),
-                           DOCUMENT_ALLOW_EMPTY)) {
+        if (!load_optional_document(paths[i], site_messages[i], sizeof(site_messages[i]),
+                                    DOCUMENT_ALLOW_EMPTY, i == 1 ? &have_goodbye : NULL)) {
             return 0;
         }
     }
@@ -296,16 +307,8 @@ int login_text_load(const char *directory) {
             (int)sizeof(path)) {
             return 0;
         }
-        FILE *f = fopen(path, "rb");
-        if (!f) {
-            if (errno == ENOENT) {
-                continue;
-            }
-            return 0;
-        }
-        unsigned char input[4097];
-        if (!read_document(f, input, sizeof(input), hourly_messages[h], sizeof(hourly_messages[h]),
-                           DOCUMENT_ALLOW_EMPTY)) {
+        if (!load_optional_document(path, hourly_messages[h], sizeof(hourly_messages[h]),
+                                    DOCUMENT_ALLOW_EMPTY, NULL)) {
             return 0;
         }
     }
@@ -315,20 +318,13 @@ int login_text_load(const char *directory) {
         if (snprintf(path, sizeof(path), "%s/%s", directory, names[i]) >= (int)sizeof(path)) {
             return 0;
         }
-        FILE *f = fopen(path, "rb");
-        if (!f) {
-            if (errno == ENOENT) {
-                continue;
-            }
-            return 0;
-        }
-        unsigned char input[4097];
-        if (!read_document(f, input, sizeof(input), login_messages[i], sizeof(login_messages[i]),
-                           DOCUMENT_LEGACY_LOGIN)) {
+        int present;
+        if (!load_optional_document(path, login_messages[i], sizeof(login_messages[i]),
+                                    DOCUMENT_LEGACY_LOGIN, &present)) {
             return 0;
         }
         /* Empty birthday files historically select the default greeting. */
-        have_login_text[i] = i != 2 || login_messages[i][0] != 0;
+        have_login_text[i] = present && (i != 2 || login_messages[i][0] != 0);
     }
     return 1;
 }

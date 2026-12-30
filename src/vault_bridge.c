@@ -110,7 +110,9 @@ static int ascii_option(const char *argument) {
     return !strcmp(argument, "OFF") ? 0 : -1;
 }
 
-static void change_file(const VaultCommand *cmd, BoardResult *response) {
+/** Decode only the eight supported mutations. NULL means no service call.
+ * The label is static and the text is borrowed for the synchronous call. */
+static const char *prepare_file_change(const VaultCommand *cmd, VaultFileChange *change) {
     static const struct {
         int op;
         VaultFileChangeKind kind;
@@ -128,23 +130,31 @@ static void change_file(const VaultCommand *cmd, BoardResult *response) {
         if (cmd->operation != file_changes[i].op) {
             continue;
         }
-        VaultFileChange change = {.kind = file_changes[i].kind, .text = cmd->argument};
-        if (change.kind == VAULT_FILE_CATEGORY) {
-            change.text = board_path(cmd->argument);
-        } else if (change.kind == VAULT_FILE_ASCII) {
-            change.ascii = ascii_option(cmd->argument);
+        *change = (VaultFileChange){.kind = file_changes[i].kind, .text = cmd->argument};
+        if (change->kind == VAULT_FILE_CATEGORY) {
+            change->text = board_path(cmd->argument);
+        } else if (change->kind == VAULT_FILE_ASCII) {
+            change->ascii = ascii_option(cmd->argument);
         }
-        VaultResult result = vault_manage_file(store, cmd->principal, cmd->id, &change);
-        if (!command_ok(response, result)) {
-            return;
-        }
-        response->feedback.changed_file_action = cmd->operation;
-        response->feedback.changed_file_id = cmd->id;
-        snprintf(response->text, sizeof(response->text), "FILE %s %u\r\n", file_changes[i].label,
-                 cmd->id);
+        return file_changes[i].label;
+    }
+    return NULL;
+}
+
+static void change_file(const VaultCommand *cmd, BoardResult *response) {
+    VaultFileChange change;
+    const char *label = prepare_file_change(cmd, &change);
+    if (!label) {
+        vault_error(response, VAULT_INVALID);
         return;
     }
-    vault_error(response, VAULT_INVALID);
+    VaultResult result = vault_manage_file(store, cmd->principal, cmd->id, &change);
+    if (!command_ok(response, result)) {
+        return;
+    }
+    response->feedback.changed_file_action = cmd->operation;
+    response->feedback.changed_file_id = cmd->id;
+    snprintf(response->text, sizeof(response->text), "FILE %s %u\r\n", label, cmd->id);
 }
 
 static void copy_file(const VaultCommand *cmd, BoardResult *response) {
@@ -240,6 +250,44 @@ static void change_board(const VaultCommand *cmd, BoardResult *response) {
     board_result(response, update.result);
 }
 
+/** The editor keeps the original path token, including the root alias. */
+static void publish_board_guide(BoardResult *response, const char *name, const VaultBoard *board) {
+    ReplyText out = command_text(response);
+    reply_append(&out, "FILEBOARD EDIT %s\r\n%s", name, board->info);
+    if (!complete_reply(response, &out)) {
+        return;
+    }
+    response->feedback.file_guide = 1;
+    snprintf(response->draft_title, sizeof(response->draft_title), "%s", name);
+    snprintf(response->draft_body, sizeof(response->draft_body), "%s", board->info);
+}
+
+/** Derive both representations from the same authorized snapshot. */
+static void publish_board_settings(BoardResult *response, const VaultBoard *board) {
+    ReplyText out = command_text(response);
+    int extended = *board->display || *board->info || *board->sigop || board->menu ||
+                   board->order || board->keep || board->locked;
+    reply_append(&out, "FILEBOARDSETTING %s|%s|%s\r\n", *board->name ? board->name : "-",
+                 board->read, board->upload);
+    if (extended) {
+        reply_append(
+            &out, "DISPLAY %s\r\nSIGOP %s\r\n%sOPTIONS %s %u %u PASSWORD %s\r\nEND FILEBOARD\r\n",
+            board->display, *board->sigop ? board->sigop : "-", board->info,
+            board->menu ? "MENU" : "BOARD", board->order, board->keep,
+            board->locked ? "ON" : "OFF");
+    }
+    if (!complete_reply(response, &out)) {
+        return;
+    }
+    response->feedback.file_board_info = 1;
+    response->feedback.file_menu = board->menu;
+    if (response->structured) {
+        response->page.kind = OPERATION_PAGE_FILE_BOARD_INFO;
+        response->page.data.file_board_info.board = *board;
+        response->page.data.file_board_info.extended = extended;
+    }
+}
+
 static void inspect_board(const VaultCommand *cmd, BoardResult *response) {
     int edit = cmd->operation == VAULT_CMD_BOARDEDIT;
     VaultBoard board;
@@ -248,36 +296,10 @@ static void inspect_board(const VaultCommand *cmd, BoardResult *response) {
     if (!command_ok(response, result)) {
         return;
     }
-    ReplyText out = command_text(response);
     if (edit) {
-        reply_append(&out, "FILEBOARD EDIT %s\r\n%s", cmd->argument, board.info);
-        if (!complete_reply(response, &out)) {
-            return;
-        }
-        response->feedback.file_guide = 1;
-        snprintf(response->draft_title, sizeof(response->draft_title), "%s", cmd->argument);
-        snprintf(response->draft_body, sizeof(response->draft_body), "%s", board.info);
-        return;
-    }
-    int extended = *board.display || *board.info || *board.sigop || board.menu || board.order ||
-                   board.keep || board.locked;
-    reply_append(&out, "FILEBOARDSETTING %s|%s|%s\r\n", *board.name ? board.name : "-", board.read,
-                 board.upload);
-    if (extended) {
-        reply_append(
-            &out, "DISPLAY %s\r\nSIGOP %s\r\n%sOPTIONS %s %u %u PASSWORD %s\r\nEND FILEBOARD\r\n",
-            board.display, *board.sigop ? board.sigop : "-", board.info,
-            board.menu ? "MENU" : "BOARD", board.order, board.keep, board.locked ? "ON" : "OFF");
-    }
-    if (!complete_reply(response, &out)) {
-        return;
-    }
-    response->feedback.file_board_info = 1;
-    response->feedback.file_menu = board.menu;
-    if (response->structured) {
-        response->page.kind = OPERATION_PAGE_FILE_BOARD_INFO;
-        response->page.data.file_board_info.board = board;
-        response->page.data.file_board_info.extended = extended;
+        publish_board_guide(response, cmd->argument, &board);
+    } else {
+        publish_board_settings(response, &board);
     }
 }
 
@@ -777,10 +799,28 @@ static int log_upload(const Principal *principal, uint32_t id, const char *label
     return 0;
 }
 
+/** Keep protocol logging paired with the transfer it guards. A failed finish
+ * log prevents execution; a failed start log must preserve the reservation ID. */
+static void execute_transfer_line(const Principal *principal, const char *line, const char *label,
+                                  BoardResult *response) {
+    /* Keep the legacy finish probe separate from the transfer parser. */
+    unsigned finishing = 0;
+    int consumed = 0;
+    if (sscanf(line, "FILEFINISH %u%n", &finishing, &consumed) == 1 && !line[consumed] &&
+        !log_upload(principal, finishing, label, BEFORE_FINISH, response)) {
+        return;
+    }
+    uint32_t started = 0;
+    VaultResult result = transfer_line_result(vault_transfer_backend(store), principal, line,
+                                              response->text, sizeof(response->text), &started);
+    response->feedback.failed = result != VAULT_OK;
+    if (started) {
+        (void)log_upload(principal, started, label, AFTER_RESERVATION, response);
+    }
+}
+
 void vault_bridge_transfer(IdentityProvider identity, uint32_t user, uint32_t epoch,
                            const char *line, unsigned protocol, BoardResult *response) {
-    char *out = response->text;
-    size_t size = sizeof(response->text);
     Principal principal = {0};
     if (!resolve_principal(identity, user, epoch, &principal, response)) {
         return;
@@ -789,24 +829,12 @@ void vault_bridge_transfer(IdentityProvider identity, uint32_t user, uint32_t ep
     if (!label) {
         label = download_protocol_name(DOWNLOAD_LINE);
     }
-    if (downloads_command_result(store, &principal, line, label, out, size,
-                                 &response->feedback.failed, &response->feedback.downloaded_file)) {
+    if (downloads_command_result(store, &principal, line, label, response->text,
+                                 sizeof(response->text), &response->feedback.failed,
+                                 &response->feedback.downloaded_file)) {
         return;
     }
-    /* Keep the legacy finish probe separate from the transfer parser. */
-    unsigned finishing = 0;
-    int consumed = 0;
-    if (sscanf(line, "FILEFINISH %u%n", &finishing, &consumed) == 1 && !line[consumed] &&
-        !log_upload(&principal, finishing, label, BEFORE_FINISH, response)) {
-        return;
-    }
-    uint32_t started = 0;
-    VaultResult result =
-        transfer_line_result(vault_transfer_backend(store), &principal, line, out, size, &started);
-    response->feedback.failed = result != VAULT_OK;
-    if (started) {
-        (void)log_upload(&principal, started, label, AFTER_RESERVATION, response);
-    }
+    execute_transfer_line(&principal, line, label, response);
 }
 
 void vault_bridge_guard(int (*guard)(void *), void *context) {

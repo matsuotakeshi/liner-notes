@@ -46,11 +46,30 @@ static LinkOutcome admit(const LinkActor *actor, uint32_t board) {
     }
     return LINK_OK;
 }
-LinkOutcome link_core_scan(const LinkActor *actor, uint32_t board, LinkQuery query, uint32_t start,
-                           LinkPage *out, char *body, size_t capacity) {
+
+static void clear_scan_body(char *body, size_t capacity) {
     if (body && capacity) {
         OPENSSL_cleanse(body, capacity);
     }
+}
+
+/* Keep the synchronization metadata of a hidden or withdrawn item, but
+ * never request its body. Only a live snapshot needs caller storage. */
+static int prepare_scan_item(LinkItem *item, LinkQuery query, char *body, size_t capacity,
+                             size_t *body_size) {
+    if (item->state != LINK_LIVE) {
+        item->title[0] = 0;
+        return 1;
+    }
+    if (query != LINK_SNAPSHOT) {
+        return 1;
+    }
+    return body && capacity && link_repository_body(item->id, body, capacity, body_size);
+}
+
+LinkOutcome link_core_scan(const LinkActor *actor, uint32_t board, LinkQuery query, uint32_t start,
+                           LinkPage *out, char *body, size_t capacity) {
+    clear_scan_body(body, capacity);
     if (!out) {
         return LINK_ACTION;
     }
@@ -63,7 +82,7 @@ LinkOutcome link_core_scan(const LinkActor *actor, uint32_t board, LinkQuery que
         return LINK_ACTION;
     }
     uint32_t id = start ? start : 1;
-    unsigned limit = query == LINK_BATCH ? 32 : 1;
+    unsigned limit = query == LINK_BATCH ? sizeof(out->items) / sizeof(out->items[0]) : 1;
     for (unsigned n = 0; n < limit; n++) {
         LinkItem item = {0};
         int found = link_repository_next(board, id, &item);
@@ -74,12 +93,7 @@ LinkOutcome link_core_scan(const LinkActor *actor, uint32_t board, LinkQuery que
             out->end = 1;
             return LINK_OK;
         }
-        if (item.state != LINK_LIVE) {
-            item.title[0] = 0;
-        }
-        if (query == LINK_SNAPSHOT && item.state == LINK_LIVE &&
-            (!body || !capacity ||
-             !link_repository_body(item.id, body, capacity, &out->body_size))) {
+        if (!prepare_scan_item(&item, query, body, capacity, &out->body_size)) {
             goto failure;
         }
         out->items[out->count++] = item;
@@ -88,9 +102,7 @@ LinkOutcome link_core_scan(const LinkActor *actor, uint32_t board, LinkQuery que
     return LINK_OK;
 failure:
     memset(out, 0, sizeof(*out));
-    if (body && capacity) {
-        OPENSSL_cleanse(body, capacity);
-    }
+    clear_scan_body(body, capacity);
     return storage();
 }
 static LinkOutcome lookup(uint32_t board, const char *origin, const char *key, LinkReference *out) {
@@ -113,21 +125,10 @@ LinkOutcome link_core_lookup(const LinkActor *actor, uint32_t board, const char 
     LinkOutcome result = admit(actor, board);
     return result == LINK_OK ? lookup(board, origin, key, out) : result;
 }
-/* Only a new revision reaches these checks. A replay returns the stored
- * reference after the same access checks as a new event. */
-static LinkOutcome validate_successor(const LinkEvent *input, LinkReference ref) {
-    int checkpoint = input->kind == 'C' || input->kind == 'W';
-    if ((!checkpoint && input->revision != ref.revision + 1) ||
-        (!ref.id && input->kind != 'P' && !checkpoint) || (ref.id && input->kind == 'P')) {
-        return LINK_PREDECESSOR;
-    }
-    if (!input->kind || !strchr("PTDCW", input->kind)) {
-        return LINK_ACTION;
-    }
-    if (ref.id && ((link_repository_removed(ref.id) && input->kind != 'W') ||
-                   !link_repository_on_board(ref.id, input->board))) {
-        return LINK_UNAVAILABLE;
-    }
+
+/* Validate the original fields before creating any withdrawal placeholder.
+ * Empty required titles have a separate result from missing field pointers. */
+static LinkOutcome validate_event_fields(const LinkEvent *input) {
     if (!input->title || !input->body || !input->author || !bounded_text_fits(input->author, 32) ||
         !bounded_text_fits(input->body, CONTENT_BODY)) {
         return LINK_ACTION;
@@ -144,9 +145,49 @@ static LinkOutcome validate_successor(const LinkEvent *input, LinkReference ref)
     return bounded_text_multiline(input->body, CONTENT_BODY) ? LINK_OK : LINK_ACTION;
 }
 
+/* Only a new revision reaches these checks. A replay returns the stored
+ * reference after the same access checks as a new event. */
+static LinkOutcome validate_successor(const LinkEvent *input, LinkReference ref) {
+    int checkpoint = input->kind == 'C' || input->kind == 'W';
+    if ((!checkpoint && input->revision != ref.revision + 1) ||
+        (!ref.id && input->kind != 'P' && !checkpoint) || (ref.id && input->kind == 'P')) {
+        return LINK_PREDECESSOR;
+    }
+    if (!input->kind || !strchr("PTDCW", input->kind)) {
+        return LINK_ACTION;
+    }
+    if (ref.id && ((link_repository_removed(ref.id) && input->kind != 'W') ||
+                   !link_repository_on_board(ref.id, input->board))) {
+        return LINK_UNAVAILABLE;
+    }
+    return validate_event_fields(input);
+}
+
 static void format_alias(const LinkEvent *event, char *alias, size_t capacity) {
     size_t author_size = utf8_prefix_bytes(event->author, strlen(event->author), 22);
     snprintf(alias, capacity, "@%.8s:%.*s", event->origin, (int)author_size, event->author);
+}
+
+/* Before recording intent, resolve the local target. Use validate-only
+ * posting for new articles. Existing checkpoints must match the stored article. */
+static LinkOutcome preflight_target(const LinkActor *actor, const LinkEvent *event,
+                                    const char *alias, const char *hash, uint32_t *id) {
+    if (!*id) {
+        if (event->parent && !link_repository_on_board(event->parent, event->board)) {
+            return LINK_PARENT;
+        }
+        return link_repository_post(actor, event, alias, 1, id);
+    }
+    if (event->kind == 'C') {
+        int match = link_repository_matches(*id, event, alias, hash);
+        if (match < 0) {
+            return storage();
+        }
+        if (!match) {
+            return LINK_CONFLICT;
+        }
+    }
+    return LINK_OK;
 }
 
 /* Validate creation before recording intent. Publish the reference only
@@ -164,23 +205,9 @@ static LinkOutcome apply_successor(const LinkActor *actor, const LinkEvent *inpu
         return storage();
     }
     format_alias(&event, alias, sizeof(alias));
-    if (!create && event.kind == 'C') {
-        int match = link_repository_matches(ref.id, &event, alias, hash);
-        if (match < 0) {
-            return storage();
-        }
-        if (!match) {
-            return LINK_CONFLICT;
-        }
-    }
-    if (create) {
-        if (event.parent && !link_repository_on_board(event.parent, event.board)) {
-            return LINK_PARENT;
-        }
-        LinkOutcome result = link_repository_post(actor, &event, alias, 1, &ref.id);
-        if (result != LINK_OK) {
-            return result;
-        }
+    LinkOutcome result = preflight_target(actor, &event, alias, hash, &ref.id);
+    if (result != LINK_OK) {
+        return result;
     }
     if (!link_repository_intent(actor, &event, ref.id, alias, hash)) {
         return storage();

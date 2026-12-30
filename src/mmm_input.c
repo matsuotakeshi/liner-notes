@@ -1,4 +1,5 @@
 #include "mmm_input.h"
+#include "bounded_text.h"
 #include "command_word.h"
 #include "decimal_input.h"
 #include <string.h>
@@ -113,22 +114,10 @@ MashInput mash_parse(const char *line) {
                     {"bye", MASH_BYE},           {"!", MASH_WIRE},        {"$", MASH_SYSOP},
                     {"version", MASH_VERSION},   {"v", MASH_VERSION},     {"c", MASH_CHAT}};
     line = skip_space(line);
-    const char *end = line;
-    while (*end && !space(*end)) {
-        end++;
-    }
-    const char *arg = skip_space(end);
-    for (unsigned i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
-        const char *name = commands[i].name;
-        if ((size_t)(end - line) != strlen(name)) {
-            continue;
-        }
-        const char *p = line;
-        while (p != end && command_ascii_lower(*p) == *name) {
-            p++;
-            name++;
-        }
-        if (p == end) {
+    size_t length = strcspn(line, " \t");
+    const char *arg = skip_space(line + length);
+    for (size_t i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
+        if (command_match_name(line, length, commands[i].name) == COMMAND_NAME_EXACT) {
             return (MashInput){commands[i].command, arg};
         }
     }
@@ -246,19 +235,11 @@ MmmMailNumber mmm_mail_number(const char *verb, const char *argument) {
 }
 
 int mmm_ui_text_valid(const char *text, size_t limit) {
-    if (strlen(text) > limit) {
-        return 0;
-    }
-    for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
-        if (*p < 32 || *p == 127) {
-            return 0;
-        }
-    }
-    return 1;
+    return bounded_text_line(text, limit);
 }
 
 int mmm_filer_field_valid(const char *value, size_t limit) {
-    return mmm_ui_text_valid(value, limit) && !strchr(value, '|');
+    return bounded_text_pipe_field(value, limit);
 }
 
 MmmFileInput mmm_filer_parse(const char *verb, const char *argument, int single_file) {
@@ -313,17 +294,8 @@ MmmFileInput mmm_filer_parse(const char *verb, const char *argument, int single_
     return (MmmFileInput){action, id};
 }
 
-static char *split_word(char *text, const char *separators) {
-    char *end = text + strcspn(text, separators);
-    if (*end) {
-        *end++ = 0;
-        end += strspn(end, separators);
-    }
-    return end;
-}
-
 static char *split_verb(char *line, const char *separators) {
-    char *argument = split_word(line, separators);
+    char *argument = command_field_split(line, separators).argument;
     command_lowercase(line);
     return argument;
 }
@@ -333,9 +305,9 @@ char *mmm_split_verb(char *line) {
 }
 
 char *mmm_split_profile_field(char *line) {
-    char *value = split_word(line, " \t");
-    command_upper_bytes(line, line, strlen(line));
-    return value;
+    CommandWord field = command_field_split(line, " \t");
+    command_upper_bytes(field.word, field.word, field.length);
+    return field.argument;
 }
 
 /* Service names are deliberately narrower than the full mail and filer grammars. */
@@ -395,51 +367,82 @@ MmmExtension mmm_extension_parse(char *line, MmmExtensionArea area) {
     return (MmmExtension){extension_action(area, verb, arg), verb, arg};
 }
 
+/* Only -b takes a suffix. -i leaves the mode alone, including after -s or -x. */
+static int open_option(const char *option, MmmOpen *out) {
+    unsigned char key = command_ascii_lower((unsigned char)option[1]);
+    if (!key || (key != 'b' && option[2])) {
+        return 0;
+    }
+    switch (key) {
+    case 'i':
+        return 1;
+    case 'n':
+        if (out->continuous) {
+            return 0;
+        }
+        out->continuous = 1;
+        return 1;
+    case 'a':
+        if (out->all) {
+            return 0;
+        }
+        out->all = 1;
+        return 1;
+    case 's':
+    case 'x':
+        if (out->mode != MMM_OPEN_INDEX) {
+            return 0;
+        }
+        out->mode = key == 's' ? MMM_OPEN_NEW : MMM_OPEN_NEW_OR_INDEX;
+        return 1;
+    case 'b':
+        if (out->mode != MMM_OPEN_INDEX || !mmm_number(option + 2, &out->article)) {
+            return 0;
+        }
+        out->mode = MMM_OPEN_ARTICLE;
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 int mmm_open_parse(char *arg, MmmOpen *out) {
     *out = (MmmOpen){.mode = MMM_OPEN_INDEX};
     while (*arg == '-') {
-        char *next = split_word(arg, " \t");
-        if (!arg[1]) {
-            return 0;
-        }
-        switch (command_ascii_lower(arg[1])) {
-        case 'i':
-            if (arg[2]) {
-                return 0;
-            }
-            break;
-        case 'n':
-            if (arg[2] || out->continuous) {
-                return 0;
-            }
-            out->continuous = 1;
-            break;
-        case 'a':
-            if (arg[2] || out->all) {
-                return 0;
-            }
-            out->all = 1;
-            break;
-        case 's':
-        case 'x':
-            if (arg[2] || out->mode != MMM_OPEN_INDEX) {
-                return 0;
-            }
-            out->mode = command_ascii_lower(arg[1]) == 's' ? MMM_OPEN_NEW : MMM_OPEN_NEW_OR_INDEX;
-            break;
-        case 'b':
-            if (out->mode != MMM_OPEN_INDEX || !mmm_number(arg + 2, &out->article)) {
-                return 0;
-            }
-            out->mode = MMM_OPEN_ARTICLE;
-            break;
-        default:
+        char *next = command_field_split(arg, " \t").argument;
+        if (!open_option(arg, out)) {
             return 0;
         }
         arg = next;
     }
     out->board = arg;
     return (!out->all || out->continuous) && (!out->continuous || out->mode == MMM_OPEN_INDEX);
+}
+
+/* Store the selector as supplied. Board lookup and wildcard expansion belong
+ * to the traversal, after current access rights are known. */
+static int scan_target(const char *arg, MmmScanMode mode, MmmBoardTarget *target) {
+    target->mode = mode;
+    if (*arg == '!') {
+        if (mode != MMM_SCAN_NEW) {
+            return 0;
+        }
+        target->exclude = 1;
+        arg++;
+    }
+    if (*arg == '*' && !arg[1]) {
+        strcpy(target->label, "*");
+        return 1;
+    }
+    if (*arg != '@') {
+        return mmm_board_number(arg, &target->board);
+    }
+    size_t n = strlen(arg + 1);
+    if (!n || n > MMM_LABEL_MAX) {
+        return 0;
+    }
+    memcpy(target->label, arg + 1, n + 1);
+    return 1;
 }
 
 int mmm_scanlist_parse(char *arg, MmmScanTargets *out) {
@@ -451,7 +454,7 @@ int mmm_scanlist_parse(char *arg, MmmScanTargets *out) {
         if (out->count == MMM_SCAN_MAX) {
             return 0;
         }
-        char *next = split_word(arg, " \t");
+        char *next = command_field_split(arg, " \t").argument;
         MmmScanMode mode = MMM_SCAN_NEW;
         if (!strcmp(arg, "-i") || !strcmp(arg, "-s") || !strcmp(arg, "-x")) {
             mode = arg[1] == 'i'   ? MMM_SCAN_INDEX
@@ -461,26 +464,10 @@ int mmm_scanlist_parse(char *arg, MmmScanTargets *out) {
                 return 0;
             }
             arg = next;
-            next = split_word(arg, " \t");
+            next = command_field_split(arg, " \t").argument;
         }
         MmmBoardTarget *target = &out->targets[out->count++];
-        target->mode = mode;
-        if (*arg == '!') {
-            if (mode != MMM_SCAN_NEW) {
-                return 0;
-            }
-            target->exclude = 1;
-            arg++;
-        }
-        if (*arg == '*' && !arg[1]) {
-            strcpy(target->label, "*");
-        } else if (*arg == '@') {
-            size_t n = strlen(arg + 1);
-            if (!n || n > MMM_LABEL_MAX) {
-                return 0;
-            }
-            memcpy(target->label, arg + 1, n + 1);
-        } else if (!mmm_board_number(arg, &target->board)) {
+        if (!scan_target(arg, mode, target)) {
             return 0;
         }
         arg = next;
@@ -527,11 +514,31 @@ int mash_sequence_argument(const char *argument, char out[MASH_SEQUENCE_BYTES + 
     return 1;
 }
 
+/* Only commands available in this mode participate in ambiguity.
+ * A later exact name always takes precedence over earlier prefixes. */
+static MmmCommand resolve_verb(const char *verb, MmmInputMode mode) {
+    int authenticated = mode == MMM_INPUT_MAIN || mode == MMM_INPUT_MEMBER;
+    size_t length = strlen(verb);
+    MmmCommand candidate = MMM_UNKNOWN;
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+        if (commands[i].auth && !authenticated) {
+            continue;
+        }
+        CommandNameMatch match = command_match_name(verb, length, commands[i].name);
+        if (match == COMMAND_NAME_EXACT) {
+            return commands[i].command;
+        }
+        if (match == COMMAND_NAME_PREFIX) {
+            candidate = candidate == MMM_UNKNOWN ? commands[i].command : MMM_AMBIGUOUS;
+        }
+    }
+    return candidate;
+}
+
 MmmInput mmm_parse(char *line, MmmInputMode mode) {
     static const MmmCommand main_choices[] = {
         MMM_MAIL, MMM_NOTES, MMM_FILER, MMM_CHAT, MMM_TERM, MMM_GAMES, MMM_OFF,
     };
-    int authenticated = mode == MMM_INPUT_MAIN || mode == MMM_INPUT_MEMBER;
     while (space(*line)) {
         line++;
     }
@@ -559,22 +566,9 @@ MmmInput mmm_parse(char *line, MmmInputMode mode) {
         return (MmmInput){.command = MMM_NUMBER, .number = selection};
     }
     char *argument = mmm_split_verb(line);
-    size_t length = strlen(line);
-    MmmCommand match = MMM_UNKNOWN;
-    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
-        if (commands[i].auth && !authenticated) {
-            continue;
-        }
-        if (strncmp(line, commands[i].name, length)) {
-            continue;
-        }
-        if (!commands[i].name[length]) {
-            match = commands[i].command;
-            break;
-        }
-        match = match == MMM_UNKNOWN ? commands[i].command : MMM_AMBIGUOUS;
-    }
-    return (MmmInput){.command = match, .argument = argument, .usage = !strcmp(argument, "-?")};
+    return (MmmInput){.command = resolve_verb(line, mode),
+                      .argument = argument,
+                      .usage = !strcmp(argument, "-?")};
 }
 
 /* Leave an omitted endpoint at its default. Unconsumed text belongs to

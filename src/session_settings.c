@@ -14,6 +14,7 @@
 #include "app_limits.h"
 #include "session_internal.h"
 #include "bounded_text.h"
+#include "command_word.h"
 #include "menu.h"
 #include "member_core.h"
 #include "chat.h"
@@ -24,46 +25,65 @@
 #include <limits.h>
 #include <openssl/crypto.h>
 
-int session_impl_preference_command(Session *s, char *line) {
-    if (!strcmp(line, "PREFS") || !strcmp(line, "PREFS SAVE") || !strcmp(line, "PREFS LOAD")) {
-        if (!s->core.user) {
-            session_impl_emit(s, "ERR login required\r\n");
-            return 1;
-        }
-        BoardRequest q = {0};
-        q.op = BOARD_PREFERENCES;
-        q.number = !strcmp(line, "PREFS SAVE")   ? BOARD_PREF_SAVE
-                   : !strcmp(line, "PREFS LOAD") ? BOARD_PREF_LOAD
-                                                 : BOARD_PREF_QUERY;
-        session_impl_submit(s, &q);
+static int member_preferences(Session *s, const char *arg) {
+    uint32_t operation;
+    if (!arg) {
+        operation = BOARD_PREF_QUERY;
+    } else if (!strcmp(arg, "SAVE")) {
+        operation = BOARD_PREF_SAVE;
+    } else if (!strcmp(arg, "LOAD")) {
+        operation = BOARD_PREF_LOAD;
+    } else {
+        return 0;
+    }
+    if (!s->core.user) {
+        session_impl_emit(s, "ERR login required\r\n");
         return 1;
     }
-    if (!strcmp(line, "PAGER") || !strcmp(line, "PAGER ON") || !strcmp(line, "PAGER OFF")) {
-        if (!strcmp(line, "PAGER ON")) {
-            rtbbs(s)->presentation.pager_enabled = 1;
-        }
-        if (!strcmp(line, "PAGER OFF")) {
-            rtbbs(s)->presentation.pager_enabled = 0;
-        }
-        session_impl_emit(s,
-                          rtbbs(s)->presentation.pager_enabled ? "PAGER ON\r\n" : "PAGER OFF\r\n");
-        return 1;
-    }
-    if (!strncmp(line, "PAGER SIZE ", 11)) {
-        uint32_t cols, rows;
-        const char *tail;
-        if (!session_impl_number_arg(line + 11, &cols, &tail) || *tail != ' ' ||
-            !session_impl_number_arg(tail + 1, &rows, &tail) || *tail ||
-            !terminal_size_valid(cols, rows)) {
-            session_impl_emit(s, "ERR pager size\r\n");
-            return 1;
-        }
-        session_dimensions(s, cols, rows);
-        session_impl_emit(s, "PAGER SIZE SET\r\n");
-        return 1;
-    }
+    BoardRequest q = {0};
+    q.op = BOARD_PREFERENCES;
+    q.number = operation;
+    session_impl_submit(s, &q);
+    return 1;
+}
 
-    return 0;
+static int pager_size(Session *s, const char *arg) {
+    uint32_t cols, rows;
+    const char *tail;
+    if (!session_impl_number_arg(arg, &cols, &tail) || *tail != ' ' ||
+        !session_impl_number_arg(tail + 1, &rows, &tail) || *tail ||
+        !terminal_size_valid(cols, rows)) {
+        session_impl_emit(s, "ERR pager size\r\n");
+        return 1;
+    }
+    session_dimensions(s, cols, rows);
+    session_impl_emit(s, "PAGER SIZE SET\r\n");
+    return 1;
+}
+
+int session_impl_preference_command(Session *s, char *line) {
+    const char *arg;
+    if (command_exact_argument(line, "PREFS", &arg)) {
+        return member_preferences(s, arg);
+    }
+    if (!command_exact_argument(line, "PAGER", &arg)) {
+        return 0;
+    }
+    if (arg) {
+        const char *dimensions;
+        if (command_exact_argument(arg, "SIZE", &dimensions) && dimensions) {
+            return pager_size(s, dimensions);
+        }
+        if (!strcmp(arg, "ON")) {
+            rtbbs(s)->presentation.pager_enabled = 1;
+        } else if (!strcmp(arg, "OFF")) {
+            rtbbs(s)->presentation.pager_enabled = 0;
+        } else {
+            return 0;
+        }
+    }
+    session_impl_emit(s, rtbbs(s)->presentation.pager_enabled ? "PAGER ON\r\n" : "PAGER OFF\r\n");
+    return 1;
 }
 
 static const char *const menu_modes[] = {

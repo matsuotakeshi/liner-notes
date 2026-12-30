@@ -34,6 +34,34 @@ int erika_ready(const Session *s) {
     return u->prompt == ERIKA_IDLE && !u->advance && !u->restore_settings;
 }
 
+static DisplayScreen question_prompt(ErikaPrompt prompt) {
+    switch (prompt) {
+    case ERIKA_TELEGRAM:
+        return DISPLAY_DIALOG_TELEGRAM_TEXT;
+    case ERIKA_CALL_SCREEN:
+        return DISPLAY_TELEGRAM_PROMPT;
+    case ERIKA_CHAT_PICK:
+        return DISPLAY_DIALOG_CHAT_ROOM;
+    case ERIKA_BODY_MORE:
+    case ERIKA_THREAD_MORE:
+        return DISPLAY_APPEND_PROMPT;
+    case ERIKA_PASS_OLD:
+        return DISPLAY_AUTH_PASSWORD_CURRENT;
+    case ERIKA_PASS_NEW:
+        return DISPLAY_AUTH_PASSWORD_NEW;
+    case ERIKA_PASS_REPEAT:
+        return DISPLAY_AUTH_PASSWORD_CONFIRM;
+    case ERIKA_MAIL_TO:
+        return DISPLAY_DIALOG_MAIL_TO;
+    case ERIKA_DELETE_ARTICLE:
+    case ERIKA_DELETE_MAIL:
+    case ERIKA_DELETE_FILE:
+        return DISPLAY_DELETE_CONFIRM;
+    default:
+        return DISPLAY_SCREEN_COUNT;
+    }
+}
+
 int erika_prompt(Session *s) {
     const ErikaUi *u = erika_view(s);
     const MmmUi *m = &u->shared;
@@ -41,50 +69,33 @@ int erika_prompt(Session *s) {
         return 1;
     }
     DisplayScreen screen;
-    if (!s->core.user && u->prompt == ERIKA_REGISTER_ID && !m->input) {
-        screen = DISPLAY_REGISTER_ID_PROMPT;
-    } else if (m->input == INPUT_LOGIN || (!s->core.user && !m->input)) {
+    if (!s->core.user && m->input == INPUT_NONE) {
+        screen = u->prompt == ERIKA_REGISTER_ID ? DISPLAY_REGISTER_ID_PROMPT : DISPLAY_ID_PROMPT;
+    } else if (m->input == INPUT_LOGIN) {
         screen = DISPLAY_ID_PROMPT;
     } else if (m->input == INPUT_PASSWORD) {
         screen = DISPLAY_AUTH_PASSWORD_PROMPT;
     } else if (m->input == INPUT_TITLE) {
         screen = DISPLAY_EDITOR_TITLE_PROMPT;
-    } else if (m->input == INPUT_BODY) {
-        screen = DISPLAY_EDITOR_BODY_PROMPT;
-    } else if (m->input == INPUT_EDITOR) {
-        screen = DISPLAY_EDITOR_PROMPT;
-    } else if (m->input) {
-        return 0;
-    } else if (u->prompt == ERIKA_TELEGRAM) {
-        screen = DISPLAY_DIALOG_TELEGRAM_TEXT;
-    } else if (u->prompt == ERIKA_CALL_SCREEN) {
-        screen = DISPLAY_TELEGRAM_PROMPT;
-    } else if (u->prompt == ERIKA_CHAT_PICK) {
-        screen = DISPLAY_DIALOG_CHAT_ROOM;
-    } else if (u->prompt == ERIKA_BODY_MORE || u->prompt == ERIKA_THREAD_MORE) {
-        screen = DISPLAY_APPEND_PROMPT;
-    } else if (u->prompt == ERIKA_PASS_OLD) {
-        screen = DISPLAY_AUTH_PASSWORD_CURRENT;
-    } else if (u->prompt == ERIKA_PASS_NEW) {
-        screen = DISPLAY_AUTH_PASSWORD_NEW;
-    } else if (u->prompt == ERIKA_PASS_REPEAT) {
-        screen = DISPLAY_AUTH_PASSWORD_CONFIRM;
-    } else if (u->prompt == ERIKA_MAIL_TO) {
-        screen = DISPLAY_DIALOG_MAIL_TO;
-    } else if (u->prompt == ERIKA_DELETE_ARTICLE || u->prompt == ERIKA_DELETE_MAIL ||
-               u->prompt == ERIKA_DELETE_FILE) {
-        screen = DISPLAY_DELETE_CONFIRM;
-    } else if (u->advance) {
-        return 1;
-    } else if (m->screen == NOTES_SCREEN) {
-        const DisplayMenuView view = {.list = {.parent = m->parent}};
-        session_display_menu_or_notice(s, DISPLAY_BOARD_SELECT_PROMPT, &view);
-        return 1;
+    } else if (m->input != INPUT_NONE) {
+        return mmm_editor_prompt(s);
     } else {
-        mmm_area_prompt(s, m->screen);
+        screen = question_prompt(u->prompt);
+    }
+    /* An explicit question takes precedence over automatic reading. */
+    if (screen != DISPLAY_SCREEN_COUNT) {
+        session_display_menu_or_notice(s, screen, NULL);
         return 1;
     }
-    session_display_menu_or_notice(s, screen, NULL);
+    if (u->advance) {
+        return 1;
+    }
+    if (m->screen == NOTES_SCREEN) {
+        const DisplayMenuView view = {.list = {.parent = m->parent}};
+        session_display_menu_or_notice(s, DISPLAY_BOARD_SELECT_PROMPT, &view);
+    } else {
+        mmm_area_prompt(s, m->screen);
+    }
     return 1;
 }
 
@@ -378,10 +389,36 @@ static int send_mail(Session *s, char *name) {
     return mmm_mail_begin(s, name);
 }
 
+int erika_prompt_deletion(ErikaUi *u, ErikaPrompt prompt, const char *number) {
+    uint32_t id;
+    if (!erika_k_number(number, &id) || !id) {
+        return 0;
+    }
+    switch (prompt) {
+    case ERIKA_DELETE_MAIL:
+        u->shared.screen = MAIL_SCREEN;
+        break;
+    case ERIKA_DELETE_FILE:
+        u->shared.screen = FILER_SCREEN;
+        break;
+    case ERIKA_DELETE_ARTICLE:
+        break;
+    default:
+        return 0;
+    }
+    u->target = id;
+    u->prompt = prompt;
+    return 1;
+}
+
+/* A number in a forum belongs to that forum, not the main menu. */
+static int main_choice(const MmmUi *m, ErikaCommand c, const char *number) {
+    return m->screen == MAIN_SCREEN && !*c.argument && key(c, number);
+}
+
 static int mail_line(Session *s, ErikaCommand c) {
     MmmUi *m = mmm_state(s);
-    uint32_t id;
-    if (key(c, "MAIL") || key(c, "MX") || key(c, "3")) {
+    if (key(c, "MAIL") || key(c, "MX") || main_choice(m, c, "3")) {
         if (*c.argument) {
             return 0;
         }
@@ -397,12 +434,8 @@ static int mail_line(Session *s, ErikaCommand c) {
         m->screen = MAIL_SCREEN;
         return send_mail(s, c.argument);
     }
-    if (key(c, "MKILL") && erika_k_number(c.argument, &id) && id) {
-        m->screen = MAIL_SCREEN;
-        ErikaUi *u = erika_state(s);
-        u->target = id;
-        u->prompt = ERIKA_DELETE_MAIL;
-        return 1;
+    if (key(c, "MKILL")) {
+        return erika_prompt_deletion(erika_state(s), ERIKA_DELETE_MAIL, c.argument);
     }
     if (m->screen != MAIL_SCREEN) {
         return 0;
@@ -422,8 +455,7 @@ static int mail_line(Session *s, ErikaCommand c) {
 
 static int file_line(Session *s, ErikaCommand c) {
     MmmUi *m = mmm_state(s);
-    uint32_t id;
-    if (key(c, "FM") || (key(c, "2") && m->screen == MAIN_SCREEN)) {
+    if (key(c, "FM") || main_choice(m, c, "2")) {
         if (*c.argument) {
             return 0;
         }
@@ -435,12 +467,8 @@ static int file_line(Session *s, ErikaCommand c) {
         m->screen = FILER_SCREEN;
         return mmm_ui_filer_command(s, action, c.argument);
     }
-    if (key(c, "FKILL") && erika_k_number(c.argument, &id) && id) {
-        m->screen = FILER_SCREEN;
-        ErikaUi *u = erika_state(s);
-        u->target = id;
-        u->prompt = ERIKA_DELETE_FILE;
-        return 1;
+    if (key(c, "FKILL")) {
+        return erika_prompt_deletion(erika_state(s), ERIKA_DELETE_FILE, c.argument);
     }
     return 0;
 }
@@ -595,44 +623,52 @@ static int shared_input(Session *s, ErikaCommand c, char *line) {
     return 1;
 }
 
-static int direct_command(Session *s, ErikaCommand c, char *line) {
+static int navigation_command(Session *s, ErikaCommand c) {
     ErikaUi *u = erika_state(s);
     MmmUi *m = &u->shared;
-    int noarg = !*c.argument;
-    int main_menu = m->screen == MAIN_SCREEN;
-    if ((key(c, "/") || key(c, "GUIDE")) && noarg) {
+    if (*c.argument) {
+        return 0;
+    }
+    if (key(c, "/") || key(c, "GUIDE")) {
         home(s);
         if (key(c, "GUIDE") && (u->flags & ERIKA_QUIET)) {
             save_flags(s, ERIKA_QUIET, 0);
         }
-    } else if ((key(c, "H") || key(c, "HELP") || key(c, "?")) && noarg) {
+    } else if (key(c, "H") || key(c, "HELP") || key(c, "?")) {
         erika_help(s, NULL);
-    } else if (key(c, "M") && noarg && m->screen == NOTES_SCREEN) {
+    } else if (key(c, "M") && m->screen == NOTES_SCREEN) {
         mmm_ui_boards(s, 0);
-    } else if ((key(c, "BYE") || (main_menu && key(c, "9"))) && noarg) {
+    } else if (key(c, "BYE") || main_choice(m, c, "9")) {
         mmm_off(s, 1);
-    } else if (key(c, "UI")) {
-        mmm_ui_choose_profile(s, c.argument);
-    } else if (key(c, "DRAFT")) {
-        mmm_ui_note_draft_command(s, c.argument);
-    } else if (key(c, "LOGOUT") || key(c, "TALK")) {
-        mmm_ui_shared_command(s, line);
-    } else if (main_menu && noarg && key(c, "1")) {
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+static int direct_command(Session *s, ErikaCommand c, char *line) {
+    if (navigation_command(s, c) || mmm_direct_extension(s, c.key, c.argument, line)) {
+        return 1;
+    }
+    ErikaUi *u = erika_state(s);
+    MmmUi *m = &u->shared;
+    int noarg = !*c.argument;
+    if (main_choice(m, c, "1")) {
         u->map = 0;
         mmm_ui_root_boards(s);
     } else if (board_feature_enabled("chat") && noarg &&
-               (key(c, "CALL") || key(c, "C") || key(c, "WHO") || (main_menu && key(c, "4")))) {
+               (key(c, "CALL") || key(c, "C") || key(c, "WHO") || main_choice(m, c, "4"))) {
         call_open(s);
     } else if (board_feature_enabled("chat") && key(c, "CHAT") && noarg) {
         u->call_return = m->screen;
         u->prompt = ERIKA_CHAT_PICK;
         erika_menu(s, 1);
-    } else if (board_feature_enabled("mail") && main_menu && key(c, "7") && noarg) {
+    } else if (board_feature_enabled("mail") && main_choice(m, c, "7")) {
         mmm_clear_composition(m);
         u->sysop_mail = 1;
         m->screen = MAIL_SCREEN;
         m->input = INPUT_TITLE;
-    } else if ((key(c, "MODE") || (main_menu && key(c, "6"))) && noarg) {
+    } else if ((key(c, "MODE") && noarg) || main_choice(m, c, "6")) {
         mmm_ui_open_setup(s);
     } else if (key(c, "PASS") && noarg) {
         u->prompt = ERIKA_PASS_OLD;
@@ -658,9 +694,7 @@ static int service_command(Session *s, ErikaCommand c) {
     if (m->screen == TERM_SCREEN && settings(s, c)) {
         return 1;
     }
-    /* A number in a forum belongs to that forum, not the main menu. */
-    if (board_feature_enabled("mail") && (m->screen == MAIN_SCREEN || !key(c, "3")) &&
-        mail_line(s, c)) {
+    if (board_feature_enabled("mail") && mail_line(s, c)) {
         return 1;
     }
     if (board_feature_enabled("vault") && file_line(s, c)) {
@@ -693,6 +727,44 @@ void erika_line(Session *s, char *line) {
     }
 }
 
+/* On save the bell notification takes precedence over menu redisplay. */
+static void apply_settings(Session *s, ErikaUi *u, const OperationResult *r) {
+    unsigned old = u->flags;
+    u->flags = r->service_number & ERIKA_MODE_MASK;
+    if (r->service_action == ERIKA_MODE_LOAD) {
+        erika_menu(s, 0);
+    } else if ((old ^ u->flags) & ERIKA_BELL) {
+        session_display_menu_or_notice(
+            s, u->flags & ERIKA_BELL ? DISPLAY_GUIDE_ERIKA_BELL_ON : DISPLAY_GUIDE_ERIKA_BELL_OFF,
+            NULL);
+    } else {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_SETTINGS_SAVED, NULL);
+        if ((old & ERIKA_QUIET) && !(u->flags & ERIKA_QUIET) && u->shared.screen == MAIN_SCREEN) {
+            erika_menu(s, 1);
+        }
+    }
+}
+
+static void show_activity(Session *s, ErikaUi *u, const UserlogSessionPage *page) {
+    session_display_menu_or_notice(s, DISPLAY_HEADING_ERIKA_K_ACCESS_LOG, NULL);
+    u->activity_next = page->next;
+    for (unsigned i = 0; i < page->count; i++) {
+        const UserlogSessionRow *row = &page->rows[i];
+        char login[32], logout[32];
+        const DisplayActivityView activity = {.connection = row->connection,
+                                              .transport = row->transport,
+                                              .date = erika_date(row->login_at, login),
+                                              .logout = erika_date(row->logout_at, logout),
+                                              .online = row->logout_at == 0};
+        const DisplayListRow display = {.activity = &activity};
+        session_display_wrapped_menu(s, DISPLAY_ACTIVITY_TABLE_ROW,
+                                     &(DisplayMenuView){.row = &display});
+    }
+    if (page->next) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_HISTORY_NEXT, NULL);
+    }
+}
+
 void erika_result(Session *s, MmmJob job, const OperationResult *r, SessionResultView view) {
     ErikaUi *u = erika_state(s);
     if (erika_board_result(s, job, r, view)) {
@@ -706,46 +778,13 @@ void erika_result(Session *s, MmmJob job, const OperationResult *r, SessionResul
     }
     if (job == JOB_ERIKA_SETTINGS &&
         (r->service_action == ERIKA_MODE_LOAD || r->service_action == ERIKA_MODE_SAVE)) {
-        unsigned old = u->flags;
-        u->flags = r->service_number & ERIKA_MODE_MASK;
-        if (r->service_action == ERIKA_MODE_LOAD) {
-            erika_menu(s, 0);
-        } else if ((old ^ u->flags) & ERIKA_BELL) {
-            session_display_menu_or_notice(s,
-                                           u->flags & ERIKA_BELL ? DISPLAY_GUIDE_ERIKA_BELL_ON
-                                                                 : DISPLAY_GUIDE_ERIKA_BELL_OFF,
-                                           NULL);
-        } else {
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_SETTINGS_SAVED, NULL);
-            if ((old & ERIKA_QUIET) && !(u->flags & ERIKA_QUIET) &&
-                u->shared.screen == MAIN_SCREEN) {
-                erika_menu(s, 1);
-            }
-        }
+        apply_settings(s, u, r);
     } else if (job == JOB_ERIKA_SYSOP_MAIL) {
         u->sysop_mail = 0;
         mmm_finish_composition(&u->shared);
         session_display_menu_or_notice(s, DISPLAY_GUIDE_SYSOP_MAIL_SENT, NULL);
-    } else if (job == JOB_ERIKA_ACTIVITY) {
-        if (view.page && view.page->kind == OPERATION_PAGE_USERTABLE) {
-            const UserlogSessionPage *page = &view.page->data.usertable;
-            session_display_menu_or_notice(s, DISPLAY_HEADING_ERIKA_K_ACCESS_LOG, NULL);
-            u->activity_next = page->next;
-            for (unsigned i = 0; i < page->count; i++) {
-                const UserlogSessionRow *row = &page->rows[i];
-                char login[32], logout[32];
-                const DisplayActivityView activity = {.connection = row->connection,
-                                                      .transport = row->transport,
-                                                      .date = erika_date(row->login_at, login),
-                                                      .logout = erika_date(row->logout_at, logout),
-                                                      .online = row->logout_at == 0};
-                const DisplayListRow display = {.activity = &activity};
-                session_display_wrapped_menu(s, DISPLAY_ACTIVITY_TABLE_ROW,
-                                             &(DisplayMenuView){.row = &display});
-            }
-            if (page->next) {
-                session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_HISTORY_NEXT, NULL);
-            }
-        }
+    } else if (job == JOB_ERIKA_ACTIVITY && view.page &&
+               view.page->kind == OPERATION_PAGE_USERTABLE) {
+        show_activity(s, u, &view.page->data.usertable);
     }
 }

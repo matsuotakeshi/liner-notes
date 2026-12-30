@@ -64,6 +64,22 @@ static int form_save(uint32_t user, const AuthenticationForm *form) {
     }
     return 1;
 }
+static int birthday_today(uint32_t id) {
+    const char *birth = profile_value(id, 8);
+    time_t now = time(NULL);
+    struct tm today;
+#ifdef _WIN32
+    struct tm *local = localtime(&now);
+    if (local) {
+        today = *local;
+    }
+#else
+    struct tm *local = localtime_r(&now, &today);
+#endif
+    return local && strlen(birth) == 10 && atoi(birth + 5) == today.tm_mon + 1 &&
+           atoi(birth + 8) == today.tm_mday;
+}
+
 static void bootstrap(uint32_t id, AuthenticationSession *out) {
     out->user = id;
     out->epoch = moderation_epoch(id);
@@ -90,40 +106,36 @@ static void bootstrap(uint32_t id, AuthenticationSession *out) {
     }
     OPENSSL_cleanse(&draft, sizeof(draft));
     authentication_repository_unread(id, &out->unread_articles, &out->unread_boards);
-    const char *birth = profile_value(id, 8);
-    time_t now = time(NULL);
-    struct tm today;
-#ifdef _WIN32
-    struct tm *local = localtime(&now);
-    if (local) {
-        today = *local;
-    }
-#else
-    struct tm *local = localtime_r(&now, &today);
-#endif
-    out->birthday = local && strlen(birth) == 10 && atoi(birth + 5) == today.tm_mon + 1 &&
-                    atoi(birth + 8) == today.tm_mday;
+    out->birthday = birthday_today(id);
 }
-AuthenticationOutcome authentication_core(const AuthenticationRequest *request,
-                                          AuthenticationResult *out) {
-    if (!out) {
+
+/* Registration may already have allocated the login. Preserve its receipt
+ * on a partial form save or pending approval, without starting a session. */
+static AuthenticationOutcome finish_authentication(uint32_t id,
+                                                   const AuthenticationRequest *request,
+                                                   AuthenticationResult *out) {
+    if (!members_name(id)) {
+        return AUTH_MEMBER_STORAGE;
+    }
+    if (request->mode == AUTH_REGISTER) {
+        snprintf(out->account_name, sizeof(out->account_name), "%s", members_name(id));
+        out->automatic_id = members_auto_ids();
+        if (!form_save(id, request->form)) {
+            return AUTH_APPLICATION_STORAGE;
+        }
+        if (members_pending(id)) {
+            return AUTH_APPLICATION_PENDING;
+        }
+    }
+    if (moderation_suspended(id)) {
         return AUTH_REJECTED;
     }
-    memset(out, 0, sizeof(*out));
-    switch (storage_health()) {
-    case STORAGE_READY:
-        break;
-    case STORAGE_EXTRAS_FAILURE:
-        return AUTH_EXTRAS_STORAGE;
-    case STORAGE_MEMBER_FAILURE:
-        return AUTH_MEMBER_STORAGE;
-    case STORAGE_BOARD_FAILURE:
-    default:
-        return AUTH_BOARD_STORAGE;
-    }
-    if (moderation_broken()) {
-        return AUTH_MODERATION_STORAGE;
-    }
+    bootstrap(id, &out->session);
+    return AUTHENTICATED;
+}
+
+static AuthenticationOutcome authenticate_member(const AuthenticationRequest *request,
+                                                 AuthenticationResult *out) {
     if (!request || (request->mode != AUTH_LOGIN && request->mode != AUTH_REGISTER &&
                      request->mode != AUTH_SSH_KEY)) {
         return AUTH_REJECTED;
@@ -144,22 +156,28 @@ AuthenticationOutcome authentication_core(const AuthenticationRequest *request,
     if (!id) {
         return AUTH_REJECTED;
     }
-    if (!members_name((uint32_t)id)) {
-        return AUTH_MEMBER_STORAGE;
-    }
-    if (create) {
-        snprintf(out->account_name, sizeof(out->account_name), "%s", members_name((uint32_t)id));
-        out->automatic_id = members_auto_ids();
-        if (!form_save((uint32_t)id, request->form)) {
-            return AUTH_APPLICATION_STORAGE;
-        }
-        if (members_pending((uint32_t)id)) {
-            return AUTH_APPLICATION_PENDING;
-        }
-    }
-    if (moderation_suspended((uint32_t)id)) {
+    return finish_authentication((uint32_t)id, request, out);
+}
+
+AuthenticationOutcome authentication_core(const AuthenticationRequest *request,
+                                          AuthenticationResult *out) {
+    if (!out) {
         return AUTH_REJECTED;
     }
-    bootstrap((uint32_t)id, &out->session);
-    return AUTHENTICATED;
+    memset(out, 0, sizeof(*out));
+    switch (storage_health()) {
+    case STORAGE_READY:
+        break;
+    case STORAGE_EXTRAS_FAILURE:
+        return AUTH_EXTRAS_STORAGE;
+    case STORAGE_MEMBER_FAILURE:
+        return AUTH_MEMBER_STORAGE;
+    case STORAGE_BOARD_FAILURE:
+    default:
+        return AUTH_BOARD_STORAGE;
+    }
+    if (moderation_broken()) {
+        return AUTH_MODERATION_STORAGE;
+    }
+    return authenticate_member(request, out);
 }

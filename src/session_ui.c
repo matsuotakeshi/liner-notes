@@ -29,10 +29,49 @@ SessionUiConfig session_ui_default(void) {
     return config;
 }
 
+/* Check the registry bounds before indexing slots or shifting an allow mask. */
+static int registry_size_valid(const SessionUiConfig *config) {
+    return config && config->count && config->count <= SESSION_UI_MAX;
+}
+
+/* Only search validated adapter names. A missing name maps to count, never a slot. */
+static unsigned adapter_index(const SessionUiConfig *config, const char *name) {
+    for (unsigned i = 0; i < config->count; i++) {
+        if (!strcmp(name, config->adapters[i]->name)) {
+            return i;
+        }
+    }
+    return config->count;
+}
+
+/* Zero cannot name a valid allow list. Reject empty entries, including a final comma. */
+static uint32_t allowed_adapters(const SessionUiConfig *config, const char *allow) {
+    uint32_t mask = 0;
+    for (;;) {
+        const char *end = strchr(allow, ',');
+        size_t length = end ? (size_t)(end - allow) : strlen(allow);
+        if (!length || length > UI_PROFILE_NAME_MAX) {
+            return 0;
+        }
+        char name[UI_PROFILE_NAME_MAX + 1];
+        memcpy(name, allow, length);
+        name[length] = 0;
+        unsigned i = adapter_index(config, name);
+        if (i == config->count || (mask & (UINT32_C(1) << i))) {
+            return 0;
+        }
+        mask |= UINT32_C(1) << i;
+        if (!end) {
+            return mask;
+        }
+        allow = end + 1;
+    }
+}
+
 int session_ui_configure(SessionUiConfig *config, const char *policy, const char *name,
                          const char *allow) {
-    if (!config || !config->count || config->count > SESSION_UI_MAX || !policy ||
-        !ui_profile_valid(name) || !allow || !*allow || strlen(allow) > SESSION_UI_ALLOW_MAX) {
+    if (!registry_size_valid(config) || !policy || !ui_profile_valid(name) || !allow || !*allow ||
+        strlen(allow) > SESSION_UI_ALLOW_MAX) {
         return 0;
     }
     for (unsigned i = 0; i < config->count; i++) {
@@ -50,68 +89,45 @@ int session_ui_configure(SessionUiConfig *config, const char *policy, const char
     } else {
         return 0;
     }
-    unsigned i = 0;
-    for (; i < next.count; i++) {
-        if (!strcmp(name, next.adapters[i]->name)) {
-            break;
-        }
-    }
-    if (i == next.count) {
+    next.default_index = adapter_index(&next, name);
+    if (next.default_index == next.count) {
         return 0;
     }
-    next.default_index = i;
-    next.allowed = 0;
-    const char *p = allow;
-    while (*p) {
-        const char *end = strchr(p, ',');
-        size_t length = end ? (size_t)(end - p) : strlen(p);
-        if (!length || length > UI_PROFILE_NAME_MAX) {
-            return 0;
-        }
-        char part[UI_PROFILE_NAME_MAX + 1];
-        memcpy(part, p, length);
-        part[length] = 0;
-        for (i = 0; i < next.count; i++) {
-            if (!strcmp(part, next.adapters[i]->name)) {
-                break;
-            }
-        }
-        if (i == next.count || (next.allowed & (UINT32_C(1) << i))) {
-            return 0;
-        }
-        next.allowed |= UINT32_C(1) << i;
-        if (!end) {
-            break;
-        }
-        p = end + 1;
-        if (!*p) {
-            return 0;
-        }
-    }
-    if (!session_ui_config_valid(&next)) {
+    next.allowed = allowed_adapters(&next, allow);
+    if (!next.allowed || !session_ui_config_valid(&next)) {
         return 0;
     }
     *config = next;
     return 1;
 }
 
+/* Registration requires the full session contract, even for a disabled
+ * slot. Single-key input and personal file hooks remain optional. */
+static int adapter_complete(const SessionUiAdapter *a) {
+    if (!a || !a->state_size || !a->snapshot || !a->cleanup || !a->connector_line ||
+        !a->binary_byte || !a->prepare_request || !a->preferences || !a->signature) {
+        return 0;
+    }
+    if (!a->scan_pause || !a->scan_stop || !a->board_refresh || !a->access_refresh ||
+        !a->chat_kick || !a->chat_event || !a->announce || !a->notify || !a->mail_arrived ||
+        !a->mail_notify || !a->transfer_receipt || !a->transfer_finish || !a->notice) {
+        return 0;
+    }
+    return ui_profile_valid(a->name) && a->enter && a->leave && a->can_leave && a->line &&
+           a->keep_position && a->result && a->emit && a->prompt && a->menu && a->help &&
+           a->uppercase && a->tick && a->door_finish;
+}
+
 int session_ui_config_valid(const SessionUiConfig *config) {
-    if (!config || !config->count || config->count > SESSION_UI_MAX ||
-        config->default_index >= config->count || config->policy < SESSION_UI_FIXED ||
-        config->policy > SESSION_UI_ALL || (config->allowed >> config->count) ||
+    if (!registry_size_valid(config) || config->default_index >= config->count ||
+        config->policy < SESSION_UI_FIXED || config->policy > SESSION_UI_ALL ||
+        (config->allowed >> config->count) ||
         !(config->allowed & (UINT32_C(1) << config->default_index))) {
         return 0;
     }
     for (unsigned i = 0; i < config->count; i++) {
         const SessionUiAdapter *a = config->adapters[i];
-        if (!a || !a->state_size || !a->snapshot || !a->cleanup || !a->connector_line ||
-            !a->binary_byte || !a->prepare_request || !a->preferences || !a->signature ||
-            !a->scan_pause || !a->scan_stop || !a->board_refresh || !a->access_refresh ||
-            !a->chat_kick || !a->chat_event || !a->announce || !a->notify || !a->mail_arrived ||
-            !a->mail_notify || !a->transfer_receipt || !a->transfer_finish || !a->notice ||
-            !ui_profile_valid(a->name) || !a->enter || !a->leave || !a->can_leave || !a->line ||
-            !a->keep_position || !a->result || !a->emit || !a->prompt || !a->menu || !a->help ||
-            !a->uppercase || !a->tick || !a->door_finish) {
+        if (!adapter_complete(a)) {
             return 0;
         }
         for (unsigned j = 0; j < i; j++) {
@@ -134,7 +150,8 @@ int session_ui_command_ready(const Session *s) {
            !s->connection.binary_reader.used && s->ui_binding.active->can_leave(s);
 }
 
-SessionUiSelection session_ui_preflight(const Session *s, const char *name) {
+/* Publish a slot only for a permitted change. Probes do not allocate UI state. */
+static SessionUiSelection check_selection(const Session *s, const char *name, unsigned *slot) {
     if (!s->ui_binding.active || !name) {
         return SESSION_UI_INVALID;
     }
@@ -143,12 +160,7 @@ SessionUiSelection session_ui_preflight(const Session *s, const char *name) {
         return SESSION_UI_DENIED;
     }
     const SessionUiConfig *c = &s->ui_binding.config;
-    unsigned i;
-    for (i = 0; i < c->count; i++) {
-        if (!strcmp(name, c->adapters[i]->name)) {
-            break;
-        }
-    }
+    unsigned i = adapter_index(c, name);
     if (i == c->count) {
         return SESSION_UI_UNKNOWN;
     }
@@ -164,18 +176,23 @@ SessionUiSelection session_ui_preflight(const Session *s, const char *name) {
     if (c->adapters[i] == s->ui_binding.active) {
         return SESSION_UI_UNCHANGED;
     }
+    if (slot) {
+        *slot = i;
+    }
     return SESSION_UI_SELECTED;
 }
+
+SessionUiSelection session_ui_preflight(const Session *s, const char *name) {
+    return check_selection(s, name, NULL);
+}
+
 SessionUiSelection session_ui_select(Session *s, const char *name) {
-    SessionUiSelection result = session_ui_preflight(s, name);
+    unsigned i;
+    SessionUiSelection result = check_selection(s, name, &i);
     if (result != SESSION_UI_SELECTED) {
         return result;
     }
     const SessionUiConfig *c = &s->ui_binding.config;
-    unsigned i = 0;
-    while (strcmp(name, c->adapters[i]->name)) {
-        i++;
-    }
     SessionUiSnapshot view = session_ui_snapshot(s);
     if (!session_ui_allocate(s, i)) {
         return SESSION_UI_INVALID;
@@ -256,54 +273,81 @@ static int restore_identity(Session *s, const BoardResult *completion, SessionRe
     return 1;
 }
 
-/* Setting replies own their prompt. Connectors and raw sessions retain their wire responses. */
+static void charset_reply(Session *s, const BoardResult *completion, SessionResultStatus status) {
+    if (session_ui_terminal_menu(s)) {
+        DisplayScreen screen = DISPLAY_GUIDE_UI_STORAGE;
+        if (status == SESSION_RESULT_OK) {
+            screen = completion->saved_charset == CHARSET_UNSET ? DISPLAY_GUIDE_CHARSET_RESET
+                                                                : DISPLAY_GUIDE_CHARSET_SAVED;
+        }
+        session_display_menu_or_notice(s, screen, NULL);
+    } else if (status == SESSION_RESULT_OK) {
+        session_impl_queue_text(s, completion->text);
+    } else {
+        /* Charset storage failures have a separate localized wire response. */
+        session_impl_queue_text(
+            s, message_text(session_ui_snapshot(s).language, MSG_ERR_SETTINGS_STORAGE));
+        session_impl_queue_text(s, "\r\n");
+    }
+}
+
+static void theme_reply(Session *s, const BoardResult *completion, SessionResultStatus status) {
+    DisplayScreen screen = DISPLAY_THEME_SAVE_ERROR;
+    if (status == SESSION_RESULT_OK) {
+        if (completion->saved_theme == DISPLAY_THEME_UNSET) {
+            session_display_init_theme(s);
+            screen = DISPLAY_THEME_RESET;
+        } else {
+            screen = DISPLAY_THEME_SAVED;
+        }
+    }
+    if (session_ui_terminal_menu(s)) {
+        session_display_menu_or_notice(s, screen, NULL);
+    } else {
+        session_impl_queue_text(s, completion->text);
+    }
+}
+
+static void language_reply(Session *s, const BoardResult *completion, SessionResultStatus status) {
+    int menu = session_ui_terminal_menu(s);
+    if (menu && status == SESSION_RESULT_OK) {
+        session_display_menu_or_notice(
+            s, DISPLAY_LANGUAGE_SAVED,
+            &(DisplayMenuView){.saved_language = completion->display_language});
+    } else if (menu && status == SESSION_RESULT_FAILED) {
+        session_display_menu_or_notice(s, DISPLAY_LANGUAGE_SAVE_ERROR, NULL);
+    } else {
+        session_impl_queue_text(s, completion->text);
+    }
+}
+
+/* A completion may carry several flags. Only the first match owns the reply and prompt. */
 static int setting_reply(Session *s, const BoardResult *completion, SessionResultStatus status) {
     if (completion->feedback.charset_reply) {
-        if (session_ui_terminal_menu(s)) {
-            DisplayScreen screen = DISPLAY_GUIDE_UI_STORAGE;
-            if (status == SESSION_RESULT_OK) {
-                screen = completion->saved_charset == CHARSET_UNSET ? DISPLAY_GUIDE_CHARSET_RESET
-                                                                    : DISPLAY_GUIDE_CHARSET_SAVED;
-            }
-            session_display_menu_or_notice(s, screen, NULL);
-        } else if (status == SESSION_RESULT_OK) {
-            session_impl_queue_text(s, completion->text);
-        } else {
-            session_impl_queue_text(
-                s, message_text(session_ui_snapshot(s).language, MSG_ERR_SETTINGS_STORAGE));
-            session_impl_queue_text(s, "\r\n");
-        }
+        charset_reply(s, completion, status);
     } else if (completion->feedback.display_theme_reply) {
-        DisplayScreen screen = DISPLAY_THEME_SAVE_ERROR;
-        if (status == SESSION_RESULT_OK) {
-            if (completion->saved_theme == DISPLAY_THEME_UNSET) {
-                session_display_init_theme(s);
-                screen = DISPLAY_THEME_RESET;
-            } else {
-                screen = DISPLAY_THEME_SAVED;
-            }
-        }
-        if (session_ui_terminal_menu(s)) {
-            session_display_menu_or_notice(s, screen, NULL);
-        } else {
-            session_impl_queue_text(s, completion->text);
-        }
+        theme_reply(s, completion, status);
     } else if (completion->feedback.display_language_reply) {
-        int menu = session_ui_terminal_menu(s);
-        if (menu && status == SESSION_RESULT_OK) {
-            session_display_menu_or_notice(
-                s, DISPLAY_LANGUAGE_SAVED,
-                &(DisplayMenuView){.saved_language = completion->display_language});
-        } else if (menu && status == SESSION_RESULT_FAILED) {
-            session_display_menu_or_notice(s, DISPLAY_LANGUAGE_SAVE_ERROR, NULL);
-        } else {
-            session_impl_queue_text(s, completion->text);
-        }
+        language_reply(s, completion, status);
     } else {
         return 0;
     }
     s->ui_binding.active->prompt(s);
     return 1;
+}
+
+/* A saved setting updates the preference. Only login can trigger a
+ * switch here, and an explicit choice on this connection takes priority. */
+static void remember_ui_choice(Session *s, const BoardResult *completion) {
+    if (completion->auth <= 0 && !completion->feedback.ui_profile_saved) {
+        return;
+    }
+    memcpy(s->ui_binding.preferred, completion->ui_profile, sizeof(s->ui_binding.preferred));
+    s->ui_binding.preferred[UI_PROFILE_NAME_MAX] = 0;
+    if (completion->auth > 0 && !s->ui_binding.explicit_choice) {
+        s->ui_binding.restore_pending = 1;
+        restore_choice(s);
+    }
 }
 
 void session_result(Session *s, const BoardResult *completion, uint64_t now) {
@@ -336,14 +380,8 @@ void session_result(Session *s, const BoardResult *completion, uint64_t now) {
     }
     /* Deliver to the current adapter before restoring a saved choice. */
     s->ui_binding.active->result(s, completion, view, now, cancelled);
-    if (view.status == SESSION_RESULT_OK &&
-        (completion->auth > 0 || completion->feedback.ui_profile_saved)) {
-        memcpy(s->ui_binding.preferred, completion->ui_profile, sizeof(s->ui_binding.preferred));
-        s->ui_binding.preferred[UI_PROFILE_NAME_MAX] = 0;
-        if (completion->auth > 0 && !s->ui_binding.explicit_choice) {
-            s->ui_binding.restore_pending = 1;
-            restore_choice(s);
-        }
+    if (view.status == SESSION_RESULT_OK) {
+        remember_ui_choice(s, completion);
     }
 }
 
@@ -719,10 +757,8 @@ const char *session_ui_choice_name(const Session *s, const char *name) {
     }
     /* Numeric profile identifiers remain usable by their exact name. */
     const SessionUiConfig *c = &s->ui_binding.config;
-    for (unsigned i = 0; i < c->count; i++) {
-        if (!strcmp(c->adapters[i]->name, name)) {
-            return name;
-        }
+    if (adapter_index(c, name) != c->count) {
+        return name;
     }
     if (c->policy == SESSION_UI_FIXED || strlen(name) > 2) {
         return name;

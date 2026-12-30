@@ -14,18 +14,10 @@ const char *ui_text(const Ui *u, MessageId id) {
 }
 
 void ui_append(UiOutput *t, const char *format, ...) {
-    if (!t->ok) {
-        return;
-    }
     va_list ap;
     va_start(ap, format);
-    int n = vsnprintf(t->p + t->used, t->size - t->used, format, ap);
+    reply_vappend(&t->reply, format, ap);
     va_end(ap);
-    if (n < 0 || (size_t)n >= t->size - t->used) {
-        t->ok = 0;
-        return;
-    }
-    t->used += (size_t)n;
 }
 
 /* The terminal renderer consumes a complete catalog line. Standalone and
@@ -34,12 +26,13 @@ int ui_render_reply(UiOutput *t, MessageId message, const UiReplyData *data) {
     if (!t->render) {
         return 0;
     }
-    if (t->ok) {
-        char *dst = t->p + t->used;
-        if (t->render(t->context, message, data, dst, t->size - t->used)) {
-            t->used += strlen(dst);
+    ReplyText *reply = &t->reply;
+    if (!reply->failed) {
+        char *dst = reply->text + reply->used;
+        if (t->render(t->context, message, data, dst, reply->capacity - reply->used)) {
+            reply->used += strlen(dst);
         } else {
-            t->ok = 0;
+            reply->failed = 1;
         }
     }
     return 1;
@@ -66,6 +59,30 @@ void ui_guide(UiOutput *t, const Ui *ui, MessageId message) {
     }
 }
 
+typedef struct {
+    int admin_block;
+    int legacy;
+} MenuVisibility;
+
+/* Explicit admin blocks depend on the caller's role. Old administrator
+ * sections are replaced by role hints, even for an administrator. */
+static int menu_line_visible(MenuVisibility *visibility, const char *p, int admin) {
+    if (!strncmp(p, "[ADMIN]\r\n", 9) || !strncmp(p, "[ADMIN]\n", 8)) {
+        visibility->admin_block = 1;
+        return 0;
+    }
+    if (!strncmp(p, "[/ADMIN]", 8)) {
+        visibility->admin_block = 0;
+        return 0;
+    }
+    if (!strncmp(p, " [管理者用]", strlen(" [管理者用]")) || !strncmp(p, " [Administrators]", 17)) {
+        visibility->legacy = 1;
+    } else if (visibility->legacy && !strncmp(p, " [", 2)) {
+        visibility->legacy = 0;
+    }
+    return !visibility->legacy && (!visibility->admin_block || admin);
+}
+
 /* A role hint must fit completely, including the final menu terminator. */
 static int append_role_hints(char *text, size_t capacity, size_t *used, const char *hints) {
     size_t length = strlen(hints);
@@ -84,7 +101,8 @@ const char *ui_menu(const Ui *u, int admin, const char *role_hints) {
     }
     static char text[16384];
     size_t used = 0;
-    int admin_block = 0, legacy = 0, placed = 0;
+    MenuVisibility visibility = {0};
+    int placed = 0;
     for (const char *p = source; *p;) {
         const char *end = strchr(p, '\n');
         size_t n = end ? (size_t)(end + 1 - p) : strlen(p);
@@ -93,21 +111,9 @@ const char *ui_menu(const Ui *u, int admin, const char *role_hints) {
                 return NULL;
             }
             placed = 1;
-        } else if (!strncmp(p, "[ADMIN]\r\n", 9) || !strncmp(p, "[ADMIN]\n", 8)) {
-            admin_block = 1;
-        } else if (!strncmp(p, "[/ADMIN]", 8)) {
-            admin_block = 0;
-        } else {
-            if (!strncmp(p, " [管理者用]", strlen(" [管理者用]")) ||
-                !strncmp(p, " [Administrators]", 17)) {
-                legacy = 1;
-            } else if (legacy && !strncmp(p, " [", 2)) {
-                legacy = 0;
-            }
-            if (!legacy && (!admin_block || admin) && used + n < sizeof(text)) {
-                memcpy(text + used, p, n);
-                used += n;
-            }
+        } else if (menu_line_visible(&visibility, p, admin) && used + n < sizeof(text)) {
+            memcpy(text + used, p, n);
+            used += n;
         }
         p += n;
     }
@@ -337,7 +343,33 @@ enum { UI_FIRST_LINE = 1024 };
 
 /* Malformed recognized responses fail without appending the raw wire. */
 static int invalid_response(UiOutput *t) {
-    t->ok = 0;
+    t->reply.failed = 1;
+    return 1;
+}
+
+typedef struct {
+    const char *line;
+    MessageId message;
+} FixedReply;
+
+static const FixedReply *find_fixed_reply(const char *line, const FixedReply *group, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        if (!strcmp(line, group[i].line)) {
+            return &group[i];
+        }
+    }
+    return NULL;
+}
+
+/* Each group stays at its original dispatch point. A match consumes the
+ * reply even if rendering fails. Prompts and state changes stay explicit. */
+static int fixed_reply(const Ui *u, const char *first, UiOutput *t, const FixedReply *group,
+                       size_t count) {
+    const FixedReply *match = find_fixed_reply(first, group, count);
+    if (!match) {
+        return 0;
+    }
+    ui_reply(t, u, match->message, 0, 0);
     return 1;
 }
 
@@ -348,23 +380,13 @@ static int format_notice(const Ui *u, const char *first, UiOutput *t) {
         }
         return 1;
     }
-    if (!strcmp(first, "CHECKPOINT SAVED")) {
-        ui_reply(t, u, MSG_CHECKPOINT_SAVED, 0, 0);
-        return 1;
-    }
-    if (!strcmp(first, "MAIL IMPORTED TO BUFFER")) {
-        ui_reply(t, u, MSG_MAIL_BUFFER_IMPORTED, 0, 0);
-        return 1;
-    }
-    if (!strcmp(first, "SIGOP GROUP SAVED")) {
-        ui_reply(t, u, MSG_SIGOP_GROUP_SAVED, 0, 0);
-        return 1;
-    }
-    if (!strcmp(first, "BOARD GROUP MOVED")) {
-        ui_reply(t, u, MSG_BOARD_GROUP_MOVED, 0, 0);
-        return 1;
-    }
-    return 0;
+    static const FixedReply notices[] = {
+        {"CHECKPOINT SAVED", MSG_CHECKPOINT_SAVED},
+        {"MAIL IMPORTED TO BUFFER", MSG_MAIL_BUFFER_IMPORTED},
+        {"SIGOP GROUP SAVED", MSG_SIGOP_GROUP_SAVED},
+        {"BOARD GROUP MOVED", MSG_BOARD_GROUP_MOVED},
+    };
+    return fixed_reply(u, first, t, notices, sizeof(notices) / sizeof(notices[0]));
 }
 
 static int format_service(const Ui *u, const char *first, const char *wire, UiOutput *t) {
@@ -509,6 +531,83 @@ static int format_moderation(Ui *u, const char *first, UiOutput *t) {
     return 0;
 }
 
+/* Return a borrowed field start. A missing field differs from an empty value;
+ * callers bound the value by its line ending or the declared byte count. */
+static const char *reply_field(const char *wire, const char *key) {
+    char prefix[32];
+    int length = snprintf(prefix, sizeof(prefix), "\r\n%s ", key);
+    if (length < 0 || (size_t)length >= sizeof(prefix)) {
+        return NULL;
+    }
+    const char *match = strstr(wire, prefix);
+    return match ? match + length : NULL;
+}
+
+static void append_profile_fields(const Ui *u, const char *wire, UiOutput *t) {
+    static const struct {
+        const char *key;
+        MessageId label;
+        const char *legacy_ja;
+    } fields[] = {
+        {.key = "LOCATION", .label = MSG_PROFILE_LOCATION},
+        {.key = "OCCUPATION", .label = MSG_PROFILE_OCCUPATION},
+        {.key = "INTERESTS", .label = MSG_PROFILE_INTERESTS},
+        {.key = "WEBSITE", .label = MSG_PROFILE_WEBSITE},
+        {.key = "CONTACT", .label = MSG_PROFILE_CONTACT},
+        {.key = "MACHINE", .legacy_ja = "使用機種"},
+        {.key = "BIRTHDAY", .legacy_ja = "誕生日"},
+        {.key = "REALNAME", .legacy_ja = "氏名"},
+        {.key = "KANA", .legacy_ja = "カナ氏名"},
+        {.key = "ADDRESS", .legacy_ja = "住所"},
+        {.key = "PHONE", .legacy_ja = "電話番号"},
+    };
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+        const char *value = reply_field(wire, fields[i].key);
+        if (!value) {
+            continue;
+        }
+        const char *label = fields[i].legacy_ja
+                                ? (u->language == LANGUAGE_JA ? fields[i].legacy_ja : fields[i].key)
+                                : ui_text(u, fields[i].label);
+        ui_append(t, "%s: %.*s\r\n", label, (int)strcspn(value, "\r\n"), value);
+    }
+}
+
+static const char *profile_field(const char *wire, const char *key) {
+    const char *value = reply_field(wire, key);
+    return value ? value : "";
+}
+
+/* INFO uses a trailing marker. Ignore incomplete bodies but retain the
+ * heading, including an empty description when the field is missing. */
+static void append_info_body(UiOutput *t, const char *description) {
+    static const char end[] = "END INFO\r\n";
+    const char *body = strstr(description, "\r\n");
+    if (!body) {
+        return;
+    }
+    body += 2;
+    size_t length = strlen(body);
+    size_t suffix = sizeof(end) - 1;
+    if (length >= suffix && !strcmp(body + length - suffix, end)) {
+        ui_append(t, "%.*s", (int)(length - suffix), body);
+    }
+}
+
+/* PROFILEBODY instead declares a byte count and can have trailing data. */
+static void append_profile_body(UiOutput *t, const char *wire) {
+    const char *header = strstr(wire, "\r\nPROFILEBODY ");
+    unsigned length;
+    int offset = 0;
+    if (!header || sscanf(header + 2, "PROFILEBODY %u\r\n%n", &length, &offset) != 1 || !offset) {
+        return;
+    }
+    const char *body = header + 2 + offset;
+    if (length <= strlen(body)) {
+        ui_append(t, "%.*s", (int)length, body);
+    }
+}
+
 static int format_profile(const Ui *u, const char *first, const char *wire, UiOutput *t) {
     unsigned id;
     int used = 0;
@@ -517,59 +616,19 @@ static int format_profile(const Ui *u, const char *first, const char *wire, UiOu
         return 1;
     }
     if (sscanf(first, "INFO %u %n", &id, &used) == 1 && used) {
-        const char *desc = strstr(wire, "\r\nDESCRIPTION ");
-        desc = desc ? desc + 14 : "";
+        const char *desc = profile_field(wire, "DESCRIPTION");
         ui_append(t, ui_text(u, MSG_INFO), id, first + used, (int)strcspn(desc, "\r\n"), desc);
-        const char *body = strstr(desc, "\r\n");
-        if (body) {
-            body += 2;
-            size_t len = strlen(body);
-            if (len >= 10 && !strcmp(body + len - 10, "END INFO\r\n")) {
-                ui_append(t, "%.*s", (int)(len - 10), body);
-            }
-        }
+        append_info_body(t, desc);
         return 1;
     }
     used = 0;
     if (sscanf(first, "PROFILE %u %n", &id, &used) == 1 && used) {
-        const char *handle = strstr(wire, "\r\nHANDLE "), *bio = strstr(wire, "\r\nBIO ");
-        handle = handle ? handle + 9 : "";
-        bio = bio ? bio + 6 : "";
+        const char *handle = profile_field(wire, "HANDLE");
+        const char *bio = profile_field(wire, "BIO");
         ui_append(t, ui_text(u, MSG_PROFILE), id, first + used, (int)strcspn(handle, "\r\n"),
                   handle, (int)strcspn(bio, "\r\n"), bio);
-        static const char *keys[] = {"LOCATION", "OCCUPATION", "INTERESTS", "WEBSITE", "CONTACT"};
-        static const MessageId labels[] = {MSG_PROFILE_LOCATION, MSG_PROFILE_OCCUPATION,
-                                           MSG_PROFILE_INTERESTS, MSG_PROFILE_WEBSITE,
-                                           MSG_PROFILE_CONTACT};
-        for (unsigned i = 0; i < 5; i++) {
-            char key[32];
-            snprintf(key, sizeof(key), "\r\n%s ", keys[i]);
-            const char *value = strstr(wire, key);
-            if (value) {
-                value += strlen(key);
-                ui_append(t, "%s: %.*s\r\n", ui_text(u, labels[i]), (int)strcspn(value, "\r\n"),
-                          value);
-            }
-        }
-        static const char *more[] = {"MACHINE", "BIRTHDAY", "REALNAME", "KANA", "ADDRESS", "PHONE"};
-        static const char *ja[] = {"使用機種", "誕生日", "氏名", "カナ氏名", "住所", "電話番号"};
-        for (unsigned i = 0; i < 6; i++) {
-            char key[32];
-            snprintf(key, sizeof(key), "\r\n%s ", more[i]);
-            const char *v = strstr(wire, key);
-            if (v) {
-                v += strlen(key);
-                ui_append(t, "%s: %.*s\r\n", u->language == LANGUAGE_JA ? ja[i] : more[i],
-                          (int)strcspn(v, "\r\n"), v);
-            }
-        }
-        const char *longbio = strstr(wire, "\r\nPROFILEBODY ");
-        unsigned len = 0;
-        int off = 0;
-        if (longbio && sscanf(longbio + 2, "PROFILEBODY %u\r\n%n", &len, &off) == 1 && off &&
-            len <= strlen(longbio + 2 + off)) {
-            ui_append(t, "%.*s", (int)len, longbio + 2 + off);
-        }
+        append_profile_fields(u, wire, t);
+        append_profile_body(t, wire);
         return 1;
     }
     return 0;
@@ -581,16 +640,12 @@ static int format_draft(const Ui *u, const char *first, const char *wire, UiOutp
         ui_reply(t, u, MSG_DRAFT_STORED, revision, 0);
         return 1;
     }
-    if (!strcmp(first, "DRAFT NONE")) {
-        ui_reply(t, u, MSG_DRAFT_NONE, 0, 0);
-        return 1;
-    }
-    if (!strcmp(first, "DRAFT RESUMED")) {
-        ui_reply(t, u, MSG_DRAFT_RESUMED, 0, 0);
-        return 1;
-    }
-    if (!strcmp(first, "DRAFT REMOVED")) {
-        ui_reply(t, u, MSG_DRAFT_REMOVED, 0, 0);
+    static const FixedReply drafts[] = {
+        {"DRAFT NONE", MSG_DRAFT_NONE},
+        {"DRAFT RESUMED", MSG_DRAFT_RESUMED},
+        {"DRAFT REMOVED", MSG_DRAFT_REMOVED},
+    };
+    if (fixed_reply(u, first, t, drafts, sizeof(drafts) / sizeof(drafts[0]))) {
         return 1;
     }
     unsigned draft_count = 0;
@@ -746,13 +801,11 @@ static int format_file(Ui *u, const char *first, const char *wire, UiOutput *t) 
         return 1;
     }
     if (sscanf(first, "FILE %u %u %64s", &file_id, &file_size, file_hash) == 3) {
-        const char *name = strstr(wire, "\r\nNAME "),
-                   *description = strstr(wire, "\r\nDESCRIPTION ");
+        const char *name = reply_field(wire, "NAME");
+        const char *description = reply_field(wire, "DESCRIPTION");
         if (!name || !description) {
             return invalid_response(t);
         }
-        name += 7;
-        description += 14;
         if (u->view != UI_FILES) {
             u->view = UI_FILES;
             u->next = 0;
@@ -760,14 +813,12 @@ static int format_file(Ui *u, const char *first, const char *wire, UiOutput *t) 
         }
         ui_append(t, ui_text(u, MSG_FILE_INFO), file_id, file_size, (int)strcspn(name, "\r\n"),
                   name, (int)strcspn(description, "\r\n"), description, file_hash);
-        const char *category = strstr(wire, "\r\nCATEGORY ");
+        const char *category = reply_field(wire, "CATEGORY");
         if (category) {
-            category += 11;
             ui_append(t, ui_text(u, MSG_FILE_CATEGORY), (int)strcspn(category, "\r\n"), category);
         }
-        const char *protocol = strstr(wire, "\r\nPROTOCOL ");
+        const char *protocol = reply_field(wire, "PROTOCOL");
         if (protocol) {
-            protocol += 11;
             ui_append(t,
                       u->language == LANGUAGE_JA ? "登録時の方式: %.*s\r\n"
                                                  : "Registration protocol: %.*s\r\n",
@@ -778,7 +829,35 @@ static int format_file(Ui *u, const char *first, const char *wire, UiOutput *t) 
     return 0;
 }
 
+static void return_home(Ui *u) {
+    u->board_title[0] = 0;
+    u->next = 0;
+    u->view = UI_HOME;
+}
+
+/* These legacy password lines contain their own spacing. They bypass
+ * the line renderer and must not acquire an extra newline. */
+static int password_line(const Ui *u, const char *first, UiOutput *t) {
+    static const FixedReply prompts[] = {
+        {"CURRENT PASSWORD", MSG_CURRENT_PASSWORD},
+        {"NEW PASSWORD", MSG_NEW_PASSWORD},
+        {"CONFIRM PASSWORD", MSG_CONFIRM_PASSWORD},
+        {"PASSWORD CHANGED", MSG_PASSWORD_CHANGED},
+    };
+    const FixedReply *match = find_fixed_reply(first, prompts, sizeof(prompts) / sizeof(*prompts));
+    if (!match) {
+        return 0;
+    }
+    ui_append(t, "%s", ui_text(u, match->message));
+    return 1;
+}
+
 static int format_session(Ui *u, const char *first, UiOutput *t) {
+    static const FixedReply pager[] = {
+        {"PAGER ON", MSG_PAGER_ON},
+        {"PAGER OFF", MSG_PAGER_OFF},
+        {"PAGER SIZE SET", MSG_PAGER_SIZE},
+    };
     unsigned id;
     int used = 0;
     if (sscanf(first, "BOARD %u %n", &id, &used) == 1 && used) {
@@ -789,31 +868,16 @@ static int format_session(Ui *u, const char *first, UiOutput *t) {
             ui_append(t, ui_text(u, MSG_BOARD_SELECTED), id, u->board_title);
         }
     } else if (!strncmp(first, "LOGGED IN ", 10)) {
-        u->board_title[0] = 0;
-        u->next = 0;
-        u->view = UI_HOME;
+        return_home(u);
         if (!ui_render_reply(t, MSG_LOGGED_IN, &(UiReplyData){.title = first + 10})) {
             ui_append(t, ui_text(u, MSG_LOGGED_IN), first + 10);
         }
     } else if (!strcmp(first, "LOGGED OUT")) {
-        u->board_title[0] = 0;
-        u->next = 0;
-        u->view = UI_HOME;
+        return_home(u);
         ui_reply(t, u, MSG_LOGGED_OUT, 0, 0);
-    } else if (!strcmp(first, "CURRENT PASSWORD")) {
-        ui_append(t, "%s", ui_text(u, MSG_CURRENT_PASSWORD));
-    } else if (!strcmp(first, "NEW PASSWORD")) {
-        ui_append(t, "%s", ui_text(u, MSG_NEW_PASSWORD));
-    } else if (!strcmp(first, "CONFIRM PASSWORD")) {
-        ui_append(t, "%s", ui_text(u, MSG_CONFIRM_PASSWORD));
-    } else if (!strcmp(first, "PASSWORD CHANGED")) {
-        ui_append(t, "%s", ui_text(u, MSG_PASSWORD_CHANGED));
-    } else if (!strcmp(first, "PAGER ON")) {
-        ui_reply(t, u, MSG_PAGER_ON, 0, 0);
-    } else if (!strcmp(first, "PAGER OFF")) {
-        ui_reply(t, u, MSG_PAGER_OFF, 0, 0);
-    } else if (!strcmp(first, "PAGER SIZE SET")) {
-        ui_reply(t, u, MSG_PAGER_SIZE, 0, 0);
+    } else if (password_line(u, first, t) ||
+               fixed_reply(u, first, t, pager, sizeof(pager) / sizeof(pager[0]))) {
+        return 1;
     } else if (!strcmp(first, "PASSWORD")) {
         ui_append(t, ui_text(u, MSG_PASSWORD));
     } else if (!strcmp(first, "EDIT end with . or /CANCEL")) {
@@ -837,19 +901,24 @@ static int format_session(Ui *u, const char *first, UiOutput *t) {
 static void format_status(const Ui *u, const char *first, const char *wire, UiOutput *t) {
     unsigned id;
     char author[33];
-    if (!strcmp(first, "DRAFT LINE INSERTED")) {
-        ui_reply(t, u, MSG_DRAFT_INSERTED, 0, 0);
-    } else if (!strcmp(first, "DRAFT UNDONE")) {
-        ui_reply(t, u, MSG_DRAFT_UNDONE, 0, 0);
-    } else if (!strcmp(first, "DRAFT TITLE CHANGED")) {
-        ui_reply(t, u, MSG_DRAFT_TITLE_CHANGED, 0, 0);
-    } else if (!strcmp(first, "DRAFT LINE REPLACED")) {
-        ui_reply(t, u, MSG_DRAFT_REPLACED, 0, 0);
-    } else if (!strcmp(first, "DRAFT LINE DELETED")) {
-        ui_reply(t, u, MSG_DRAFT_DELETED, 0, 0);
-    } else if (!strcmp(first, "PREVIEW CLOSED")) {
-        ui_reply(t, u, MSG_PREVIEW_CLOSED, 0, 0);
-    } else if (!strcmp(first, "CANCELLED")) {
+    static const FixedReply edits[] = {
+        {"DRAFT LINE INSERTED", MSG_DRAFT_INSERTED},
+        {"DRAFT UNDONE", MSG_DRAFT_UNDONE},
+        {"DRAFT TITLE CHANGED", MSG_DRAFT_TITLE_CHANGED},
+        {"DRAFT LINE REPLACED", MSG_DRAFT_REPLACED},
+        {"DRAFT LINE DELETED", MSG_DRAFT_DELETED},
+        {"PREVIEW CLOSED", MSG_PREVIEW_CLOSED},
+    };
+    static const FixedReply states[] = {
+        {"ROLE member", MSG_ROLE_MEMBER},
+        {"ROLE guest", MSG_ROLE_GUEST},
+        {"WAITING", MSG_WAITING},
+        {"AWAKE", MSG_AWAKE},
+    };
+    if (fixed_reply(u, first, t, edits, sizeof(edits) / sizeof(edits[0]))) {
+        return;
+    }
+    if (!strcmp(first, "CANCELLED")) {
         ui_append(t, ui_text(u, MSG_CANCELLED));
     } else if (!strcmp(first, "BYE")) {
         ui_reply(t, u, MSG_BYE, 0, 0);
@@ -865,15 +934,7 @@ static void format_status(const Ui *u, const char *first, const char *wire, UiOu
         ui_reply(t, u, MSG_RESTORED, id, 0);
     } else if (!strcmp(first, "ROLE admin")) {
         ui_guide(t, u, MSG_ROLE_ADMIN);
-    } else if (!strcmp(first, "ROLE member")) {
-        ui_reply(t, u, MSG_ROLE_MEMBER, 0, 0);
-    } else if (!strcmp(first, "ROLE guest")) {
-        ui_reply(t, u, MSG_ROLE_GUEST, 0, 0);
-    } else if (!strcmp(first, "WAITING")) {
-        ui_reply(t, u, MSG_WAITING, 0, 0);
-    } else if (!strcmp(first, "AWAKE")) {
-        ui_reply(t, u, MSG_AWAKE, 0, 0);
-    } else {
+    } else if (!fixed_reply(u, first, t, states, sizeof(states) / sizeof(states[0]))) {
         ui_append(t, "%s", wire);
     }
 }
@@ -882,7 +943,7 @@ static void format_status(const Ui *u, const char *first, const char *wire, UiOu
  * a short buffer or rejected renderer must not invoke another handler. */
 int ui_format_with_renderer(Ui *u, const char *wire, char *out, size_t size, UiReplyRenderer render,
                             void *context) {
-    UiOutput t = {out, size, 0, 1, render, context};
+    UiOutput t = {.reply = {.text = out, .capacity = size}, .render = render, .context = context};
     if (!size) {
         return 0;
     }
@@ -901,8 +962,8 @@ int ui_format_with_renderer(Ui *u, const char *wire, char *out, size_t size, UiR
         format_article(u, first, wire, &t) || format_preferences(u, first, &t) ||
         format_file(u, first, wire, &t) || ui_format_list(u, first, wire, &t) ||
         format_session(u, first, &t)) {
-        return t.ok;
+        return !t.reply.failed;
     }
     format_status(u, first, wire, &t);
-    return t.ok;
+    return !t.reply.failed;
 }

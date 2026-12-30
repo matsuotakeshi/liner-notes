@@ -9,15 +9,10 @@ let state = {},
   connected = false,
   view = 'home',
   boards = [],
-  notes = [],
-  mail = [],
-  files = [],
-  next = 0,
   selectedBoard = 1,
   selectedTitle = '',
   messages = {},
-  socket,
-  busy = 0;
+  socket;
 let selectedFileBoard = '-';
 let currentArticle = null,
   currentMessage = null,
@@ -182,16 +177,23 @@ function heading(key, sub = '', controls = []) {
 function card(...children) {
   return el('section', { class: 'card' }, ...children);
 }
+function nextInputPage() {
+  return api('input', { line: '+' }).then(handleResult);
+}
+
+function reportResult(report, more) {
+  return reportView(report, {
+    el,
+    button,
+    lang,
+    action: runAction,
+    more,
+    available: (id) => actions.some((a) => a.id === id),
+  });
+}
+
 function messageResult(text, report = null) {
-  if (report)
-    return reportView(report, {
-      el,
-      button,
-      lang,
-      action: runAction,
-      more: () => api('input', { line: '+' }).then(handleResult),
-      available: (id) => actions.some((a) => a.id === id),
-    });
+  if (report) return reportResult(report, nextInputPage);
   return el(
     'section',
     { class: 'card result' },
@@ -226,9 +228,6 @@ function clearPrivateView() {
   notices.length = 0;
   chatHistory.length = 0;
   boards = [];
-  notes = [];
-  mail = [];
-  files = [];
   currentArticle = null;
   currentMessage = null;
   selectedBoard = 1;
@@ -255,63 +254,54 @@ function setStatus() {
   $('#new-post').textContent = lang === 'ja' ? '投稿先を選ぶ' : 'Choose board & post';
   breadcrumbs();
 }
+const navigationOrder = [
+  'home',
+  'board',
+  'mail',
+  'files',
+  'chat',
+  'gather',
+  'conference',
+  'topic',
+  'people',
+  'settings',
+  'games',
+  'terminal',
+  'help',
+  'admin',
+];
+const lockedViews = new Set(['mail', 'files', 'chat', 'gather', 'conference', 'topic', 'settings']);
+
+function navigationVisible(key) {
+  if (key === 'conference') return state.core_conference === 1;
+  if (key === 'topic') return state.core_topic === 1;
+  if (key === 'games') return !!state.games?.length;
+  if (key === 'admin') return !!(state.admin || state.sigop || state.vault_sigop);
+  if (['mail', 'chat', 'files'].includes(key))
+    return state.features?.[key === 'files' ? 'vault' : key] !== 0;
+  return true;
+}
+
+function navigationButton(key) {
+  const active = view === key;
+  const locked = !state.user && lockedViews.has(key);
+  const item = button('', () => navigate(key), 'nav-item' + (active ? ' active' : ''));
+  item.append(el('span', {}, icons[key]), el('span', {}, t(key) + (locked ? ' 🔒' : '')));
+  if (locked) item.title = lang === 'ja' ? 'ログインが必要です' : 'Sign-in required';
+  item.setAttribute('aria-current', active ? 'page' : 'false');
+  return item;
+}
+
 function nav() {
   const root = $('#navigation');
   root.replaceChildren();
-  for (const key of [
-    'home',
-    'board',
-    'mail',
-    'files',
-    'chat',
-    'gather',
-    'conference',
-    'topic',
-    'people',
-    'settings',
-    'games',
-    'terminal',
-    'help',
-    'admin',
-  ]) {
-    if (key === 'conference' && state.core_conference !== 1) continue;
-    if (key === 'topic' && state.core_topic !== 1) continue;
-    if (key === 'games' && !state.games?.length) continue;
-    if (key === 'admin' && !state.admin && !state.sigop && !state.vault_sigop) continue;
-    if (
-      ['mail', 'chat', 'files'].includes(key) &&
-      state.features?.[key === 'files' ? 'vault' : key] === 0
-    )
-      continue;
-    root.append(
-      button('', () => navigate(key), 'nav-item' + (view === key ? ' active' : '')).appendChild(
-        el('span', {}, icons[key]),
-      ).parentNode,
-    );
-    const last = root.lastChild;
-    last.append(
-      el(
-        'span',
-        {},
-        t(key) +
-          (!state.user &&
-          ['mail', 'files', 'chat', 'gather', 'conference', 'topic', 'settings'].includes(key)
-            ? ' 🔒'
-            : ''),
-      ),
-    );
-    if (
-      !state.user &&
-      ['mail', 'files', 'chat', 'gather', 'conference', 'topic', 'settings'].includes(key)
-    )
-      last.title = lang === 'ja' ? 'ログインが必要です' : 'Sign-in required';
-    last.setAttribute('aria-current', view === key ? 'page' : 'false');
+  for (const key of navigationOrder) {
+    if (navigationVisible(key)) root.append(navigationButton(key));
   }
   setStatus();
 }
 async function api(path, data, { showError = true, ...options } = {}) {
   const requestedCsrf = csrf;
-  busy++;
   try {
     const headers = { ...options.headers };
     if (data !== undefined) {
@@ -352,8 +342,6 @@ async function api(path, data, { showError = true, ...options } = {}) {
   } catch (error) {
     if (showError) toast(error.message, true);
     throw error;
-  } finally {
-    busy--;
   }
 }
 async function handleResult(r, { show = true } = {}) {
@@ -483,31 +471,21 @@ function showRegistration(receipt) {
   panel.querySelector('[data-issued-id]').textContent = receipt.login || '';
   showDialog(t('register'), panel);
 }
-function authDialog(register = false) {
-  if (register && state.registration_closed) {
-    showRegistration({ status: 'closed' });
-    return;
+function configureRegistrationFields(form, login, password) {
+  for (const [field, flag, hint] of [
+    [login, state.auto_id, '[data-auto-id]'],
+    [password, state.registration_detailed, '[data-detailed]'],
+  ]) {
+    if (!flag) continue;
+    field.required = false;
+    field.disabled = true;
+    field.closest('label').hidden = true;
+    form.querySelector(hint).hidden = false;
   }
-  const form = template('auth');
-  const dialog = $('#dialog'),
-    alert = form.querySelector('#auth-error');
-  const submit = form.querySelector('[type=submit]'),
-    switchMode = form.querySelector('[data-switch]');
-  const { login, password } = form.elements;
-  if (register) {
-    for (const [field, flag, hint] of [
-      [login, state.auto_id, '[data-auto-id]'],
-      [password, state.registration_detailed, '[data-detailed]'],
-    ]) {
-      if (!flag) continue;
-      field.required = false;
-      field.disabled = true;
-      field.closest('label').hidden = true;
-      form.querySelector(hint).hidden = false;
-    }
-    registrationLanguage(form);
-  }
-  const ownsDialog = () => dialog.open && form.isConnected;
+  registrationLanguage(form);
+}
+
+function authFeedback(alert, login, password, ownsDialog) {
   const validation = {
     invalid_login: [
       login,
@@ -530,6 +508,35 @@ function authDialog(register = false) {
       field.focus();
     }
   }
+  function showError(error) {
+    const known = Object.hasOwn(validation, error.code) ? validation[error.code] : null;
+    showValidation(known ? known[lang === 'ja' ? 1 : 2] : error.message, known?.[0]);
+  }
+  function reset() {
+    alert.hidden = true;
+    alert.textContent = '';
+    for (const field of [login, password]) {
+      field.removeAttribute('aria-invalid');
+      field.removeAttribute('aria-errormessage');
+    }
+  }
+  return { reset, showError, showValidation };
+}
+
+function authDialog(register = false) {
+  if (register && state.registration_closed) {
+    showRegistration({ status: 'closed' });
+    return;
+  }
+  const form = template('auth');
+  const dialog = $('#dialog'),
+    alert = form.querySelector('#auth-error');
+  const submit = form.querySelector('[type=submit]'),
+    switchMode = form.querySelector('[data-switch]');
+  const { login, password } = form.elements;
+  if (register) configureRegistrationFields(form, login, password);
+  const ownsDialog = () => dialog.open && form.isConnected;
+  const feedback = authFeedback(alert, login, password, ownsDialog);
   password.autocomplete = register ? 'new-password' : 'current-password';
   switchMode.textContent = register ? t('login') : t('register');
   switchMode.onclick = () => authDialog(!register);
@@ -538,20 +545,14 @@ function authDialog(register = false) {
     e.preventDefault();
     if (submit.disabled) return;
     submit.disabled = switchMode.disabled = true;
-    alert.hidden = true;
-    alert.textContent = '';
-    for (const field of [login, password]) {
-      field.removeAttribute('aria-invalid');
-      field.removeAttribute('aria-errormessage');
-    }
+    feedback.reset();
     const values = formValues(form);
     password.value = '';
     let r;
     try {
       r = await api('auth', { ...values, register }, { showError: false });
     } catch (error) {
-      const known = Object.hasOwn(validation, error.code) ? validation[error.code] : null;
-      showValidation(known ? known[lang === 'ja' ? 1 : 2] : error.message, known?.[0]);
+      feedback.showError(error);
       return;
     } finally {
       submit.disabled = switchMode.disabled = false;
@@ -567,7 +568,7 @@ function authDialog(register = false) {
     const rejected = r.text?.match(/^ERR .+/m);
     if (!state.user && !state.input && !state.secret && rejected) {
       const message = rejected[0].trim();
-      showValidation(
+      feedback.showValidation(
         message === 'ERR authentication'
           ? lang === 'ja'
             ? 'ログイン名とパスワードを確認してください。'
@@ -656,10 +657,8 @@ function listen() {
   };
 }
 async function navigate(key, force = false) {
-  if (
-    !state.user &&
-    ['mail', 'files', 'chat', 'gather', 'conference', 'topic', 'settings', 'games'].includes(key)
-  ) {
+  // Games require sign-in too, even though their navigation item has no lock badge.
+  if (!state.user && (lockedViews.has(key) || key === 'games')) {
     loginRequired(t(key));
     return;
   }
@@ -721,53 +720,59 @@ function boardPath(board, byId) {
   }
   return path.reverse();
 }
-function boardList(items, handler) {
-  const byId = new Map(boards.map((b) => [+b.id, b]));
+function itemCopy(title, detail) {
+  return el('span', { class: 'item-copy' }, el('strong', {}, title), el('small', {}, detail));
+}
+
+function boardListRow({ symbol, title, detail, unread, active = false, onClick }) {
   return el(
-    'div',
-    { class: 'list' },
-    items.length
-      ? items.map((b) =>
-          el(
-            'button',
-            {
-              class: 'list-item' + (+b.id === selectedBoard ? ' active' : ''),
-              onClick: () => handler(b),
-            },
-            el('span', { class: 'board-symbol' }, '#'),
-            el(
-              'span',
-              { class: 'item-copy' },
-              el(
-                'strong',
-                {},
-                boardPath(b, byId)
-                  .map((node) => node.title)
-                  .join(' / '),
-              ),
-              el(
-                'small',
-                {},
-                '#' +
-                  b.id +
-                  ' · ' +
-                  (b.write === 'yes'
-                    ? lang === 'ja'
-                      ? '投稿できます'
-                      : 'Posting allowed'
-                    : lang === 'ja'
-                      ? '閲覧'
-                      : 'Read only'),
-              ),
-            ),
-            +b.unread
-              ? el('span', { class: 'badge' }, b.unread)
-              : el('span', { class: 'muted' }, '›'),
-          ),
-        )
-      : empty(),
+    'button',
+    { class: 'list-item' + (active ? ' active' : ''), onClick },
+    el('span', { class: 'board-symbol' }, symbol),
+    itemCopy(title, detail),
+    +unread ? el('span', { class: 'badge' }, unread) : el('span', { class: 'muted' }, '›'),
   );
 }
+
+function boardList(items) {
+  const byId = new Map(items.map((b) => [+b.id, b]));
+  const rows = items.map((b) => {
+    const posting = b.write === 'yes';
+    const access = posting
+      ? lang === 'ja'
+        ? '投稿できます'
+        : 'Posting allowed'
+      : lang === 'ja'
+        ? '閲覧'
+        : 'Read only';
+    return boardListRow({
+      symbol: '#',
+      title: boardPath(b, byId)
+        .map((node) => node.title)
+        .join(' / '),
+      detail: '#' + b.id + ' · ' + access,
+      unread: b.unread,
+      active: +b.id === selectedBoard,
+      onClick: () => openBoard(b),
+    });
+  });
+  return el('div', { class: 'list' }, rows.length ? rows : empty());
+}
+
+function noteList(items) {
+  const rows = items.map((n) =>
+    boardListRow({
+      symbol: '▤',
+      title: n.title,
+      detail:
+        n.updated + ' · #' + n.id + ' · ' + n.replies + ' ' + (lang === 'ja' ? '返信' : 'replies'),
+      unread: n.unread,
+      onClick: () => readArticle(n.id),
+    }),
+  );
+  return el('div', { class: 'list' }, rows.length ? rows : empty());
+}
+
 async function loadBoards() {
   let cursor = 1,
     r;
@@ -783,13 +788,8 @@ async function loadBoards() {
   return r;
 }
 
-async function home() {
-  messages = await api('messages?lang=' + lang);
-  $('#site-name').textContent = messages.name;
-  document.title = messages.name;
-  await loadBoards();
-  if (view !== 'home') return;
-  const hero = el(
+function homeHero() {
+  return el(
     'section',
     { class: 'hero' },
     el(
@@ -812,11 +812,14 @@ async function home() {
       el('div', { class: 'art-ring' }, '↗'),
     ),
   );
-  const quick = el(
+}
+
+function homeShortcuts() {
+  return el(
     'div',
     { class: 'quick-links' },
     ...['board', 'mail', 'files']
-      .filter((k) => k === 'board' || state.features?.[k === 'files' ? 'vault' : k] !== 0)
+      .filter(navigationVisible)
       .map((k) =>
         el(
           'button',
@@ -840,58 +843,71 @@ async function home() {
         ),
       ),
   );
-  main(
+}
+
+function homeHeading() {
+  return el(
+    'div',
+    { class: 'page-header' },
     el(
       'div',
-      { class: 'page-header' },
+      {},
       el(
         'div',
-        {},
-        el(
-          'div',
-          { class: 'eyebrow' },
-          new Intl.DateTimeFormat(lang, { dateStyle: 'long' }).format(new Date()),
-        ),
-        el('h1', {}, state.user ? t('welcome') + '、' + state.username : messages.greeting),
-        el('p', {}, state.user ? messages.greeting : messages.tagline),
+        { class: 'eyebrow' },
+        new Intl.DateTimeFormat(lang, { dateStyle: 'long' }).format(new Date()),
       ),
+      el('h1', {}, state.user ? t('welcome') + '、' + state.username : messages.greeting),
+      el('p', {}, state.user ? messages.greeting : messages.tagline),
     ),
-    hero,
-    quick,
+  );
+}
+
+function homeBoardsAndNews() {
+  return el(
+    'div',
+    { class: 'two-column' },
     el(
-      'div',
-      { class: 'two-column' },
+      'section',
+      {},
       el(
-        'section',
-        {},
-        el(
-          'div',
-          { class: 'section-heading' },
-          el('h2', {}, t('recent')),
-          button(t('board') + ' →', () => navigate('board'), 'text-button'),
-        ),
-        card(boardList(boards, (b) => openBoard(b))),
+        'div',
+        { class: 'section-heading' },
+        el('h2', {}, t('recent')),
+        button(t('board') + ' →', () => navigate('board'), 'text-button'),
+      ),
+      card(boardList(boards)),
+    ),
+    el(
+      'aside',
+      {},
+      el('div', { class: 'section-heading' }, el('h2', {}, t('news'))),
+      el(
+        'div',
+        { class: 'card notice-card' },
+        el('div', { class: 'eyebrow' }, 'INFORMATION'),
+        el('p', {}, messages.news),
       ),
       el(
-        'aside',
-        {},
-        el('div', { class: 'section-heading' }, el('h2', {}, t('news'))),
-        el(
-          'div',
-          { class: 'card notice-card' },
-          el('div', { class: 'eyebrow' }, 'INFORMATION'),
-          el('p', {}, messages.news),
-        ),
-        el(
-          'div',
-          { class: 'sidebar-info' },
-          el('strong', {}, messages.name),
-          el('p', {}, messages.system),
-          button(t('contact'), () => runAction('mail.sysop'), 'text-button'),
-        ),
+        'div',
+        { class: 'sidebar-info' },
+        el('strong', {}, messages.name),
+        el('p', {}, messages.system),
+        button(t('contact'), () => runAction('mail.sysop'), 'text-button'),
       ),
     ),
   );
+}
+
+async function home() {
+  messages = await api('messages?lang=' + lang);
+  $('#site-name').textContent = messages.name;
+  document.title = messages.name;
+  await loadBoards();
+  if (view !== 'home') return;
+  const hero = homeHero();
+  const quick = homeShortcuts();
+  main(homeHeading(), hero, quick, homeBoardsAndNews());
 }
 async function openBoard(b) {
   selectedBoard = +b.id;
@@ -904,8 +920,8 @@ async function boardPage(cursor = 1) {
   if (!boards.length) await loadBoards();
   const r = await api('query', { kind: 'notes', board: selectedBoard, cursor });
   if (view !== 'board') return;
-  notes = r.data.notes;
-  next = r.data.next;
+  const notes = r.data.notes;
+  const next = r.data.next;
   main(
     heading('board', t('boardSub'), [
       button(t('operations'), () => actionDialog('board')),
@@ -916,11 +932,7 @@ async function boardPage(cursor = 1) {
       { class: 'board-layout' },
       card(
         el('div', { class: 'card-pad section-heading' }, el('h2', {}, t('board'))),
-        el(
-          'div',
-          { class: 'board-picker' },
-          boardList(boards, (b) => openBoard(b)),
-        ),
+        el('div', { class: 'board-picker' }, boardList(boards)),
       ),
       el(
         'section',
@@ -931,40 +943,7 @@ async function boardPage(cursor = 1) {
           el('h2', {}, selectedTitle || '#' + selectedBoard),
           button(t('refresh'), () => boardPage(), 'text-button'),
         ),
-        card(
-          el(
-            'div',
-            { class: 'list' },
-            notes.length
-              ? notes.map((n) =>
-                  el(
-                    'button',
-                    { class: 'list-item', onClick: () => readArticle(n.id) },
-                    el('span', { class: 'board-symbol' }, '▤'),
-                    el(
-                      'span',
-                      { class: 'item-copy' },
-                      el('strong', {}, n.title),
-                      el(
-                        'small',
-                        {},
-                        n.updated +
-                          ' · #' +
-                          n.id +
-                          ' · ' +
-                          n.replies +
-                          ' ' +
-                          (lang === 'ja' ? '返信' : 'replies'),
-                      ),
-                    ),
-                    +n.unread
-                      ? el('span', { class: 'badge' }, n.unread)
-                      : el('span', { class: 'muted' }, '›'),
-                  ),
-                )
-              : empty(),
-          ),
-        ),
+        card(noteList(notes)),
         next ? button(t('more') + ' →', () => boardPage(next)) : null,
       ),
     ),
@@ -1035,6 +1014,18 @@ function renderArticle(r) {
   );
   setStatus();
 }
+function mailListRow(m, compact = false) {
+  return el(
+    'button',
+    { class: 'list-item', onClick: () => readMail(m.id) },
+    compact ? null : el('span', { class: 'avatar' }, m.sender[0].toUpperCase()),
+    itemCopy(m.title, m.sender + ' → ' + m.recipient + (compact ? '' : ' · #' + m.id)),
+    !compact && m.read === '0'
+      ? el('span', { class: 'badge' }, lang === 'ja' ? '未読' : 'Unread')
+      : null,
+  );
+}
+
 async function mailPage(cursor = 0) {
   if (!state.user) {
     main(
@@ -1047,8 +1038,8 @@ async function mailPage(cursor = 0) {
     return;
   }
   const r = await api('query', { kind: 'mail', cursor });
-  mail = r.data.mail;
-  next = r.data.next;
+  const mail = r.data.mail;
+  const next = r.data.next;
   main(
     heading('mail', t('mailSub'), [
       button(t('operations'), () => actionDialog('mail')),
@@ -1065,30 +1056,7 @@ async function mailPage(cursor = 0) {
         ),
       ),
     ),
-    card(
-      el(
-        'div',
-        { class: 'list' },
-        mail.length
-          ? mail.map((m) =>
-              el(
-                'button',
-                { class: 'list-item', onClick: () => readMail(m.id) },
-                el('span', { class: 'avatar' }, m.sender[0].toUpperCase()),
-                el(
-                  'span',
-                  { class: 'item-copy' },
-                  el('strong', {}, m.title),
-                  el('small', {}, m.sender + ' → ' + m.recipient + ' · #' + m.id),
-                ),
-                m.read === '0'
-                  ? el('span', { class: 'badge' }, lang === 'ja' ? '未読' : 'Unread')
-                  : null,
-              ),
-            )
-          : empty(),
-      ),
-    ),
+    card(el('div', { class: 'list' }, mail.length ? mail.map((m) => mailListRow(m)) : empty())),
     next ? button(t('more'), () => mailPage(next)) : null,
   );
   dialogue(r.text);
@@ -1141,6 +1109,97 @@ function renderMail(r) {
     ),
   );
 }
+function chooseArticleBoard(initial) {
+  const writable = boards.filter((b) => b.write === 'yes');
+  if (!writable.length) {
+    toast(
+      lang === 'ja'
+        ? '投稿できるボードがありません。'
+        : 'No board allows posting for this account.',
+      true,
+    );
+    return null;
+  }
+  const chosen = boards.find((b) => +b.id === (initial.board || selectedBoard));
+  if (chosen?.write !== 'yes') {
+    if (!initial.selectBoard) {
+      toast(
+        lang === 'ja' ? 'このボードには投稿できません。' : 'Posting is not allowed in this board.',
+        true,
+      );
+      return null;
+    }
+    return { ...initial, board: +writable[0].id };
+  }
+  return initial;
+}
+
+function addBoardSelector(form, initial) {
+  const select = el(
+    'select',
+    { name: 'board' },
+    ...boards.map((b) =>
+      el(
+        'option',
+        {
+          value: b.id,
+          ...(+b.id === (initial.board || selectedBoard) ? { selected: '' } : {}),
+          ...(b.write !== 'yes' ? { disabled: '' } : {}),
+        },
+        b.title + ' (#' + b.id + ')',
+      ),
+    ),
+  );
+  if (initial.parent) select.disabled = true;
+  form
+    .querySelector('[data-destination]')
+    .append(el('label', {}, lang === 'ja' ? '投稿先ボード' : 'Destination board', select));
+}
+
+function composeForm(kind, initial) {
+  const form = template('compose');
+  form._initial = { ...initial, returnView: initial.returnView || view };
+  form._attachments =
+    initial.attachmentItems ||
+    String(initial.attachments || '')
+      .split(',')
+      .filter(Boolean)
+      .map((id) => ({ id: +id, name: '#' + id }));
+  form._resume = new Map();
+  const mailKind = ['mail', 'reply_mail'].includes(kind);
+  form.querySelector('[data-recipient]').hidden = !mailKind;
+  form.elements.recipient.required = mailKind;
+  form.elements.recipient.value = initial.recipient || '';
+  form.elements.recipient.readOnly = kind === 'reply_mail';
+  form.elements.title.value = initial.title || '';
+  form.elements.body.value = initial.body || '';
+  if (kind === 'article') addBoardSelector(form, initial);
+  const attach = state.user && (mailKind || (kind === 'editing' && state.editor_kind === 109));
+  form.querySelector('[data-attachments]').hidden = !attach;
+  renderAttachments(form);
+  form.querySelector('[data-cancel]').onclick = closeDialog;
+  form.querySelector('[data-draft]').hidden =
+    kind === 'editing' && [40, 41, 63, 89].includes(state.editor_kind);
+  form.querySelector('[data-draft]').onclick = () => submitCompose(form, form._initial, true);
+  return form;
+}
+
+function bindComposeInput(form) {
+  const count = () =>
+    (form.querySelector('.body-count').textContent =
+      new TextEncoder().encode(form.elements.body.value.replace(/\r?\n/g, '\r\n')).length +
+      ' / 262144 bytes');
+  count();
+  form.oninput = () => {
+    draftDirty = true;
+    count();
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    submitCompose(form, form._initial, false);
+  };
+}
+
 async function composeDialog(initial = {}) {
   if (!connected) {
     await connect();
@@ -1163,87 +1222,11 @@ async function composeDialog(initial = {}) {
   }
   if (kind === 'article') {
     if (!boards.length) await loadBoards();
-    const writable = boards.filter((b) => b.write === 'yes');
-    if (!writable.length) {
-      toast(
-        lang === 'ja'
-          ? '投稿できるボードがありません。'
-          : 'No board allows posting for this account.',
-        true,
-      );
-      return;
-    }
-    const chosen = boards.find((b) => +b.id === (initial.board || selectedBoard));
-    if (chosen?.write !== 'yes') {
-      if (!initial.selectBoard) {
-        toast(
-          lang === 'ja'
-            ? 'このボードには投稿できません。'
-            : 'Posting is not allowed in this board.',
-          true,
-        );
-        return;
-      }
-      initial = { ...initial, board: +writable[0].id };
-    }
+    initial = chooseArticleBoard(initial);
+    if (!initial) return;
   }
-  const form = template('compose');
-  form._initial = { ...initial, returnView: initial.returnView || view };
-  form._attachments =
-    initial.attachmentItems ||
-    String(initial.attachments || '')
-      .split(',')
-      .filter(Boolean)
-      .map((id) => ({ id: +id, name: '#' + id }));
-  form._resume = new Map();
-  const mailKind = ['mail', 'reply_mail'].includes(kind);
-  form.querySelector('[data-recipient]').hidden = !mailKind;
-  form.elements.recipient.required = mailKind;
-  form.elements.recipient.value = initial.recipient || '';
-  form.elements.recipient.readOnly = kind === 'reply_mail';
-  form.elements.title.value = initial.title || '';
-  form.elements.body.value = initial.body || '';
-  if (kind === 'article') {
-    const select = el(
-      'select',
-      { name: 'board' },
-      ...boards.map((b) =>
-        el(
-          'option',
-          {
-            value: b.id,
-            ...(+b.id === (initial.board || selectedBoard) ? { selected: '' } : {}),
-            ...(b.write !== 'yes' ? { disabled: '' } : {}),
-          },
-          b.title + ' (#' + b.id + ')',
-        ),
-      ),
-    );
-    if (initial.parent) select.disabled = true;
-    form
-      .querySelector('[data-destination]')
-      .append(el('label', {}, lang === 'ja' ? '投稿先ボード' : 'Destination board', select));
-  }
-  const attach = state.user && (mailKind || (kind === 'editing' && state.editor_kind === 109));
-  form.querySelector('[data-attachments]').hidden = !attach;
-  renderAttachments(form);
-  form.querySelector('[data-cancel]').onclick = closeDialog;
-  form.querySelector('[data-draft]').hidden =
-    kind === 'editing' && [40, 41, 63, 89].includes(state.editor_kind);
-  form.querySelector('[data-draft]').onclick = () => submitCompose(form, form._initial, true);
-  const count = () =>
-    (form.querySelector('.body-count').textContent =
-      new TextEncoder().encode(form.elements.body.value.replace(/\r?\n/g, '\r\n')).length +
-      ' / 262144 bytes');
-  count();
-  form.oninput = () => {
-    draftDirty = true;
-    count();
-  };
-  form.onsubmit = (e) => {
-    e.preventDefault();
-    submitCompose(form, form._initial, false);
-  };
+  const form = composeForm(kind, initial);
+  bindComposeInput(form);
   showDialog(kind === 'article' ? t('write') : t('mail'), form);
   translate();
 }
@@ -1499,6 +1482,87 @@ async function searchAction(id, values, confirmed, cursor, searchBoard) {
   $('#main').append(result);
   return r;
 }
+function resumeDraft(draft) {
+  composeDialog({
+    kind: 'editing',
+    title: draft.title,
+    body: draft.body,
+    returnView: view,
+    attachmentItems: draft.attachments,
+  });
+}
+
+function resumePreview(preview) {
+  const p = previewFields(preview);
+  resumeDraft({
+    title: p.title || t('body'),
+    body: p.body,
+    attachments: [...preview.matchAll(/^MAIL ATTACHMENT (\d+) SIZE (\d+) NAME (.*)\r?$/gm)].map(
+      (m) => ({ id: +m[1], size: +m[2], name: m[3].trim() }),
+    ),
+  });
+}
+
+function showProfile(p) {
+  showDialog(
+    p.fields.HANDLE || p.login,
+    el(
+      'dl',
+      { class: 'profile-fields' },
+      ...Object.entries(p.fields).flatMap(([key, value]) => [
+        el('dt', {}, key),
+        el('dd', {}, value),
+      ]),
+    ),
+  );
+}
+
+function showMailResults(mailRows) {
+  const existing = $('#main .mail-results');
+  existing?.remove();
+  $('#main').append(
+    el('div', { class: 'card mail-results result' }, ...mailRows.map((m) => mailListRow(m, true))),
+  );
+}
+
+function renderActionResult(id, r) {
+  if (r.data.article) {
+    renderArticle(r);
+  } else if (r.data.message) {
+    renderMail(r);
+  } else if (r.data.tree?.length || r.data.matches?.length) {
+    const rows = r.data.tree?.length ? r.data.tree : r.data.matches;
+    $('#main > .result')?.remove();
+    $('#main').append(
+      el(
+        'section',
+        { class: 'card result' },
+        ...rows.map((n) => treeResultButton(n, () => readArticle(+n.id, !!n.board))),
+        r.data.next ? button(t('more'), nextInputPage) : null,
+      ),
+    );
+  } else if (id === 'chat.open' || id === 'talk') {
+    view = 'chat';
+    chatPage();
+    appendChat(r.text, true);
+  } else if (r.data.file_boards?.length) {
+    $('#main > .result')?.remove();
+    $('#main').append(
+      el('section', { class: 'card result' }, ...r.data.file_boards.map(fileBoardButton)),
+    );
+  } else if (r.data.profile) {
+    showProfile(r.data.profile);
+  } else if (r.data.profiles?.length) {
+    $('#main > .result')?.remove();
+    $('#main').append(card(...r.data.profiles.map(profileButton)));
+  } else if (r.data.mail?.length) {
+    showMailResults(r.data.mail);
+  } else {
+    return false;
+  }
+  return true;
+}
+
 async function execute(id, values = {}, confirmed = false) {
   if (state.core_operations === 1 && ['board.scan', 'mail.scan'].includes(id))
     return scanAction(id, values, confirmed, 0, +state.board || 0);
@@ -1512,14 +1576,7 @@ async function execute(id, values = {}, confirmed = false) {
   const r = await api('action', { action: id, values, confirmed });
   if (r.data.check) return checkResult(r);
   if (r.data.draft && state.editing) {
-    const draft = r.data.draft;
-    composeDialog({
-      kind: 'editing',
-      title: draft.title,
-      body: draft.body,
-      returnView: view,
-      attachmentItems: draft.attachments,
-    });
+    resumeDraft(r.data.draft);
     return r;
   }
   if (
@@ -1538,127 +1595,10 @@ async function execute(id, values = {}, confirmed = false) {
     return r;
   }
   if (r.preview && state.editing) {
-    const p = previewFields(r.preview);
-    composeDialog({
-      kind: 'editing',
-      title: p.title || t('body'),
-      body: p.body,
-      returnView: view,
-      attachmentItems: [
-        ...r.preview.matchAll(/^MAIL ATTACHMENT (\d+) SIZE (\d+) NAME (.*)\r?$/gm),
-      ].map((m) => ({ id: +m[1], size: +m[2], name: m[3].trim() })),
-    });
+    resumePreview(r.preview);
     return r;
   }
-  if (r.data.article) {
-    renderArticle(r);
-    return r;
-  }
-  if (r.data.message) {
-    renderMail(r);
-    return r;
-  }
-  if (r.data.tree?.length || r.data.matches?.length) {
-    const rows = r.data.tree?.length ? r.data.tree : r.data.matches;
-    $('#main > .result')?.remove();
-    $('#main').append(
-      el(
-        'section',
-        { class: 'card result' },
-        ...rows.map((n) =>
-          button(
-            '↳ '.repeat(Math.min(6, +n.depth || 0)) + n.title + ' · #' + n.id,
-            () => readArticle(+n.id, !!n.board),
-            'list-item',
-          ),
-        ),
-        r.data.next
-          ? button(t('more'), () => api('input', { line: '+' }).then(handleResult))
-          : null,
-      ),
-    );
-    return r;
-  }
-  if (id === 'chat.open' || id === 'talk') {
-    view = 'chat';
-    chatPage();
-    appendChat(r.text, true);
-    return r;
-  }
-  if (r.data.file_boards?.length) {
-    $('#main > .result')?.remove();
-    $('#main').append(
-      el(
-        'section',
-        { class: 'card result' },
-        ...r.data.file_boards.map((b) =>
-          button(
-            b.title + ' · ' + b.path,
-            () => {
-              selectedFileBoard = b.path;
-              filesPage();
-            },
-            'list-item',
-          ),
-        ),
-      ),
-    );
-    return r;
-  }
-  if (r.data.profile) {
-    const p = r.data.profile;
-    showDialog(
-      p.fields.HANDLE || p.login,
-      el(
-        'dl',
-        { class: 'profile-fields' },
-        ...Object.entries(p.fields).flatMap(([key, value]) => [
-          el('dt', {}, key),
-          el('dd', {}, value),
-        ]),
-      ),
-    );
-    return r;
-  }
-  if (r.data.profiles?.length) {
-    $('#main > .result')?.remove();
-    $('#main').append(
-      card(
-        ...r.data.profiles.map((p) =>
-          button(
-            (p.handle || p.login) + ' · #' + p.id,
-            () => execute('profile.view', { login: p.login }),
-            'list-item',
-          ),
-        ),
-      ),
-    );
-    return r;
-  }
-  if (r.data.mail?.length) {
-    const existing = $('#main .mail-results');
-    existing?.remove();
-    $('#main').append(
-      el(
-        'div',
-        { class: 'card mail-results result' },
-        ...r.data.mail.map((m) =>
-          el(
-            'button',
-            { class: 'list-item', onClick: () => readMail(m.id) },
-            el(
-              'span',
-              { class: 'item-copy' },
-              el('strong', {}, m.title),
-              el('small', {}, m.sender + ' → ' + m.recipient),
-            ),
-          ),
-        ),
-      ),
-    );
-    return r;
-  }
-  await handleResult(r);
+  if (!renderActionResult(id, r)) await handleResult(r);
   return r;
 }
 function actionPage(group) {
@@ -1864,10 +1804,32 @@ function appendChat(text, own = false) {
     log.scrollTop = log.scrollHeight;
   }
 }
+function fileCopy(file) {
+  return itemCopy(
+    file.name,
+    (file.description || '') + ' · ' + file.size.toLocaleString() + ' bytes',
+  );
+}
+
+function selectableFileRow(file) {
+  return el(
+    'div',
+    { class: 'list-item' },
+    el('input', {
+      type: 'checkbox',
+      value: file.id,
+      'data-file-name': file.name,
+      'aria-label': file.name,
+    }),
+    fileCopy(file),
+    button('↓', () => download(file.id, 'public', file.name), 'icon-button'),
+  );
+}
+
 async function filesPage(cursor = 1) {
   if (!state.user) return loginRequired(t('files'));
   const r = await api('query', { kind: 'files', cursor, path: selectedFileBoard });
-  files = r.data.files || [];
+  const files = r.data.files || [];
   const area = template('upload');
   area.querySelector('[name=category]').value = selectedFileBoard;
   area.querySelector('[data-upload]').onclick = () => uploadFiles(area);
@@ -1903,31 +1865,7 @@ async function filesPage(cursor = 1) {
       el(
         'div',
         { id: 'file-list', class: 'list' },
-        files.length
-          ? files.map((file) =>
-              el(
-                'div',
-                { class: 'list-item' },
-                el('input', {
-                  type: 'checkbox',
-                  value: file.id,
-                  'data-file-name': file.name,
-                  'aria-label': file.name,
-                }),
-                el(
-                  'span',
-                  { class: 'item-copy' },
-                  el('strong', {}, file.name),
-                  el(
-                    'small',
-                    {},
-                    (file.description || '') + ' · ' + file.size.toLocaleString() + ' bytes',
-                  ),
-                ),
-                button('↓', () => download(file.id, 'public', file.name), 'icon-button'),
-              ),
-            )
-          : empty(),
+        files.length ? files.map(selectableFileRow) : empty(),
       ),
     ),
     r.data.next ? button(t('more'), () => filesPage(r.data.next)) : null,
@@ -2135,7 +2073,7 @@ document.documentElement.dataset.theme = localStorage.getItem('ln-web-theme') ||
 translate();
 connect();
 
-async function conferencePage(topic = false) {
+function conferenceSession(topic) {
   const actor = state.user;
   const pageView = topic ? 'topic' : 'conference';
   const withinPage = () => view === pageView && state.user === actor;
@@ -2153,11 +2091,12 @@ async function conferencePage(topic = false) {
     }
     return true;
   }
+  return { topic, actor, pageView, withinPage, tr, read, change };
+}
+
+function conferenceRooms({ tr, read, withinPage }) {
   const roomSelector = el('select', { 'aria-label': tr('会議室', 'Conference room') });
-  const rows = el('div', { class: 'card-pad' });
-  let roomCursor = 0,
-    unread = false,
-    loading = false;
+  let roomCursor = 0;
   async function rooms() {
     const page = await read('rooms', { cursor: roomCursor });
     if (!withinPage()) return;
@@ -2174,17 +2113,10 @@ async function conferencePage(topic = false) {
       moreRooms.disabled = false;
     }
   });
-  if (!topic) await rooms();
-  if (!withinPage()) return;
-  const tabs = el(
-    'div',
-    { class: 'button-row' },
-    topic ? null : roomSelector,
-    topic ? null : moreRooms,
-    button(tr('履歴', 'History'), () => load(false)),
-    button(tr('未読', 'Unread'), () => load(true)),
-  );
+  return { roomSelector, moreRooms, rooms };
+}
 
+function conferenceForms({ topic, tr, change, withinPage }, roomSelector, reload) {
   function mutationForm(fields, label, action, values, completed) {
     const form = el(
       'form',
@@ -2221,7 +2153,7 @@ async function conferencePage(topic = false) {
     (form) => ({ room: Number(roomSelector.value), body: form.elements.body.value }),
     () => {
       toast(tr('発言を保存しました。', 'Message saved.'));
-      return load(unread);
+      return reload();
     },
   );
   const manage =
@@ -2242,6 +2174,61 @@ async function conferencePage(topic = false) {
           conferencePage,
         )
       : null;
+  return { post, manage };
+}
+
+function renderConference(session, rows, page, { mode, cursor, room, load }) {
+  const { topic, actor, tr, withinPage, change } = session;
+  const lines = page.lines.map((line) =>
+    el(
+      'article',
+      { class: 'article' },
+      el('div', { class: 'article-meta' }, line.name + ' · ' + line.time),
+      el('div', { class: 'article-body' }, line.text),
+      topic && (line.user === actor || state.admin)
+        ? button(tr('削除', 'Delete'), async () => {
+            if (!withinPage() || !confirm(tr('この伝言を削除しますか？', 'Delete this notice?')))
+              return;
+            if ((await change('delete', { cursor: line.id })) && withinPage())
+              await load(mode, cursor);
+          })
+        : null,
+    ),
+  );
+  const controls = [];
+  if (mode && page.through)
+    controls.push(
+      button(tr('ここまで既読にする', 'Mark read through here'), async () => {
+        if ((await change('seen', { room, cursor: page.through })) && withinPage())
+          await load(true);
+      }),
+    );
+  if (page.next) controls.push(button(t('more'), () => load(mode, page.next)));
+  rows.replaceChildren(
+    ...(lines.length ? lines : [empty()]),
+    el('div', { class: 'button-row' }, controls),
+  );
+}
+
+async function conferencePage(topic = false) {
+  const session = conferenceSession(topic);
+  const { pageView, withinPage, tr, read } = session;
+  const { roomSelector, moreRooms, rooms } = conferenceRooms(session);
+  const rows = el('div', { class: 'card-pad' });
+  let unread = false,
+    loading = false;
+  if (!topic) await rooms();
+  if (!withinPage()) return;
+  const tabs = el(
+    'div',
+    { class: 'button-row' },
+    topic ? null : roomSelector,
+    topic ? null : moreRooms,
+    button(tr('履歴', 'History'), () => load(false)),
+    button(tr('未読', 'Unread'), () => load(true)),
+  );
+
+  const { post, manage } = conferenceForms(session, roomSelector, () => load(unread));
 
   async function load(mode, cursor = 0) {
     if (loading) return;
@@ -2252,38 +2239,7 @@ async function conferencePage(topic = false) {
     try {
       const page = await read(mode ? 'unread' : 'history', { room, cursor });
       if (!withinPage()) return;
-      const lines = page.lines.map((line) =>
-        el(
-          'article',
-          { class: 'article' },
-          el('div', { class: 'article-meta' }, line.name + ' · ' + line.time),
-          el('div', { class: 'article-body' }, line.text),
-          topic && (line.user === actor || state.admin)
-            ? button(tr('削除', 'Delete'), async () => {
-                if (
-                  !withinPage() ||
-                  !confirm(tr('この伝言を削除しますか？', 'Delete this notice?'))
-                )
-                  return;
-                if ((await change('delete', { cursor: line.id })) && withinPage())
-                  await load(mode, cursor);
-              })
-            : null,
-        ),
-      );
-      const controls = [];
-      if (mode && page.through)
-        controls.push(
-          button(tr('ここまで既読にする', 'Mark read through here'), async () => {
-            if ((await change('seen', { room, cursor: page.through })) && withinPage())
-              await load(true);
-          }),
-        );
-      if (page.next) controls.push(button(t('more'), () => load(mode, page.next)));
-      rows.replaceChildren(
-        ...(lines.length ? lines : [empty()]),
-        el('div', { class: 'button-row' }, controls),
-      );
+      renderConference(session, rows, page, { mode, cursor, room, load });
     } finally {
       loading = false;
       tabs.querySelectorAll('button,select').forEach((item) => (item.disabled = false));
@@ -2376,46 +2332,35 @@ async function gatherPage(cursor = 0) {
   dialogue(r.text);
 }
 
+const profileFields = [
+  ['HANDLE', 'ハンドル', 'Handle'],
+  ['BIO', '自己紹介', 'Biography'],
+  ['LOCATION', '地域', 'Location'],
+  ['OCCUPATION', '職業', 'Occupation'],
+  ['INTERESTS', '趣味', 'Interests'],
+  ['WEBSITE', 'Web', 'Website'],
+  ['CONTACT', '公開連絡先', 'Public contact'],
+  ['MACHINE', '使用機種', 'Computer'],
+  ['BIRTHDAY', '誕生日', 'Birthday'],
+  ['REALNAME', '氏名', 'Name'],
+  ['KANA', '氏名カナ', 'Name (kana)'],
+  ['ADDRESS', '住所', 'Address'],
+  ['PHONE', '電話番号', 'Phone'],
+];
+const profileKeys = profileFields.map(([key]) => key);
+const applicationKeys = [...profileKeys, 'FROMBBS', 'SYSOPNOTE'];
+const fieldNamesJa = new Map([
+  ...profileFields.map(([key, ja]) => [key, ja]),
+  ['FROMBBS', '紹介元BBS'],
+  ['SYSOPNOTE', '管理者宛てメモ'],
+]);
+
 function actionField(field, value, action) {
-  const profile = [
-    'HANDLE',
-    'BIO',
-    'LOCATION',
-    'OCCUPATION',
-    'INTERESTS',
-    'WEBSITE',
-    'CONTACT',
-    'MACHINE',
-    'BIRTHDAY',
-    'REALNAME',
-    'KANA',
-    'ADDRESS',
-    'PHONE',
-    'FROMBBS',
-    'SYSOPNOTE',
-  ];
-  const names = {
-    HANDLE: 'ハンドル',
-    BIO: '自己紹介',
-    LOCATION: '地域',
-    OCCUPATION: '職業',
-    INTERESTS: '趣味',
-    WEBSITE: 'Web',
-    CONTACT: '公開連絡先',
-    MACHINE: '使用機種',
-    BIRTHDAY: '誕生日',
-    REALNAME: '氏名',
-    KANA: '氏名カナ',
-    ADDRESS: '住所',
-    PHONE: '電話番号',
-    FROMBBS: '紹介元BBS',
-    SYSOPNOTE: '管理者宛てメモ',
-  };
   const options =
     field.name === 'field'
       ? action === 'admin.application_set'
-        ? profile
-        : profile.slice(0, 13)
+        ? applicationKeys
+        : profileKeys
       : /^[A-Z0-9_-]+(?: \/ [A-Z0-9_-]+)+$/.test(field.label)
         ? field.label.split(' / ')
         : null;
@@ -2431,7 +2376,7 @@ function actionField(field, value, action) {
         el(
           'option',
           { value: option, ...(value === option ? { selected: '' } : {}) },
-          field.name === 'field' && lang === 'ja' ? names[option] : option,
+          field.name === 'field' && lang === 'ja' ? fieldNamesJa.get(option) : option,
         ),
       ),
     ),
@@ -2439,6 +2384,43 @@ function actionField(field, value, action) {
 }
 
 let composing = false;
+function fileBoardButton(b) {
+  return button(
+    b.title + ' · ' + b.path,
+    () => {
+      selectedFileBoard = b.path;
+      filesPage();
+    },
+    'list-item',
+  );
+}
+
+function fileResultRow(f) {
+  return el(
+    'div',
+    { class: 'list-item' },
+    fileCopy(f),
+    button(t('download'), () => download(f.id, 'public', f.name)),
+    button(lang === 'ja' ? '詳細' : 'Details', () => execute('file.detail', { id: String(f.id) })),
+  );
+}
+
+function treeResultButton(n, onClick) {
+  return button(
+    '↳ '.repeat(Math.min(6, +n.depth || 0)) + n.title + ' · #' + n.id,
+    onClick,
+    'list-item',
+  );
+}
+
+function profileButton(p) {
+  return button(
+    (p.handle || p.login) + ' · #' + p.id,
+    () => execute('profile.view', { login: p.login }),
+    'list-item',
+  );
+}
+
 function collectionResult(r, more = null) {
   const data = r.data || {},
     rows = [];
@@ -2450,62 +2432,15 @@ function collectionResult(r, more = null) {
       data.next ? button(t('more'), () => more(data.next)) : null,
     );
   if (data.report)
-    return reportView(data.report, {
-      el,
-      button,
-      lang,
-      action: runAction,
-      available: (id) => actions.some((a) => a.id === id),
-      more: () => (more ? more(data.report.next) : api('input', { line: '+' }).then(handleResult)),
-    });
-  for (const b of data.file_boards || [])
-    rows.push(
-      button(
-        b.title + ' · ' + b.path,
-        () => {
-          selectedFileBoard = b.path;
-          filesPage();
-        },
-        'list-item',
-      ),
-    );
-  for (const f of data.files || [])
-    rows.push(
-      el(
-        'div',
-        { class: 'list-item' },
-        el(
-          'span',
-          { class: 'item-copy' },
-          el('strong', {}, f.name),
-          el('small', {}, (f.description || '') + ' · ' + f.size.toLocaleString() + ' bytes'),
-        ),
-        button(t('download'), () => download(f.id, 'public', f.name)),
-        button(lang === 'ja' ? '詳細' : 'Details', () =>
-          execute('file.detail', { id: String(f.id) }),
-        ),
-      ),
-    );
+    return reportResult(data.report, () => (more ? more(data.report.next) : nextInputPage()));
+  for (const b of data.file_boards || []) rows.push(fileBoardButton(b));
+  for (const f of data.files || []) rows.push(fileResultRow(f));
   for (const n of data.notes || [])
     rows.push(button(n.title + ' · #' + n.id, () => readArticle(+n.id), 'list-item'));
   for (const n of data.matches || [])
     rows.push(button(n.title + ' · #' + n.id, () => readArticle(+n.id, true), 'list-item'));
-  for (const n of data.tree || [])
-    rows.push(
-      button(
-        '↳ '.repeat(Math.min(6, +n.depth || 0)) + n.title + ' · #' + n.id,
-        () => readArticle(+n.id),
-        'list-item',
-      ),
-    );
-  for (const p of data.profiles || [])
-    rows.push(
-      button(
-        (p.handle || p.login) + ' · #' + p.id,
-        () => execute('profile.view', { login: p.login }),
-        'list-item',
-      ),
-    );
+  for (const n of data.tree || []) rows.push(treeResultButton(n, () => readArticle(+n.id)));
+  for (const p of data.profiles || []) rows.push(profileButton(p));
   for (const m of data.mail || [])
     rows.push(
       button(m.title + ' · ' + m.sender + ' → ' + m.recipient, () => readMail(+m.id), 'list-item'),
@@ -2515,11 +2450,7 @@ function collectionResult(r, more = null) {
     'section',
     { class: 'card result' },
     rows,
-    data.next
-      ? button(t('more'), () =>
-          more ? more(data.next) : api('input', { line: '+' }).then(handleResult),
-        )
-      : null,
+    data.next ? button(t('more'), () => (more ? more(data.next) : nextInputPage())) : null,
   );
 }
 function template(name) {
@@ -2653,6 +2584,64 @@ async function refreshResumes(area) {
     }),
   );
 }
+function showTransferProgress(job, status, progress) {
+  progress.value = Math.floor((job.sent / Math.max(1, job.expected)) * 100);
+  status.textContent =
+    job.phase === 'verifying'
+      ? lang === 'ja'
+        ? 'ハッシュ照合・登録確定中…'
+        : 'Verifying and committing…'
+      : (lang === 'ja' ? 'BBS登録 ' : 'BBS registration ') +
+        (job.id ? '#' + job.id + ' · ' : '') +
+        progress.value +
+        '%';
+}
+
+function pollUploadProgress(xhr, file, options, status, progress) {
+  let checking = false;
+  const timer = setInterval(async () => {
+    if (checking) return;
+    checking = true;
+    try {
+      const r = await api('progress');
+      const item = r.transfers.find(
+        (x) => x.name === file.name && x.kind === (options.kind || 'public') && !x.done,
+      );
+      if (item) showTransferProgress(item, status, progress);
+    } catch {
+      // Progress is advisory. Only the upload response or its job can confirm registration.
+    } finally {
+      checking = false;
+    }
+  }, 1500);
+  xhr.addEventListener('loadend', () => clearInterval(timer));
+}
+
+function createUploadRequest(file, options) {
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', 'api/upload?kind=' + (options.kind || 'public'));
+  xhr.setRequestHeader('X-CSRF-Token', csrf);
+  xhr.setRequestHeader('X-Upload-Async', '1');
+  xhr.setRequestHeader('X-File-Name', encoded(file.name));
+  xhr.setRequestHeader('X-File-Description', encoded(options.description || ''));
+  xhr.setRequestHeader('X-File-Board-Encoded', encoded(options.category || '-'));
+  if (options.resume) xhr.setRequestHeader('X-Upload-Resume', options.resume);
+  return xhr;
+}
+
+function uploadResponse(xhr) {
+  try {
+    return JSON.parse(xhr.responseText);
+  } catch {
+    return {
+      error:
+        lang === 'ja'
+          ? '完了応答を受信できませんでした。再開候補を確認してください。'
+          : 'No completion response. Check the resume list.',
+    };
+  }
+}
+
 async function uploadOne(file, options, results) {
   if (file.size > 1073741824)
     throw new Error(lang === 'ja' ? '1ファイルは1GiBまでです。' : 'Maximum file size is 1 GiB.');
@@ -2661,14 +2650,7 @@ async function uploadOne(file, options, results) {
     row = el('div', { class: 'transfer-row' }, el('span', {}, file.name), progress, status);
   results.append(row);
   return await new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', 'api/upload?kind=' + (options.kind || 'public'));
-    xhr.setRequestHeader('X-CSRF-Token', csrf);
-    xhr.setRequestHeader('X-Upload-Async', '1');
-    xhr.setRequestHeader('X-File-Name', encoded(file.name));
-    xhr.setRequestHeader('X-File-Description', encoded(options.description || ''));
-    xhr.setRequestHeader('X-File-Board-Encoded', encoded(options.category || '-'));
-    if (options.resume) xhr.setRequestHeader('X-Upload-Resume', options.resume);
+    const xhr = createUploadRequest(file, options);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) {
         progress.value = Math.round((e.loaded / Math.max(1, e.total)) * 100);
@@ -2681,17 +2663,7 @@ async function uploadOne(file, options, results) {
       }
     };
     xhr.onload = async () => {
-      let r;
-      try {
-        r = JSON.parse(xhr.responseText);
-      } catch {
-        r = {
-          error:
-            lang === 'ja'
-              ? '完了応答を受信できませんでした。再開候補を確認してください。'
-              : 'No completion response. Check the resume list.',
-        };
-      }
+      let r = uploadResponse(xhr);
       try {
         let http = xhr.status;
         if (http === 202) {
@@ -2724,57 +2696,13 @@ async function uploadOne(file, options, results) {
       status.textContent = text;
       reject(new Error(text));
     };
-    let checking = false;
-    const timer = setInterval(async () => {
-      if (checking) return;
-      checking = true;
-      try {
-        const r = await api('progress');
-        const item = r.transfers.find(
-          (x) => x.name === file.name && x.kind === (options.kind || 'public') && !x.done,
-        );
-        if (item) {
-          progress.value = Math.floor((item.sent / Math.max(1, item.expected)) * 100);
-          status.textContent =
-            item.phase === 'verifying'
-              ? lang === 'ja'
-                ? 'ハッシュ照合・登録確定中…'
-                : 'Verifying and committing…'
-              : (lang === 'ja' ? 'BBS登録 ' : 'BBS registration ') +
-                (item.id ? '#' + item.id + ' · ' : '') +
-                progress.value +
-                '%';
-        }
-      } catch {
-      } finally {
-        checking = false;
-      }
-    }, 1500);
-    xhr.addEventListener('loadend', () => clearInterval(timer));
+    pollUploadProgress(xhr, file, options, status, progress);
     xhr.send(file);
   });
 }
-async function profileEditor() {
-  const response = await api('query', { kind: 'profile', id: state.user });
-  const original = response.data.profile?.fields;
-  if (!original) return handleResult(response);
-  const fields = [
-    ['HANDLE', 'ハンドル', 'Handle'],
-    ['BIO', '自己紹介', 'Biography'],
-    ['LOCATION', '地域', 'Location'],
-    ['OCCUPATION', '職業', 'Occupation'],
-    ['INTERESTS', '趣味', 'Interests'],
-    ['WEBSITE', 'Web', 'Website'],
-    ['CONTACT', '公開連絡先', 'Public contact'],
-    ['MACHINE', '使用機種', 'Computer'],
-    ['BIRTHDAY', '誕生日', 'Birthday'],
-    ['REALNAME', '氏名', 'Name'],
-    ['KANA', '氏名カナ', 'Name (kana)'],
-    ['ADDRESS', '住所', 'Address'],
-    ['PHONE', '電話番号', 'Phone'],
-  ];
+function profileForm(original) {
   const form = template('profile');
-  for (const [key, ja, en] of fields) {
+  for (const [key, ja, en] of profileFields) {
     const input =
       key === 'BIO'
         ? el('textarea', { name: key }, original[key] || '')
@@ -2785,12 +2713,20 @@ async function profileEditor() {
   }
   form.querySelector('[data-cancel]').onclick = closeDialog;
   form.oninput = () => (draftDirty = true);
+  return form;
+}
+
+async function profileEditor() {
+  const response = await api('query', { kind: 'profile', id: state.user });
+  const original = response.data.profile?.fields;
+  if (!original) return handleResult(response);
+  const form = profileForm(original);
   form.onsubmit = async (e) => {
     e.preventDefault();
     const values = formValues(form),
       errors = form.querySelector('[data-errors]');
     errors.replaceChildren();
-    const changed = fields.filter(([key]) => values[key] !== (original[key] || ''));
+    const changed = profileFields.filter(([key]) => values[key] !== (original[key] || ''));
     const controls = [...form.querySelectorAll('input,textarea,button')];
     controls.forEach((x) => (x.disabled = true));
     composing = true;
@@ -2832,16 +2768,7 @@ async function profileEditor() {
 async function watchTransfer(token, status, progress) {
   for (;;) {
     const job = await api('transfer/' + encodeURIComponent(token));
-    progress.value = Math.floor((job.sent / Math.max(1, job.expected)) * 100);
-    status.textContent =
-      job.phase === 'verifying'
-        ? lang === 'ja'
-          ? 'ハッシュ照合・登録確定中…'
-          : 'Verifying and committing…'
-        : (lang === 'ja' ? 'BBS登録 ' : 'BBS registration ') +
-          (job.id ? '#' + job.id + ' · ' : '') +
-          progress.value +
-          '%';
+    showTransferProgress(job, status, progress);
     if (job.done) return job;
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }

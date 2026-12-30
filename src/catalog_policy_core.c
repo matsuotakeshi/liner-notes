@@ -106,6 +106,24 @@ CatalogOutcome catalog_information_set(const CatalogActor *actor, uint32_t board
            : ok < 0 ? CATALOG_CORE_INFO_LIMIT
                     : CATALOG_CORE_POLICY_STORAGE;
 }
+
+/* Retention covers the newest matching records across the entire journal,
+ * independent of the requested page. With zero retention the window is empty. */
+static int access_window_start(uint32_t board, uint32_t count, uint32_t keep, uint32_t *oldest) {
+    uint32_t index = count;
+    while (index && keep) {
+        BoardAccessRecord row;
+        if (!board_policy_repository_access_get(--index, &row)) {
+            return 0;
+        }
+        if (row.board == board) {
+            keep--;
+        }
+    }
+    *oldest = index;
+    return 1;
+}
+
 CatalogOutcome catalog_access_page(const CatalogActor *actor, uint32_t board, uint32_t cursor,
                                    BoardAccessPage *out) {
     if (!out) {
@@ -116,24 +134,21 @@ CatalogOutcome catalog_access_page(const CatalogActor *actor, uint32_t board, ui
     if (result != CATALOG_CORE_OK) {
         return result;
     }
-    uint32_t count = board_policy_repository_access_count(), oldest = count;
-    uint32_t keep = policy_log_keep(board), retained = 0, index = cursor ? cursor - 1 : count;
+    uint32_t count = board_policy_repository_access_count();
+    uint32_t keep = policy_log_keep(board);
+    uint32_t index = cursor ? cursor - 1 : count;
     if (index > count) {
         return CATALOG_CORE_CURSOR;
     }
-    BoardAccessRecord row;
-    if (keep) {
-        while (oldest && retained < keep) {
-            if (!board_policy_repository_access_get(--oldest, &row)) {
-                goto storage;
-            }
-            if (row.board == board) {
-                retained++;
-            }
-        }
+    uint32_t oldest;
+    if (!access_window_start(board, count, keep, &oldest)) {
+        goto storage;
     }
+    BoardAccessRecord row;
     unsigned scanned = 0;
-    while (index > oldest && out->count < 8 && scanned++ < 256) {
+    while (index > oldest && out->count < sizeof(out->rows) / sizeof(out->rows[0]) &&
+           scanned < CATALOG_HISTORY_SCAN_LIMIT) {
+        scanned++;
         if (!board_policy_repository_access_get(--index, &row)) {
             goto storage;
         }

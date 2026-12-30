@@ -1,20 +1,45 @@
 #include "classic_input.h"
+#include "command_word.h"
 #include <string.h>
+
 static int word_is(const char *p, size_t n, const char *word) {
-    if (strlen(word) != n) {
+    return command_match_name(p, n, word) == COMMAND_NAME_EXACT;
+}
+
+/* Echo sees a byte span, not necessarily a terminated command. Fold the verb
+ * and at most one argument, separated by exactly one literal space. */
+static int uppercase_prefix(const char *line, size_t size, const char *const *words, size_t count) {
+    const char *space = memchr(line, ' ', size);
+    if (!space) {
+        return 1;
+    }
+    size_t length = (size_t)(space - line);
+    for (size_t i = 0; i < count; i++) {
+        if (word_is(line, length, words[i])) {
+            return !memchr(space + 1, ' ', size - length - 1);
+        }
+    }
+    return 0;
+}
+
+static int text_entry(const ClassicInput *c) {
+    return c->editing || c->chatting || c->gather || c->talk;
+}
+
+/* A leading slash introduces a command in free text. Two slashes
+ * escape it. The line editor can also accept a bare verb. */
+static int uppercase_in_text(const ClassicInput *c, const char *line, size_t size) {
+    if (!size || line[0] != '/') {
+        return !c->chatting && c->editing && c->line_editor && !c->editor_input &&
+               !memchr(line, ' ', size);
+    }
+    if (size > 1 && line[1] == '/') {
         return 0;
     }
-    for (size_t i = 0; i < n; i++) {
-        unsigned c = (unsigned char)p[i];
-        if (c >= 'a' && c <= 'z') {
-            c -= 32;
-        }
-        if (c != (unsigned char)word[i]) {
-            return 0;
-        }
-    }
-    return 1;
+    static const char *const slash[] = {"/EDITOR", "/LANG", "/NOTIFY"};
+    return uppercase_prefix(line, size, slash, sizeof(slash) / sizeof(*slash));
 }
+
 int classic_input_uppercase(const ClassicInput *c, const char *line, size_t size) {
     if (c->memo) {
         return 0;
@@ -28,53 +53,35 @@ int classic_input_uppercase(const ClassicInput *c, const char *line, size_t size
     if (c->secret || c->input || c->mail_input || c->paging || c->binary || c->transfer) {
         return 0;
     }
-    if (c->editing || c->chatting || c->gather || c->talk) {
-        if (!size || line[0] != '/') {
-            return !c->chatting && c->editing && c->line_editor && !c->editor_input &&
-                   !memchr(line, ' ', size);
-        }
-        if (size > 1 && line[1] == '/') {
-            return 0;
-        }
-        const char *space = memchr(line, ' ', size);
-        if (!space) {
-            return 1;
-        }
-        size_t first = (size_t)(space - line);
-        return (word_is(line, first, "/EDITOR") || word_is(line, first, "/LANG") ||
-                word_is(line, first, "/NOTIFY")) &&
-               !memchr(space + 1, ' ', size - first - 1);
+    if (text_entry(c)) {
+        return uppercase_in_text(c, line, size);
     }
-    const char *space = memchr(line, ' ', size);
-    if (!space) {
-        return 1;
-    }
-    size_t n = (size_t)(space - line), offset = n + 1;
-    const char *words[] = {
+    static const char *const words[] = {
         "MENUMODE",  "BOARDGUEST", "LANG",      "HELP",        "PAGER",    "PREFS", "PROTOCOL",
         "EDITOR",    "MAIL",       "BATCH",     "CHAT",        "TALK",     "NOTES", "USERLOG",
         "USERTABLE", "USERSTATS",  "FILESTATS", "FILEHISTORY", "SHUTDOWN", "AUDIT", "FIND",
         "SCAN",      "NEWS",       "NOTIFY",    "DRAFT",       "BUFFER",   "CHECK"};
-    for (unsigned i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
-        if (word_is(line, n, words[i])) {
-            return !memchr(line + offset, ' ', size - offset);
-        }
-    }
-    return 0;
+    return uppercase_prefix(line, size, words, sizeof(words) / sizeof(*words));
 }
+
 static char *upper_word(char *p) {
-    for (; *p && *p != ' '; p++) {
-        if (*p >= 'a' && *p <= 'z') {
-            *p -= 32;
-        }
-    }
+    size_t length = strcspn(p, " ");
+    command_upper_bytes(p, p, length);
+    p += length;
     return *p ? p + 1 : p;
 }
-static void upper_text(char *text) {
-    for (; *text; text++) {
-        if (*text >= 'a' && *text <= 'z') {
-            *text -= 32;
-        }
+
+/* Echo decides case from the prefix typed so far. For a complete line the
+ * decision is constant within the verb and within its first argument.
+ * Later arguments have command-specific rules. Never skip a second space. */
+static void normalize_words(const ClassicInput *c, char *line, size_t size) {
+    char *space = memchr(line, ' ', size);
+    size_t verb = space ? (size_t)(space - line) : size;
+    if (classic_input_uppercase(c, line, verb)) {
+        command_upper_bytes(line, line, verb);
+    }
+    if (space && classic_input_uppercase(c, line, verb + 1)) {
+        upper_word(space + 1);
     }
 }
 
@@ -187,7 +194,7 @@ void classic_input_normalize(const ClassicInput *c, char *line, size_t n) {
         return;
     }
     if (c->selection) {
-        upper_text(line);
+        command_upper_bytes(line, line, n);
         return;
     }
     if (c->application || c->classic) {
@@ -199,12 +206,8 @@ void classic_input_normalize(const ClassicInput *c, char *line, size_t n) {
     if (!strncmp(line, "//", 2)) {
         return;
     }
-    for (size_t i = 0; i < n; i++) {
-        if (classic_input_uppercase(c, line, i) && line[i] >= 'a' && line[i] <= 'z') {
-            line[i] = (char)(line[i] - 32);
-        }
-    }
-    if (c->editing || c->chatting || c->gather || c->talk || c->input || c->mail_input) {
+    normalize_words(c, line, n);
+    if (text_entry(c) || c->input || c->mail_input) {
         return;
     }
     normalize_arguments(c, line);

@@ -17,6 +17,15 @@ enum {
     WANI_RETITLE
 };
 enum { WANI_VIEW_DEFAULT, WANI_VIEW_FLAT, WANI_VIEW_MNOTES };
+/* Existing WANI_BROWSE scope values shared by the request builder and worker.
+ * Only a page request uses the supplied note root. */
+typedef enum {
+    WANI_BROWSE_FLAT = 0,
+    WANI_BROWSE_ROOTS = 1,
+    WANI_BROWSE_PAGES = 2,
+    WANI_BROWSE_NEWS = 3
+} WaniBrowseScope;
+
 #define BOARD_WANI '\x1a'
 
 #endif

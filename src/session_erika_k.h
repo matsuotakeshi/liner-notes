@@ -78,6 +78,15 @@ int erika_chat_notice(Session *, const ChatEvent *);
 void erika_telegram_result(Session *, int);
 const char *erika_date(uint64_t, char out[32]);
 
+/**
+ * @brief Start a deletion confirmation without submitting a request.
+ * @param u Current Erika UI. Article confirmation keeps its board screen.
+ * @param prompt One of ERIKA_DELETE_MAIL, ERIKA_DELETE_FILE or ERIKA_DELETE_ARTICLE.
+ * @param number Borrowed command argument containing a positive decimal ID.
+ * @return One if a confirmation is pending, zero with no state change on invalid input.
+ */
+int erika_prompt_deletion(ErikaUi *u, ErikaPrompt prompt, const char *number);
+
 int erika_board_line(Session *, ErikaCommand);
 void erika_board_ready(Session *);
 int erika_board_result(Session *, MmmJob, const OperationResult *, SessionResultView);
