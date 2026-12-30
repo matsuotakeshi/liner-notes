@@ -1304,6 +1304,10 @@ function composePayload(editor, values, draft) {
   };
 }
 
+function hasLegacyMessageError(text) {
+  return /^(ERR |MAIL ERROR)/m.test(text);
+}
+
 async function submitCompose(editor, draft) {
   const { form, initial } = editor;
   if (composing || !form.reportValidity()) return;
@@ -1336,7 +1340,7 @@ async function submitCompose(editor, draft) {
     }
     form.elements.attachmentFiles.value = '';
     const r = await api('compose', composePayload(editor, values, draft));
-    if (r.mutation ? !r.mutation.ok : state.editing || /^(ERR |MAIL ERROR)/m.test(r.text)) {
+    if (r.mutation ? !r.mutation.ok : state.editing || hasLegacyMessageError(r.text)) {
       await handleResult(r);
       return;
     }
@@ -1540,7 +1544,7 @@ function checkResult(r) {
 }
 async function searchAction(id, values, confirmed, cursor, searchBoard) {
   const r = await requestActionPage(id, values, confirmed, cursor, searchBoard);
-  if (/^(ERR |MAIL ERROR)/m.test(r.text)) return handleResult(r);
+  if (hasLegacyMessageError(r.text)) return handleResult(r);
   const more = (next) => searchAction(id, values, confirmed, next, searchBoard);
   const empty = el('p', {}, lang === 'ja' ? '該当する結果はありません。' : 'No matching results.');
   const result =
@@ -2814,51 +2818,53 @@ function profileForm(original) {
   return form;
 }
 
+async function submitProfile(form, original, e) {
+  e.preventDefault();
+  const values = formValues(form),
+    errors = form.querySelector('[data-errors]');
+  errors.replaceChildren();
+  const changed = profileFields.filter(([key]) => values[key] !== (original[key] || ''));
+  const controls = [...form.querySelectorAll('input,textarea,button')];
+  setControlsDisabled(controls, true);
+  composing = true;
+  let failed = false;
+  try {
+    for (const [key, ja, en] of changed) {
+      let r;
+      if (key === 'BIO') {
+        r = await api('action', { action: 'profile.bio', values: {} });
+        if (r.state.editing)
+          r = await api('compose', { kind: 'editing', title: 'Biography', body: values[key] });
+      } else
+        r = await api('action', {
+          action: 'profile.set',
+          values: { field: key, text: values[key] },
+        });
+      if (r.mutation?.ok === false || hasLegacyMessageError(r.text) || r.state.editing) {
+        failed = true;
+        errors.append(el('p', { class: 'danger' }, (lang === 'ja' ? ja : en) + ': ' + r.text));
+        if (r.state.editing) break;
+      } else original[key] = values[key];
+    }
+    if (!failed) {
+      draftDirty = false;
+      $('#dialog').close();
+      toast(lang === 'ja' ? 'プロフィールを保存しました。' : 'Profile saved.');
+    }
+  } catch (error) {
+    errors.append(el('p', { class: 'danger' }, error.message));
+  } finally {
+    setControlsDisabled(controls, false);
+    composing = false;
+  }
+}
+
 async function profileEditor() {
   const response = await api('query', { kind: 'profile', id: state.user });
   const original = response.data.profile?.fields;
   if (!original) return handleResult(response);
   const form = profileForm(original);
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const values = formValues(form),
-      errors = form.querySelector('[data-errors]');
-    errors.replaceChildren();
-    const changed = profileFields.filter(([key]) => values[key] !== (original[key] || ''));
-    const controls = [...form.querySelectorAll('input,textarea,button')];
-    setControlsDisabled(controls, true);
-    composing = true;
-    let failed = false;
-    try {
-      for (const [key, ja, en] of changed) {
-        let r;
-        if (key === 'BIO') {
-          r = await api('action', { action: 'profile.bio', values: {} });
-          if (r.state.editing)
-            r = await api('compose', { kind: 'editing', title: 'Biography', body: values[key] });
-        } else
-          r = await api('action', {
-            action: 'profile.set',
-            values: { field: key, text: values[key] },
-          });
-        if (r.mutation?.ok === false || /^(ERR |MAIL ERROR)/m.test(r.text) || r.state.editing) {
-          failed = true;
-          errors.append(el('p', { class: 'danger' }, (lang === 'ja' ? ja : en) + ': ' + r.text));
-          if (r.state.editing) break;
-        } else original[key] = values[key];
-      }
-      if (!failed) {
-        draftDirty = false;
-        $('#dialog').close();
-        toast(lang === 'ja' ? 'プロフィールを保存しました。' : 'Profile saved.');
-      }
-    } catch (error) {
-      errors.append(el('p', { class: 'danger' }, error.message));
-    } finally {
-      setControlsDisabled(controls, false);
-      composing = false;
-    }
-  };
+  form.onsubmit = (e) => submitProfile(form, original, e);
   showDialog(lang === 'ja' ? 'プロフィールを編集' : 'Edit profile', form);
   translate();
 }
