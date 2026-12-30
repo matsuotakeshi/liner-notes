@@ -162,6 +162,23 @@ def copy_instance(root, destination, exclude=()):
     return destination
 
 
+def _copy_feature_tables(source, destination):
+    """Rebuild the known settings tables inside the caller's transaction.
+
+    Older stations may lack individual tables or the entire settings database.
+    Only names and definitions from TABLES are used as SQL identifiers and DDL.
+    """
+    for table, columns in TABLES.items():
+        destination.execute(f'CREATE TABLE {table}({columns})')
+        if source is None or not source.execute(
+            "select 1 from sqlite_master where type='table' and name=?", (table,)
+        ).fetchone():
+            continue
+        for row in source.execute(f'SELECT * FROM {table}'):
+            placeholders = ','.join('?' for _ in row)
+            destination.execute(f'INSERT INTO {table} VALUES({placeholders})', row)
+
+
 def export_streams(db, destination, board):
     names = []
     for ident, name, length in db.execute('select id,name,length from streams order by id'):
@@ -208,13 +225,7 @@ def export_streams(db, destination, board):
         features.unlink()
     with contextlib.closing(sqlite3.connect(features)) as out, out:
         features.chmod(0o600)
-        for table, columns in TABLES.items():
-            out.execute(f'CREATE TABLE {table}({columns})')
-            if db.execute(
-                "select 1 from sqlite_master where type='table' and name=?", (table,)
-            ).fetchone():
-                for row in db.execute(f'SELECT * FROM {table}'):
-                    out.execute(f'INSERT INTO {table} VALUES({",".join("?" for _ in row)})', row)
+        _copy_feature_tables(db, out)
     (destination / STREAM_LIST).write_text(json.dumps(names), encoding='utf8')
     (destination / STREAM_LIST).chmod(0o600)
     return names
@@ -355,16 +366,7 @@ def _import_features(db, root, board):
             if features.exists()
             else None
         )
-        for table, columns in TABLES.items():
-            db.execute(f'CREATE TABLE {table}({columns})')
-            if (
-                source
-                and source.execute(
-                    "select 1 from sqlite_master where name=? and type='table'", (table,)
-                ).fetchone()
-            ):
-                for row in source.execute(f'SELECT * FROM {table}'):
-                    db.execute(f'INSERT INTO {table} VALUES({",".join("?" for _ in row)})', row)
+        _copy_feature_tables(source, db)
 
 
 def _verify_import_relations(db, schema):
