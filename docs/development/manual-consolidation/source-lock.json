@@ -615,7 +615,7 @@
   "tests/test_catalog_management.py": "74a40ecb4e3c823f55cb53ffaeb073fed062d43f19bbcd6f324f42cf4663c629",
   "src/vault_filter.h": "09b09019e1bcaa43b319e61cf21546821be0f1a691f6f746251974fa4f8f7ade",
   "src/vault_filter.c": "6f55f987be30484a4ab3623e8e143fbb7f87c3e0980317ade8d9fb34b7619186",
-  "tests/test_vault_core.py": "2a837437b431a5ca0228a984e017042e8559e645945cf93bbe60636d5c5dd789",
+  "tests/test_vault_core.py": "b68a875b6a783baa6fd4faca838b20482bcec3c2725a4c27696307802278f867",
   "src/record_bytes.h": "12c06a2ff31d6bd062a0d086f31f8ecc9baeb579a9d9d8666d2a1383d69343ea",
   "tests/test_record_bytes.c": "5b4fd2e5c2c0e935cbd55a6f8875b6ce4ec7655b10da7f9757086512d6f8abb7",
   "src/decimal_input.h": "dc6d10c2a9c9c877eb1f3ef9c9a50a3bc7e0c1b4406e6c0c20c6e5522a41a2fa",
