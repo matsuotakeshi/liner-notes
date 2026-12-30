@@ -441,7 +441,7 @@ MESSAGES = {
 }
 
 
-def main():
+def _parse_arguments():
     p = argparse.ArgumentParser(description='Prototype: ZMODEM terminal <-> Liner notes vault')
     p.add_argument('action', choices=['receive', 'send'])
     p.add_argument('--host', default='127.0.0.1')
@@ -464,6 +464,21 @@ def main():
     msg = MESSAGES[args.lang]
     if args.password_fd is not None and args.password_fd < 3:
         p.error('password FD must be >= 3; stdin/stdout carry ZMODEM')
+    return args, msg
+
+
+def _read_password(password_fd, msg):
+    """Leave the protocol streams untouched when an inherited descriptor is provided."""
+    if password_fd is not None:
+        with os.fdopen(password_fd, 'r', encoding='utf-8') as secret:
+            return secret.readline(512).rstrip('\r\n')
+    if not os.isatty(0):
+        raise TransferFailure(msg['tty'])
+    return getpass.getpass(msg['password'])
+
+
+def main():
+    args, msg = _parse_arguments()
     connection = None
     old_handlers = {}
 
@@ -477,13 +492,7 @@ def main():
             old_handlers[sig] = signal.signal(sig, interrupted)
         engine = ZmodemProcess(args.receiver, args.sender, args.timeout)
         engine.executable(args.receiver if args.action == 'receive' else args.sender)
-        if args.password_fd is not None:
-            with os.fdopen(args.password_fd, 'r', encoding='utf-8') as secret:
-                password = secret.readline(512).rstrip('\r\n')
-        else:
-            if not os.isatty(0):
-                raise TransferFailure(msg['tty'])
-            password = getpass.getpass(msg['password'])
+        password = _read_password(args.password_fd, msg)
         connection = LineConnector(args.host, args.port, args.user, password)
         password = None
         connection.protocol.sock.settimeout(3)
