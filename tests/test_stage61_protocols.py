@@ -64,18 +64,12 @@ def check_xy(root, source, name, path, payload, receiver, sender):
         target.mkdir()
         peer(
             receiver,
-            (
-                ['--xmodem', '--with-crc', '--', name]
-                if mode == 'x'
-                else ['--ymodem', '--protect']
-            ),
+            (['--xmodem', '--with-crc', '--', name] if mode == 'x' else ['--ymodem', '--protect']),
             target,
             lambda fd: engine.send(path, fd, fd, lambda: None),
         )
         got = (
-            target / name.lower()
-            if mode == 'y' and not (target / name).exists()
-            else target / name
+            target / name.lower() if mode == 'y' and not (target / name).exists() else target / name
         ).read_bytes()
         assert got[: len(payload)] == payload and all(x == 26 for x in got[len(payload) :])
 
