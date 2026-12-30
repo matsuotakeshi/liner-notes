@@ -219,7 +219,7 @@
   "tests/test_doors_config.py": "95ffc2d70a776fa908ac0974e8c0d0aa78e0e3ba212ce7266c093612a297f94f",
   "src/chat.c": "9450dae2e774165425510157e8c2f76094612b75fd70c5ab9b4c6983513ff44d",
   "src/chat.h": "a1820937fcc0e748046cc1676ad410b1c08c65a45bfd91aaee2704e9e958b24b",
-  "src/chat_core.c": "80c6411a5319f0848d5d1e06e902cead2d9c7cef5da3ad90c3dfbfb4cd39fbf4",
+  "src/chat_core.c": "3fe61fece0ffe4cabcfcca4fc14dfc6c022669a4582216ff3ff75f2994436e20",
   "src/chat_core.h": "eb134f7ea2b222d5e293a5507379c07d932b174e61631b8b32e7d969a9e61ee8",
   "src/chat_types.h": "82e09afaeba2503017a426ff8568d546bf014323f056b8bfa64fc776c93796a7",
   "tests/test_chat_core.c": "c1aa8a59522fb02097e71df74c6dc79b6b1e99a2c500a7b876e44a15e47a7dbf",
