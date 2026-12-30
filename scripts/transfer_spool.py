@@ -288,99 +288,111 @@ def reconcile(root, name, host, port, user, password, bindings=(), apply=False, 
         return report
 
 
+def _list_entries(root, action, apply):
+    result = []
+    for p in sorted(root.iterdir()):
+        if PFILE.fullmatch(p.name):
+            try:
+                result.append(personal_spool_entry(p, action, apply))
+            except (OSError, ValueError, KeyError) as error:
+                result.append({'id': p.name, 'phase': 'invalid', 'error': str(error)})
+            continue
+        if LEGACY.fullmatch(p.name):
+            try:
+                private(p, True)
+                result.append(
+                    {
+                        'id': p.name,
+                        'phase': 'legacy-recovery',
+                        'modifiable': False,
+                        'instruction': 'Use show; recover with the original upload state. Active legacy processes cannot be identified safely.',
+                    }
+                )
+            except (OSError, ValueError) as error:
+                result.append({'id': p.name, 'phase': 'invalid', 'error': str(error)})
+            continue
+        if not NAME.fullmatch(p.name):
+            continue
+        try:
+            with entry_lock(root, p.name) as work:
+                row = inspect(work)
+                row.pop('key')
+                result.append(row)
+        except BlockingIOError:
+            result.append({'id': p.name, 'phase': 'active'})
+        except (OSError, ValueError, KeyError) as error:
+            result.append({'id': p.name, 'phase': 'invalid', 'error': str(error)})
+    return result
+
+
+def _show_legacy(root, name):
+    work = root / name
+    private(work, True)
+    state = work / 'upload.json'
+    need(private(state).st_size <= 8192, 'Oversized legacy state')
+    saved = json.loads(state.read_text(encoding='utf8'))
+    return dict(
+        id=name,
+        phase='legacy-recovery',
+        modifiable=False,
+        file={
+            k: saved.get(k)
+            for k in (
+                'name',
+                'size',
+                'sha256',
+                'id',
+                'phase',
+                'connector',
+                'user',
+                'category',
+            )
+        },
+    )
+
+
+def _change_interrupted(root, work, action, apply):
+    row = inspect(work)
+    key = row.pop('key')
+    need(
+        row['phase'] == 'interrupted',
+        'Publication is uncertain; use ZRESUME to reconcile before removal/restoration',
+    )
+    if action == 'restore':
+        need(row['kind'] == 'retained', 'Only retained transfers can be restored')
+        target = root / ('pending-' + key)
+        need(
+            not target.exists() and not target.is_symlink(),
+            'Current pending transfer already exists',
+        )
+        if apply:
+            os.rename(work, target)
+    elif action == 'remove':
+        if apply:
+            shutil.rmtree(work)
+    else:
+        raise ValueError('Unknown action')
+    if apply:
+        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    return dict(row, action=action, applied=apply)
+
+
 def manage(root, action, name=None, apply=False):
     with root_lock(root) as root:
         if action == 'list':
-            result = []
-            for p in sorted(root.iterdir()):
-                if PFILE.fullmatch(p.name):
-                    try:
-                        result.append(personal_spool_entry(p, action, apply))
-                    except (OSError, ValueError, KeyError) as error:
-                        result.append({'id': p.name, 'phase': 'invalid', 'error': str(error)})
-                    continue
-                if LEGACY.fullmatch(p.name):
-                    try:
-                        private(p, True)
-                        result.append(
-                            {
-                                'id': p.name,
-                                'phase': 'legacy-recovery',
-                                'modifiable': False,
-                                'instruction': 'Use show; recover with the original upload state. Active legacy processes cannot be identified safely.',
-                            }
-                        )
-                    except (OSError, ValueError) as error:
-                        result.append({'id': p.name, 'phase': 'invalid', 'error': str(error)})
-                    continue
-                if not NAME.fullmatch(p.name):
-                    continue
-                try:
-                    with entry_lock(root, p.name) as work:
-                        row = inspect(work)
-                        row.pop('key')
-                        result.append(row)
-                except BlockingIOError:
-                    result.append({'id': p.name, 'phase': 'active'})
-                except (OSError, ValueError, KeyError) as error:
-                    result.append({'id': p.name, 'phase': 'invalid', 'error': str(error)})
-            return result
+            return _list_entries(root, action, apply)
         if action == 'show' and LEGACY.fullmatch(name or ''):
-            work = root / name
-            private(work, True)
-            state = work / 'upload.json'
-            need(private(state).st_size <= 8192, 'Oversized legacy state')
-            saved = json.loads(state.read_text(encoding='utf8'))
-            return dict(
-                id=name,
-                phase='legacy-recovery',
-                modifiable=False,
-                file={
-                    k: saved.get(k)
-                    for k in (
-                        'name',
-                        'size',
-                        'sha256',
-                        'id',
-                        'phase',
-                        'connector',
-                        'user',
-                        'category',
-                    )
-                },
-            )
+            return _show_legacy(root, name)
         if PFILE.fullmatch(name or ''):
             return personal_spool_entry(root / name, action, apply)
         with entry_lock(root, name) as work:
             if action == 'show':
                 return details(work)[0]
-            row = inspect(work)
-            key = row.pop('key')
-            need(
-                row['phase'] == 'interrupted',
-                'Publication is uncertain; use ZRESUME to reconcile before removal/restoration',
-            )
-            if action == 'restore':
-                need(row['kind'] == 'retained', 'Only retained transfers can be restored')
-                target = root / ('pending-' + key)
-                need(
-                    not target.exists() and not target.is_symlink(),
-                    'Current pending transfer already exists',
-                )
-                if apply:
-                    os.rename(work, target)
-            elif action == 'remove':
-                if apply:
-                    shutil.rmtree(work)
-            else:
-                raise ValueError('Unknown action')
-            if apply:
-                fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    os.fsync(fd)
-                finally:
-                    os.close(fd)
-            return dict(row, action=action, applied=apply)
+            return _change_interrupted(root, work, action, apply)
 
 
 def main(argv=None):
