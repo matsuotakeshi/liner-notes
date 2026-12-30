@@ -68,18 +68,14 @@ def send_messages(alice, bob):
     for n in range(10):
         own.append(send(alice, "bob", f"subject-{n}", f"Needle body {n}"))
         if n == 3:
-            private.append(
-                send(bob, "carol", "private-secret", "Needle private-secret")
-            )
+            private.append(send(bob, "carol", "private-secret", "Needle private-secret"))
     private.append(send(bob, "carol", "private-secret-last", "Needle private-secret"))
     incoming = send(bob, "alice", "incoming", "inbox-body")
     return own, private, incoming
 
 
 def check_first_message(alice, own):
-    assert item(alice, f"MAIL READ {own[0]}")[0].startswith(
-        f"MAIL ITEM {own[0]} ".encode()
-    )
+    assert item(alice, f"MAIL READ {own[0]}")[0].startswith(f"MAIL ITEM {own[0]} ".encode())
 
 
 def check_search_cursor(alice, own, private):

@@ -57,9 +57,7 @@ def check_hidden_root(alice, bob, root):
     expect(alice, f'HIDE {root}', f'HIDDEN SAVED {root}')
     assert root not in counts(alice)
     _, rows, _ = page(alice, 'NOTES')
-    assert rows and all(
-        not row.startswith((b'HIDDEN ', f'#{root} '.encode())) for row in rows
-    )
+    assert rows and all(not row.startswith((b'HIDDEN ', f'#{root} '.encode())) for row in rows)
     expect(alice, f'RESTORE {root}', f'RESTORED {root}')
     assert counts(bob)[root] == 0
 
