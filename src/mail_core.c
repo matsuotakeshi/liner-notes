@@ -54,6 +54,25 @@ static MailOutcome begin_member_result(const MailActor *actor, void *out, size_t
     return authorize(actor);
 }
 
+/* Draft inspection permits an absent body buffer. Clear a supplied
+ * buffer even when the result is missing or authorization will fail. */
+static void clear_body(char *body, size_t capacity) {
+    if (body && capacity) {
+        memset(body, 0, capacity);
+    }
+}
+
+/* A failed copy invalidates metadata and text together. This does not
+ * roll back a read mark already written to the mailbox. */
+static MailOutcome finish_payload(MailOutcome result, void *out, size_t size, char *body,
+                                  size_t capacity) {
+    if (result != MAIL_CORE_OK) {
+        memset(out, 0, size);
+        clear_body(body, capacity);
+    }
+    return result;
+}
+
 static MailOutcome store_failure(void) {
     return mailbox_broken() ? MAIL_CORE_STORAGE : MAIL_CORE_UNAVAILABLE;
 }
@@ -156,9 +175,7 @@ static MailOutcome copy_draft_payload(const MailMessage *draft, int resume, Mail
 
 MailOutcome mail_core_draft_get(const MailActor *actor, int resume, MailDraft *out, char *body,
                                 size_t capacity) {
-    if (body && capacity) {
-        memset(body, 0, capacity);
-    }
+    clear_body(body, capacity);
     MailOutcome result = begin_member_result(actor, out, sizeof(*out));
     if (result != MAIL_CORE_OK) {
         return result;
@@ -180,13 +197,7 @@ MailOutcome mail_core_draft_get(const MailActor *actor, int resume, MailDraft *o
         return store_failure();
     }
     result = copy_draft_payload(&draft, resume, out, body, capacity);
-    if (result != MAIL_CORE_OK) {
-        memset(out, 0, sizeof(*out));
-        if (body && capacity) {
-            memset(body, 0, capacity);
-        }
-    }
-    return result;
+    return finish_payload(result, out, sizeof(*out), body, capacity);
 }
 
 static int body_fits(const char *body) {
@@ -491,6 +502,15 @@ static uint32_t select_latest_or_unread(uint32_t user, MailReadMode mode, uint32
     return latest;
 }
 
+/* Called only for an ID in 1..total. The continuation must advance
+ * in the same direction as the scan past an inaccessible message. */
+static uint32_t sequence_next(uint32_t id, uint32_t total, int descending) {
+    if (descending) {
+        return id - 1;
+    }
+    return id < total ? id + 1 : 0;
+}
+
 /** Sequence start is inclusive. Only a descending scan clamps a position past the end. */
 static uint32_t sequence_id(uint32_t user, uint32_t start, uint32_t total, int descending) {
     uint32_t id = descending && start > total ? total : start;
@@ -498,7 +518,7 @@ static uint32_t sequence_id(uint32_t user, uint32_t start, uint32_t total, int d
         if (mailbox_get(id, user)) {
             return id;
         }
-        id = descending ? id - 1 : id + 1;
+        id = sequence_next(id, total, descending);
     }
     return 0;
 }
@@ -562,9 +582,7 @@ static MailOutcome copy_read_payload(const MailMessage *message, MailRead *out, 
 
 MailOutcome mail_core_read(const MailActor *actor, MailReadMode mode, uint32_t start,
                            int descending, MailRead *out, char *body, size_t capacity) {
-    if (body && capacity) {
-        memset(body, 0, capacity);
-    }
+    clear_body(body, capacity);
     MailOutcome result = begin_member_result(actor, out, sizeof(*out));
     if (result != MAIL_CORE_OK) {
         return result;
@@ -591,20 +609,11 @@ MailOutcome mail_core_read(const MailActor *actor, MailReadMode mode, uint32_t s
         return result;
     }
     result = copy_read_payload(&message, out, body, capacity);
-    if (result != MAIL_CORE_OK) {
-        memset(out, 0, sizeof(*out));
-        memset(body, 0, capacity);
-        return result;
-    }
-    if (mode == MAIL_READ_SEQUENCE) {
+    if (result == MAIL_CORE_OK && mode == MAIL_READ_SEQUENCE) {
         out->sequence = 1;
-        if (descending) {
-            out->next = id - 1;
-        } else if (id < total) {
-            out->next = id + 1;
-        }
+        out->next = sequence_next(id, total, descending);
     }
-    return MAIL_CORE_OK;
+    return finish_payload(result, out, sizeof(*out), body, capacity);
 }
 
 MailOutcome mail_core_files(const MailActor *actor, uint32_t cursor, MailFilePage *out) {
