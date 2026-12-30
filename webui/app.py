@@ -12,12 +12,12 @@ import re
 import secrets
 import tempfile
 import time
-from urllib.parse import quote
 
 from aiohttp import web, WSMsgType
 from .bridge import Bridge, BridgeError, empty_view, response_data
 from .commands import COMMANDS, visible
 from .composition import Composition
+from .downloads import DownloadRoutes
 from .http_boundary import HttpBoundary, SiteFiles, object_body
 from .identity import SessionIdentity
 from .operations import FormAction, UpdateRequest, ViewRequest, parse_query, validate_link_action
@@ -26,11 +26,8 @@ from .terminal import relay
 from .transfers import (
     ResumeRecords,
     UploadMetadata,
-    abort_download,
     begin_upload,
-    open_download,
     send_upload,
-    stream_download,
 )
 
 ROOT = Path(__file__).resolve().parent
@@ -472,6 +469,7 @@ def create_app(config):
     app['sessions'] = browser.sessions
     current = browser.current
     response = browser.response
+    downloads = DownloadRoutes(current, base)
 
     def require_link_admin(request, session):
         if current(request, mutate=request.method == 'POST') is not session:
@@ -878,63 +876,6 @@ def create_app(config):
         session = current(request)
         return web.json_response({'uploads': uploads.resume_list(session)})
 
-    async def download_ticket(request):
-        session = current(request, mutate=True)
-        body = await object_body(request)
-        ident = int(body['id'])
-        if not 1 <= ident <= 2147483646:
-            raise ValueError('Invalid file ID')
-        name = body.get('name', f'file-{ident}.bin')
-        if (
-            not isinstance(name, str)
-            or not name
-            or len(name.encode()) > 100
-            or any(c in name for c in '/\\\r\n\0')
-        ):
-            raise ValueError('Invalid filename')
-        token = session.issue_download(ident, name, body.get('kind'))
-        return web.json_response({'url': base + 'api/download/' + token})
-
-    async def download(request):
-        session = current(request, mutate=request.method == 'POST')
-        if request.method == 'GET':
-            body = session.take_download(request.match_info['ticket'])
-            if body is None:
-                raise web.HTTPNotFound()
-        else:
-            body = await object_body(request)
-        ident = int(body['id'])
-        private = body.get('kind') == 'mail'
-        if not session.bridge.state.get('user') or not 1 <= ident <= 2147483646:
-            raise web.HTTPForbidden()
-        async with session.bridge.lock:
-            source = await open_download(session.bridge, ident, private=private)
-            response_stream = web.StreamResponse(
-                headers={
-                    'Content-Type': 'application/octet-stream',
-                    'Content-Disposition': f'attachment; filename="file-{ident}.bin"',
-                    'X-File-Size': str(source.size),
-                    'Content-Length': str(source.size),
-                    'Cache-Control': 'no-store',
-                    'X-Content-Type-Options': 'nosniff',
-                    'X-Content-SHA256': source.digest,
-                }
-            )
-            if request.method == 'GET':
-                response_stream.headers['Content-Disposition'] = (
-                    "attachment; filename*=UTF-8''" + quote(body['name'], safe='')
-                )
-            await response_stream.prepare(request)
-            try:
-                await stream_download(session.bridge, source, response_stream.write)
-                await response_stream.write_eof()
-            except BaseException:
-                await abort_download(session.bridge, source)
-                if request.transport:
-                    request.transport.close()
-                raise
-            return response_stream
-
     async def lifetime(app):
         async def sweep():
             while True:
@@ -965,7 +906,7 @@ def create_app(config):
         ('conference', conference),
         ('chat', chat_send),
         ('upload', upload),
-        ('download', download),
+        ('download', downloads.download),
     ]:
         app.router.add_post(base + 'api/' + path, handler)
     app.router.add_get(base + 'api/session', browser.session_info)
@@ -977,6 +918,6 @@ def create_app(config):
     app.router.add_get(base + 'api/progress', progress)
     app.router.add_get(base + 'api/resumes', resume_list)
     app.router.add_get(base + 'api/transfer/{token}', transfer_status)
-    app.router.add_post(base + 'api/download-ticket', download_ticket)
-    app.router.add_get(base + 'api/download/{ticket}', download)
+    app.router.add_post(base + 'api/download-ticket', downloads.ticket)
+    app.router.add_get(base + 'api/download/{ticket}', downloads.download)
     return app
