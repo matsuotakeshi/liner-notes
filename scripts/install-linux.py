@@ -13,22 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def install(destdir, prefix, python, unitdir='/usr/local/lib/systemd/system'):
-    if sys.platform != 'linux':
-        raise ValueError('This installer targets Linux; use ports on FreeBSD')
-    if sys.version_info < (3, 11):
-        raise ValueError('Run this installer with Python 3.11 or later')
-    for value in (prefix, python, unitdir):
-        if not re.fullmatch(r'/[A-Za-z0-9_./-]+', value) or '..' in Path(value).parts:
-            raise ValueError('Use absolute paths without whitespace or parent traversal')
-    if not os.path.isfile(python) or not os.access(python, os.X_OK):
-        raise ValueError('Python interpreter is not executable')
-    stage = Path(destdir).absolute() if destdir else Path('/')
-    if stage.is_symlink():
-        raise ValueError('Staging root must not be a symlink')
-    share = prefix + '/share/liner-notes'
-    config = '/etc/liner-notes'
-
+def _staged_writer(stage):
     def target(path):
         out = stage / path.lstrip('/')
         for part in [out, *out.parents]:
@@ -42,6 +27,7 @@ def install(destdir, prefix, python, unitdir='/usr/local/lib/systemd/system'):
         out = target(path)
         out.parent.mkdir(parents=True, exist_ok=True)
         if sample:
+            # Only replace an existing help file when it still matches the previous sample.
             previous = out.with_name(out.name + '.sample')
             replace_default = (
                 update_default
@@ -66,6 +52,10 @@ def install(destdir, prefix, python, unitdir='/usr/local/lib/systemd/system'):
             if os.path.exists(name):
                 os.unlink(name)
 
+    return put
+
+
+def _install_programs(put, prefix, share):
     for source, installed in [
         ('liner-notes-door-lock', 'libexec/liner-notes-door-lock'),
         ('runtime', 'sbin/liner-notes'),
@@ -84,6 +74,8 @@ def install(destdir, prefix, python, unitdir='/usr/local/lib/systemd/system'):
     put(share + '/scripts/check-resume.py', (ROOT / 'ports/test-resume.py').read_bytes())
     put(share + '/scripts/door_clans.sh', (ROOT / 'scripts/door_clans.sh').read_bytes(), 0o755)
 
+
+def _install_wrappers(put, prefix, share, python):
     def wrapper(name, script, setup='', arguments=''):
         text = (
             '#!/bin/sh\n'
@@ -117,6 +109,9 @@ def install(destdir, prefix, python, unitdir='/usr/local/lib/systemd/system'):
         + prefix
         + '/bin/lsz}" --spool-root "${LINER_NOTES_SPOOL_ROOT:-/var/lib/liner-notes/spool}" --',
     )
+
+
+def _install_display(put, share):
     display = ROOT / 'resources/default'
     for source in sorted(display.rglob('*.txt')):
         if source.is_symlink():
@@ -142,6 +137,9 @@ def install(destdir, prefix, python, unitdir='/usr/local/lib/systemd/system'):
         'greeting-18',
     ):
         put(share + '/' + name + '.txt', (ROOT / (name + '.txt')).read_bytes(), sample=True)
+
+
+def _install_limits_and_doors(put, config, share):
     for name in ('limits', 'vault-limits', 'doors'):
         content = (ROOT / (name + '.example.conf')).read_bytes()
         if name == 'doors':
@@ -151,6 +149,9 @@ def install(destdir, prefix, python, unitdir='/usr/local/lib/systemd/system'):
                 + '/scripts/door_guess.py|/var/lib/liner-notes/games|Number guessing\n'
             ).encode()
         put(config + '/' + name + '.conf', content, sample=True)
+
+
+def _install_manual(put, prefix):
     docdir = prefix + '/share/doc/liner-notes'
     book = ROOT / 'docs/book'
     if book.is_dir():
@@ -173,6 +174,9 @@ def install(destdir, prefix, python, unitdir='/usr/local/lib/systemd/system'):
             put(docdir + '/manual/' + name, (manual / name).read_bytes())
         put(docdir + '/manual/LICENSE', (ROOT / 'LICENSE').read_bytes())
         put(docdir + '/index.md', index.encode('utf8'))
+
+
+def _install_service_samples(put, config):
     put(
         config + '/door-isolation-shared.json',
         (ROOT / 'door-isolation-shared.example.json').read_bytes(),
@@ -184,8 +188,9 @@ def install(destdir, prefix, python, unitdir='/usr/local/lib/systemd/system'):
         (ROOT / 'link-accounts.example.conf').read_bytes(),
         sample=True,
     )
-    put(share + '/LICENSE', (ROOT / 'LICENSE').read_bytes())
-    put(share + '/THIRD_PARTY.md', (ROOT / 'THIRD_PARTY.md').read_bytes())
+
+
+def _install_services(put, prefix, share, python, unitdir):
     for name, path in [
         ('liner-notes.env', '/etc/liner-notes/liner-notes.env'),
         ('liner-notes.service', unitdir + '/liner-notes.service'),
@@ -210,6 +215,34 @@ def install(destdir, prefix, python, unitdir='/usr/local/lib/systemd/system'):
             .encode()
         )
         put(prefix + '/libexec/liner-notes/door-' + role, content, 0o755)
+
+
+def install(destdir, prefix, python, unitdir='/usr/local/lib/systemd/system'):
+    if sys.platform != 'linux':
+        raise ValueError('This installer targets Linux; use ports on FreeBSD')
+    if sys.version_info < (3, 11):
+        raise ValueError('Run this installer with Python 3.11 or later')
+    for value in (prefix, python, unitdir):
+        if not re.fullmatch(r'/[A-Za-z0-9_./-]+', value) or '..' in Path(value).parts:
+            raise ValueError('Use absolute paths without whitespace or parent traversal')
+    if not os.path.isfile(python) or not os.access(python, os.X_OK):
+        raise ValueError('Python interpreter is not executable')
+    stage = Path(destdir).absolute() if destdir else Path('/')
+    if stage.is_symlink():
+        raise ValueError('Staging root must not be a symlink')
+    share = prefix + '/share/liner-notes'
+    config = '/etc/liner-notes'
+
+    put = _staged_writer(stage)
+    _install_programs(put, prefix, share)
+    _install_wrappers(put, prefix, share, python)
+    _install_display(put, share)
+    _install_limits_and_doors(put, config, share)
+    _install_manual(put, prefix)
+    _install_service_samples(put, config)
+    put(share + '/LICENSE', (ROOT / 'LICENSE').read_bytes())
+    put(share + '/THIRD_PARTY.md', (ROOT / 'THIRD_PARTY.md').read_bytes())
+    _install_services(put, prefix, share, python, unitdir)
     print(
         'Installed programs and samples. Existing settings preserved; accounts, data and services unchanged.'
     )

@@ -125,34 +125,7 @@ def build_commands(prefix, system, compiler=None, make=None):
     ]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        'directory', nargs='?', help='New directory for source, build log and local installation'
-    )
-    parser.add_argument(
-        '--download-archive', help='Fetch or verify a pinned source archive without building'
-    )
-    parser.add_argument(
-        '--archive', help='Optional pre-downloaded official archive; hash is still checked'
-    )
-    parser.add_argument('--cc', help='C compiler for this isolated build')
-    parser.add_argument('--make', help='Make implementation for this isolated build')
-    args = parser.parse_args()
-    if args.download_archive:
-        if args.directory or args.archive or args.cc or args.make:
-            parser.error('--download-archive cannot be combined with build arguments')
-        ensure_archive(args.download_archive)
-        return
-    if not args.directory:
-        parser.error('directory is required for a build')
-    if os.name != 'posix':
-        parser.error('Build on FreeBSD or another POSIX host')
-    root = pathlib.Path(args.directory).absolute()
-    root.mkdir(parents=True, mode=0o700)  # No existing directory is overwritten.
-    archive = root / 'lrzsz-0.13.1.tar.gz'
-    data = read_archive(args.archive) if args.archive else download_archive()
-    archive.write_bytes(data)
+def _extract_archive(archive, root):
     with tarfile.open(archive) as bundle:
         # Explicit regular-file extraction: never create archive symlinks/devices.
         for item in bundle.getmembers():
@@ -179,6 +152,9 @@ def main():
                 os.utime(destination, (item.mtime, item.mtime), follow_symlinks=False)
             else:
                 raise ValueError('Unexpected non-regular archive entry')
+
+
+def _patch_crc32(root):
     # LP64: ~unsigned-long sets the upper 32 bits, but ZCRC is a 32-bit wire value.
     # Preserve the pristine downloaded archive and record the exact local patch.
     source = root / 'lrzsz-0.13.1/src/lrz.c'
@@ -204,6 +180,9 @@ def main():
             )
         )
     )
+
+
+def _patch_ilp32(root):
     # Keep the upstream strict diagnostics enabled on ILP32.
     # The readline argument is size_t. zgethdr enters ST_GARBAGE, which
     # initializes these values on its first pass, but GCC cannot prove that.
@@ -239,7 +218,9 @@ def main():
             )
         )
     (root / 'liner-notes-ilp32.patch').write_text(''.join(diffs))
-    prefix = root / 'local'
+
+
+def _build_and_install(root, prefix, args):
     commands = build_commands(prefix, sys.platform, args.cc, args.make)
     if struct.calcsize('P') == 4:
         # Build/install the upstream lrz/lsz package targets. Its independent
@@ -253,6 +234,9 @@ def main():
             subprocess.run(
                 command, cwd=root / 'lrzsz-0.13.1', stdout=log, stderr=subprocess.STDOUT, check=True
             )
+
+
+def _verify_installation(prefix):
     receiver = prefix / 'bin/lrz'
     (prefix / 'bin/lrz.liner-notes-resume.json').write_text(
         json.dumps(
@@ -262,6 +246,43 @@ def main():
     )
     for program in ('lrz', 'lsz'):
         subprocess.run([str(prefix / 'bin' / program), '--version'], check=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        'directory', nargs='?', help='New directory for source, build log and local installation'
+    )
+    parser.add_argument(
+        '--download-archive', help='Fetch or verify a pinned source archive without building'
+    )
+    parser.add_argument(
+        '--archive', help='Optional pre-downloaded official archive; hash is still checked'
+    )
+    parser.add_argument('--cc', help='C compiler for this isolated build')
+    parser.add_argument('--make', help='Make implementation for this isolated build')
+    args = parser.parse_args()
+    if args.download_archive:
+        if args.directory or args.archive or args.cc or args.make:
+            parser.error('--download-archive cannot be combined with build arguments')
+        ensure_archive(args.download_archive)
+        return
+    if not args.directory:
+        parser.error('directory is required for a build')
+    if os.name != 'posix':
+        parser.error('Build on FreeBSD or another POSIX host')
+    root = pathlib.Path(args.directory).absolute()
+    root.mkdir(parents=True, mode=0o700)  # No existing directory is overwritten.
+    archive = root / 'lrzsz-0.13.1.tar.gz'
+    data = read_archive(args.archive) if args.archive else download_archive()
+    archive.write_bytes(data)
+    _extract_archive(archive, root)
+    _patch_crc32(root)
+    _patch_ilp32(root)
+    prefix = root / 'local'
+    _build_and_install(root, prefix, args)
+    # Do not issue a resume receipt until the upstream installation succeeds.
+    _verify_installation(prefix)
     print(f'Installed to {prefix}; upstream license/source retained in {root}/lrzsz-0.13.1')
 
 
