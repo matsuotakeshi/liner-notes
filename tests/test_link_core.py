@@ -37,9 +37,7 @@ async def rejected(core, event, expected, parent=0):
 
 
 def connector(server, root):
-    return Core(
-            dict(port=server.port, login="link", password_file=str(root / "secret"))
-        )
+    return Core(dict(port=server.port, login="link", password_file=str(root / "secret")))
 
 
 async def register_link_accounts(start, root):
@@ -95,15 +93,10 @@ async def check_withdrawal_and_replay(admin, core, original):
         dict(original, kind="checkpoint", revision=5, body="changed"),
         "immutable article",
     )
-    assert (
-        await core.apply(dict(original, kind="withdraw", revision=2, title="", body=""))
-        == 1
-    )
+    assert await core.apply(dict(original, kind="withdraw", revision=2, title="", body="")) == 1
     assert await core.apply(original) == 1  # old post cannot resurrect
     await command(admin, "RESTORE 1", "ERR article withdrawn")
-    await rejected(
-        core, dict(original, kind="checkpoint", revision=9), "article unavailable"
-    )
+    await rejected(core, dict(original, kind="checkpoint", revision=9), "article unavailable")
     for number in (1, 2, 3):
         item = await core.snapshot(number, True)
         assert item["state"] == ("WITHDRAWN" if number == 1 else "HIDDEN")
@@ -114,9 +107,7 @@ async def check_metadata_pages(core, original):
     # Cross the fixed metadata page boundary; IDs remain contiguous.
     for number in range(4, 35):
         assert (
-            await core.apply(
-                dict(original, article=f"{number:064x}", title=f"item {number}")
-            )
+            await core.apply(dict(original, article=f"{number:064x}", title=f"item {number}"))
             == number
         )
     first, last = await core.page(1), await core.page(33)
