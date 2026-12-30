@@ -229,9 +229,7 @@ def check_news_resume(bob):
 def check_reply_keeps_mail(alice):
     alice.cmd("M", MAIL)
     assert b"Private reply" in alice.cmd("I", b"Mail: D,I,R,A,? : ")
-    assert b"Mail sent" in compose(
-        alice, "A", "Keep original", "Followup", b"Mail: D,I,R,A,? : "
-    )
+    assert b"Mail sent" in compose(alice, "A", "Keep original", "Followup", b"Mail: D,I,R,A,? : ")
     alice.send(b"R\r\n")
     alice.until(b"Private reply")
     alice.until(b"Mail: D,I,R,A,? : ")
