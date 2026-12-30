@@ -19,6 +19,118 @@ def preview(client, command="BUFFER"):
     return result
 
 
+def register_members(start, admins):
+    with closing(start()) as server:
+        for name in ("admin", "alice", "bob"):
+            with closing(Client(server.port)) as client:
+                auth(client, name, True)
+    admins.write_text("1\n", encoding="utf-8")
+
+
+def connect_members(stack, server):
+    admin, alice, bob, guest = [stack.enter_context(closing(Client(server.port))) for _ in range(4)]
+    for client, name in ((admin, "admin"), (alice, "alice"), (bob, "bob")):
+        auth(client, name)
+    return admin, alice, bob, guest
+
+
+def check_guest(guest):
+    assert cmd(guest, "BUFFER") == b"ERR login required"
+    assert cmd(guest, "BIOEDIT") == b"ERR login required"
+
+
+def check_read_only_import(admin, alice, bob):
+    assert (
+        cmd(admin, "BOARDSET 2|1|all|u1|Read only|Import without posting") == b"BOARD UPDATED 2"
+    )
+    assert cmd(admin, "BOARD 2").startswith(b"BOARD 2")
+    parent = post(admin, "parent", "Imported parent body")
+    child = post(admin, "child", "Imported child body", parent)
+    assert cmd(alice, "BOARD 2").startswith(b"BOARD 2")
+    assert cmd(alice, "POST blocked") == b"ERR posting denied"
+    assert cmd(alice, f"GET {parent}") == b"ARTICLE IMPORTED TO BUFFER"
+    assert b"Imported parent body" in preview(alice)
+    assert b"Imported parent body" not in preview(admin)
+    assert b"Imported parent body" not in preview(bob)
+    return parent, child
+
+
+def check_biography(alice):
+    assert cmd(alice, "BIOEDIT") == b"DOCUMENT EDIT"
+    for n in range(20):
+        alice.send((f"Biography line {n} " + "x" * 50 + "\n").encode())
+    assert cmd(alice, "/SAVE") == b"PROFILE SAVED"
+    assert b"Biography line 19" in preview(alice, "BIOEDIT")
+    assert b"Imported parent body" in preview(alice)
+
+
+def check_import_scope(admin, alice, parent, child):
+    assert cmd(admin, f"HIDE {parent}").startswith(b"HIDDEN SAVED")
+    assert cmd(alice, f"GET {child}") == b"ERR no article"
+    assert cmd(admin, f"GET {child}") == b"ERR no article"  # no admin import override
+    assert b"Imported parent body" in preview(alice)
+    assert cmd(admin, f"RESTORE {parent}").startswith(b"RESTORED")
+    assert cmd(alice, f"GET {child}") == b"ARTICLE IMPORTED TO BUFFER"
+    assert cmd(alice, "BOARD 1").startswith(b"BOARD 1")
+    assert cmd(alice, f"GET {child}") == b"ERR no article"  # current-board scope
+    assert b"Imported child body" in preview(alice)
+
+
+def save_drafts(alice):
+    assert cmd(alice, "POST saved article draft").startswith(b"EDIT ")
+    alice.send(b"article draft kept\n")
+    article_draft = cmd(alice, "/SAVE")
+    assert article_draft.startswith(b"DRAFT STORED "), article_draft
+    assert cmd(alice, "/CANCEL") == b"CANCELLED"
+    assert cmd(alice, "MAIL SEND bob saved mail draft").startswith(b"MAIL EDIT ")
+    alice.send(b"mail draft kept\n")
+    assert cmd(alice, "/SAVE") == b"MAIL DRAFT SAVED"
+    mail_revision = mail_draft(alice)
+    assert cmd(alice, "MAIL EXIT") == b"MAIL CLOSED"
+    return article_draft, mail_revision
+
+
+def check_drafts(alice, article_draft, mail_revision):
+    assert cmd(alice, "DRAFT") == article_draft
+    assert mail_draft(alice) == mail_revision
+    assert cmd(alice, "MAIL EXIT") == b"MAIL CLOSED"
+
+
+def check_editor_buffer(alice, article_draft, mail_revision):
+    # Transfer the current editor body without ending that editor.
+    assert cmd(alice, "BUFFER CLEAR") == b"PROFILE SAVED"
+    assert cmd(alice, "BUFFER") == b"DOCUMENT EDIT"
+    alice.send(b"New shared Japanese " + "日本語".encode() + b"\n")
+    assert cmd(alice, "/TOBUFFER") == b"PROFILE SAVED"
+    assert cmd(alice, "/CANCEL") == b"CANCELLED"
+    assert "日本語".encode() in preview(alice)
+    check_drafts(alice, article_draft, mail_revision)
+
+
+def check_private_import(admin, alice, bob, article_draft, mail_revision):
+    # Importing private mail changes only the common buffer, not either draft.
+    message = mail_send(bob, "alice", "buffer source", "Private imported mail")
+    assert cmd(alice, f"MAIL GET {message}") == b"MAIL IMPORTED TO BUFFER"
+    assert cmd(alice, "MAIL EXIT") == b"MAIL CLOSED"
+    assert b"Private imported mail" in preview(alice)
+    assert b"Private imported mail" not in preview(admin)
+    check_drafts(alice, article_draft, mail_revision)
+
+
+def check_after_restart(start, article_draft, mail_revision, child):
+    with closing(start()) as server, closing(Client(server.port)) as alice:
+        auth(alice, "alice")
+        assert b"Private imported mail" in preview(alice)
+        assert b"Biography line 19" in preview(alice, "BIOEDIT")
+        check_drafts(alice, article_draft, mail_revision)
+        assert cmd(alice, "BOARD 2").startswith(b"BOARD 2")
+        assert cmd(alice, f"GET {child}") == b"ERR no article"
+        assert b"Private imported mail" in preview(alice)
+        assert cmd(alice, "BUFFER CLEAR") == b"PROFILE SAVED"
+        assert b"Private imported mail" not in preview(alice)
+        assert b"Biography line 19" in preview(alice, "BIOEDIT")
+
+
 def run(binary):
     binary = str(Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix="editor-documents-") as directory:
@@ -35,87 +147,18 @@ def run(binary):
                 options=["--database", str(root / "liner.sqlite")],
             )
 
-        with closing(start()) as server:
-            for name in ("admin", "alice", "bob"):
-                with closing(Client(server.port)) as client:
-                    auth(client, name, True)
-        admins.write_text("1\n", encoding="utf-8")
+        register_members(start, admins)
         with closing(start()) as server, ExitStack() as stack:
-            a, b, c, guest = [stack.enter_context(closing(Client(server.port))) for _ in range(4)]
-            for client, name in ((a, "admin"), (b, "alice"), (c, "bob")):
-                auth(client, name)
-            assert cmd(guest, "BUFFER") == b"ERR login required"
-            assert cmd(guest, "BIOEDIT") == b"ERR login required"
-            assert (
-                cmd(a, "BOARDSET 2|1|all|u1|Read only|Import without posting") == b"BOARD UPDATED 2"
-            )
-            assert cmd(a, "BOARD 2").startswith(b"BOARD 2")
-            parent = post(a, "parent", "Imported parent body")
-            child = post(a, "child", "Imported child body", parent)
-            assert cmd(b, "BOARD 2").startswith(b"BOARD 2")
-            assert cmd(b, "POST blocked") == b"ERR posting denied"
-            assert cmd(b, f"GET {parent}") == b"ARTICLE IMPORTED TO BUFFER"
-            assert b"Imported parent body" in preview(b)
-            assert b"Imported parent body" not in preview(a)
-            assert b"Imported parent body" not in preview(c)
-            assert cmd(b, "BIOEDIT") == b"DOCUMENT EDIT"
-            for n in range(20):
-                b.send((f"Biography line {n} " + "x" * 50 + "\n").encode())
-            assert cmd(b, "/SAVE") == b"PROFILE SAVED"
-            assert b"Biography line 19" in preview(b, "BIOEDIT")
-            assert b"Imported parent body" in preview(b)
-            assert cmd(a, f"HIDE {parent}").startswith(b"HIDDEN SAVED")
-            assert cmd(b, f"GET {child}") == b"ERR no article"
-            assert cmd(a, f"GET {child}") == b"ERR no article"  # no admin import override
-            assert b"Imported parent body" in preview(b)
-            assert cmd(a, f"RESTORE {parent}").startswith(b"RESTORED")
-            assert cmd(b, f"GET {child}") == b"ARTICLE IMPORTED TO BUFFER"
-            assert cmd(b, "BOARD 1").startswith(b"BOARD 1")
-            assert cmd(b, f"GET {child}") == b"ERR no article"  # current-board scope
-            assert b"Imported child body" in preview(b)
-            assert cmd(b, "POST saved article draft").startswith(b"EDIT ")
-            b.send(b"article draft kept\n")
-            saved = cmd(b, "/SAVE")
-            assert saved.startswith(b"DRAFT STORED "), saved
-            assert cmd(b, "/CANCEL") == b"CANCELLED"
-            assert cmd(b, "MAIL SEND bob saved mail draft").startswith(b"MAIL EDIT ")
-            b.send(b"mail draft kept\n")
-            assert cmd(b, "/SAVE") == b"MAIL DRAFT SAVED"
-            revision = mail_draft(b)
-            assert cmd(b, "MAIL EXIT") == b"MAIL CLOSED"
-            # Transfer the current editor body without ending that editor.
-            assert cmd(b, "BUFFER CLEAR") == b"PROFILE SAVED"
-            assert cmd(b, "BUFFER") == b"DOCUMENT EDIT"
-            b.send(b"New shared Japanese " + "日本語".encode() + b"\n")
-            assert cmd(b, "/TOBUFFER") == b"PROFILE SAVED"
-            assert cmd(b, "/CANCEL") == b"CANCELLED"
-            assert "日本語".encode() in preview(b)
-            assert cmd(b, "DRAFT") == saved
-            assert mail_draft(b) == revision
-            assert cmd(b, "MAIL EXIT") == b"MAIL CLOSED"
-            # Importing private mail changes only the common buffer, not either draft.
-            message = mail_send(c, "alice", "buffer source", "Private imported mail")
-            assert cmd(b, f"MAIL GET {message}") == b"MAIL IMPORTED TO BUFFER"
-            assert cmd(b, "MAIL EXIT") == b"MAIL CLOSED"
-            assert b"Private imported mail" in preview(b)
-            assert b"Private imported mail" not in preview(a)
-            assert cmd(b, "DRAFT") == saved
-            assert mail_draft(b) == revision
-            assert cmd(b, "MAIL EXIT") == b"MAIL CLOSED"
-            assert cmd(a, f"WITHDRAW {parent} CONFIRM").startswith(b"WITHDRAW SAVED")
-        with closing(start()) as server, closing(Client(server.port)) as b:
-            auth(b, "alice")
-            assert b"Private imported mail" in preview(b)
-            assert b"Biography line 19" in preview(b, "BIOEDIT")
-            assert cmd(b, "DRAFT") == saved
-            assert mail_draft(b) == revision
-            assert cmd(b, "MAIL EXIT") == b"MAIL CLOSED"
-            assert cmd(b, "BOARD 2").startswith(b"BOARD 2")
-            assert cmd(b, f"GET {child}") == b"ERR no article"
-            assert b"Private imported mail" in preview(b)
-            assert cmd(b, "BUFFER CLEAR") == b"PROFILE SAVED"
-            assert b"Private imported mail" not in preview(b)
-            assert b"Biography line 19" in preview(b, "BIOEDIT")
+            admin, alice, bob, guest = connect_members(stack, server)
+            check_guest(guest)
+            parent, child = check_read_only_import(admin, alice, bob)
+            check_biography(alice)
+            check_import_scope(admin, alice, parent, child)
+            article_draft, mail_revision = save_drafts(alice)
+            check_editor_buffer(alice, article_draft, mail_revision)
+            check_private_import(admin, alice, bob, article_draft, mail_revision)
+            assert cmd(admin, f"WITHDRAW {parent} CONFIRM").startswith(b"WITHDRAW SAVED")
+        check_after_restart(start, article_draft, mail_revision, child)
     print(
         "PASS editor documents: private buffer/bio, read-only imports, hidden descendants, drafts and restart"
     )
