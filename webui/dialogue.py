@@ -5,6 +5,7 @@ import re
 from aiohttp import web
 
 from .bbs_transport import BridgeError
+from .commands import LOGIN_NAME_PATTERN, has_ascii_control
 from .http_boundary import object_body
 from .operations import dialogue_active
 
@@ -14,15 +15,13 @@ _PASSWORD_ERROR = 'Password must be 8–128 bytes without controls'
 
 def valid_password_text(password: str) -> bool:
     """Check Web input shape only. The BBS authenticates the member."""
-    return 8 <= len(password.encode('utf-8')) <= 128 and not any(
-        ord(c) < 32 or ord(c) == 127 for c in password
-    )
+    return 8 <= len(password.encode('utf-8')) <= 128 and not has_ascii_control(password)
 
 
 def _login_form_error(login, password, *, automatic, detailed):
     """Only automatic IDs and detailed registration allow their respective fields to be empty."""
     if not (automatic and login == '') and (
-        not isinstance(login, str) or not re.fullmatch(r'[a-z0-9_-]{1,32}', login)
+        not isinstance(login, str) or not re.fullmatch(LOGIN_NAME_PATTERN, login)
     ):
         return {'code': 'invalid_login', 'error': 'Invalid login name'}
     if not (detailed and password == '') and (

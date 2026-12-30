@@ -5,6 +5,7 @@ import re
 from aiohttp import web
 
 from .bbs_transport import BridgeError
+from .commands import has_ascii_control
 from .composition import Composition
 from .http_boundary import object_body
 from .operations import dialogue_active, valid_position
@@ -20,7 +21,7 @@ def gather_lines(text: str | None) -> list[str] | None:
         if not 1 <= len(lines) <= 10 or any(
             len(line) > 70
             or line in ('//', '/CANCEL')
-            or any(ord(c) < 32 or ord(c) == 127 for c in line)
+            or has_ascii_control(line)
             for line in lines
         ):
             raise ValueError('Gather allows 10 lines of 70 characters; // and /CANCEL are reserved')
@@ -112,7 +113,7 @@ class ConversationRoutes:
             not isinstance(body, str)
             or not body
             or len(body.encode()) > 512
-            or any(ord(c) < 32 or ord(c) == 127 for c in body)
+            or has_ascii_control(body)
         ):
             raise ValueError('Invalid chat text')
         async with session.bridge.lock:

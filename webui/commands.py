@@ -4,6 +4,12 @@ import re
 from .bridge import BridgeError
 
 COMMANDS = {}
+LOGIN_NAME_PATTERN = r'[a-z0-9_-]{1,32}'
+
+
+def has_ascii_control(text):
+    """Reject C0 and DEL in single-line Web fields, without interpreting Unicode text."""
+    return any(ord(c) < 32 or ord(c) == 127 for c in text)
 
 
 def add(key, group, label, command, fields=(), *, role='member', confirm=False, edit=False):
@@ -771,7 +777,7 @@ def action_arguments(key, values, state, confirmed=False):
         if (
             not isinstance(value, str)
             or len(value.encode()) > 2048
-            or any(ord(c) < 32 or ord(c) == 127 for c in value)
+            or has_ascii_control(value)
         ):
             raise BridgeError('Invalid field value')
         if '|' in item['command'] and '|' in value:

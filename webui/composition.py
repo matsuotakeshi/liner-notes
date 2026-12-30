@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import re
 
 from .bbs_transport import BridgeError
+from .commands import LOGIN_NAME_PATTERN, has_ascii_control
 from .operations import dialogue_active, select_board
 
 
@@ -20,7 +21,7 @@ def _body_lines(text, kind, state):
     if not text and allow_empty:
         lines = []
     if (not text and not allow_empty) or any(
-        len(line.encode()) > 4096 or any(ord(c) < 32 or ord(c) == 127 for c in line)
+        len(line.encode()) > 4096 or has_ascii_control(line)
         for line in lines
     ):
         raise BridgeError('Body lines must be text, at most 4096 bytes per line')
@@ -60,7 +61,7 @@ class Composition:
         if (
             not title
             or len(title.encode()) > 80
-            or any(ord(c) < 32 or ord(c) == 127 for c in title)
+            or has_ascii_control(title)
         ):
             raise BridgeError('Title must be 1–80 bytes')
         return cls(kind, title, lines, _attachment_ids(payload), payload)
@@ -75,7 +76,7 @@ class Composition:
             raise BridgeError('No active editor')
         recipient = payload.get('recipient', '') if kind == 'mail' else ''
         if kind == 'mail' and (
-            not isinstance(recipient, str) or not re.fullmatch(r'[a-z0-9_-]{1,32}', recipient)
+            not isinstance(recipient, str) or not re.fullmatch(LOGIN_NAME_PATTERN, recipient)
         ):
             raise ValueError('Invalid recipient')
         board = int(payload.get('board') or 0) if kind == 'article' else 0
@@ -110,7 +111,7 @@ class Composition:
             await bridge.exchange('MAIL EXIT')
         if kind == 'mail':
             recipient = payload.get('recipient', '')
-            if not re.fullmatch(r'[a-z0-9_-]{1,32}', recipient):
+            if not re.fullmatch(LOGIN_NAME_PATTERN, recipient):
                 raise ValueError('Invalid recipient')
             command = 'MAIL SEND ' + recipient + ' ' + title
         elif kind == 'reply_mail':
