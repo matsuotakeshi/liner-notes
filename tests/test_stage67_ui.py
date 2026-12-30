@@ -92,9 +92,7 @@ def check_scoped_files(bob):
     bob.cmd('FILEBOARD games')
     result = bob.cmd('S *.zip')
     assert (
-        b'child.zip' in result
-        and b'outside.zip' not in result
-        and b'readme.txt' not in result
+        b'child.zip' in result and b'outside.zip' not in result and b'readme.txt' not in result
     ), result
     result = bob.cmd('FILENEWS games|2000-01-01')
     assert b'child.zip' in result and b'outside.zip' not in result, result

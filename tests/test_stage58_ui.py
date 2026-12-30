@@ -62,18 +62,14 @@ def check_private_reports(alice, bob, lang):
     assert b'BOARDSET' in admin and b'BOARDSET' not in ordinary
     report = bob.cmd('USERSTATS')
     assert ('ログイン' if lang == 'ja' else 'logins').encode() in report
-    assert ('接続履歴' if lang == 'ja' else 'Connection history').encode() in bob.cmd(
-        'USERLOG'
-    )
+    assert ('接続履歴' if lang == 'ja' else 'Connection history').encode() in bob.cmd('USERLOG')
     assert ('管理者' if lang == 'ja' else 'administrator').encode() in bob.cmd(
         'USERLOG ALL'
     ).lower()
-    assert ('取得回数' if lang == 'ja' else 'download counts').encode() in bob.cmd(
-        'FILESTATS'
+    assert ('取得回数' if lang == 'ja' else 'download counts').encode() in bob.cmd('FILESTATS')
+    assert ('ダウンロード履歴' if lang == 'ja' else 'Download history').encode() in alice.cmd(
+        'FILEHISTORY'
     )
-    assert (
-        'ダウンロード履歴' if lang == 'ja' else 'Download history'
-    ).encode() in alice.cmd('FILEHISTORY')
     denied = bob.cmd('FILEHISTORY 1')
     assert (
         '権限' if lang == 'ja' else 'permission'
@@ -85,9 +81,7 @@ def check_catalog_settings(alice, lang):
         'BOARDSET 2|1|all|member|Title|Description'
     )
     assert b'Title|Description' in alice.cmd('BOARDINFO 2')
-    assert ('変更履歴' if lang == 'ja' else 'settings history').encode() in alice.cmd(
-        'BOARDLOG'
-    )
+    assert ('変更履歴' if lang == 'ja' else 'settings history').encode() in alice.cmd('BOARDLOG')
     assert ('保存' if lang == 'ja' else 'saved').encode() in alice.cmd(
         'FILEBOARDSET -|member|member'
     )
@@ -175,7 +169,12 @@ def run(binary, ctl):
                 menu=True,
                 language='en',
                 telnet=True,
-                options=["--display-dir", str(defaults), "--display-local-dir", str(directory / "local")],
+                options=[
+                    "--display-dir",
+                    str(defaults),
+                    "--display-local-dir",
+                    str(directory / "local"),
+                ],
             )
         ) as server:
             with closing(Telnet(server.port)) as alice, closing(Telnet(server.port)) as bob:
