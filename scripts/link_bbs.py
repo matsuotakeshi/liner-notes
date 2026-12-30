@@ -208,9 +208,7 @@ async def _reply_parent(core, node, board, parent_id):
         raise ValueError('Shared reply parent is outside the configured board')
     return {
         'origin': node if p['origin'] == '-' else p['origin'],
-        'article': article_key(node, board, p['id'])
-        if p['origin'] == '-'
-        else p['article'],
+        'article': article_key(node, board, p['id']) if p['origin'] == '-' else p['article'],
     }
 
 
