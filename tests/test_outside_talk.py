@@ -99,7 +99,14 @@ def login_terminals(alice, bob):
 
 
 def check_telnet_redraw(binary, directory):
-    server = Server(binary, directory / 'bbs', members=directory / 'members', menu=True, telnet=True, language='en')
+    server = Server(
+        binary,
+        directory / 'bbs',
+        members=directory / 'members',
+        menu=True,
+        telnet=True,
+        language='en',
+    )
     alice, bob = Telnet(server.port), Telnet(server.port)
     try:
         connection_ids = login_terminals(alice, bob)

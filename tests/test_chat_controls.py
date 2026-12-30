@@ -103,7 +103,9 @@ def check_reception_controls(binary, directory):
     try:
         register_and_join(server, clients)
         alice, bob, carol = clients
-        _alice_id, bob_id = [participant.greeting.split()[1].decode() for participant in (alice, bob)]
+        _alice_id, bob_id = [
+            participant.greeting.split()[1].decode() for participant in (alice, bob)
+        ]
         for participant in clients:
             roster(participant)
         check_reception(alice, bob, carol, bob_id)
@@ -118,7 +120,14 @@ def check_reception_controls(binary, directory):
 
 
 def check_bilingual_menu(binary, directory):
-    server = Server(binary, directory / 'bbs', members=directory / 'members', menu=True, telnet=True, language='en')
+    server = Server(
+        binary,
+        directory / 'bbs',
+        members=directory / 'members',
+        menu=True,
+        telnet=True,
+        language='en',
+    )
     terminal = Telnet(server.port)
     try:
         terminal.until()
