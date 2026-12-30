@@ -1,4 +1,4 @@
-"""Streaming logical export of schema-2 domain rows (one body at a time)."""
+"""Stream domain rows from SQLite schemas 2 through 5, one body at a time."""
 
 import hashlib
 import struct
@@ -137,6 +137,37 @@ def event_encode(kind, row):
     return bytes(r)
 
 
+def _mail_attachment_count(tag, attr):
+    """Decode the count shared by inline tails and normalized attachment rows."""
+    return attr[2] if tag in 'ux' else int(tag in 'tv')
+
+
+def _validate_record_length(kind, length, attr, event, body_size):
+    """Check the fixed or compact frame before allocating the output buffer."""
+    if kind == 1 and len(attr) == 64:
+        compact = bool(struct.unpack_from('<I', attr)[0] & 0x80000000)
+        expected = 144 + body_size if compact else 1168
+    elif kind == 2 and 48 <= len(attr) <= 112:
+        tag = chr(attr[0])
+        attachments = _mail_attachment_count(tag, attr)
+        if attachments > 16 or len(attr) != 48 + 4 * attachments:
+            raise ValueError('Invalid mail attachment layout')
+        compact = tag in 'swrdctvagux'
+        expected = 128 + body_size + 4 * attachments if compact else 1152
+    elif kind == 3:
+        compact = event == ord('d')
+        if compact:
+            expected = max(128, 116 + body_size)
+        elif event == ord('D'):
+            expected = 1152
+        else:
+            expected = 128
+    else:
+        raise ValueError('Invalid row format')
+    if length != expected or (not compact and body_size > 1024):
+        raise ValueError('Invalid record body length')
+
+
 def encode(kind, row):
     (
         stream,
@@ -163,23 +194,7 @@ def encode(kind, row):
     )
     if len(title) > 80 or len(body) > 262144 or len(login) > 32:
         raise ValueError('Invalid row fields')
-    if kind == 1 and len(attr) == 64:
-        compact = bool(struct.unpack_from('<I', attr)[0] & 0x80000000)
-        expected = 144 + len(body) if compact else 1168
-    elif kind == 2 and 48 <= len(attr) <= 112:
-        tag = chr(attr[0])
-        attachments = attr[2] if tag in 'ux' else int(tag in 'tv')
-        if attachments > 16 or len(attr) != 48 + 4 * attachments:
-            raise ValueError('Invalid mail attachment layout')
-        compact = tag in 'swrdctvagux'
-        expected = 128 + len(body) + 4 * attachments if compact else 1152
-    elif kind == 3:
-        compact = event == ord('d')
-        expected = max(128, 116 + len(body)) if compact else 1152 if event == ord('D') else 128
-    else:
-        raise ValueError('Invalid row format')
-    if n != expected or (not compact and len(body) > 1024):
-        raise ValueError('Invalid record body length')
+    _validate_record_length(kind, n, attr, event, len(body))
     r = bytearray(n)
 
     def put(at, num):
@@ -266,7 +281,7 @@ def _mail_with_attachments(db, stream, row):
     attr = row[13]
     if len(attr) != 48:
         raise ValueError('Invalid normalized mail header')
-    count = attr[2] if chr(attr[0]) in 'ux' else int(chr(attr[0]) in 'tv')
+    count = _mail_attachment_count(chr(attr[0]), attr)
     if count > 16:
         raise ValueError('Invalid attachment count')
     attachments = list(
