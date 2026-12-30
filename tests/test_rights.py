@@ -1,13 +1,13 @@
 import pathlib
 import tempfile
 import sys
-import subprocess
 import os
 import signal
 import struct
 from contextlib import closing
 from test_board import Server, post
 from test_notes import page
+from runtime_startup_fixture import probe_startup
 from test_runtime import Client
 from test_members import auth, PASSWORD
 
@@ -313,9 +313,7 @@ def check_invalid_records(binary, data, users, catalog):
     # A rights record with an invalid checksum must never grant access.
     original = users.read_bytes()
     users.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
-    result = subprocess.run(
-        [binary, '0', str(data), str(users), str(catalog)], capture_output=True, timeout=10
-    )
+    result = probe_startup(binary, data, users, catalog)
     assert result.returncode != 0 and users.read_bytes() != original
     users.write_bytes(original)
     bad = bytearray(original)
@@ -326,9 +324,7 @@ def check_invalid_records(binary, data, users, catalog):
         checksum = ((checksum ^ byte) * 16777619) & 0xFFFFFFFF
     struct.pack_into('<I', bad, offset + 124, checksum)
     users.write_bytes(bad)
-    result = subprocess.run(
-        [binary, '0', str(data), str(users), str(catalog)], capture_output=True, timeout=10
-    )
+    result = probe_startup(binary, data, users, catalog)
     assert result.returncode != 0 and users.read_bytes() == bad
     users.write_bytes(original)
     return original
@@ -360,9 +356,7 @@ def check_short_write(binary, data, users, admins, catalog, original):
         alice.close()
         bbs.close()
     assert users.stat().st_size == limit
-    result = subprocess.run(
-        [binary, '0', str(data), str(users), str(catalog)], capture_output=True, timeout=10
-    )
+    result = probe_startup(binary, data, users, catalog)
     assert result.returncode != 0
     users.write_bytes(original)
 
@@ -370,9 +364,7 @@ def check_short_write(binary, data, users, admins, catalog, original):
 def check_invalid_catalog(binary, data, users, catalog):
     for invalid in ['l6', 'g0', 'g101', 'l2+', 'l2+l3', 'g1+g1', 'l2,g1']:
         catalog.write_text('1|0|' + invalid + '|member|General\n')
-        result = subprocess.run(
-            [binary, '0', str(data), str(users), str(catalog)], capture_output=True, timeout=10
-        )
+        result = probe_startup(binary, data, users, catalog)
         assert result.returncode != 0, invalid
 
 

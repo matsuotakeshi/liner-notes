@@ -4,14 +4,14 @@ import os
 import pathlib
 import signal
 import struct
-import subprocess
 import sys
 import tempfile
+from runtime_startup_fixture import probe_startup
 from test_runtime import Client
 from test_board import Server, post, read
 from test_members import auth, unread, PASSWORD
 from test_notes import page
-from test_moderation import expect, checksum
+from test_moderation import expect, checksum, change_last_action
 from test_telnet import Client as TelnetClient
 
 
@@ -182,25 +182,13 @@ def check_suspension_journal(journal):
 def check_rejected_restarts(binary, board, users, admins, journal, raw):
     # A new admin config cannot silently elevate a still-suspended account.
     admins.write_text('1\n2\n')
-    result = subprocess.run(
-        [binary, '--admins', str(admins), '0', str(board), str(users)],
-        capture_output=True,
-        timeout=10,
-    )
+    result = probe_startup(binary, board, users, admins=admins)
     assert result.returncode and b'moderation:' in result.stderr and journal.read_bytes() == raw
     admins.write_text('1\n3\n')
     for pos, value in [(8, 999), (12, 1), (16, 2)]:
-        bad = bytearray(raw)
-        row = bytearray(bad[-32:])
-        struct.pack_into('<I', row, pos, value)
-        row[28:] = checksum(row)
-        bad[-32:] = row
+        bad = change_last_action(raw, pos, value)
         journal.write_bytes(bad)
-        result = subprocess.run(
-            [binary, '--admins', str(admins), '0', str(board), str(users)],
-            capture_output=True,
-            timeout=10,
-        )
+        result = probe_startup(binary, board, users, admins=admins)
         assert (
             result.returncode
             and b'moderation:' in result.stderr
@@ -276,9 +264,7 @@ def check_suspend_short_write(binary, board, users, admins, journal, snapshot):
         and board.read_bytes() == snapshot
         and users.read_bytes() == original_users
     )
-    result = subprocess.run(
-        [binary, '0', str(board), str(users)], capture_output=True, timeout=10
-    )
+    result = probe_startup(binary, board, users)
     assert result.returncode and b'moderation:' in result.stderr
     print(
         'PASS: OS short-write cannot acknowledge suspension; board access and new logins fail closed, corrupt restart refused'

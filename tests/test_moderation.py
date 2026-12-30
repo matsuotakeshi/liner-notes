@@ -4,9 +4,9 @@ import os
 import pathlib
 import signal
 import struct
-import subprocess
 import sys
 import tempfile
+from runtime_startup_fixture import probe_startup
 from test_runtime import Client
 from test_board import Server, post, read
 from test_members import auth, unread, PASSWORD
@@ -37,6 +37,16 @@ def checksum(row):
     for b in row[:28]:
         h = ((h ^ b) * 16777619) & 0xFFFFFFFF
     return struct.pack('<I', h)
+
+
+def change_last_action(raw, offset, value):
+    """Change a 32-bit field while keeping the last moderation record checksummed."""
+    changed = bytearray(raw)
+    row = bytearray(changed[-32:])
+    struct.pack_into('<I', row, offset, value)
+    row[28:] = checksum(row)
+    changed[-32:] = row
+    return changed
 
 
 def malformed_actions(original):
@@ -230,11 +240,7 @@ def damaged_journals(raw):
     badrows = [raw[:7], b'RTEXTRA1' + raw[8:], raw[:-1], raw[:-1] + bytes([raw[-1] ^ 1])]
     badrows.extend(raw[:-32] + row for row in malformed_actions(raw[-32:]))
     for pos, value in [(8, 9999), (12, 99), (16, 999), (4, 999), (24, 60)]:
-        broken = bytearray(raw)
-        row = bytearray(broken[-32:])
-        struct.pack_into('<I', row, pos, value)
-        row[28:] = checksum(row)
-        broken[-32:] = row
+        broken = change_last_action(raw, pos, value)
         badrows.append(bytes(broken))
     return badrows
 
@@ -242,22 +248,14 @@ def damaged_journals(raw):
 def check_invalid_startup(binary, data, users, catalog, admins, journal, raw, before):
     for invalid in ['999\n', '0\n', '1\n1\n', 'alice\n', '1000000000000000000000000000000\n']:
         admins.write_text(invalid)
-        result = subprocess.run(
-            [binary, '--admins', str(admins), '0', str(data), str(users), str(catalog)],
-            capture_output=True,
-            timeout=10,
-        )
+        result = probe_startup(binary, data, users, catalog, admins=admins)
         assert result.returncode and b'admins:' in result.stderr
         assert journal.read_bytes() == raw and data.read_bytes() == before
     admins.write_text('1\n')
     badrows = damaged_journals(raw)
     for broken in badrows:
         journal.write_bytes(broken)
-        result = subprocess.run(
-            [binary, '--admins', str(admins), '0', str(data), str(users), str(catalog)],
-            capture_output=True,
-            timeout=10,
-        )
+        result = probe_startup(binary, data, users, catalog, admins=admins)
         assert result.returncode and b'moderation:' in result.stderr
         assert journal.read_bytes() == broken and data.read_bytes() == before
     journal.write_bytes(raw)
@@ -338,9 +336,7 @@ def check_restore_short_write(binary, data, users, catalog, admins, journal, bef
         bob.close()
         bbs.close()
     assert journal.stat().st_size == limit and data.read_bytes() == before
-    result = subprocess.run(
-        [binary, '0', str(data), str(users), str(catalog)], capture_output=True, timeout=10
-    )
+    result = probe_startup(binary, data, users, catalog)
     assert result.returncode and b'moderation:' in result.stderr
     print(
         'PASS: OS short-write never acknowledges restore; board access stops, corrupt restart refused, other I/O survives'
