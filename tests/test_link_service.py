@@ -20,6 +20,169 @@ from webui.bridge import Bridge, response_data
 import link_transport as tls
 
 
+async def seed_withdrawal_cases(users, post):
+    # A withdrawal predating activation exports no original body. A separate
+    # live tree first converges over TLS, then its withdrawal hides the reply.
+    await post(users[0], 'old parent', 'private withdrawn original')
+    await users[0].command('WITHDRAW 1 CONFIRM')
+    await post(users[0], 'live parent', 'parent to withdraw')
+    await post(users[0], 'old reply', 'retained reply', 2)
+
+
+def configure_peers(reservations, dirs, configs, board, servers, services):
+    # Keep both ephemeral ports bound while creating the configurations.
+    # An early close allowed Solaris to reuse the port for the second peer
+    # or for one of the BBS listeners during setup.
+    for _ in range(2):
+        reservation = socket.socket()
+        reservations.append(reservation)
+        reservation.bind(('127.0.0.1', 0))
+    ports = [sock.getsockname()[1] for sock in reservations]
+    assert len(set(ports)) == 2
+    for i, d in enumerate(dirs):
+        cfg = d / 'link.toml'
+        configs.append(cfg)
+        other = dirs[1 - i]
+        def q(x):
+            return json.dumps(str(x))
+        cfg.write_text(
+            f'''[node]
+identity = {q(d / 'identity')}
+database = {q(d / 'link.sqlite')}
+port = {ports[i]}
+interval = 1
+control_socket = {q(d / 'control.sock')}
+rotate_tls = true
+[bbs]
+port = {servers[i].port}
+login = "link"
+password_file = {q(d / 'secret')}
+[[boards]]
+id = "{board}"
+local = 1
+[[origins]]
+certificate = {q(other / 'identity/identity.crt')}
+boards = ["{board}"]
+[[peers]]
+certificate = {q(other / 'identity/identity.crt')}
+boards = ["{board}"]
+host = "127.0.0.1"
+port = {ports[1 - i]}
+''',
+            encoding='utf8',
+        )
+        subprocess.run(
+            [*services[i], 'check', '--config', str(cfg)], check=True, capture_output=True
+        )
+
+
+async def check_withdrawal_visibility(users, dirs, wait_for):
+    async def has_reply():
+        r = response_data((await users[1].command('READ 3'))['text']).get('article', {})
+        return r.get('title') == 'old reply' and r.get('parent') == 2
+
+    await wait_for(has_reply)
+
+    async def withdrawn():
+        return 'WITHDRAWN 1' in (await users[1].command('READ 1'))['text']
+
+    await wait_for(withdrawn)
+    await users[0].command('WITHDRAW 2 CONFIRM')
+
+    async def hidden_reply():
+        text = (await users[1].command('READ 3'))['text']
+        return 'HIDDEN 3 PARENT 2' in text and 'retained reply' not in text
+
+    await wait_for(hidden_reply)
+    assert b'retained reply' in (dirs[1] / 'notes').read_bytes()
+
+
+async def check_persistent_pause(dirs, control, stop, start, wait_for):
+    peer = tls.certificate_node(dirs[0] / 'identity/identity.crt')[0]
+    assert (await control(1, 'pause', [])) == {'error': 'Invalid link control request'}
+    status = await control(1, 'pause', peer)
+    assert status['peers'][0]['paused']
+    stop(1)
+    start(1)
+
+    async def control_ready():
+        return (dirs[1] / 'control.sock').exists()
+
+    await wait_for(control_ready)
+    assert (await control(1, 'status'))['peers'][0]['paused']
+    assert not (await control(1, 'resume', peer))['peers'][0]['paused']
+    assert (await control(1, 'retry', peer))['node']
+    assert b'private withdrawn original' not in (dirs[1] / 'notes').read_bytes()
+
+
+async def check_offline_retitle(users, post, stop, start, wait_for):
+    # Peer unavailable: local accepted work persists, then converges on restart.
+    stop(1)
+    await post(users[0], 'offline post', 'queued body')
+    await users[0].command('RETITLE 4 new title')
+    await asyncio.sleep(2)
+    start(1)
+
+    async def renamed():
+        return (
+            response_data((await users[1].command('READ 4'))['text'])
+            .get('article', {})
+            .get('title')
+            == 'new title'
+        )
+
+    await wait_for(renamed)
+
+
+async def check_reverse_withdrawal(users, post, wait_for):
+    # Verify the reverse route against the original publisher too. Check
+    # visibility before withdrawal so a missing event cannot pass as removal.
+    await post(users[1], 'return post', 'reverse direction')
+
+    async def returned():
+        article = response_data((await users[0].command('READ 6'))['text']).get('article', {})
+        return article.get('title') == 'return post'
+
+    await wait_for(returned)
+    await users[1].command('WITHDRAW 6 CONFIRM')
+
+    async def removed():
+        return 'WITHDRAWN 6' in (await users[0].command('READ 6'))['text']
+
+    await wait_for(removed)
+
+
+async def check_cursor_replay_and_lock(dirs, services, configs, control, stop, start):
+    before = (dirs[1] / 'notes').stat().st_size
+    stop(1)
+    peer = tls.certificate_node(dirs[0] / 'identity/identity.crt')[0]
+    result = subprocess.run(
+        [*services[1], 'reset-peer', '--config', str(configs[1]), peer],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert peer not in json.loads(result.stdout)['cursors']
+    start(1)
+    await asyncio.sleep(3)
+    assert (dirs[1] / 'notes').stat().st_size == before
+    status = subprocess.run(
+        [*services[1], 'status', '--config', str(configs[1])],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    health = json.loads(status.stdout)
+    assert health['pending'] == 0 and health['protocol'] == 2
+    assert (await control(0, 'status'))['protocol'] == health['protocol']
+    # Live daemon owns its lock, so maintenance must not reset its cursor.
+    result = subprocess.run(
+        [*services[1], 'reset-peer', '--config', str(configs[1]), peer], capture_output=True
+    )
+    assert result.returncode != 0
+    return health
+
+
 async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=None):
     service = (
         [str(link_cli)]
@@ -101,80 +264,14 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
             await b.command('REGISTER alice')
             await b.command('user-test-password')
             users.append(b)
-        # A withdrawal predating activation exports no original body. A separate
-        # live tree first converges over TLS, then its withdrawal hides the reply.
-        await post(users[0], 'old parent', 'private withdrawn original')
-        await users[0].command('WITHDRAW 1 CONFIRM')
-        await post(users[0], 'live parent', 'parent to withdraw')
-        await post(users[0], 'old reply', 'retained reply', 2)
-        # Keep both ephemeral ports bound while creating the configurations.
-        # An early close allowed Solaris to reuse the port for the second peer
-        # or for one of the BBS listeners during setup.
-        for _ in range(2):
-            reservation = socket.socket()
-            reservations.append(reservation)
-            reservation.bind(('127.0.0.1', 0))
-        ports = [sock.getsockname()[1] for sock in reservations]
-        assert len(set(ports)) == 2
-        for i, d in enumerate(dirs):
-            cfg = d / 'link.toml'
-            configs.append(cfg)
-            other = dirs[1 - i]
 
-            def q(x):
-                return json.dumps(str(x))
-
-            cfg.write_text(
-                f'''[node]
-identity = {q(d / 'identity')}
-database = {q(d / 'link.sqlite')}
-port = {ports[i]}
-interval = 1
-control_socket = {q(d / 'control.sock')}
-rotate_tls = true
-[bbs]
-port = {servers[i].port}
-login = "link"
-password_file = {q(d / 'secret')}
-[[boards]]
-id = "{board}"
-local = 1
-[[origins]]
-certificate = {q(other / 'identity/identity.crt')}
-boards = ["{board}"]
-[[peers]]
-certificate = {q(other / 'identity/identity.crt')}
-boards = ["{board}"]
-host = "127.0.0.1"
-port = {ports[1 - i]}
-''',
-                encoding='utf8',
-            )
-            subprocess.run(
-                [*services[i], 'check', '--config', str(cfg)], check=True, capture_output=True
-            )
+        await seed_withdrawal_cases(users, post)
+        configure_peers(reservations, dirs, configs, board, servers, services)
         for i, reservation in enumerate(reservations):
             reservation.close()
             start(i)
 
-        async def has_reply():
-            r = response_data((await users[1].command('READ 3'))['text']).get('article', {})
-            return r.get('title') == 'old reply' and r.get('parent') == 2
-
-        await wait_for(has_reply)
-
-        async def withdrawn():
-            return 'WITHDRAWN 1' in (await users[1].command('READ 1'))['text']
-
-        await wait_for(withdrawn)
-        await users[0].command('WITHDRAW 2 CONFIRM')
-
-        async def hidden_reply():
-            text = (await users[1].command('READ 3'))['text']
-            return 'HIDDEN 3 PARENT 2' in text and 'retained reply' not in text
-
-        await wait_for(hidden_reply)
-        assert b'retained reply' in (dirs[1] / 'notes').read_bytes()
+        await check_withdrawal_visibility(users, dirs, wait_for)
 
         async def control(i, action, peer=None):
             reader, writer = await asyncio.open_unix_connection(str(dirs[i] / 'control.sock'))
@@ -186,37 +283,9 @@ port = {ports[1 - i]}
                 writer.close()
                 await writer.wait_closed()
 
-        peer = tls.certificate_node(dirs[0] / 'identity/identity.crt')[0]
-        assert (await control(1, 'pause', [])) == {'error': 'Invalid link control request'}
-        status = await control(1, 'pause', peer)
-        assert status['peers'][0]['paused']
-        stop(1)
-        start(1)
+        await check_persistent_pause(dirs, control, stop, start, wait_for)
+        await check_offline_retitle(users, post, stop, start, wait_for)
 
-        async def control_ready():
-            return (dirs[1] / 'control.sock').exists()
-
-        await wait_for(control_ready)
-        assert (await control(1, 'status'))['peers'][0]['paused']
-        assert not (await control(1, 'resume', peer))['peers'][0]['paused']
-        assert (await control(1, 'retry', peer))['node']
-        assert b'private withdrawn original' not in (dirs[1] / 'notes').read_bytes()
-        # Peer unavailable: local accepted work persists, then converges on restart.
-        stop(1)
-        await post(users[0], 'offline post', 'queued body')
-        await users[0].command('RETITLE 4 new title')
-        await asyncio.sleep(2)
-        start(1)
-
-        async def renamed():
-            return (
-                response_data((await users[1].command('READ 4'))['text'])
-                .get('article', {})
-                .get('title')
-                == 'new title'
-            )
-
-        await wait_for(renamed)
         # Stopping only the sink BBS must not drop a signed event already pulled
         # from its peer. Restart the BBS on the same local endpoint with its data.
         old_port = servers[1].port
@@ -262,48 +331,9 @@ port = {ports[1 - i]}
         await wait_for(recovered)
         assert processes[1].pid == connector_pid
         assert (await control(1, 'status'))['node'] == node_before
-        # Verify the reverse route against the original publisher too. Check
-        # visibility before withdrawal so a missing event cannot pass as removal.
-        await post(users[1], 'return post', 'reverse direction')
 
-        async def returned():
-            article = response_data((await users[0].command('READ 6'))['text']).get('article', {})
-            return article.get('title') == 'return post'
-
-        await wait_for(returned)
-        await users[1].command('WITHDRAW 6 CONFIRM')
-
-        async def removed():
-            return 'WITHDRAWN 6' in (await users[0].command('READ 6'))['text']
-
-        await wait_for(removed)
-        before = (dirs[1] / 'notes').stat().st_size
-        stop(1)
-        peer = tls.certificate_node(dirs[0] / 'identity/identity.crt')[0]
-        result = subprocess.run(
-            [*services[1], 'reset-peer', '--config', str(configs[1]), peer],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        assert peer not in json.loads(result.stdout)['cursors']
-        start(1)
-        await asyncio.sleep(3)
-        assert (dirs[1] / 'notes').stat().st_size == before
-        status = subprocess.run(
-            [*services[1], 'status', '--config', str(configs[1])],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        health = json.loads(status.stdout)
-        assert health['pending'] == 0 and health['protocol'] == 2
-        assert (await control(0, 'status'))['protocol'] == health['protocol']
-        # Live daemon owns its lock, so maintenance must not reset its cursor.
-        result = subprocess.run(
-            [*services[1], 'reset-peer', '--config', str(configs[1]), peer], capture_output=True
-        )
-        assert result.returncode != 0
+        await check_reverse_withdrawal(users, post, wait_for)
+        health = await check_cursor_replay_and_lock(dirs, services, configs, control, stop, start)
         print(
             'PASS separate link daemons: real BBS/mTLS with rotated TLS keys, persistent pause/resume/retry control, withdrawn historical parent, outage, restart, cursor reset/replay, maintenance lock'
         )
