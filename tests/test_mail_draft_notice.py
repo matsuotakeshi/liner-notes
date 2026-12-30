@@ -45,16 +45,11 @@ def check_saved_english(binary, data, members):
         assert EN not in alice.cmd('LOGIN alice', '> ')
         out = alice.cmd(PASSWORD)
         assert (
-            out.count(EN) == 1
-            and JA not in out
-            and 'MAIL RESUME' in out
-            and 'MAIL DRAFT' in out
+            out.count(EN) == 1 and JA not in out and 'MAIL RESUME' in out and 'MAIL DRAFT' in out
         ), out
         assert 'You have a saved draft' in out and 'Unread mail:' in out
         assert (
-            'mail-secret' not in out
-            and 'private-body' not in out
-            and 'article-secret' not in out
+            'mail-secret' not in out and 'private-body' not in out and 'article-secret' not in out
         )
         assert EN not in alice.cmd('ACCOUNT')
     finally:

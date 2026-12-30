@@ -138,9 +138,7 @@ def check_telnet_editor(binary, data, members, lang):
 
 
 def restart_incomplete(binary, data, members):
-    result = subprocess.run(
-        [binary, '0', str(data), str(members)], capture_output=True, timeout=10
-    )
+    result = subprocess.run([binary, '0', str(data), str(members)], capture_output=True, timeout=10)
     return result
 
 
