@@ -262,13 +262,7 @@ def import_copy(root, board, members, database='liner.sqlite', structured=False,
     return result
 
 
-def _import_copy(
-    root, board, members, database='liner.sqlite', structured=False, tools_dir=None, _target=None
-):
-    root = Path(root)
-    database = maintenance.relative(database)
-    target = _target or root / database
-    maintenance.need(not target.exists(), 'Database output already exists')
+def _import_stream_names(root, board, members):
     files, _ = maintenance.inventory(root, allow_incomplete=True)
     if (root / STREAM_LIST).exists():
         names = json.loads((root / STREAM_LIST).read_text(encoding='utf8'))
@@ -286,6 +280,10 @@ def _import_copy(
             if magic in MAGICS:
                 names.append(name)
     maintenance.need(board in names and members in names, 'Board/member streams missing')
+    return names
+
+
+def _create_import_target(root, target, names, structured, tools_dir):
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if structured:
         # Reuse the runtime's record decoder rather than a second Python codec.
@@ -314,6 +312,17 @@ def _import_copy(
     else:
         fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         os.close(fd)
+
+
+def _import_copy(
+    root, board, members, database='liner.sqlite', structured=False, tools_dir=None, _target=None
+):
+    root = Path(root)
+    database = maintenance.relative(database)
+    target = _target or root / database
+    maintenance.need(not target.exists(), 'Database output already exists')
+    names = _import_stream_names(root, board, members)
+    _create_import_target(root, target, names, structured, tools_dir)
     with contextlib.closing(sqlite3.connect(target)) as db:
         db.execute('PRAGMA foreign_keys=ON')
         if not structured:
