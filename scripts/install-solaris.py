@@ -12,26 +12,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def install(
-    destdir, prefix="/opt/liner-notes", python="/usr/bin/python3.11", *, door_isolation=False
-):
-    # A mandatory non-root staging area prevents implicit live deployment.
-    requested = Path(destdir).absolute()
-    # Inspect the original spelling before resolve() removes symlink ancestors.
-    # In particular, /.. must not bypass the live-filesystem-root boundary.
-    if not destdir or any(part.is_symlink() for part in (requested, *requested.parents)):
-        raise ValueError("Use an explicit, non-root staging directory without symlink ancestors")
-    stage = requested.resolve()
-    if stage == Path(stage.anchor):
-        raise ValueError("Use an explicit, non-root staging directory")
-    for value in (prefix, python):
-        if not re.fullmatch(r"/[A-Za-z0-9_./-]+", value) or ".." in Path(value).parts:
-            raise ValueError("Use absolute target paths without whitespace or parent traversal")
-    share = prefix + "/share/liner-notes"
-    config = "/etc/liner-notes"
-    if door_isolation and not (ROOT / "liner-notes-solaris-door-child").is_file():
-        raise ValueError("Build the Solaris Door child helper before opt-in staging")
-
+def _staged_writer(stage):
     def directory(path):
         if path.exists():
             if not path.is_dir() or path.is_symlink():
@@ -48,6 +29,7 @@ def install(
                 raise ValueError("Refusing symlink destination")
             if part == stage:
                 break
+        # Keep operator settings intact while replacing the adjacent sample.
         if sample:
             put(path + ".sample", data, mode)
             if out.exists():
@@ -69,6 +51,10 @@ def install(
             if os.path.exists(name):
                 os.unlink(name)
 
+    return put
+
+
+def _install_programs(put, prefix, share):
     for source, target in (
         ("liner-notes-door-lock", "libexec/liner-notes-door-lock"),
         ("runtime", "sbin/liner-notes"),
@@ -87,6 +73,8 @@ def install(
     put(share + "/scripts/check-resume.py", (ROOT / "ports/test-resume.py").read_bytes())
     put(share + "/scripts/door_clans.sh", (ROOT / "scripts/door_clans.sh").read_bytes(), 0o755)
 
+
+def _install_wrappers(put, prefix, share, python):
     def wrapper(name, script, setup=""):
         text = (
             "#!/bin/sh\n"
@@ -109,6 +97,9 @@ def install(
     wrapper("bin/liner-notes-link", "link_service.py")
     if (ROOT / "scripts/doctor.py").exists():
         wrapper("bin/liner-notes-doctor", "doctor.py")
+
+
+def _install_display(put, share):
     display = ROOT / "resources/default"
     for source in sorted(display.rglob("*.txt")):
         if source.is_symlink():
@@ -129,6 +120,9 @@ def install(
         "greeting-18",
     ):
         put(share + "/" + name + ".txt", (ROOT / (name + ".txt")).read_bytes(), sample=True)
+
+
+def _install_samples(put, config, share):
     for name in ("limits", "vault-limits", "doors"):
         data = (ROOT / (name + ".example.conf")).read_bytes()
         if name == "doors":
@@ -146,6 +140,9 @@ def install(
             data = data.replace(b"/usr/local/etc/liner-notes", config.encode())
             data = data.replace(b"port = 23\n", b"port = 2222\n")
         put(config + "/" + name, data, 0o640, sample=True)
+
+
+def _install_smf(put, prefix, share, config):
     args = [
         "--telnet",
         "--menu",
@@ -189,36 +186,41 @@ def install(
     )
     xml = (ROOT / "solaris/liner-notes.xml").read_text(encoding="utf8").replace("@PREFIX@", prefix)
     put(prefix + "/share/smf/liner-notes.xml", xml.encode(), sample=True)
-    if door_isolation:
-        package = prefix + "/libexec/liner-notes-door"
-        for name in (
-            "door_broker.py",
-            "door_broker_core.py",
-            "door_isolation.py",
-            "door_processes.py",
-            "posix_locks.py",
-        ):
-            put(package + "/" + name, (ROOT / "scripts" / name).read_bytes())
-        for source in (ROOT / "solaris").glob("door_solaris_*.py"):
-            put(package + "/" + source.name, source.read_bytes())
-        entry = shlex.quote(package + "/door_solaris_supervisor.py")
-        command = "#!/bin/sh\nexec " + shlex.quote(python) + " -E -s -S -B " + entry + ' "$@"\n'
-        put(prefix + "/libexec/liner-notes-door-isolation", command.encode(), 0o755)
-        put(
-            prefix + "/libexec/liner-notes-solaris-door-child",
-            (ROOT / "liner-notes-solaris-door-child").read_bytes(),
-            0o755,
-        )
-        candidate_xml = (ROOT / "solaris/liner-notes-door-isolation.xml").read_text(encoding="utf8")
-        put(
-            prefix + "/share/smf/liner-notes-door-isolation.xml",
-            candidate_xml.replace("@PREFIX@", prefix).encode(),
-        )
-        put(
-            config + "/solaris-door-isolation.json.sample",
-            (ROOT / "solaris/door-isolation.example.json").read_bytes(),
-            0o600,
-        )
+
+
+def _install_door_isolation(put, prefix, config, python):
+    package = prefix + "/libexec/liner-notes-door"
+    for name in (
+        "door_broker.py",
+        "door_broker_core.py",
+        "door_isolation.py",
+        "door_processes.py",
+        "posix_locks.py",
+    ):
+        put(package + "/" + name, (ROOT / "scripts" / name).read_bytes())
+    for source in (ROOT / "solaris").glob("door_solaris_*.py"):
+        put(package + "/" + source.name, source.read_bytes())
+    entry = shlex.quote(package + "/door_solaris_supervisor.py")
+    command = "#!/bin/sh\nexec " + shlex.quote(python) + " -E -s -S -B " + entry + ' "$@"\n'
+    put(prefix + "/libexec/liner-notes-door-isolation", command.encode(), 0o755)
+    put(
+        prefix + "/libexec/liner-notes-solaris-door-child",
+        (ROOT / "liner-notes-solaris-door-child").read_bytes(),
+        0o755,
+    )
+    candidate_xml = (ROOT / "solaris/liner-notes-door-isolation.xml").read_text(encoding="utf8")
+    put(
+        prefix + "/share/smf/liner-notes-door-isolation.xml",
+        candidate_xml.replace("@PREFIX@", prefix).encode(),
+    )
+    put(
+        config + "/solaris-door-isolation.json.sample",
+        (ROOT / "solaris/door-isolation.example.json").read_bytes(),
+        0o600,
+    )
+
+
+def _install_documentation(put, prefix, share):
     manual = ROOT / "docs/manual"
     manifest = json.loads((manual / "manifest.json").read_text(encoding="utf8"))
     for page in manifest["pages"]:
@@ -228,6 +230,37 @@ def install(
         )
     for name in ("LICENSE", "THIRD_PARTY.md"):
         put(share + "/" + name, (ROOT / name).read_bytes())
+
+
+def install(
+    destdir, prefix="/opt/liner-notes", python="/usr/bin/python3.11", *, door_isolation=False
+):
+    # A mandatory non-root staging area prevents implicit live deployment.
+    requested = Path(destdir).absolute()
+    # Inspect the original spelling before resolve() removes symlink ancestors.
+    # In particular, /.. must not bypass the live-filesystem-root boundary.
+    if not destdir or any(part.is_symlink() for part in (requested, *requested.parents)):
+        raise ValueError("Use an explicit, non-root staging directory without symlink ancestors")
+    stage = requested.resolve()
+    if stage == Path(stage.anchor):
+        raise ValueError("Use an explicit, non-root staging directory")
+    for value in (prefix, python):
+        if not re.fullmatch(r"/[A-Za-z0-9_./-]+", value) or ".." in Path(value).parts:
+            raise ValueError("Use absolute target paths without whitespace or parent traversal")
+    share = prefix + "/share/liner-notes"
+    config = "/etc/liner-notes"
+    if door_isolation and not (ROOT / "liner-notes-solaris-door-child").is_file():
+        raise ValueError("Build the Solaris Door child helper before opt-in staging")
+
+    put = _staged_writer(stage)
+    _install_programs(put, prefix, share)
+    _install_wrappers(put, prefix, share, python)
+    _install_display(put, share)
+    _install_samples(put, config, share)
+    _install_smf(put, prefix, share, config)
+    if door_isolation:
+        _install_door_isolation(put, prefix, config, python)
+    _install_documentation(put, prefix, share)
     print("Solaris staging complete. Accounts, services and data were not changed.")
 
 
