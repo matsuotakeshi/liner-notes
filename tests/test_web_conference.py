@@ -25,9 +25,7 @@ async def check_room_permissions(first, second, call, conference):
     created = await conference(first, "create", room=2, body="会議室")
     assert created["mutation"]["ok"] and created["mutation"]["id"] == 2, created
     await call(second, "conference", {"action": "history", "room": True}, 400)
-    await call(
-        second, "conference", {"action": "post", "room": 2, "body": "bad\nline"}, 400
-    )
+    await call(second, "conference", {"action": "post", "room": 2, "body": "bad\nline"}, 400)
 
 
 async def check_read_positions(first, second, conference, message):
@@ -71,21 +69,13 @@ async def check_topic_visibility_and_deletion(first, second, conference):
     topic = await conference(second, "unread", topic=True)
     lines = topic["data"]["conference"]["lines"]
     assert [row["text"] for row in lines] == ["Bob's notice"], topic
-    assert (await conference(second, "seen", topic=True, cursor=lines[0]["id"]))[
-        "mutation"
-    ]["ok"]
-    assert not (await conference(second, "unread", topic=True))["data"]["conference"][
-        "lines"
-    ]
+    assert (await conference(second, "seen", topic=True, cursor=lines[0]["id"]))["mutation"]["ok"]
+    assert not (await conference(second, "unread", topic=True))["data"]["conference"]["lines"]
     topic = await conference(first, "post", topic=True, body="From Web TOPIC")
     assert topic["mutation"]["ok"] and topic["mutation"]["id"], topic
     topic_id = topic["mutation"]["id"]
-    assert not (await conference(second, "delete", topic=True, cursor=topic_id))[
-        "mutation"
-    ]["ok"]
-    assert (await conference(first, "delete", topic=True, cursor=topic_id))["mutation"][
-        "ok"
-    ]
+    assert not (await conference(second, "delete", topic=True, cursor=topic_id))["mutation"]["ok"]
+    assert (await conference(first, "delete", topic=True, cursor=topic_id))["mutation"]["ok"]
     topic = await conference(second, "history", topic=True)
     assert [row["text"] for row in topic["data"]["conference"]["lines"]] == ["Bob's notice"]
 

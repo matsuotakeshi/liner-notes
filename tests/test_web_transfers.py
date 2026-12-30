@@ -29,10 +29,7 @@ async def check_resume_records(a, b, base, root, config, session, ident):
     # Recreate the metadata reader to prove recovery does not depend on an in-memory session.
     from webui.transfers import ResumeRecords
 
-    assert (
-        ResumeRecords(root / 'spool', config['bbs']).list(session.bridge.state)[0]['id']
-        == ident
-    )
+    assert ResumeRecords(root / 'spool', config['bbs']).list(session.bridge.state)[0]['id'] == ident
 
 
 async def check_resume_source(a, base, headers, payload, ident):
@@ -77,9 +74,7 @@ async def check_mail_draft_and_attachment(a, b, outsider, post, base, session, h
 
 
 async def benchmark_transfer_modes(a, b, base, app, session, original, headers, payload):
-    bsession = next(
-        s for s in app['sessions'].values() if s.bridge.state['username'] == 'bob'
-    )
+    bsession = next(s for s in app['sessions'].values() if s.bridge.state['username'] == 'bob')
     bread = bsession.bridge.exchange
 
     async def legacy_a(command=None, **kw):

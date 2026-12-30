@@ -15,9 +15,7 @@ from test_board import Server
 
 
 async def check_access_and_command_limits(a, b, guest):
-    assert (
-        'ERR vault syntax' in (await guest.command(f'CONNECTOR BLOCK {guest.token} 1'))['text']
-    )
+    assert 'ERR vault syntax' in (await guest.command(f'CONNECTOR BLOCK {guest.token} 1'))['text']
     await a.command('LOGIN alice')
     await a.command('block-test-password')
     assert a.state['admin']
@@ -26,9 +24,7 @@ async def check_access_and_command_limits(a, b, guest):
     assert 'ERR vault syntax' in (await a.command(f'CONNECTOR BLOCK {a.token} 90001'))['text']
     assert 'ERR command' in (await b.command(f'CONNECTOR BLOCK {a.token} 1'))['text']
     await a.command(f'CONNECTOR BLOCK {a.token} 9')
-    assert (
-        'ERR vault syntax' in (await a.command(f'CONNECTOR DATA {a.token} LEVEL 2 5'))['text']
-    )
+    assert 'ERR vault syntax' in (await a.command(f'CONNECTOR DATA {a.token} LEVEL 2 5'))['text']
     await b.command()
     assert b.state['level'] != 5
 
@@ -54,12 +50,8 @@ async def check_vault_transfer_and_revocation(a, b, data, digest, enc):
         'ERR vault denied'
         in (await b.command(f'FILEPUTBLOCK {ident} 0 ' + enc(data[:65536])))['text']
     )
-    assert (
-        'ERR vault syntax' in (await a.command(f'FILEPUT {ident} 0 ' + enc(data[:673])))['text']
-    )
-    assert (
-        'ERR vault syntax' in (await a.command(f'FILEPUTBLOCK {ident} 0 ' + enc(data)))['text']
-    )
+    assert 'ERR vault syntax' in (await a.command(f'FILEPUT {ident} 0 ' + enc(data[:673])))['text']
+    assert 'ERR vault syntax' in (await a.command(f'FILEPUTBLOCK {ident} 0 ' + enc(data)))['text']
     assert (
         f'RECEIVED {ident} 65536'
         in (await a.command(f'FILEPUTBLOCK {ident} 0 ' + enc(data[:65536])))['text']
