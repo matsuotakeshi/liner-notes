@@ -68,9 +68,7 @@ def check_cancel_and_save(alice, sql):
     assert sql("SELECT * FROM news_scoped") == []
     check(alice, "CHECK ARTICLES HERE")
     assert cmd(alice, "CHECK DONE") == b"CHECKPOINT SAVED"
-    original = sql("SELECT stamp FROM news_scoped WHERE user=2 AND kind=0 AND scope='2:0'")[
-        0
-    ][0]
+    original = sql("SELECT stamp FROM news_scoped WHERE user=2 AND kind=0 AND scope='2:0'")[0][0]
     assert original > 0
 
 
@@ -143,8 +141,7 @@ def check_reading_restart(start, sql, snapshots, scoped):
         auth(alice, "alice")
         assert sql("SELECT user,kind,stamp FROM news ORDER BY user,kind") == snapshots
         assert (
-            sql("SELECT user,kind,scope,stamp FROM news_scoped ORDER BY user,kind,scope")
-            == scoped
+            sql("SELECT user,kind,scope,stamp FROM news_scoped ORDER BY user,kind,scope") == scoped
         )
         assert sql("SELECT value FROM menu_preferences WHERE id=2") == [(2,)]
         assert cmd(alice, "PREFS LOAD").startswith(b"PREFS LOADED")
