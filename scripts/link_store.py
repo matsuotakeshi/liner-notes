@@ -113,35 +113,24 @@ def validate(event):
     _validate_kind_requirements(event)
 
 
-class Store:
-    def __init__(
-        self, path, private_key, origins, peers, *, max_events=1000000, max_bytes=1073741824
-    ):
-        """origins and peers map node ID -> {public: raw bytes, boards: set}.
-
-        Origin trust is separate from forwarding-peer trust. A trusted relay
-        cannot sign for another origin or disclose an unassigned board.
-        """
-        self.key = private_key
-        self.node = identity(private_key.public_key())
-        self.origins = origins
-        self.peers = peers
-        self.maximum = max_events
-        self.max_bytes = max_bytes
-        path = Path(path)
-        if path.exists() and (path.is_symlink() or path.stat().st_nlink != 1):
+def _prepare_store_file(path):
+    """Check the link database path and the opened file before SQLite connects."""
+    if path.exists() and (path.is_symlink() or path.stat().st_nlink != 1):
+        raise ValueError('Unsafe link DB')
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
             raise ValueError('Unsafe link DB')
-        fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, 'O_NOFOLLOW', 0), 0o600)
-        try:
-            st = os.fstat(fd)
-            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
-                raise ValueError('Unsafe link DB')
-        finally:
-            os.close(fd)
-        self.db = sqlite3.connect(path)
-        self.db.execute('PRAGMA journal_mode=WAL')
-        self.db.execute('PRAGMA synchronous=FULL')
-        self.db.executescript('''
+    finally:
+        os.close(fd)
+
+
+def _initialize_store(db):
+    """Set durability, create missing tables and backfill metadata for older stores."""
+    db.execute('PRAGMA journal_mode=WAL')
+    db.execute('PRAGMA synchronous=FULL')
+    db.executescript('''
           CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT UNIQUE NOT NULL,board TEXT NOT NULL,origin TEXT NOT NULL,article TEXT NOT NULL,revision INTEGER NOT NULL,envelope TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0,UNIQUE(board,origin,article,revision));
           CREATE INDEX IF NOT EXISTS event_apply ON events(applied,seq);
           CREATE TABLE IF NOT EXISTS cursors(peer TEXT PRIMARY KEY,sequence INTEGER NOT NULL);
@@ -159,16 +148,37 @@ class Store:
           CREATE TRIGGER IF NOT EXISTS event_count_insert AFTER INSERT ON events BEGIN UPDATE event_totals SET total=total+1 WHERE id=1; END;
           CREATE TRIGGER IF NOT EXISTS event_count_delete AFTER DELETE ON events BEGIN UPDATE event_totals SET total=total-1 WHERE id=1; END;
         ''')
-        # Metadata-only lookup avoids parsing a full article body on every scan.
-        # Incremental backfill also supports a 0.73 store without rewriting events.
-        if self.db.execute('PRAGMA user_version').fetchone()[0] < 1:
-            with self.db:
-                self.db.execute('''INSERT INTO article_heads
+    # Metadata-only lookup avoids parsing a full article body on every scan.
+    # Incremental backfill also supports a 0.73 store without rewriting events.
+    if db.execute('PRAGMA user_version').fetchone()[0] < 1:
+        with db:
+            db.execute('''INSERT INTO article_heads
               SELECT e.board,e.origin,e.article,e.revision,json_extract(e.envelope,'$.event.kind'),json_extract(e.envelope,'$.event.title'),json_extract(e.envelope,'$.event.author')
               FROM events e WHERE NOT EXISTS(SELECT 1 FROM article_heads h WHERE h.board=e.board AND h.origin=e.origin AND h.article=e.article)
               AND e.revision=(SELECT max(p.revision) FROM events p WHERE p.board=e.board AND p.origin=e.origin AND p.article=e.article)
               ON CONFLICT(board,origin,article) DO NOTHING''')
-                self.db.execute('PRAGMA user_version=1')
+            db.execute('PRAGMA user_version=1')
+
+
+class Store:
+    def __init__(
+        self, path, private_key, origins, peers, *, max_events=1000000, max_bytes=1073741824
+    ):
+        """origins and peers map node ID -> {public: raw bytes, boards: set}.
+
+        Origin trust is separate from forwarding-peer trust. A trusted relay
+        cannot sign for another origin or disclose an unassigned board.
+        """
+        self.key = private_key
+        self.node = identity(private_key.public_key())
+        self.origins = origins
+        self.peers = peers
+        self.maximum = max_events
+        self.max_bytes = max_bytes
+        path = Path(path)
+        _prepare_store_file(path)
+        self.db = sqlite3.connect(path)
+        _initialize_store(self.db)
 
     def close(self):
         self.db.close()
