@@ -586,8 +586,7 @@ static sqlite3_int64 mail_attachment_roundtrip(Store *store, int version) {
 /* Export the intact fixture before intentionally corrupting any attachment rows. */
 static void export_schema_fixture(sqlite3 *db, int version) {
     char path[4096];
-    assert(snprintf(path, sizeof(path), "%s%d.sqlite", output_prefix, version) <
-           (int)sizeof(path));
+    assert(snprintf(path, sizeof(path), "%s%d.sqlite", output_prefix, version) < (int)sizeof(path));
     assert(sql(db, "CREATE TABLE storage_meta(id INTEGER PRIMARY KEY,version INTEGER);"));
     char query[100];
     snprintf(query, sizeof(query), "INSERT INTO storage_meta VALUES(1,%d)", version);
@@ -604,8 +603,7 @@ static void export_schema_fixture(sqlite3 *db, int version) {
 static void reject_truncated_attributes(Store *store) {
     sqlite3 *db = store->db;
     assert(sql(
-        db,
-        "BEGIN;UPDATE mail_records SET attributes=substr(attributes,1,48) WHERE offset=141"));
+        db, "BEGIN;UPDATE mail_records SET attributes=substr(attributes,1,48) WHERE offset=141"));
     store->row_bytes = 0;
     assert(row_load(store, 8));
     assert(!row_load(store, 141) && !store->row_bytes);
@@ -618,8 +616,7 @@ static void check_attachment_integrity(Store *store, int version, sqlite3_int64 
     assert(scalar(db, "SELECT count(*) FROM mail_attachments") == 136);
     assert(scalar(db, version >= 5
                           ? "SELECT count(*) FROM mail_records WHERE length(attributes)!=0"
-                          : "SELECT count(*) FROM mail_records WHERE length(attributes)!=48") ==
-           0);
+                          : "SELECT count(*) FROM mail_records WHERE length(attributes)!=48") == 0);
     assert(!sql(db, "INSERT INTO mail_attachments VALUES(1,999999,0,1)"));
     assert(!sql(db, "INSERT INTO mail_attachments VALUES(1,8,16,1)"));
     assert(!sql(db, "INSERT INTO mail_attachments VALUES(1,8,0,0)"));
