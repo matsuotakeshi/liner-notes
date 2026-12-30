@@ -140,7 +140,7 @@ def run(binary, ctl, receiver, sender):
             (source / 'resume-a.bin').write_bytes(small)
             (source / 'resume-b.bin').write_bytes(large)
             c.cmd('ZMAILUPLOADBATCH private-resume', b'16 GiB total.\r\n')
-            interrupt(c, sender, source, ['resume-a.bin', 'resume-b.bin'])
+            interrupt(c, sender, source, ['resume-a.bin', 'resume-b.bin'], spool=spool)
             time.sleep(1.5)
             retained = list(spool.glob('pending-*/data/resume-b.bin'))
             assert len(retained) == 1 and 1024 < retained[0].stat().st_size < len(large)
