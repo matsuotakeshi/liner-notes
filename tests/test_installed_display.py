@@ -98,9 +98,7 @@ def check_open_registration(station, language, prompt, secret, x86):
         intro = client.cmd("REGISTER", prompt)
         if ("自動発行".encode() if x86 else b"assigned automatically") not in intro:
             raise AssertionError("Missing automatic registration guide")
-        receipt = client.cmd(
-            secret, ("会員IDは ".encode() if x86 else b"Your ID is ") + b"ln00001"
-        )
+        receipt = client.cmd(secret, ("会員IDは ".encode() if x86 else b"Your ID is ") + b"ln00001")
         if secret in receipt + client.until():
             raise AssertionError("Secret appeared in the registration output")
 

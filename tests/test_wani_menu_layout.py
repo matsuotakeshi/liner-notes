@@ -22,9 +22,7 @@ def prepare_site(binary, root):
         "1|0|all|member|Notes / ノート\n2|0|all|member|Flat / 掲示板\n3|1|g1|g1|Hidden Board\n",
         encoding="utf8",
     )
-    subprocess.run(
-        [binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True
-    )
+    subprocess.run([binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True)
     return catalog, admins, vault
 
 
@@ -59,25 +57,23 @@ def capture_notebook(client, response, save, baseline, lang):
     save("root", client.cmd("?", MAIN))
     save("directory", client.cmd("b", b"/board> "))
     save("notes-board", client.cmd("1", BOARD))
-    assert (
-        b"Note #1" if baseline or lang == "en" else "ノート #1".encode()
-    ) in save("note-index", client.cmd("l", INDEX))
+    assert (b"Note #1" if baseline or lang == "en" else "ノート #1".encode()) in save(
+        "note-index", client.cmd("l", INDEX)
+    )
     assert b"Cover fixture" in save("cover", client.cmd("1", READ))
-    assert (
-        b"Page 1  #" if baseline or lang == "en" else "ページ 1  #".encode()
-    ) in save("pages", client.cmd(".", PAGES))
+    assert (b"Page 1  #" if baseline or lang == "en" else "ページ 1  #".encode()) in save(
+        "pages", client.cmd(".", PAGES)
+    )
     assert b"Page fixture" in save("page-body", client.cmd("1", READ))
 
 
 def capture_flat_board(client, save, baseline, lang):
     client.cmd("cd /", MAIN)
     save("flat-board", client.cmd("board #2", b"/board/2> "))
-    assert (
-        b"Article #" if baseline or lang == "en" else "記事 #".encode()
-    ) in save("articles", client.cmd("l", b"/board/2 index> "))
-    assert b"Article fixture" in save(
-        "article-body", client.cmd("3", b"/board/2 read> ")
+    assert (b"Article #" if baseline or lang == "en" else "記事 #".encode()) in save(
+        "articles", client.cmd("l", b"/board/2 index> ")
     )
+    assert b"Article fixture" in save("article-body", client.cmd("3", b"/board/2 read> "))
 
 
 def capture_mail_and_pool(client, save):
