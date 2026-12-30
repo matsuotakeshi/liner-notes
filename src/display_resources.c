@@ -367,6 +367,17 @@ static int load_languages(DisplayResources *catalog, const char *root) {
     return 1;
 }
 
+/* Palette values are exact ASCII tokens. The reset is a single zero. */
+static int palette_foreground(const char *value, size_t length) {
+    if (length == 1 && value[0] == '0') {
+        return 0;
+    }
+    if (length != 2 || (value[0] != '3' && value[0] != '9') || value[1] < '0' || value[1] > '7') {
+        return -1;
+    }
+    return (value[0] - '0') * 10 + (value[1] - '0');
+}
+
 static int load_palette(DisplayPalette *palette, const char *root, const char *relative) {
     char bytes[DISPLAY_SOURCE_MAX + 1];
     size_t length = 0;
@@ -381,29 +392,24 @@ static int load_palette(DisplayPalette *palette, const char *root, const char *r
     for (size_t pos = 0; pos < length; line++) {
         size_t size;
         const char *row = resource_row(bytes, length, &pos, &size);
-        if (size && *row != '#') {
-            const char *sep = memchr(row, '=', size);
-            int role = sep ? display_style_role(row, (size_t)(sep - row)) : -1;
-            if (role < 0) {
-                return resource_error(root, relative, line, "unknown palette role");
-            }
-            unsigned bit = 1u << role;
-            if (seen & bit) {
-                return resource_error(root, relative, line, "duplicate palette role");
-            }
-            seen |= bit;
-            size_t digits = (size_t)(row + size - sep - 1);
-            unsigned code = 0;
-            if (digits == 2 && sep[1] >= '0' && sep[1] <= '9' && sep[2] >= '0' && sep[2] <= '9') {
-                code = (unsigned)(sep[1] - '0') * 10 + (unsigned)(sep[2] - '0');
-            }
-            if (!((digits == 1 && sep[1] == '0') || (code >= 30 && code <= 37) ||
-                  (code >= 90 && code <= 97))) {
-                return resource_error(root, relative, line,
-                                      "expected foreground SGR 0, 30..37 or 90..97");
-            }
-            palette->foreground[role] = (unsigned char)code;
+        if (!size || *row == '#') {
+            continue;
         }
+        const char *sep = memchr(row, '=', size);
+        int role = sep ? display_style_role(row, (size_t)(sep - row)) : -1;
+        if (role < 0) {
+            return resource_error(root, relative, line, "unknown palette role");
+        }
+        unsigned bit = 1u << role;
+        if (seen & bit) {
+            return resource_error(root, relative, line, "duplicate palette role");
+        }
+        seen |= bit;
+        int code = palette_foreground(sep + 1, (size_t)(row + size - sep - 1));
+        if (code < 0) {
+            return resource_error(root, relative, line, "expected foreground SGR 0, 30..37 or 90..97");
+        }
+        palette->foreground[role] = (unsigned char)code;
     }
     return 1;
 }
@@ -441,6 +447,14 @@ static int store_template(DisplayResources *catalog, DisplayResource *item, cons
     return 1;
 }
 
+/* Panel syntax restricts the directive family. The template parser
+ * still validates the IF operand and the nesting of conditions. */
+static int panel_condition(const char *key, size_t length) {
+    return (length >= 3 && !memcmp(key, "IF ", 3)) ||
+           (length == 4 && !memcmp(key, "ELSE", 4)) ||
+           (length == 5 && !memcmp(key, "ENDIF", 5));
+}
+
 /* Only fixed display text and boolean conditions may form cells. */
 static int valid_panel_row(const char *root, const char *path, const char *row, size_t n,
                            unsigned line) {
@@ -451,14 +465,12 @@ static int valid_panel_row(const char *root, const char *path, const char *row, 
                                   "panel rows accept flags, not value interpolation");
         }
         if (row[i] == '@') {
-            const char *end = memchr(row + i + 1, '@', n - i - 1);
+            const char *key = row + i + 1;
+            const char *end = memchr(key, '@', n - i - 1);
             if (!end) {
                 return resource_error(root, path, line, "unterminated panel condition");
             }
-            size_t len = (size_t)(end - (row + i + 1));
-            if (!(len >= 3 && !memcmp(row + i + 1, "IF ", 3)) &&
-                !(len == 4 && !memcmp(row + i + 1, "ELSE", 4)) &&
-                !(len == 5 && !memcmp(row + i + 1, "ENDIF", 5))) {
+            if (!panel_condition(key, (size_t)(end - key))) {
                 return resource_error(root, path, line, "expected IF, ELSE or ENDIF");
             }
             i = (size_t)(end - row);
