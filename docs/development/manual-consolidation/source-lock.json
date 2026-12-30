@@ -51,7 +51,7 @@
   "scripts/link_service.py": "d5c3ad0413533e5e59d2b3108d6d68ad8e9fa6d60a36da8d3b21428c3be054bd",
   "scripts/maintenance.py": "03589d6a302cbb5c231eff816fc233b6395122d66e46e7f5e64ff089e5788096",
   "scripts/serial_connector.py": "d9de724cf590f628eb9947c8bf85ef7c3120ea0385b13ae573c963bceb813749",
-  "scripts/transfer_spool.py": "cefae5ba558ea794cc0261993acf64f9b68cbce637c932d248b0074498d1d3e2",
+  "scripts/transfer_spool.py": "bf48bac54de3823662d6cc90fd5de91785d4584aeff34d0cb3681366babf6548",
   "scripts/vault_zmodem.py": "8b33471f522a32e35c5ee175f4da6e25f9a378ae34af342d006daeb63bf4a4ad",
   "src/board.c": "196bde526cb02770e4e61ce52ed2c65b7e9db39018b061d97c8324ab83b1eb62",
   "src/board_policy.c": "cdd3b1f6c6f0cec2e18c81bd133a3d6af39784cae5970b54f5341fa59db49f97",
