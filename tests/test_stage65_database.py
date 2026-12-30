@@ -1,3 +1,4 @@
+from contextlib import closing
 from pathlib import Path
 import sys
 import tempfile
@@ -32,7 +33,7 @@ def run(binary, ctl):
             a.close()
             s.close()
         for suffix in ('.article-index.sqlite',):
-            with sqlite3.connect(str(board) + suffix) as db:
+            with closing(sqlite3.connect(str(board) + suffix)) as db, db:
                 assert db.execute('select format from checkpoint').fetchone() == (6501,)
         for _ in range(2):
             s = start()

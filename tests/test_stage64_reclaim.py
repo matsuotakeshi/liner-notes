@@ -1,5 +1,6 @@
 """Offline reclaim removes article and FTS copies, preserving backups and state."""
 
+from contextlib import closing
 from pathlib import Path
 import sys
 import tempfile
@@ -42,7 +43,7 @@ def run(binary):
         finally:
             c.close()
             s.close()
-        with sqlite3.connect(str(board) + '.features.sqlite') as db:
+        with closing(sqlite3.connect(str(board) + '.features.sqlite')) as db, db:
             db.execute('insert into news values(1,0,123)')
         before = {
             f.name: hashlib.sha256(f.read_bytes()).hexdigest()
@@ -72,7 +73,7 @@ def run(binary):
             if f.is_file()
         }
         assert hashlib.sha256(archive.read_bytes()).hexdigest() == saved
-        with sqlite3.connect(restored / 'notes.features.sqlite') as db:
+        with closing(sqlite3.connect(restored / 'notes.features.sqlite')) as db, db:
             assert db.execute('select stamp from news').fetchone() == (123,)
         s = Server(
             binary, restored / 'notes', members=restored / 'members', admins=restored / 'admins'
