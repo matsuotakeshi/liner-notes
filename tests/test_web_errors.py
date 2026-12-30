@@ -34,9 +34,7 @@ async def check_template_recovery(client, index):
     assert response.status == 500
     assert 'Web template unavailable' in await response.text()
     index.write_text('<main>Custom template</main>')
-    with patch.object(
-        Path, 'read_text', side_effect=PermissionError('test template permission')
-    ):
+    with patch.object(Path, 'read_text', side_effect=PermissionError('test template permission')):
         response = await client.get('/notes/')
         assert response.status == 500
         assert 'BBS connection unavailable' not in await response.text()
