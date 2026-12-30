@@ -170,6 +170,23 @@ static ArticleOutcome position_access(const ArticleActor *actor, uint32_t board)
     return result == ARTICLE_OK && entry.password_board ? ARTICLE_BOARD_DENIED : result;
 }
 
+/* Automatic completion cannot undo a newer commit. An explicit pointer
+ * change, including zero, must use the requested time without that floor. */
+static int position_stamp(const BoardRequest *q, uint32_t board, uint64_t fallback, uint64_t *stamp) {
+    *stamp = q->until;
+    if (q->action != VS_COMMIT) {
+        return 1;
+    }
+    uint64_t previous;
+    if (!read_position(q->user, board, fallback, &previous)) {
+        return 0;
+    }
+    if (*stamp < previous) {
+        *stamp = previous;
+    }
+    return 1;
+}
+
 static int update_positions(const BoardRequest *q, const ArticleActor *actor, uint64_t fallback) {
     int subtree = q->action == VS_POINTER && q->scope;
     uint32_t start = subtree ? 1 : q->number;
@@ -188,17 +205,10 @@ static int update_positions(const BoardRequest *q, const ArticleActor *actor, ui
             ok = 0;
             break;
         }
-        uint64_t stamp = q->until;
-        if (q->action == VS_COMMIT) {
-            /* An older scan finishing later must not undo a newer commit. */
-            uint64_t previous;
-            if (!read_position(q->user, board, fallback, &previous)) {
-                ok = 0;
-                break;
-            }
-            if (stamp < previous) {
-                stamp = previous;
-            }
+        uint64_t stamp;
+        if (!position_stamp(q, board, fallback, &stamp)) {
+            ok = 0;
+            break;
         }
         /* Do not prepare a write until the first eligible board. */
         if (!writer) {
@@ -240,6 +250,49 @@ static void configure_mode(const BoardRequest *q, BoardResult *r) {
     r->service_number = (uint32_t)mode;
 }
 
+/* The number on this path identifies a board. Check its current grant
+ * before interpreting the operation, even for an invalid mask value. */
+static void position_command(const BoardRequest *q, BoardResult *r, const ArticleActor *actor,
+                             const MemberActor *own, const MemberCheckWindow *window) {
+    uint32_t board = q->number;
+    if (board) {
+        ArticleOutcome result = position_access(actor, board);
+        if (result != ARTICLE_OK) {
+            board_post_result(result, r);
+            return;
+        }
+    }
+    switch (q->action) {
+    case VS_MASK_SET: {
+        if (!board || (q->scope != 0 && q->scope != 1)) {
+            r->feedback.failed = 1;
+            return;
+        }
+        char key[VS_KEY_BYTES];
+        snprintf(key, sizeof(key), mask_format, board);
+        if (!vs_put(q->user, key, (uint64_t)q->scope)) {
+            r->feedback.failed = 1;
+        }
+        return;
+    }
+    case VS_WINDOW:
+        if (!read_position(q->user, board, window->since, &r->since)) {
+            r->feedback.failed = 1;
+            return;
+        }
+        r->until = window->until;
+        return;
+    case VS_COMMIT:
+    case VS_POINTER:
+        if ((q->action == VS_COMMIT && !board) || !save_positions(q, actor, own, window)) {
+            r->feedback.failed = 1;
+        }
+        return;
+    default:
+        r->feedback.failed = 1;
+    }
+}
+
 void board_vs_execute(const BoardRequest *q, BoardResult *r) {
     ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
     r->service_action = q->action;
@@ -262,34 +315,5 @@ void board_vs_execute(const BoardRequest *q, BoardResult *r) {
         return;
     }
 
-    uint32_t board = q->number;
-    if (board) {
-        ArticleOutcome result = position_access(&actor, board);
-        if (result != ARTICLE_OK) {
-            board_post_result(result, r);
-            return;
-        }
-    }
-    if (q->action == VS_MASK_SET && board && (q->scope == 0 || q->scope == 1)) {
-        char key[VS_KEY_BYTES];
-        snprintf(key, sizeof(key), mask_format, board);
-        if (!vs_put(q->user, key, (uint64_t)q->scope)) {
-            r->feedback.failed = 1;
-        }
-        return;
-    }
-
-    if (q->action == VS_WINDOW) {
-        if (!read_position(q->user, board, window.since, &r->since)) {
-            r->feedback.failed = 1;
-            return;
-        }
-        r->until = window.until;
-    } else if ((q->action == VS_COMMIT && board) || q->action == VS_POINTER) {
-        if (!save_positions(q, &actor, &own, &window)) {
-            r->feedback.failed = 1;
-        }
-    } else {
-        r->feedback.failed = 1;
-    }
+    position_command(q, r, &actor, &own, &window);
 }
