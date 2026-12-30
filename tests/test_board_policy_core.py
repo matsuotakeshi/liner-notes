@@ -134,7 +134,9 @@ def delegate_board_tree(administrator):
         '3|2|all|member|Child|child',
         '4|1|all|member|Outside|outside',
     ):
-        expect(administrator, 'BOARDSET ' + value, ('BOARD UPDATED ' + value.split('|')[0]).encode())
+        expect(
+            administrator, 'BOARDSET ' + value, ('BOARD UPDATED ' + value.split('|')[0]).encode()
+        )
     expect(administrator, 'SIGOP 2 2', b'SIGOP SET 2 2')
 
 
@@ -175,9 +177,7 @@ def enable_parent_password(manager, member):
 
 
 def check_two_access_rows(viewer):
-    assert (
-        len([r for r in rows(viewer, 'BOARDACCESS 3') if r.startswith(b'ACCESSROW ')]) == 2
-    )
+    assert len([r for r in rows(viewer, 'BOARDACCESS 3') if r.startswith(b'ACCESSROW ')]) == 2
 
 
 def check_initial_pruning(manager, member, article, store, sqlite):
@@ -235,11 +235,7 @@ def check_overflow_boundary(store, member, article, manager, sqlite):
     assert read(member, article)[2] == 'original body\r\n'
     if not sqlite:
         assert log_path.stat().st_size == 8 + 3 * 4096
-    reads = [
-        row.split()
-        for row in rows(manager, 'BOARDACCESS 3')
-        if row.startswith(b'ACCESSROW ')
-    ]
+    reads = [row.split() for row in rows(manager, 'BOARDACCESS 3') if row.startswith(b'ACCESSROW ')]
     assert [row[1:5] for row in reads] == [
         [b'3', str(article).encode(), b'3', b'R'],
         [b'2', str(article).encode(), b'3', b'R'],
@@ -271,9 +267,9 @@ def check_policy_restart(start, article, store, sqlite):
         outside = post(administrator, 'outside article', 'outside body')
         check_overflow_boundary(store, member, article, manager, sqlite)
         other = rows(administrator, 'BOARDACCESS 4')
-        assert len(other) == 3 and other[1].startswith(
-            f'ACCESSROW 1 {outside} 1 P '.encode()
-        ), other
+        assert len(other) == 3 and other[1].startswith(f'ACCESSROW 1 {outside} 1 P '.encode()), (
+            other
+        )
         reset_policy(manager)
         expect(administrator, 'SIGOP 2 NONE', b'SIGOP SET 2 0')
         manager.close()
