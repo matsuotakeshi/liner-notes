@@ -71,15 +71,24 @@ class _FragmentedText:
         return ''.join(self.parts)
 
 
+# Persisted field numbers and UTF-8 limits from src/member_fields.{h,c}.
+# The private buffer follows the selectable fields and has no visibility row.
+_PROFILE_HANDLE = 0
+_PROFILE_BIO = 1
+_PROFILE_BIRTHDAY = 8
+_PROFILE_BUFFER = 13
+_PROFILE_BYTE_LIMITS = {_PROFILE_HANDLE: 80, _PROFILE_BIO: 8192, _PROFILE_BUFFER: 262144}
+
+
 def _validate_profile_text(field, text):
     need(
         not any(
-            ord(c) < 32 and not (field in (1, 13) and c in '\r\n\t') or 127 <= ord(c) <= 159
+            ord(c) < 32 and not (field in (_PROFILE_BIO, _PROFILE_BUFFER) and c in '\r\n\t') or 127 <= ord(c) <= 159
             for c in text
         ),
         'Invalid profile text',
     )
-    if field == 8 and text:
+    if field == _PROFILE_BIRTHDAY and text:
         need(
             len(text) == 10 and text[:4].isascii() and text[:4].isdigit() and int(text[:4]) >= 1900,
             'Invalid birthday',
@@ -115,21 +124,18 @@ def _profile_state(rows, ids):
             field, value = _profile_header(row['text'])
             if row['kind'] == 'V':
                 need(
-                    field < 13
+                    field < _PROFILE_BUFFER
                     and value <= 2
-                    and (field != 0 or value == 1)
-                    and (value != 2 or field == 8),
+                    and (field != _PROFILE_HANDLE or value == 1)
+                    and (value != 2 or field == _PROFILE_BIRTHDAY),
                     'Invalid visibility',
                 )
                 visibility[user, field] = value
             else:
                 need(
                     row['kind'] == 'I'
-                    and field < 14
-                    and value
-                    <= (
-                        262144 if field == 13 else 8192 if field == 1 else 80 if field == 0 else 320
-                    ),
+                    and field <= _PROFILE_BUFFER
+                    and value <= _PROFILE_BYTE_LIMITS.get(field, 320),
                     'Invalid profile size',
                 )
                 pending = (user, field, _FragmentedText(value, 'profile'))
