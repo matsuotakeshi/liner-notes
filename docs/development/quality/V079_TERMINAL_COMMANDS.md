@@ -957,3 +957,25 @@ UI 寿命試験では接続世代の不一致、複数フラグ時の文字コ�
 - `test-message-flow-core`
 - `test-editor-interface`
 - `test-session-ui-lifecycle`
+
+## 登録枠の検査と共通画面の読込範囲（2026-12-30）
+
+基準 `de6bb7be`、構造変更 `d4051b52`、整形 `4afc7794`。
+
+- 登録された UI の数を、局設定の読み込みとセッションの初期化で共通の条件により検査する。登録枠へのアクセスや許可ビットのシフトより先に 1 ～ 16 枠であることを確認する。
+- アダプターごとに必須の処理と、局設定の既定 UI・許可リスト・名前の重複に関する条件を分けた。許可リストに入っていない登録枠の検査も維持する。単キー入力と個人用ファイルの処理は引き続き任意。
+- 自動検出する標準画面では、共通領域を直接読み込む条件を UI 別の条件から分離した。管理結果は共通領域と WANI-BBS に対応する。UI 固有のファイルが欠けた場合の補完条件、明示指定されたディレクトリの扱い、UI 登録順は変更しない。
+
+Windows UCRT64 で変更前後と整形後に以下の既存 11 本が成功した。対象 C は GCC 16.2.0 の C11 最適化ビルド・静的解析と clang-format 21.1.8 の書式検査を通過した。各段階で表示台帳も照合した。無効な表示定義への警告は拒否試験の期待結果。
+
+- `test-display-catalog`
+- `test-display-template`
+- `test-ui-format`
+- `test-connector-core`
+- `test-terminal-codec`
+- `test-terminal-policy`
+- `test-form-flow-core`
+- `test-authentication-core`
+- `test-connection-core`
+- `test-activity-core`
+- `test-session-ui-lifecycle`
