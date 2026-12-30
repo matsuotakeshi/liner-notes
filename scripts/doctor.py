@@ -1693,7 +1693,9 @@ class Doctor:
             detail='Door 26 uses the dedicated FreeBSD service; check Broker and Isolation readiness separately',
         )
 
-    def _check_local_door(self, file, parts, door_user):
+    @staticmethod
+    def _local_door_fields(parts):
+        """Check paths and the optional drop file and slot count before touching the filesystem."""
         exe, directory = parts[3:5]
         if (
             not PurePosixPath(exe).is_absolute()
@@ -1708,6 +1710,27 @@ class Doctor:
             if not match or not 1 <= int(match[2]) <= 32:
                 raise ValueError('slots')
             drop, slots = match[1], int(match[2])
+        return exe, directory, drop, slots
+
+    def _check_clans_wrapper(self, file, directory, door_user, drop, slots):
+        for name in ('clans', 'clans.cfg'):
+            self.item(
+                'doors',
+                str(PurePosixPath(directory) / name),
+                user=door_user,
+                executable=name == 'clans',
+            )
+        if drop != 'dorinfo1' or not slots:
+            self.add(
+                'doors',
+                'syntax',
+                'error',
+                file,
+                detail='Clans wrapper requires dorinfo1 and a slot',
+            )
+
+    def _check_local_door(self, file, parts, door_user):
+        exe, directory, drop, slots = self._local_door_fields(parts)
         executable_ok = self.item('doors', exe, user=door_user, executable=True)
         self.item('doors', directory, user=door_user, directory=True, writable=True)
         if self.user == 'root':
@@ -1727,21 +1750,7 @@ class Doctor:
                 interpreter = first[2:].decode().strip().split()[0]
                 self.item('doors', interpreter, user=door_user, executable=True)
             if PurePosixPath(exe).name == 'door_clans.sh':
-                for name in ('clans', 'clans.cfg'):
-                    self.item(
-                        'doors',
-                        str(PurePosixPath(directory) / name),
-                        user=door_user,
-                        executable=name == 'clans',
-                    )
-                if drop != 'dorinfo1' or not slots:
-                    self.add(
-                        'doors',
-                        'syntax',
-                        'error',
-                        file,
-                        detail='Clans wrapper requires dorinfo1 and a slot',
-                    )
+                self._check_clans_wrapper(file, directory, door_user, drop, slots)
             self.add(
                 'doors',
                 'limited',
