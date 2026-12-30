@@ -191,9 +191,7 @@ def exercise_scoped_permissions(start, members, board):
 def check_reclaimed_copy(directory, board):
     output = directory / 'reclaimed'
     report = notes_compact.compact('board', board, output, True)
-    assert (
-        report['reclaimed_articles'] == 1 and b'private article body' not in output.read_bytes()
-    )
+    assert report['reclaimed_articles'] == 1 and b'private article body' not in output.read_bytes()
     assert b'private article body' in board.read_bytes()
 
 
