@@ -36,9 +36,7 @@ async def _forward_browser_input(ws, session, writer, upstream):
             if upstream.get('telnet', True):
                 raw = columns.to_bytes(2, 'big') + rows.to_bytes(2, 'big')
                 writer.write(
-                    b'\xff\xfb\x1f\xff\xfa\x1f'
-                    + raw.replace(b'\xff', b'\xff\xff')
-                    + b'\xff\xf0'
+                    b'\xff\xfb\x1f\xff\xfa\x1f' + raw.replace(b'\xff', b'\xff\xff') + b'\xff\xf0'
                 )
                 await writer.drain()
 
