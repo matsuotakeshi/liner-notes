@@ -1171,9 +1171,7 @@ class Doctor:
                     continue
                 dst = copy if src == path else Path(str(copy) + '-wal')
                 with (
-                    open_regular(
-                        src, self.args.max_database_bytes, expected=before[src]
-                    ) as inp,
+                    open_regular(src, self.args.max_database_bytes, expected=before[src]) as inp,
                     dst.open('xb') as out,
                 ):
                     os.chmod(dst, 0o600)
@@ -1194,7 +1192,6 @@ class Doctor:
                     location=value,
                     detail='quick_check/schema/foreign keys; private snapshot including WAL; source never opened by SQLite',
                 )
-
 
     def snapshot_database(self, group, value, kind):
         """Never give SQLite the source path: locks/SHM/WAL exist only in temp copy."""
@@ -1412,7 +1409,6 @@ class Doctor:
                     or not 1 <= entry.get('port', 9044) <= 65535
                 ):
                     raise ValueError('endpoint')
-
 
     def check_link_certificates(self, cfg, boards):
         try:
