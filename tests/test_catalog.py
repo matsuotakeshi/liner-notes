@@ -165,9 +165,7 @@ def check_concurrent_posts(server, bob):
         created = list(pool.map(add, range(8)))
     assert len(set(created)) == 8
     check_parallel_unread_counts(bob)
-    print(
-        'PASS: concurrent posts stay in selected boards; unread sets follow board selection'
-    )
+    print('PASS: concurrent posts stay in selected boards; unread sets follow board selection')
 
 
 def check_unread_after_restart(binary, data, users, config):
