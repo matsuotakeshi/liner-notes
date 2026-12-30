@@ -878,11 +878,8 @@ RUNTIME_UPDATES = {
 }
 
 
-def core_update(key, args):
-    if key in RUNTIME_UPDATES:
-        names = RUNTIME_UPDATES[key]
-    else:
-        names = SESSION_UPDATES[key] if key in SESSION_UPDATES else CORE_UPDATES[key]
+def _typed_fields(names, args):
+    """Project form arguments onto the connector's four wire fields."""
     values = {
         field: args[name] for field, name in zip(('id', 'arg', 'title', 'body'), names) if name
     }
@@ -891,6 +888,12 @@ def core_update(key, args):
             if not re.fullmatch(r'[0-9]{1,10}', values[field]) or int(values[field]) > 0xFFFFFFFF:
                 raise BridgeError('Invalid number')
             values[field] = int(values[field])
+    return values
+
+
+def core_update(key, args, names):
+    """Encode the body using the field layout selected by the active capability."""
+    values = _typed_fields(names, args)
     if key in (
         'mail.notify',
         'file.ascii',

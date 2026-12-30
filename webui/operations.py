@@ -199,8 +199,8 @@ class FormAction:
             raise BridgeError('Finish or cancel the current password prompt first')
         return cls(key, item, args, payload)
 
-    def _update(self):
-        return UpdateRequest(self.key, self.item['confirm'], core_update(self.key, self.args))
+    def _update(self, names):
+        return UpdateRequest(self.key, self.item['confirm'], core_update(self.key, self.args, names))
 
     def control(self, state) -> ViewRequest | UpdateRequest | None:
         """Resolve controls before leaving mail. Only unmatched forms proceed to navigation."""
@@ -210,7 +210,7 @@ class FormAction:
                 cursor, _ = search_positions(self.payload, state)
                 return ViewRequest('usertable', cursor=cursor)
             if key in RUNTIME_UPDATES:
-                return self._update()
+                return self._update(RUNTIME_UPDATES[key])
         if state.get('core_session_controls') == 1:
             if key in SESSION_VIEWS:
                 return ViewRequest(SESSION_VIEWS[key])
@@ -222,10 +222,10 @@ class FormAction:
                 ident = target_id(self.args['id'], 'Invalid upload ID')
                 return ViewRequest(UPLOAD_VIEWS[key], ident)
             if key in SESSION_UPDATES:
-                return self._update()
+                return self._update(SESSION_UPDATES[key])
         if state.get('core_updates') == 1 and key in CORE_UPDATES:
             if key != 'profile.handle' or state.get('user'):
-                return self._update()
+                return self._update(CORE_UPDATES[key])
         return None
 
     def navigation(self, state) -> ViewRequest | str:
