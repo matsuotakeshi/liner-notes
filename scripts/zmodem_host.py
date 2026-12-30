@@ -29,7 +29,14 @@ from zmodem_connector import (
     MAX_BATCH_FILES,
 )
 from legacy_transfer import LegacyEngine
-from vault_zmodem import receive, send, runtime_receive, PublicationFailure, check_member, stage_download
+from vault_zmodem import (
+    receive,
+    send,
+    runtime_receive,
+    PublicationFailure,
+    check_member,
+    stage_download,
+)
 from transfer_spool import personal_stage
 
 PERSONAL_MAX = 10240

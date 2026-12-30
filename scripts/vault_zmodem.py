@@ -25,7 +25,14 @@ from transfer_connectors import (
     download_done,
     download_abort,
 )
-from zmodem_connector import ZmodemProcess, TransferFailure, safe_name, MAX_BYTES, staged_file, staged_files
+from zmodem_connector import (
+    ZmodemProcess,
+    TransferFailure,
+    safe_name,
+    MAX_BYTES,
+    staged_file,
+    staged_files,
+)
 
 _spec = importlib.util.spec_from_file_location(
     'zmodem_upload_workflow', pathlib.Path(__file__).with_name('vault-upload.py')
@@ -48,6 +55,7 @@ def check_member(connection):
 
 def upload_authorizer(connection):
     """Check live membership and the current upload permission on every callback."""
+
     def authorize():
         check_member(connection)
         if hasattr(connection, 'check_upload'):
@@ -348,8 +356,13 @@ def runtime_receive(
         sources = staged_files(data, required=True) if batch else [staged_file(data, required=True)]
 
         receipts = publish_staged(
-            connection, work, saved, sources,
-            endpoint=(host, port, user), category=category, authorize=authorize,
+            connection,
+            work,
+            saved,
+            sources,
+            endpoint=(host, port, user),
+            category=category,
+            authorize=authorize,
         )
         keep = False
         return (len(receipts), sum(r[1] for r in receipts), '') if batch else receipts[0]
