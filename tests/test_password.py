@@ -163,9 +163,7 @@ def check_telnet_change(binary, board, users):
 
 
 def restart_incomplete(binary, board, users):
-    result = subprocess.run(
-        [binary, '0', str(board), str(users)], capture_output=True, timeout=10
-    )
+    result = subprocess.run([binary, '0', str(board), str(users)], capture_output=True, timeout=10)
     return result
 
 
