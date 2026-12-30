@@ -21,6 +21,7 @@ from pathlib import Path
 from door_broker_core import Broker, Denied, identity, positive
 
 MAX_LINE = 4096
+FIRST_REQUEST_TIMEOUT = 30
 WRITE_TIMEOUT = 3
 
 
@@ -205,28 +206,29 @@ class Server:
                 return
             pool.add(writer)
             self.clients.add(writer)
-            while True:
-                # The issuer's socket stays open throughout the Door lifetime.
-                request = await _read_request(reader, self.broker.session_ttl if session else 30)
-                if request is None:
-                    break
-                if uid == 0:
-                    if request.get('op') == 'ready':
-                        if session is None or set(request) != {'op'}:
-                            raise Denied('invalid issuer request')
-                        result = {'consumed': self.broker.ready(session)}
-                    else:
-                        # Retain the session for revocation even if issuing a ticket fails.
-                        session = self._open_issuer(request, session)
-                        result = {
-                            'ticket': self.broker.issue(session),
-                            'expires_in': self.broker.ttl,
-                        }
-                else:
+            request = await _read_request(reader, FIRST_REQUEST_TIMEOUT)
+            if uid != 0:
+                # A consumer may consume or check once, never keep an issuer session.
+                if request is not None:
                     result = self._consumer_request(uid, request)
+                    await _send_result(writer, result)
+                return
+
+            # The issuer's socket stays open throughout the Door lifetime.
+            while request is not None:
+                if request.get('op') == 'ready':
+                    if session is None or set(request) != {'op'}:
+                        raise Denied('invalid issuer request')
+                    result = {'consumed': self.broker.ready(session)}
+                else:
+                    # Retain the session for revocation even if issuing a ticket fails.
+                    session = self._open_issuer(request, session)
+                    result = {
+                        'ticket': self.broker.issue(session),
+                        'expires_in': self.broker.ttl,
+                    }
                 await _send_result(writer, result)
-                if uid != 0:
-                    break
+                request = await _read_request(reader, self.broker.session_ttl)
         except (
             Denied,
             ValueError,
