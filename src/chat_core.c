@@ -4,8 +4,12 @@
 
 enum { CHAT_SEND_INTERVAL_MS = 500, CHAT_CALL_INTERVAL_MS = 30000 };
 
+static int required_text(const char *text, size_t maximum) {
+    return utf8_plain_bounded(text, maximum, UTF8_SINGLE_LINE) && *text;
+}
+
 int chat_core_text_valid(const char *text) {
-    return utf8_plain_bounded(text, CHAT_TEXT, UTF8_SINGLE_LINE) && *text;
+    return required_text(text, CHAT_TEXT);
 }
 
 static ChatPeer *find_peer(ChatCore *core, unsigned long id) {
@@ -158,6 +162,23 @@ static void inherit_preferences(const ChatCore *core, ChatPeer *peer,
     }
 }
 
+/* Consume a generation only for an available slot after input validation. */
+static ChatPeer *allocate_peer(ChatCore *core) {
+    if (core->next_generation == UINT64_MAX) {
+        return NULL;
+    }
+    for (int i = 0; i < CONNECTION_MAX; i++) {
+        ChatPeer *peer = &core->peers[i];
+        if (!peer->used) {
+            memset(peer, 0, sizeof(*peer));
+            peer->generation = ++core->next_generation;
+            peer->used = 1;
+            return peer;
+        }
+    }
+    return NULL;
+}
+
 typedef enum { CHAT_REGISTER, CHAT_ENTER_ROOM } RegistrationPurpose;
 
 /**
@@ -169,40 +190,38 @@ static ChatPeer *register_peer(ChatCore *core, unsigned long id, uint32_t user, 
                                const char *name, ChatNotify notify, void *context,
                                const ChatPreferences *settings, RegistrationPurpose purpose) {
     ChatPeer *peer = find_peer(core, id);
-    if (peer) {
-        if ((purpose == CHAT_ENTER_ROOM && peer->room) || peer->identity.user != user) {
-            return NULL;
-        }
+    if (peer && (peer->identity.user != user || (purpose == CHAT_ENTER_ROOM && peer->room))) {
+        return NULL;
+    }
+    /* A preference refresh uses the original identity and callback. A room
+     * entry also consumes a display name and a separate replay callback. */
+    if (peer && purpose == CHAT_REGISTER) {
         chat_core_apply_preferences(core, user, settings);
-        if (purpose == CHAT_ENTER_ROOM) {
-            peer->resident = 1;
-        }
         return peer;
     }
-    if (!user || !notify || strlen(login) > 32 || strlen(name) > 80 ||
-        !chat_core_text_valid(login) || !chat_core_text_valid(name)) {
+    if (!user || !notify || !required_text(name, sizeof(peer->identity.name) - 1)) {
         return NULL;
     }
-    for (int i = 0; i < CONNECTION_MAX; i++) {
-        if (!core->peers[i].used) {
-            peer = &core->peers[i];
-            break;
+    if (peer) {
+        chat_core_apply_preferences(core, user, settings);
+        peer->resident = 1;
+    } else {
+        if (!required_text(login, sizeof(peer->identity.login) - 1)) {
+            return NULL;
         }
+        peer = allocate_peer(core);
+        if (!peer) {
+            return NULL;
+        }
+        peer->resident = purpose == CHAT_REGISTER;
+        peer->notify = notify;
+        peer->context = context;
+        peer->identity.user = user;
+        peer->identity.connection = id;
+        strcpy(peer->identity.login, login);
+        inherit_preferences(core, peer, settings);
     }
-    if (!peer || core->next_generation == UINT64_MAX) {
-        return NULL;
-    }
-    memset(peer, 0, sizeof(*peer));
-    peer->generation = ++core->next_generation;
-    peer->used = 1;
-    peer->resident = purpose == CHAT_REGISTER;
-    peer->notify = notify;
-    peer->context = context;
-    peer->identity.user = user;
-    peer->identity.connection = id;
-    strcpy(peer->identity.login, login);
     strcpy(peer->identity.name, name);
-    inherit_preferences(core, peer, settings);
     return peer;
 }
 
@@ -235,7 +254,6 @@ int chat_core_join_config(ChatCore *core, unsigned long id, uint32_t user, const
         return 0;
     }
     peer->room = 1;
-    strcpy(peer->identity.name, name);
     replay_history(core, peer, notify, context);
     ChatEvent event = peer->identity;
     event.kind = 'J';
@@ -307,7 +325,7 @@ void chat_core_admin(ChatCore *core, unsigned long id, int enabled) {
 
 int chat_core_memo(ChatCore *core, unsigned long id, const char *text) {
     ChatPeer *peer = find_peer(core, id);
-    if (!peer || strlen(text) > CHAT_MEMO_BYTES || (*text && !chat_core_text_valid(text))) {
+    if (!peer || !utf8_plain_bounded(text, CHAT_MEMO_BYTES, UTF8_SINGLE_LINE)) {
         return 0;
     }
     strcpy(peer->identity.text, text);
@@ -481,10 +499,8 @@ int chat_core_private(ChatCore *core, unsigned long from, unsigned long to, cons
 
 int chat_core_restore_public(ChatCore *core, const ChatEvent *event) {
     if (!event || event->kind != 'S' || !event->user || event->user > MEMBER_MAX ||
-        !memchr(event->login, 0, sizeof(event->login)) ||
-        !memchr(event->name, 0, sizeof(event->name)) ||
-        !memchr(event->text, 0, sizeof(event->text)) || !chat_core_text_valid(event->login) ||
-        !chat_core_text_valid(event->name) || !chat_core_text_valid(event->text)) {
+        !required_text(event->login, sizeof(event->login) - 1) ||
+        !required_text(event->name, sizeof(event->name) - 1) || !chat_core_text_valid(event->text)) {
         return 0;
     }
     reserve_history_slot(core);
