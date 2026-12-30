@@ -49,7 +49,7 @@ def hexid(value):
     return isinstance(value, str) and re.fullmatch(r'[0-9a-f]{64}', value) is not None
 
 
-def validate(event):
+def _validate_event_header(event):
     if (
         not isinstance(event, dict)
         or set(event) != FIELDS
@@ -74,6 +74,9 @@ def validate(event):
     kinds = ('post', 'title', 'withdraw') if event['version'] == 1 else ('checkpoint', 'tombstone')
     if event['kind'] not in kinds:
         raise ValueError('Unknown event kind')
+
+
+def _validate_event_text(event):
     for key, limit in (('author', 32), ('title', 80), ('body', MAX_BODY)):
         value = event[key]
         if not isinstance(value, str) or len(value.encode('utf8')) > limit or '\0' in value:
@@ -84,6 +87,9 @@ def validate(event):
             raise ValueError('Control character')
     if not event['author']:
         raise ValueError('Empty public author name')
+
+
+def _validate_kind_requirements(event):
     if event['kind'] == 'checkpoint':
         if not event['title'] or not event['body']:
             raise ValueError('Empty checkpoint')
@@ -99,6 +105,12 @@ def validate(event):
         raise ValueError('Empty title')
     if event['kind'] == 'withdraw' and event['title']:
         raise ValueError('Withdrawal contains title')
+
+
+def validate(event):
+    _validate_event_header(event)
+    _validate_event_text(event)
+    _validate_kind_requirements(event)
 
 
 class Store:
