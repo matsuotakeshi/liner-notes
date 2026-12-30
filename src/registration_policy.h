@@ -7,9 +7,9 @@
 
 /** Registration modes accepted by the station option parser. */
 enum {
-    MEMBER_REGISTRATION_OPEN = 0, /**< Immediate registration. */
+    MEMBER_REGISTRATION_OPEN = 0,     /**< Immediate registration. */
     MEMBER_REGISTRATION_APPROVAL = 1, /**< New accounts require approval. */
-    MEMBER_REGISTRATION_CLOSED = 2, /**< New registrations disabled. */
+    MEMBER_REGISTRATION_CLOSED = 2,   /**< New registrations disabled. */
 };
 
 /** @brief Read the configured registration form.

@@ -11,9 +11,9 @@
 #define MEMBER_ID_DEFAULT_PREFIX "u"
 /** Limits on automatic login spelling, independent of account allocation. */
 enum {
-    MEMBER_ID_PREFIX_MAX = 24, /**< Maximum prefix length in bytes. */
+    MEMBER_ID_PREFIX_MAX = 24,    /**< Maximum prefix length in bytes. */
     MEMBER_ID_DEFAULT_DIGITS = 6, /**< Default minimum decimal width. */
-    MEMBER_ID_MAX_DIGITS = 8 /**< Maximum configurable minimum width. */
+    MEMBER_ID_MAX_DIGITS = 8      /**< Maximum configurable minimum width. */
 };
 
 /** @brief Check the alphabet of a login field without verifying identity or length.
