@@ -81,11 +81,19 @@ def _configured_routes(cfg, node_id, directory, boards):
     return origins, peers, endpoints, certificates
 
 
+def _store_limits(node):
+    return dict(
+        max_events=node.get('max_events', 1000000),
+        max_bytes=node.get('max_bytes', 1073741824),
+    )
+
+
 def _validate_link_options(node, bbs):
     port = node.get('port', 9044)
     interval = node.get('interval', 5)
-    maximum = node.get('max_events', 1000000)
-    capacity = node.get('max_bytes', 1073741824)
+    limits = _store_limits(node)
+    maximum = limits['max_events']
+    capacity = limits['max_bytes']
     if (
         type(port) is not int
         or not 1 <= port <= 65535
@@ -326,14 +334,7 @@ async def _wait_for_sync(stop, wake, node):
 async def run_locked(settings, database):
     cfg, key, boards, origins, peers, endpoints, certificates = settings
     node = cfg['node']
-    store = Store(
-        database,
-        key,
-        origins,
-        peers,
-        max_events=node.get('max_events', 1000000),
-        max_bytes=node.get('max_bytes', 1073741824),
-    )
+    store = Store(database, key, origins, peers, **_store_limits(node))
     exchange = _LocalExchange()
     server = None
     control = None
@@ -397,7 +398,35 @@ async def run_locked(settings, database):
         store.close()
 
 
-def main():
+_OFFLINE_COMMANDS = ('checkpoint', 'compact', 'snapshot', 'bootstrap')
+
+
+def _maintain_store(store, args):
+    if args.command == 'checkpoint':
+        return store.make_checkpoints()
+    if args.command == 'compact':
+        maintenance.backup(store, args.backup)
+        return store.compact()
+    return maintenance.snapshot(store, args.file, args.peer)
+
+
+def _offline_maintenance(args):
+    cfg, key, _, origins, peers, _, _ = configuration(args.config)
+    node = cfg['node']
+    database = Path(node['database'])
+    limits = _store_limits(node)
+    with maintenance.exclusive(database):
+        if args.command == 'bootstrap':
+            result = maintenance.bootstrap(args.file, args.output, key, origins, peers, **limits)
+        else:
+            if not database.is_file():
+                raise ValueError('Link database does not exist')
+            with closing(Store(database, key, origins, peers, **limits)) as store:
+                result = _maintain_store(store, args)
+        print(json.dumps(dict(operation=args.command, count=result)))
+
+
+def _command_parser():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest='command', required=True)
     init = sub.add_parser('init')
@@ -406,16 +435,12 @@ def main():
     inspect = sub.add_parser('inspect')
     inspect.add_argument('certificate')
     sub.add_parser('new-board')
-    serve = sub.add_parser('serve')
-    serve.add_argument('--config', required=True)
-    check = sub.add_parser('check')
-    check.add_argument('--config', required=True)
-    status = sub.add_parser('status')
-    status.add_argument('--config', required=True)
+    for name in ('serve', 'check', 'status'):
+        sub.add_parser(name).add_argument('--config', required=True)
     reset = sub.add_parser('reset-peer')
     reset.add_argument('--config', required=True)
     reset.add_argument('peer')
-    for name in ('checkpoint', 'compact', 'snapshot', 'bootstrap'):
+    for name in _OFFLINE_COMMANDS:
         command = sub.add_parser(name)
         command.add_argument('--config', required=True)
         if name == 'compact':
@@ -426,6 +451,11 @@ def main():
             command.add_argument('--peer', required=True)
         if name == 'bootstrap':
             command.add_argument('--output', required=True)
+    return p
+
+
+def main():
+    p = _command_parser()
     a = p.parse_args()
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
     try:
@@ -444,32 +474,8 @@ def main():
                     inspect_store(a.config, getattr(a, 'peer', None)), ensure_ascii=False, indent=2
                 )
             )
-        elif a.command in ('checkpoint', 'compact', 'snapshot', 'bootstrap'):
-            cfg, key, boards, origins, peers, _, _ = configuration(a.config)
-            node = cfg['node']
-            database = Path(node['database'])
-            limits = dict(
-                max_events=node.get('max_events', 1000000),
-                max_bytes=node.get('max_bytes', 1073741824),
-            )
-            with maintenance.exclusive(database):
-                if a.command == 'bootstrap':
-                    result = maintenance.bootstrap(a.file, a.output, key, origins, peers, **limits)
-                else:
-                    if not database.is_file():
-                        raise ValueError('Link database does not exist')
-                    store = Store(database, key, origins, peers, **limits)
-                    try:
-                        if a.command == 'checkpoint':
-                            result = store.make_checkpoints()
-                        elif a.command == 'compact':
-                            maintenance.backup(store, a.backup)
-                            result = store.compact()
-                        else:
-                            result = maintenance.snapshot(store, a.file, a.peer)
-                    finally:
-                        store.close()
-                print(json.dumps(dict(operation=a.command, count=result)))
+        elif a.command in _OFFLINE_COMMANDS:
+            _offline_maintenance(a)
         else:
             asyncio.run(run(a.config))
     except (OSError, ValueError, KeyError, TypeError, sqlite3.Error, InvalidSignature) as error:
