@@ -67,6 +67,25 @@ void session_menu_heading(Session *s, const char *en, const char *ja) {
     session_impl_queue_text(s, separator);
 }
 
+typedef struct {
+    unsigned key, label;
+} MenuWidths;
+
+static MenuWidths measure_items(const SessionMenuItem *items, size_t count, int japanese) {
+    MenuWidths widths = {0};
+    for (size_t i = 0; i < count; i++) {
+        unsigned key = terminal_text_width(items[i].key);
+        unsigned label = terminal_text_width(japanese ? items[i].ja : items[i].en);
+        if (key > widths.key) {
+            widths.key = key;
+        }
+        if (label > widths.label) {
+            widths.label = label;
+        }
+    }
+    return widths;
+}
+
 void session_menu_items(Session *s, unsigned max_columns, const SessionMenuItem *items,
                         size_t count) {
     if (!max_columns || !count) {
@@ -74,18 +93,8 @@ void session_menu_items(Session *s, unsigned max_columns, const SessionMenuItem 
     }
     TerminalDimensions size = menu_dimensions(s);
     const int japanese = session_ui_snapshot(s).language == LANGUAGE_JA;
-    unsigned key_width = 0, label_width = 0;
-    for (size_t i = 0; i < count; i++) {
-        unsigned key = terminal_text_width(items[i].key);
-        unsigned label = terminal_text_width(japanese ? items[i].ja : items[i].en);
-        if (key > key_width) {
-            key_width = key;
-        }
-        if (label > label_width) {
-            label_width = label;
-        }
-    }
-    const unsigned stride = key_width + 2 + label_width + 3;
+    MenuWidths widths = measure_items(items, count, japanese);
+    const unsigned stride = widths.key + 2 + widths.label + 3;
     unsigned columns = (size.columns - 1 + 3) / stride;
     if (!columns) {
         columns = 1;
@@ -97,14 +106,14 @@ void session_menu_items(Session *s, unsigned max_columns, const SessionMenuItem 
         const char *label = japanese ? items[i].ja : items[i].en;
         const unsigned width = terminal_text_width(items[i].key);
         char entry[512];
-        snprintf(entry, sizeof(entry), "%s%*s%s", items[i].key, (int)(key_width - width + 2), "",
+        snprintf(entry, sizeof(entry), "%s%*s%s", items[i].key, (int)(widths.key - width + 2), "",
                  label);
         menu_line(s, entry, size);
         if ((i + 1) % columns == 0 || i + 1 == count) {
             session_impl_queue_text(s, "\r\n");
         } else {
             char gap[103];
-            unsigned fill = label_width - terminal_text_width(label);
+            unsigned fill = widths.label - terminal_text_width(label);
             memset(gap, ' ', fill);
             memcpy(gap + fill, " | ", 4);
             session_impl_queue_text(s, gap);
@@ -120,21 +129,10 @@ static void menu_repeat(Session *s, char ch, unsigned count) {
 }
 
 static unsigned group_width(const SessionMenuGroup *group, int japanese, unsigned *key) {
-    unsigned label = 0;
-    *key = 0;
-    for (size_t i = 0; i < group->count; i++) {
-        const SessionMenuItem *item = &group->items[i];
-        unsigned k = terminal_text_width(item->key),
-                 l = terminal_text_width(japanese ? item->ja : item->en);
-        if (k > *key) {
-            *key = k;
-        }
-        if (l > label) {
-            label = l;
-        }
-    }
+    MenuWidths widths = measure_items(group->items, group->count, japanese);
+    *key = widths.key;
     unsigned heading = terminal_text_width(japanese ? group->ja : group->en) + 2;
-    unsigned entry = *key + 2 + label;
+    unsigned entry = widths.key + 2 + widths.label;
     return entry > heading ? entry : heading;
 }
 
