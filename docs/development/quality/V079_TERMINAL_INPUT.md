@@ -110,3 +110,23 @@ Windows UCRT64 で変更前後に以下の既存 12 本と表示台帳の照合�
 - `test-terminal-policy`
 - `test-terminal-codec`
 - `test-editor-interface`
+
+## パスワード入力の中止と確認（2026-12-30）
+
+基準 `39fe27f7`、構造変更 `309ec1cd`。
+
+- `session_policy_core.c` の入力モードと処理の対応を一か所で管理する。入力待ちでなければ何もしない。通常のアカウント入力ではメニュー使用時だけ中止を受け付け、ファイル・ボードの解錠や変更手順では従来どおり中止できる。
+- 中止を長さ検査より優先し、8～128 バイトの範囲を確認してから旧値との同一性、確認入力の一致を扱う。Core が受け取るのは長さと比較結果であり、秘密入力の取り扱いと認証処理は変更していない。
+
+Windows UCRT64 で変更前後に以下の既存 10 本が成功した。対象 C は GCC 16.2.0 C11 最適化ビルドと静的解析を通過し、clang-format 21.1.8 の整形差分はなかった。
+
+- `test-session-policy-core`
+- `test-authentication-core`
+- `test-session-core`
+- `test-form-flow-core`
+- `test-preference-core`
+- `test-terminal-policy`
+- `test-transfer-connector-unit`
+- `test-batch-core`
+- `test-connector-core`
+- `test-message-flow-core`
