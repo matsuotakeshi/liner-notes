@@ -26,9 +26,7 @@ def prepare_files(vaultctl, vault, source):
 def upload_file(terminal, sender, source):
     assert b"zmodem" in terminal.cmd("PROTOCOL zmodem", FILE)
     terminal.cmd("FW Sample upload", b"1 GiB.\r\n")
-    code, out, error = transfer(
-        terminal, str(sender), ["--", "send.bin"], source, prompt=FILE
-    )
+    code, out, error = transfer(terminal, str(sender), ["--", "send.bin"], source, prompt=FILE)
     assert code == 0 and b"Transfer complete:" in out, (code, out, error)
 
 
@@ -38,13 +36,9 @@ def check_download(terminal, receiver, target, payload):
     assert match, files
     ident = match[1].decode()
     terminal.cmd("GET " + ident, b"1 GiB.\r\n")
-    code, out, error = transfer(
-        terminal, str(receiver), ["--restricted"], target, prompt=FILE
-    )
+    code, out, error = transfer(terminal, str(receiver), ["--restricted"], target, prompt=FILE)
     assert (
-        code == 0
-        and b"Transfer complete:" in out
-        and (target / "send.bin").read_bytes() == payload
+        code == 0 and b"Transfer complete:" in out and (target / "send.bin").read_bytes() == payload
     )
     (target / "send.bin").unlink()
     return ident
@@ -54,9 +48,7 @@ def check_batch(terminal, receiver, target, source, ident, payload):
     assert b"File selected" in terminal.cmd("ADD " + ident, FILE)
     assert b"File selected" in terminal.cmd("ADD 1", FILE)
     terminal.cmd("BAT", b"16 GiB total.\r\n")
-    code, out, error = transfer(
-        terminal, str(receiver), ["--restricted"], target, prompt=FILE
-    )
+    code, out, error = transfer(terminal, str(receiver), ["--restricted"], target, prompt=FILE)
     assert code == 0 and (target / "send.bin").read_bytes() == payload, (
         code,
         out,

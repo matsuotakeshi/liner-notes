@@ -407,7 +407,9 @@ def install_zmodem_host(helper, script, receiver, sender, spool, *, encoding):
 
 def write_transfer_helper(workdir, root, receiver, sender, spool):
     helper = workdir / 'helper'
-    install_zmodem_host(helper, root / 'scripts/zmodem_host.py', receiver, sender, spool, encoding=None)
+    install_zmodem_host(
+        helper, root / 'scripts/zmodem_host.py', receiver, sender, spool, encoding=None
+    )
     return helper
 
 

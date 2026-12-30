@@ -40,9 +40,7 @@ def check_download(client, receiver, target, name, payload):
     ident = int(match[1])
     client.cmd("D " + str(ident), b"Protocol (or Q)> ")
     client.cmd("Z", b"1 GiB.\r\n")
-    code, out, error = transfer(
-        client, str(receiver), ["--restricted"], target, prompt=PDS
-    )
+    code, out, error = transfer(client, str(receiver), ["--restricted"], target, prompt=PDS)
     assert code == 0 and b"Transfer complete:" in out, (code, out, error)
     assert (target / name).read_bytes() == payload
     (target / name).unlink()
