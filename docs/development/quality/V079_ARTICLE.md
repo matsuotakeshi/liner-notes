@@ -407,3 +407,24 @@ Windows UCRT64 で各変更の前後と整形後の `15c727d1` に以下の既�
 - `test-traversal-core`
 - `test-list-navigation-core`
 - `test-bounded-text`
+
+## ツリーと未読抽出のスレッド指定（2026-12-30）
+
+基準 `9ec9e9bc`、構造変更 `0e1ec403`、整形 `058800ec`。
+
+- ツリーとスレッド内の未読抽出では、ボードの認可後に指定記事の所属とルート番号を同じ手順で確認する。返信からもスレッドを指定できる。対象なし・壊れたルート・別スレッドの再開位置は区別する。各記事の表示可否は引き続き走査中に確認する。
+- 一方、ノートのページ一覧、VS の関連順、絵理香K版のアペンド一覧では、ルート指定時に可視の親記事を要求する。対象外ならノートは対象なし、関連順とアペンドは空ページを返す。読み出し障害時はエラーを伝え、途中の結果を返さない。
+- 既読操作・アクセス条件・並び順・走査上限・保存形式の変更はない。
+
+Windows UCRT64 で変更前・変更後・整形後に以下の既存 10 本と、対象 C 2 ファイルの GCC 16.2.0 C11 最適化ビルド・静的解析が成功した。共通ヘッダーを含め clang-format 21.1.8 を確認した。
+
+- `test-article-core`
+- `test-board-wani`
+- `test-board-subscriptions`
+- `test-board-vs`
+- `test-traversal-core`
+- `test-catalog-core`
+- `test-board-management`
+- `test-board-deletions`
+- `test-board-topology-core`
+- `test-link-core`
