@@ -1483,7 +1483,9 @@ def check_themes_and_submenus(runtime, root):
         assert b"Discarded editor fixture" not in admin.cmd("L", b"Message> ")
 
     # With ANSI disabled the same station theme must leave the title readable and plain.
-    start = connect(runtime, [*base, "--display-theme", "contrast", "--menu", "--telnet", "--lang", "en"])
+    start = connect(
+        runtime, [*base, "--display-theme", "contrast", "--menu", "--telnet", "--lang", "en"]
+    )
     assert b"Styled main" in start and b"\x1b[" not in start, start
     invalid = validate(runtime, [*base, "--display-theme", "../default"])
     assert invalid.returncode == 2 and b"invalid --display-theme" in invalid.stderr, invalid
@@ -2904,7 +2906,9 @@ def check_door_menus(runtime, root):
         assert b"Private Door" not in listing and b"\x1b" not in listing, listing
 
 
-def check_standard_menus(runtime, root, language, width, admin=False, disabled=False, submenus=False):
+def check_standard_menus(
+    runtime, root, language, width, admin=False, disabled=False, submenus=False
+):
     root.mkdir()
     admins = root / "admins" if admin else None
     password = "menu-test-only-8721"
@@ -3085,7 +3089,9 @@ def check_help_and_conference(runtime, root):
     put(local, "ui/mash/en/menus/online.txt", "Local online menu\n")
     put(local, "ui/mash/en/menus/online-prompt.txt", "Local online> ")
     assert (
-        validate(runtime, ["--display-dir", str(standard), "--display-local-dir", str(local)]).returncode
+        validate(
+            runtime, ["--display-dir", str(standard), "--display-local-dir", str(local)]
+        ).returncode
         == 0
     )
 
@@ -4520,7 +4526,9 @@ def run(runtime):
         check_help_and_conference(runtime, Path(folder))
 
     for language, title in (("ja", "RTBBS 主メニュー"), ("en", "RTBBS-style menu")):
-        initial = connect(runtime, ["--display-dir", str(defaults), "--menu", "--telnet", "--lang", language])
+        initial = connect(
+            runtime, ["--display-dir", str(defaults), "--menu", "--telnet", "--lang", language]
+        )
         assert title.encode() in initial and b"LANG LIST" in initial, initial
         assert b"[ADMIN_MENU]" not in initial and b"DELETEUSER" not in initial, initial
 
@@ -4547,36 +4555,28 @@ def run(runtime):
     with tempfile.TemporaryDirectory(prefix="ln-display-charset-") as folder:
         check_submenu_charset(runtime, Path(folder))
 
-
     with tempfile.TemporaryDirectory(prefix="ln-display-board-reader-") as folder:
         check_board_and_reader_overrides(runtime, Path(folder))
-
 
     with tempfile.TemporaryDirectory(prefix="ln-display-special-lists-") as folder:
         check_special_lists(runtime, Path(folder))
 
-
     with tempfile.TemporaryDirectory(prefix="ln-display-service-lists-") as folder:
         check_service_lists(runtime, Path(folder))
-
 
     with tempfile.TemporaryDirectory(prefix="ln-display-rtbbs-audit-scan-") as folder:
         check_rtbbs_audit_and_scan(runtime, Path(folder))
 
-
     with tempfile.TemporaryDirectory(prefix="ln-display-admin-") as folder:
         check_admin_display(runtime, Path(folder))
-
 
     with tempfile.TemporaryDirectory(prefix="ln-display-themes-") as folder:
         check_themes_and_submenus(runtime, Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_saved_theme(runtime, Path(folder))
 
-
     with tempfile.TemporaryDirectory(prefix="ln-display-transfer-notices-") as folder:
         check_transfer_notices(runtime, Path(folder))
-
 
     with tempfile.TemporaryDirectory(prefix="ln-incoming-telegram-") as folder:
         check_incoming_telegram(runtime, Path(folder))
@@ -4586,7 +4586,6 @@ def run(runtime):
         check_menu_recovery(runtime, Path(folder))
     with tempfile.TemporaryDirectory(prefix="ln-display-auth-") as folder:
         check_auth_resources(runtime, Path(folder))
-
 
     with tempfile.TemporaryDirectory(prefix="ln-display-charset-dialog-") as folder:
         check_charset_resources(runtime, Path(folder))
@@ -4600,17 +4599,23 @@ def run(runtime):
     with tempfile.TemporaryDirectory(prefix="ln-display-doors-") as folder:
         check_door_menus(runtime, Path(folder))
 
-
     with tempfile.TemporaryDirectory(prefix="ln-display-standard-") as folder:
         root = Path(folder)
         for language in ("en", "ja"):
             for width in (40, 60, 80, 120):
-                check_standard_menus(runtime,
-                    root / f"{language}-{width}", language, width, submenus=width in (40, 80)
+                check_standard_menus(
+                    runtime,
+                    root / f"{language}-{width}",
+                    language,
+                    width,
+                    submenus=width in (40, 80),
                 )
-            check_standard_menus(runtime, root / f"{language}-admin", language, 80, admin=True, submenus=True)
-            check_standard_menus(runtime, root / f"{language}-disabled", language, 40, disabled=True)
-
+            check_standard_menus(
+                runtime, root / f"{language}-admin", language, 80, admin=True, submenus=True
+            )
+            check_standard_menus(
+                runtime, root / f"{language}-disabled", language, 40, disabled=True
+            )
 
     with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
         root = Path(folder)
