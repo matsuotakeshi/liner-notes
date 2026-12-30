@@ -44,6 +44,16 @@ static MailOutcome authorize(const MailActor *actor) {
     return authorize_sender(actor, 0);
 }
 
+/* Member operations clear the entire caller-owned result even on denial.
+ * SYSOP delivery admits guests, and transfers own a second status output. */
+static MailOutcome begin_member_result(const MailActor *actor, void *out, size_t size) {
+    if (!out) {
+        return MAIL_CORE_UNAVAILABLE;
+    }
+    memset(out, 0, size);
+    return authorize(actor);
+}
+
 static MailOutcome store_failure(void) {
     return mailbox_broken() ? MAIL_CORE_STORAGE : MAIL_CORE_UNAVAILABLE;
 }
@@ -86,11 +96,7 @@ static int reply_matches(uint32_t user, uint32_t id, uint32_t to) {
 
 MailOutcome mail_core_prepare(const MailActor *actor, const char *login, uint32_t reply,
                               const char *title, MailCompose *out) {
-    if (!out) {
-        return MAIL_CORE_UNAVAILABLE;
-    }
-    memset(out, 0, sizeof(*out));
-    MailOutcome result = authorize(actor);
+    MailOutcome result = begin_member_result(actor, out, sizeof(*out));
     if (result != MAIL_CORE_OK) {
         return result;
     }
@@ -153,11 +159,7 @@ MailOutcome mail_core_draft_get(const MailActor *actor, int resume, MailDraft *o
     if (body && capacity) {
         memset(body, 0, capacity);
     }
-    if (!out) {
-        return MAIL_CORE_UNAVAILABLE;
-    }
-    memset(out, 0, sizeof(*out));
-    MailOutcome result = authorize(actor);
+    MailOutcome result = begin_member_result(actor, out, sizeof(*out));
     if (result != MAIL_CORE_OK) {
         return result;
     }
@@ -294,13 +296,21 @@ MailOutcome mail_core_retract(const MailActor *actor, uint32_t id) {
     return remove_message(actor, id, 1);
 }
 
+/* Keep the order of the remaining selection. Removing a stale reference
+ * does not require ownership of a file that may no longer exist. */
+static void detach_file(MailAttachments *selection, uint32_t id) {
+    uint32_t retained = 0;
+    for (uint32_t i = 0; i < selection->count; i++) {
+        if (selection->ids[i] != id) {
+            selection->ids[retained++] = selection->ids[i];
+        }
+    }
+    selection->count = retained;
+}
+
 MailOutcome mail_core_attachment_select(const MailActor *actor, const MailAttachments *current,
                                         uint32_t id, int detach, MailAttachments *out) {
-    if (!out) {
-        return MAIL_CORE_UNAVAILABLE;
-    }
-    memset(out, 0, sizeof(*out));
-    MailOutcome result = authorize(actor);
+    MailOutcome result = begin_member_result(actor, out, sizeof(*out));
     if (result != MAIL_CORE_OK) {
         return result;
     }
@@ -312,13 +322,7 @@ MailOutcome mail_core_attachment_select(const MailActor *actor, const MailAttach
     }
     MailAttachments selected = *current;
     if (detach) {
-        unsigned retained = 0;
-        for (unsigned i = 0; i < selected.count; i++) {
-            if (selected.ids[i] != id) {
-                selected.ids[retained++] = selected.ids[i];
-            }
-        }
-        selected.count = retained;
+        detach_file(&selected, id);
     } else if (!id) {
         memset(&selected, 0, sizeof(selected));
     } else if (!mail_has(&selected, id)) {
@@ -448,11 +452,7 @@ static MailOutcome collect_page(uint32_t user, const MailQuery *query, uint32_t 
 }
 
 MailOutcome mail_core_list(const MailActor *actor, const MailQuery *query, MailPage *out) {
-    if (!out) {
-        return MAIL_CORE_UNAVAILABLE;
-    }
-    memset(out, 0, sizeof(*out));
-    MailOutcome result = authorize(actor);
+    MailOutcome result = begin_member_result(actor, out, sizeof(*out));
     if (result != MAIL_CORE_OK) {
         return result;
     }
@@ -565,11 +565,7 @@ MailOutcome mail_core_read(const MailActor *actor, MailReadMode mode, uint32_t s
     if (body && capacity) {
         memset(body, 0, capacity);
     }
-    if (!out) {
-        return MAIL_CORE_UNAVAILABLE;
-    }
-    memset(out, 0, sizeof(*out));
-    MailOutcome result = authorize(actor);
+    MailOutcome result = begin_member_result(actor, out, sizeof(*out));
     if (result != MAIL_CORE_OK) {
         return result;
     }
@@ -612,11 +608,7 @@ MailOutcome mail_core_read(const MailActor *actor, MailReadMode mode, uint32_t s
 }
 
 MailOutcome mail_core_files(const MailActor *actor, uint32_t cursor, MailFilePage *out) {
-    if (!out) {
-        return MAIL_CORE_UNAVAILABLE;
-    }
-    memset(out, 0, sizeof(*out));
-    MailOutcome result = authorize(actor);
+    MailOutcome result = begin_member_result(actor, out, sizeof(*out));
     if (result != MAIL_CORE_OK) {
         return result;
     }
@@ -637,11 +629,7 @@ MailOutcome mail_core_files(const MailActor *actor, uint32_t cursor, MailFilePag
 }
 
 MailOutcome mail_core_attachment_info(const MailActor *actor, uint32_t id, MailFileInfo *out) {
-    if (!out) {
-        return MAIL_CORE_UNAVAILABLE;
-    }
-    memset(out, 0, sizeof(*out));
-    MailOutcome result = authorize(actor);
+    MailOutcome result = begin_member_result(actor, out, sizeof(*out));
     if (result != MAIL_CORE_OK) {
         return result;
     }
@@ -657,11 +645,7 @@ MailOutcome mail_core_attachment_info(const MailActor *actor, uint32_t id, MailF
 }
 
 MailOutcome mail_core_attachment_batch(const MailActor *actor, uint32_t id, MailAttachments *out) {
-    if (!out) {
-        return MAIL_CORE_UNAVAILABLE;
-    }
-    memset(out, 0, sizeof(*out));
-    MailOutcome result = authorize(actor);
+    MailOutcome result = begin_member_result(actor, out, sizeof(*out));
     if (result != MAIL_CORE_OK) {
         return result;
     }
@@ -724,11 +708,7 @@ MailOutcome mail_core_sysop_send(const MailActor *actor, const char *title, cons
 }
 
 MailOutcome mail_core_notice(const MailActor *actor, MailNotice *out) {
-    if (!out) {
-        return MAIL_CORE_UNAVAILABLE;
-    }
-    memset(out, 0, sizeof(*out));
-    MailOutcome result = authorize(actor);
+    MailOutcome result = begin_member_result(actor, out, sizeof(*out));
     if (result != MAIL_CORE_OK) {
         return result;
     }
