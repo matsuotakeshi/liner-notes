@@ -90,7 +90,9 @@ def check_deep_thread(admin, bob):
 
 
 def check_visibility(binary, directory):
-    server = Server(binary, directory / 'notes', members=directory / 'members', admins=directory / 'admins')
+    server = Server(
+        binary, directory / 'notes', members=directory / 'members', admins=directory / 'admins'
+    )
     admin, bob = Client(server.port), Client(server.port)
     try:
         auth(admin, 'admin')
