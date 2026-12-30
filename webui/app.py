@@ -53,6 +53,28 @@ class WebSession:
     secret_mode: int = 0
     secret_challenge: str = ''
 
+    def challenge_for(self, state):
+        """Keep the same prompt across refreshes until it changes or is answered."""
+        mode = state.get('password_mode', 0) if state.get('secret') else 0
+        if mode != self.secret_mode:
+            self.secret_mode = mode
+            self.secret_challenge = ''
+        if mode and not self.secret_challenge:
+            self.secret_challenge = secrets.token_urlsafe(24)
+        return self.secret_challenge
+
+    def consume_challenge(self, challenge):
+        """Caller holds the bridge lock through the following exchange."""
+        state = self.bridge.state
+        if (
+            not state.get('secret')
+            or not self.secret_mode
+            or state.get('password_mode') != self.secret_mode
+            or not secrets.compare_digest(challenge, self.secret_challenge)
+        ):
+            raise BridgeError('Password prompt expired')
+        self.secret_challenge = ''
+
     def issue_download(self, ident, name, kind):
         """Reserve a one-use browser link, not a BBS transfer or permission."""
         now = time.monotonic()
@@ -333,13 +355,7 @@ class BrowserSessions:
             if 'data' in result
             else response_data(result['text'])
         )
-        mode = result['state'].get('password_mode', 0) if result['state'].get('secret') else 0
-        if mode != session.secret_mode:
-            session.secret_mode = mode
-            session.secret_challenge = ''
-        if mode and not session.secret_challenge:
-            session.secret_challenge = secrets.token_urlsafe(24)
-        result['secret_challenge'] = session.secret_challenge
+        result['secret_challenge'] = session.challenge_for(result['state'])
         result['csrf'] = session.csrf
         result['actions'] = [
             {k: v for k, v in item.items() if k != 'command'}

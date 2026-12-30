@@ -1,7 +1,6 @@
 """Web login, registration and interactive input for the current BBS dialogue."""
 
 import re
-import secrets
 
 from aiohttp import web
 
@@ -100,14 +99,6 @@ class DialogueRoutes:
         if not cancel and not valid_password_text(password):
             raise ValueError('Password must be 8–128 bytes without controls')
         async with session.bridge.lock:
-            state = session.bridge.state
-            if (
-                not state.get('secret')
-                or not session.secret_mode
-                or state.get('password_mode') != session.secret_mode
-                or not secrets.compare_digest(challenge, session.secret_challenge)
-            ):
-                raise BridgeError('Password prompt expired')
-            session.secret_challenge = ''
+            session.consume_challenge(challenge)
             result = await session.bridge.exchange('/CANCEL' if cancel else password)
             return self.browser.response(session, result)
