@@ -162,6 +162,14 @@ static ConferenceStatus room_exists(sqlite3 *db, uint32_t room) {
     return finish_lookup(stmt, result);
 }
 
+/* Listing and advancing a marker use the same member, cursor and room.
+ * Room zero covers all rooms. The caller owns the statement on failure. */
+static int bind_room_range(sqlite3_stmt *stmt, uint32_t user, const ConferenceRequest *request) {
+    return sqlite3_bind_int64(stmt, 1, user) == SQLITE_OK &&
+           sqlite3_bind_int64(stmt, 2, request->cursor) == SQLITE_OK &&
+           sqlite3_bind_int64(stmt, 3, request->room) == SQLITE_OK;
+}
+
 static ConferenceStatus list_lines(sqlite3 *db, uint32_t user, const ConferenceRequest *request,
                                    ConferenceReply *reply) {
     sqlite3_stmt *stmt = prepare_statement(
@@ -172,9 +180,7 @@ static ConferenceStatus list_lines(sqlite3 *db, uint32_t user, const ConferenceR
     if (!stmt) {
         return CONFERENCE_STORAGE;
     }
-    int bound = sqlite3_bind_int64(stmt, 1, user) == SQLITE_OK &&
-                sqlite3_bind_int64(stmt, 2, request->cursor) == SQLITE_OK &&
-                sqlite3_bind_int64(stmt, 3, request->room) == SQLITE_OK &&
+    int bound = bind_room_range(stmt, user, request) &&
                 sqlite3_bind_int(stmt, 4, request->action == CONFERENCE_UNREAD) == SQLITE_OK;
     return read_page(stmt, bound, LINE_PAGE, reply);
 }
@@ -220,6 +226,16 @@ static ConferenceStatus post_line(sqlite3 *db, uint32_t user, const ConferenceId
     return CONFERENCE_OK;
 }
 
+/* Both lookups select by a member or line ID followed by the room.
+ * Leave the row available until the caller consumes and finalizes it. */
+static int step_room_lookup(sqlite3_stmt *stmt, uint32_t id, uint32_t room) {
+    if (sqlite3_bind_int64(stmt, 1, id) != SQLITE_OK ||
+        sqlite3_bind_int64(stmt, 2, room) != SQLITE_OK) {
+        return SQLITE_ERROR;
+    }
+    return sqlite3_step(stmt);
+}
+
 static ConferenceStatus read_position(sqlite3 *db, uint32_t user, uint32_t room,
                                       ConferenceReply *reply) {
     sqlite3_stmt *stmt =
@@ -227,10 +243,7 @@ static ConferenceStatus read_position(sqlite3 *db, uint32_t user, uint32_t room,
     if (!stmt) {
         return CONFERENCE_STORAGE;
     }
-    int result = sqlite3_bind_int64(stmt, 1, user) == SQLITE_OK &&
-                         sqlite3_bind_int64(stmt, 2, room) == SQLITE_OK
-                     ? sqlite3_step(stmt)
-                     : SQLITE_ERROR;
+    int result = step_room_lookup(stmt, user, room);
     if (result == SQLITE_ROW) {
         reply->position = (uint32_t)sqlite3_column_int64(stmt, 0);
     }
@@ -247,10 +260,7 @@ static ConferenceStatus mark_seen(sqlite3 *db, uint32_t user, const ConferenceRe
     if (!stmt) {
         return CONFERENCE_STORAGE;
     }
-    int result = sqlite3_bind_int64(stmt, 1, request->cursor) == SQLITE_OK &&
-                         sqlite3_bind_int64(stmt, 2, request->room) == SQLITE_OK
-                     ? sqlite3_step(stmt)
-                     : SQLITE_ERROR;
+    int result = step_room_lookup(stmt, request->cursor, request->room);
     ConferenceStatus status = finish_lookup(stmt, result);
     if (status != CONFERENCE_OK) {
         return status;
@@ -266,9 +276,7 @@ static ConferenceStatus mark_seen(sqlite3 *db, uint32_t user, const ConferenceRe
     if (!stmt) {
         return CONFERENCE_STORAGE;
     }
-    int bound = sqlite3_bind_int64(stmt, 1, user) == SQLITE_OK &&
-                sqlite3_bind_int64(stmt, 2, request->cursor) == SQLITE_OK &&
-                sqlite3_bind_int64(stmt, 3, request->room) == SQLITE_OK;
+    int bound = bind_room_range(stmt, user, request);
     if (finish_write(stmt, bound) != CONFERENCE_OK) {
         return CONFERENCE_STORAGE;
     }
@@ -320,17 +328,16 @@ static ConferenceStatus topic_list(sqlite3 *db, uint32_t user, const ConferenceR
     return read_page(stmt, bound, TOPIC_PAGE, reply);
 }
 
-static ConferenceStatus topic_write(sqlite3 *db, uint32_t user, const ConferenceIdentity *who,
-                                    const ConferenceRequest *request, ConferenceReply *reply) {
+/* Both operations require an existing ID. A new post has no such requirement. */
+static ConferenceStatus update_topic(sqlite3 *db, uint32_t user, const ConferenceIdentity *who,
+                                     const ConferenceRequest *request, ConferenceReply *reply) {
+    if (!request->cursor) {
+        return CONFERENCE_INVALID;
+    }
     sqlite3_stmt *stmt = NULL;
     int bound;
     switch (request->action) {
-    case TOPIC_POST:
-        return post_line(db, user, who, request, reply);
     case TOPIC_DELETE:
-        if (!request->cursor) {
-            return CONFERENCE_INVALID;
-        }
         /* Retain IDs for monotonic markers and snapshot restores. */
         stmt = prepare_statement(
             db,
@@ -340,9 +347,6 @@ static ConferenceStatus topic_write(sqlite3 *db, uint32_t user, const Conference
                 sqlite3_bind_int(stmt, 3, who->administrator) == SQLITE_OK;
         break;
     case TOPIC_SEEN:
-        if (!request->cursor) {
-            return CONFERENCE_INVALID;
-        }
         stmt = prepare_statement(
             db, "INSERT INTO topic_read SELECT ?1,id FROM topic_lines WHERE id=?2"
                 " ON CONFLICT(user) DO UPDATE SET through=max(through,excluded.through)");
@@ -377,8 +381,13 @@ static ConferenceStatus dispatch_topic(sqlite3 *db, uint32_t user, const Confere
     if (request->room || request->cursor > CONFERENCE_LAST_ID) {
         return CONFERENCE_INVALID;
     }
-    return request->action <= TOPIC_REVERSE ? topic_list(db, user, request, reply)
-                                            : topic_write(db, user, who, request, reply);
+    if (request->action <= TOPIC_REVERSE) {
+        return topic_list(db, user, request, reply);
+    }
+    if (request->action == TOPIC_POST) {
+        return post_line(db, user, who, request, reply);
+    }
+    return update_topic(db, user, who, request, reply);
 }
 
 /* Listing and creating rooms do not require an existing room. Only check
