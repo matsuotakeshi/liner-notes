@@ -142,6 +142,46 @@ class Server:
         self.issuers = set()
         self.consumers = set()
 
+    def _open_issuer(self, request, session):
+        op = request.get('op')
+        fields = {'op', 'member', 'door', 'session', 'generation'}
+        scoped = op == 'open_scoped'
+        if scoped:
+            fields |= {'scope', 'sequence'}
+        if (
+            op not in ('open', 'open_scoped')
+            or session is not None
+            or set(request) != fields
+        ):
+            raise Denied('invalid issuer request')
+        extra = (
+            dict(scope=request['scope'], sequence=request['sequence'])
+            if scoped
+            else {}
+        )
+        return self.broker.open(
+            request['member'],
+            request['door'],
+            request['session'],
+            request['generation'],
+            **extra,
+        )
+
+    def _consumer_request(self, uid, request):
+        op = request.get('op')
+        if op not in ('consume', 'check') or set(request) != {
+            'op',
+            'door',
+            'bbs',
+            'token',
+        }:
+            raise Denied('invalid consumer request')
+        positive(request['door'], 86400)
+        identity(request['bbs'])
+        return (self.broker.consume if op == 'consume' else self.broker.check)(
+            uid, request['door'], request['bbs'], request['token']
+        )
+
     async def handle(self, reader, writer):
         session = None
         pool = None
@@ -168,52 +208,20 @@ class Server:
                 request = json.loads(raw)
                 if not isinstance(request, dict):
                     raise Denied('invalid request')
-                op = request.get('op')
                 if uid == 0:
-                    if op == 'ready':
+                    if request.get('op') == 'ready':
                         if session is None or set(request) != {'op'}:
                             raise Denied('invalid issuer request')
                         result = {'consumed': self.broker.ready(session)}
                     else:
-                        fields = {'op', 'member', 'door', 'session', 'generation'}
-                        scoped = op == 'open_scoped'
-                        if scoped:
-                            fields |= {'scope', 'sequence'}
-                        if (
-                            op not in ('open', 'open_scoped')
-                            or session is not None
-                            or set(request) != fields
-                        ):
-                            raise Denied('invalid issuer request')
-                        extra = (
-                            dict(scope=request['scope'], sequence=request['sequence'])
-                            if scoped
-                            else {}
-                        )
-                        session = self.broker.open(
-                            request['member'],
-                            request['door'],
-                            request['session'],
-                            request['generation'],
-                            **extra,
-                        )
+                        # Retain the session for revocation even if issuing a ticket fails.
+                        session = self._open_issuer(request, session)
                         result = {
                             'ticket': self.broker.issue(session),
                             'expires_in': self.broker.ttl,
                         }
                 else:
-                    if op not in ('consume', 'check') or set(request) != {
-                        'op',
-                        'door',
-                        'bbs',
-                        'token',
-                    }:
-                        raise Denied('invalid consumer request')
-                    positive(request['door'], 86400)
-                    identity(request['bbs'])
-                    result = (self.broker.consume if op == 'consume' else self.broker.check)(
-                        uid, request['door'], request['bbs'], request['token']
-                    )
+                    result = self._consumer_request(uid, request)
                 writer.write(
                     json.dumps({'ok': True, 'result': result}, separators=(',', ':')).encode()
                     + b'\n'
