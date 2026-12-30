@@ -211,6 +211,72 @@ class TransferRelay:
         self.proc.stdout.close()
 
 
+class TransferJournal:
+    """Track per-file receipts separately from the final, complete session check."""
+
+    LIMIT = 65536
+
+    def __init__(self, directory, protocol, paths, completed):
+        self.path = pathlib.Path(directory) / 'engine.log'
+        self.protocol = protocol
+        self.file_marker = (' proto=' + protocol + ' filename=').encode()
+        self.paths = paths
+        self.completed = completed
+        self.notified = set()
+
+    @staticmethod
+    def _successful(row):
+        # Filename text can contain status markers. Only the last one counts.
+        return row.rsplit(b' status=', 1)[-1].split(b' ', 1)[0] == b'ok'
+
+    def check_if_present(self):
+        if not self.path.exists():
+            return False
+        if self.path.stat().st_size > self.LIMIT:
+            raise TransferFailure('Oversized engine journal')
+        return True
+
+    def report_completed(self):
+        if not self.completed or not self.check_if_present():
+            return
+        # Ignore a partial last line while the engine may still be writing.
+        rows = self.path.read_bytes().split(b'\n')[:-1]
+        records = [row for row in rows if self.file_marker in row]
+        if len(records) > len(self.paths):
+            raise TransferFailure('Unexpected transfer receipt')
+        for index, row in enumerate(records):
+            if index not in self.notified and self._successful(row):
+                self.completed(self.paths[index])
+                self.notified.add(index)
+
+    def read_final(self):
+        # Exit zero can also mean that the peer skipped an existing file.
+        if not self.path.exists() or self.path.stat().st_size > self.LIMIT:
+            raise TransferFailure('Missing or oversized engine journal')
+        return self.path.read_bytes()
+
+    def verify(self, rows, expected_files):
+        # lrzsz adds a session summary after multi-file transfers.
+        # Accept it only when the completed count matches exactly.
+        if expected_files > 1:
+            marker = (
+                ' proto=' + self.protocol + ' files_ok=' + str(expected_files) + ' '
+            ).encode()
+            if (
+                len(rows) != expected_files + 1
+                or marker not in rows[-1]
+                or b' filename=' in rows[-1]
+            ):
+                raise TransferFailure('Incomplete ZMODEM batch summary')
+            rows = rows[:-1]
+        if len(rows) != expected_files or any(
+            self.file_marker not in row
+            or not self._successful(row)
+            for row in rows
+        ):
+            raise TransferFailure('All expected ZMODEM files must complete')
+
+
 class ZmodemProcess:
     """A transfer engine can be replaced without changing publication workflows."""
 
@@ -305,29 +371,7 @@ class ZmodemProcess:
             ) as logs,
             raw_terminal(input_fd),
         ):
-            journal = pathlib.Path(logs) / 'engine.log'
-            notified = set()
-
-            def report_completed():
-                if not completed or not journal.exists():
-                    return
-                if journal.stat().st_size > 65536:
-                    raise TransferFailure('Oversized engine journal')
-                data = journal.read_bytes()
-                rows = data.split(b'\n')[:-1]
-                records = [
-                    r for r in rows if (' proto=' + self.protocol + ' filename=').encode() in r
-                ]
-                if len(records) > len(paths):
-                    raise TransferFailure('Unexpected transfer receipt')
-                for i, row in enumerate(records):
-                    if (
-                        i not in notified
-                        and row.rsplit(b' status=', 1)[-1].split(b' ', 1)[0] == b'ok'
-                    ):
-                        completed(paths[i])
-                        notified.add(i)
-
+            journal = TransferJournal(logs, self.protocol, paths, completed)
             try:
                 proc = subprocess.Popen(
                     [
@@ -336,7 +380,7 @@ class ZmodemProcess:
                         '--binary',
                     ]
                     + ([] if resume else ['--restricted'])
-                    + ['--quiet', '--escape', '--syslog=off', '--journal', str(journal)]
+                    + ['--quiet', '--escape', '--syslog=off', '--journal', str(journal.path)]
                     + arguments,
                     cwd=directory,
                     stdin=subprocess.PIPE,
@@ -363,43 +407,19 @@ class ZmodemProcess:
                             last_progress = now
                     if now - last_progress >= self.timeout:
                         raise TransferFailure('ZMODEM transfer timed out', 'TIMEOUT')
-                    if journal.exists() and journal.stat().st_size > 65536:
-                        raise TransferFailure('Oversized engine journal')
+                    journal.check_if_present()
                     if now >= next_check:
                         authorize()
                         next_check = time.monotonic() + 1
-                    report_completed()
-                report_completed()
+                    journal.report_completed()
+                journal.report_completed()
                 if proc.returncode:
                     raise TransferFailure('ZMODEM peer cancelled or transfer failed')
-                # Exit zero can also mean that the peer skipped an existing file.
-                # Require every expected ZMODEM file to succeed, excluding skipped files
-                # rsplit prevents filename text spoofing the status.
-                if not journal.exists() or journal.stat().st_size > 65536:
-                    raise TransferFailure('Missing or oversized engine journal')
-                self.last_journal = journal.read_bytes()
+                self.last_journal = journal.read_final()
                 rows = self.last_journal.splitlines()
                 if receive and expected_files == 0:
                     expected_files = len(staged_files(directory, required=True))
-                # lrzsz adds a session summary after multi-file transfers.
-                # Accept it only when the completed count matches exactly.
-                if expected_files > 1:
-                    marker = (
-                        ' proto=' + self.protocol + ' files_ok=' + str(expected_files) + ' '
-                    ).encode()
-                    if (
-                        len(rows) != expected_files + 1
-                        or marker not in rows[-1]
-                        or b' filename=' in rows[-1]
-                    ):
-                        raise TransferFailure('Incomplete ZMODEM batch summary')
-                    rows = rows[:-1]
-                if len(rows) != expected_files or any(
-                    (' proto=' + self.protocol + ' filename=').encode() not in row
-                    or row.rsplit(b' status=', 1)[-1].split(b' ', 1)[0] != b'ok'
-                    for row in rows
-                ):
-                    raise TransferFailure('All expected ZMODEM files must complete')
+                journal.verify(rows, expected_files)
                 authorize()
                 if receive:
                     if expected_files > 1:
@@ -433,7 +453,7 @@ class ZmodemProcess:
                         except (OSError, ValueError):
                             pass
                     relay.close()
-                report_completed()
+                journal.report_completed()
 
     def receive(self, directory, input_fd, output_fd, authorize):
         if list(pathlib.Path(directory).iterdir()):
