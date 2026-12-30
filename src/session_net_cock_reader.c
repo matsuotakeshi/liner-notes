@@ -197,6 +197,28 @@ static void commit_history(NetCockUi *u) {
     u->back_action = NC_HISTORY_NONE;
 }
 
+/* These reader keys dispatch on the word alone. V enables continuous
+ * reading before the body request. Enter and R keep the previous setting. */
+static int reader_key(Session *s, const char *word) {
+    NetCockUi *u = nc(s);
+    int continuous = net_cock_equal(word, "V");
+    if (!*word || net_cock_equal(word, "R") || continuous) {
+        if (continuous) {
+            u->continuous = 1;
+        }
+        body(s);
+        return 1;
+    }
+    if (navigate_list(s, word)) {
+        return 1;
+    }
+    if (net_cock_equal(word, "W")) {
+        mmm_ui_prepare_post(s, 0);
+        return 1;
+    }
+    return navigate_history(s, word);
+}
+
 void net_cock_read_line(Session *s, NetInput c) {
     NetCockUi *u = nc(s);
     uint32_t id;
@@ -207,22 +229,7 @@ void net_cock_read_line(Session *s, NetInput c) {
         }
         return;
     }
-    int continuous = net_cock_equal(c.word, "V");
-    if (!*c.word || net_cock_equal(c.word, "R") || continuous) {
-        if (continuous) {
-            u->continuous = 1;
-        }
-        body(s);
-        return;
-    }
-    if (navigate_list(s, c.word)) {
-        return;
-    }
-    if (net_cock_equal(c.word, "W")) {
-        mmm_ui_prepare_post(s, 0);
-        return;
-    }
-    if (navigate_history(s, c.word)) {
+    if (reader_key(s, c.word)) {
         return;
     }
     if (net_cock_equal(c.word, "D") && u->selected) {
