@@ -86,9 +86,7 @@ def check_restart_without_legacy_files(binary, p, board, members, originals):
     old.mkdir()
     for q in originals:
         q.rename(old / q.name)
-    s = Server(
-        binary, board, members=members, options=['--database', str(p) + '/./liner.sqlite']
-    )
+    s = Server(binary, board, members=members, options=['--database', str(p) + '/./liner.sqlite'])
     c = Client(s.port)
     try:
         auth(c, 'alice')
