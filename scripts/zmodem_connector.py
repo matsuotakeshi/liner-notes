@@ -52,6 +52,19 @@ def safe_name(name):
     return name
 
 
+def _staged_size(path, *, batch):
+    """Use one metadata snapshot for both admission and batch accounting."""
+    safe_name(path.name)
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise TransferFailure(
+            'Invalid batch file' if batch else 'Staging entry is not a private regular file'
+        )
+    if info.st_size > MAX_BYTES:
+        raise TransferFailure('Invalid batch file' if batch else 'File exceeds configured limit')
+    return info.st_size
+
+
 def staged_file(directory, required=False):
     """Reject a batch, paths, links, devices, or oversized output before import."""
     entries = list(pathlib.Path(directory).iterdir())
@@ -60,12 +73,7 @@ def staged_file(directory, required=False):
     if not entries:
         return None
     path = entries[0]
-    safe_name(path.name)
-    info = path.lstat()
-    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-        raise TransferFailure('Staging entry is not a private regular file')
-    if info.st_size > MAX_BYTES:
-        raise TransferFailure('File exceeds configured limit')
+    _staged_size(path, batch=False)
     return path
 
 
@@ -75,11 +83,7 @@ def staged_files(directory, required=False):
         raise TransferFailure('Batch requires 1..16 files')
     total = 0
     for path in entries:
-        safe_name(path.name)
-        info = path.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_BYTES:
-            raise TransferFailure('Invalid batch file')
-        total += info.st_size
+        total += _staged_size(path, batch=True)
     if total > MAX_BATCH_BYTES:
         raise TransferFailure('Batch exceeds 16 GiB')
     return sorted(entries)
