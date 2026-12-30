@@ -165,6 +165,23 @@ static ArticleOutcome save_draft_text(uint32_t user, const DraftRequest *request
     return draft_store_result(ok);
 }
 
+static ArticleOutcome resume_draft_text(const MemberDraft *draft, ArticleDraftView *out,
+                                        char *text, size_t capacity) {
+    size_t length = article_text_length(draft->body, CONTENT_BODY);
+    if (length > CONTENT_BODY) {
+        return ARTICLE_MEMBER_STORAGE;
+    }
+    if (!text || capacity <= length) {
+        return ARTICLE_BUFFER_TOO_SMALL;
+    }
+    out->board = draft->board;
+    out->parent = draft->parent;
+    out->revision = draft->revision;
+    memcpy(out->title, draft->title, sizeof(out->title));
+    memcpy(text, draft->body, length + 1);
+    return ARTICLE_OK;
+}
+
 static ArticleOutcome saved_draft(const ArticleActor *actor, const DraftRequest *request,
                                   ArticleDraftView *out, char *text, size_t capacity) {
     ArticleOutcome result = article_check_actor(actor, ARTICLE_MEMBER_ONLY);
@@ -205,19 +222,7 @@ static ArticleOutcome saved_draft(const ArticleActor *actor, const DraftRequest 
     if (request->action == DRAFT_SAVE) {
         return save_draft_text(actor->user, request, &draft, &out->revision);
     }
-    size_t length = article_text_length(draft.body, CONTENT_BODY);
-    if (length > CONTENT_BODY) {
-        return ARTICLE_MEMBER_STORAGE;
-    }
-    if (!text || capacity <= length) {
-        return ARTICLE_BUFFER_TOO_SMALL;
-    }
-    out->board = draft.board;
-    out->parent = draft.parent;
-    out->revision = draft.revision;
-    memcpy(out->title, draft.title, sizeof(out->title));
-    memcpy(text, draft.body, length + 1);
-    return ARTICLE_OK;
+    return resume_draft_text(&draft, out, text, capacity);
 }
 
 static ArticleOutcome draft_call(const ArticleActor *actor, const DraftRequest *request,
