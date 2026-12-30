@@ -62,10 +62,7 @@ async def check_hidden_reply(sync, reader, core, p):
     await core.select(1)
     item = await core.snapshot(2, True)
     assert (
-        item['parent'] == 1
-        and item['state'] == 'HIDDEN'
-        and not item['body']
-        and not item['title']
+        item['parent'] == 1 and item['state'] == 'HIDDEN' and not item['body'] and not item['title']
     ), item
     assert b'old secret' not in (p / 'notes').read_bytes()
 
@@ -107,7 +104,8 @@ async def run(binary, p):
     ids = [identity(key.public_key()) for key in keys]
     board = 'a' * 64
     origins = {
-        node: dict(public=public_bytes(key.public_key()), boards={board}) for node, key in zip(ids, keys)
+        node: dict(public=public_bytes(key.public_key()), boards={board})
+        for node, key in zip(ids, keys)
     }
     source = Store(p / 'a', keys[0], origins, {ids[1]: origins[ids[1]]})
     replica = Store(p / 'b', keys[1], origins, {ids[0]: origins[ids[0]]})
