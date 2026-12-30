@@ -9,6 +9,7 @@ import copy
 import getpass
 import hashlib
 import importlib.util
+import json
 import os
 import pathlib
 import shutil
@@ -119,39 +120,14 @@ def receive(
             shutil.rmtree(work)
 
 
-def runtime_receive(
-    connection,
-    engine,
-    host,
-    port,
-    user,
-    spool_root,
-    input_fd=0,
-    output_fd=1,
-    description='',
-    batch=False,
-    resume=False,
-):
-    """One resumable transfer per endpoint/member/namespace/board; no credentials.
+def read_transfer_metadata(meta):
+    if meta.is_symlink() or meta.stat().st_size > 8192:
+        raise TransferFailure('Invalid resume metadata')
+    return json.loads(meta.read_text(encoding='utf-8'))
 
-    Single-file interrupted wire transfers can resume. Batches are fully staged
-    before publication; per-file publication receipts survive a later failure.
-    A fresh upload archives an interrupted wire transfer instead of blocking all
-    later ZUPLOADs. Uncertain publication still requires an explicit resume.
-    """
-    import json
-    from zmodem_connector import staged_file, staged_files
 
-    _upload.metadata('received.bin', description if description is not None else '')
-    category = getattr(connection, 'upload_category', '')
-    identity = [host, port, user, getattr(connection, 'name', 'line-v1'), category]
-    if getattr(connection, 'transfer_protocol', 'z') != 'z':
-        identity.append(connection.transfer_protocol)
-    key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
-    work = pathlib.Path(spool_root) / ('pending-' + key)
-
-    authorize = upload_authorizer(connection)
-    authorize()
+def lock_pending_transfer(spool_root, work, identity, key, resume):
+    """Return freshness and the held file lock, releasing the namespace before transfer."""
     fresh = False
     lockfd = None
     # Serialize namespace changes only, not the transfer itself. Locking the
@@ -175,9 +151,7 @@ def runtime_receive(
         # Also respects older helpers which lock only the pending directory.
         if not fresh and not resume:
             meta = work / 'transfer.json'
-            if meta.is_symlink() or meta.stat().st_size > 8192:
-                raise TransferFailure('Invalid resume metadata')
-            saved = json.loads(meta.read_text(encoding='utf-8'))
+            saved = read_transfer_metadata(meta)
             if not isinstance(saved, dict) or saved.get('identity') != identity:
                 raise TransferFailure('Resume identity mismatch')
             if saved.get('received') is not False:
@@ -199,6 +173,42 @@ def runtime_receive(
         raise
     finally:
         rootlease.close()
+    return fresh, lockfd
+
+
+def runtime_receive(
+    connection,
+    engine,
+    host,
+    port,
+    user,
+    spool_root,
+    input_fd=0,
+    output_fd=1,
+    description='',
+    batch=False,
+    resume=False,
+):
+    """One resumable transfer per endpoint/member/namespace/board; no credentials.
+
+    Single-file interrupted wire transfers can resume. Batches are fully staged
+    before publication; per-file publication receipts survive a later failure.
+    A fresh upload archives an interrupted wire transfer instead of blocking all
+    later ZUPLOADs. Uncertain publication still requires an explicit resume.
+    """
+    from zmodem_connector import staged_file, staged_files
+
+    _upload.metadata('received.bin', description if description is not None else '')
+    category = getattr(connection, 'upload_category', '')
+    identity = [host, port, user, getattr(connection, 'name', 'line-v1'), category]
+    if getattr(connection, 'transfer_protocol', 'z') != 'z':
+        identity.append(connection.transfer_protocol)
+    key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    work = pathlib.Path(spool_root) / ('pending-' + key)
+
+    authorize = upload_authorizer(connection)
+    authorize()
+    fresh, lockfd = lock_pending_transfer(spool_root, work, identity, key, resume)
     keep = True
     try:
         meta = work / 'transfer.json'
@@ -217,9 +227,7 @@ def runtime_receive(
             meta.write_text(json.dumps(saved), encoding='utf-8')
             meta.chmod(0o600)
         else:
-            if meta.is_symlink() or meta.stat().st_size > 8192:
-                raise TransferFailure('Invalid resume metadata')
-            saved = json.loads(meta.read_text(encoding='utf-8'))
+            saved = read_transfer_metadata(meta)
             if (
                 saved['identity'] != identity
                 or (description is not None and saved['description'] != description)
