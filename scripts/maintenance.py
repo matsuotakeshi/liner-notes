@@ -610,6 +610,78 @@ def _database_commands(sub):
             p.add_argument('--all-stores', action='store_true')
 
 
+def _migrate_instance(args, database):
+    """Restore from a temporary archive on the destination filesystem."""
+    source = Path(args.root).resolve()
+    destination = Path(args.directory).absolute()
+    outside(destination, source)
+    # Existing backup validation and locks also guard initial migration.
+    with tempfile.TemporaryDirectory(
+        prefix='liner-migrate-', dir=destination.parent
+    ) as tmp:
+        archive = Path(tmp) / 'source.tar.gz'
+        backup(source, args.board, args.members, archive)
+        return database.restore(
+            archive,
+            destination,
+            database=args.database,
+            structured=args.structured,
+            tools_dir=args.tools_dir,
+        )
+
+
+def _database_operation(args):
+    import database_tools as database
+
+    if args.operation == 'db-backup':
+        return database.backup(
+            args.root, args.database, args.board, args.members, args.archive
+        )
+    if args.operation == 'db-structure':
+        return database.structure(
+            args.root,
+            args.database,
+            args.board,
+            args.members,
+            args.directory,
+            args.tools_dir,
+        )
+    if args.operation == 'db-export':
+        return database.export_instance(
+            args.root, args.database, args.board, args.directory
+        )
+    if args.operation == 'db-migrate':
+        return _migrate_instance(args, database)
+    return database.restore(
+        args.archive,
+        args.directory,
+        args.operation == 'db-compact',
+        getattr(args, 'reclaim_withdrawn', False),
+        getattr(args, 'all_stores', False),
+        args.tools_dir,
+        args.database,
+        args.structured,
+    )
+
+
+def _archive_operation(args):
+    if args.operation == 'backup':
+        return backup(args.root, args.board, args.members, args.archive)
+    if args.operation == 'verify':
+        return dict(operation='verify', **inspect_archive(args.archive))
+    return restore(
+            args.archive,
+            args.directory,
+            args.operation == 'compact',
+            getattr(args, 'log', ()),
+            getattr(args, 'keep_log_days', None),
+            getattr(args, 'gather_count', 16),
+            getattr(args, 'all_stores', False),
+            getattr(args, 'tools_dir', None),
+            getattr(args, 'reclaim_withdrawn', False),
+        )
+
+
 def main():
     import sys
 
@@ -628,69 +700,9 @@ def main():
     args = parser.parse_args()
     try:
         if args.operation.startswith('db-'):
-            import database_tools as database
-
-            if args.operation == 'db-backup':
-                result = database.backup(
-                    args.root, args.database, args.board, args.members, args.archive
-                )
-            elif args.operation == 'db-structure':
-                result = database.structure(
-                    args.root,
-                    args.database,
-                    args.board,
-                    args.members,
-                    args.directory,
-                    args.tools_dir,
-                )
-            elif args.operation == 'db-export':
-                result = database.export_instance(
-                    args.root, args.database, args.board, args.directory
-                )
-            elif args.operation == 'db-migrate':
-                source = Path(args.root).resolve()
-                destination = Path(args.directory).absolute()
-                outside(destination, source)
-                # Existing backup validation and locks also guard initial migration.
-                with tempfile.TemporaryDirectory(
-                    prefix='liner-migrate-', dir=destination.parent
-                ) as tmp:
-                    archive = Path(tmp) / 'source.tar.gz'
-                    backup(source, args.board, args.members, archive)
-                    result = database.restore(
-                        archive,
-                        destination,
-                        database=args.database,
-                        structured=args.structured,
-                        tools_dir=args.tools_dir,
-                    )
-            else:
-                result = database.restore(
-                    args.archive,
-                    args.directory,
-                    args.operation == 'db-compact',
-                    getattr(args, 'reclaim_withdrawn', False),
-                    getattr(args, 'all_stores', False),
-                    args.tools_dir,
-                    args.database,
-                    args.structured,
-                )
-        elif args.operation == 'backup':
-            result = backup(args.root, args.board, args.members, args.archive)
-        elif args.operation == 'verify':
-            result = dict(operation='verify', **inspect_archive(args.archive))
+            result = _database_operation(args)
         else:
-            result = restore(
-                args.archive,
-                args.directory,
-                args.operation == 'compact',
-                getattr(args, 'log', ()),
-                getattr(args, 'keep_log_days', None),
-                getattr(args, 'gather_count', 16),
-                getattr(args, 'all_stores', False),
-                getattr(args, 'tools_dir', None),
-                getattr(args, 'reclaim_withdrawn', False),
-            )
+            result = _archive_operation(args)
         result.pop('manifest', None)
         print(json.dumps(result, ensure_ascii=True, indent=2))
     except (
