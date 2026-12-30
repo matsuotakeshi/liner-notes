@@ -358,17 +358,14 @@ static ArticleOutcome tree_articles(const ArticleActor *actor, uint32_t board, u
     if (!begin_walk(&walk, board)) {
         return ARTICLE_STORAGE;
     }
-    ArticleMetadata article;
-    if (!article_find_on_board(board, target, &article)) {
-        return ARTICLE_NOT_FOUND;
+    uint32_t root;
+    result = article_thread_root(board, target, walk.count, &root);
+    if (result != ARTICLE_OK) {
+        return result;
     }
-    uint32_t root = article.root;
     uint32_t id = start ? start : root;
-    if (!root || root > walk.count) {
-        return ARTICLE_STORAGE;
-    }
-    if (!id || id > walk.count || !article_repository_find(id, &article) || article.root != root ||
-        article.board != board) {
+    ArticleMetadata article;
+    if (id > walk.count || !article_find_on_board(board, id, &article) || article.root != root) {
         return ARTICLE_INVALID_CURSOR;
     }
     out->root = root;

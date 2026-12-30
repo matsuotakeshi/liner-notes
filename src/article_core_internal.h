@@ -102,6 +102,29 @@ static inline int article_find_on_board(uint32_t board, uint32_t id, ArticleMeta
 }
 
 /**
+ * @brief Resolve a board-local thread reference after board admission.
+ * @param board Required board ID.
+ * @param target Root or reply selected by the caller.
+ * @param count Validated article count for this scan.
+ * @param root Output root ID, written only on success.
+ * @return ARTICLE_NOT_FOUND for a missing target, ARTICLE_STORAGE for a broken root.
+ * @note The reference selects a thread. Each reader checks visibility of the
+ *       individual articles before returning them.
+ */
+static inline ArticleOutcome article_thread_root(uint32_t board, uint32_t target, uint32_t count,
+                                                uint32_t *root) {
+    ArticleMetadata article;
+    if (!article_find_on_board(board, target, &article)) {
+        return ARTICLE_NOT_FOUND;
+    }
+    if (!article.root || article.root > count) {
+        return ARTICLE_STORAGE;
+    }
+    *root = article.root;
+    return ARTICLE_OK;
+}
+
+/**
  * @brief Distinguish hidden articles from storage failures after checking scope.
  * @param[in] id Existing article in the selected board.
  * @return ARTICLE_STORAGE on lookup failure, ARTICLE_HIDDEN if unavailable, else ARTICLE_OK.

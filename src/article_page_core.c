@@ -22,6 +22,16 @@ static int visible_summary(uint32_t id, uint32_t board, ArticleMetadata *article
     return hidden < 0 ? -1 : !hidden;
 }
 
+/* A direct page selector must be a visible base article. The caller
+ * decides whether a missing base means an empty page or a lookup error. */
+static ArticleOutcome visible_root(uint32_t id, uint32_t board, ArticleMetadata *entry) {
+    int visible = visible_summary(id, board, entry);
+    if (visible < 0) {
+        return ARTICLE_STORAGE;
+    }
+    return visible && !entry->parent ? ARTICLE_OK : ARTICLE_NOT_FOUND;
+}
+
 static void add_summary(ArticlePage *out, uint32_t id, const ArticleMetadata *article) {
     ArticleSummary *row = &out->rows[out->count++];
     article_copy_summary(row, id, article);
@@ -93,12 +103,9 @@ static ArticleOutcome browse_notes(const ArticleActor *actor, uint32_t board, ui
     }
     ArticleMetadata entry;
     if (root) {
-        int visible = visible_summary(root, board, &entry);
-        if (visible < 0) {
-            return ARTICLE_STORAGE;
-        }
-        if (!visible || entry.parent) {
-            return ARTICLE_NOT_FOUND;
+        result = visible_root(root, board, &entry);
+        if (result != ARTICLE_OK) {
+            return result;
         }
     }
     uint32_t count;
@@ -160,12 +167,9 @@ static ArticleOutcome ordered_thread(const ArticleActor *actor, uint32_t board, 
         return result;
     }
     ArticleMetadata entry;
-    int ok = visible_summary(root, board, &entry);
-    if (ok < 0) {
-        return ARTICLE_STORAGE;
-    }
-    if (!ok || entry.parent) {
-        return ARTICLE_OK;
+    result = visible_root(root, board, &entry);
+    if (result != ARTICLE_OK) {
+        return result == ARTICLE_NOT_FOUND ? ARTICLE_OK : result;
     }
     uint32_t count;
     if (!article_scan_count(&count)) {
@@ -177,7 +181,7 @@ static ArticleOutcome ordered_thread(const ArticleActor *actor, uint32_t board, 
     PageScan scan = page_scan(cursor, descending, root, count);
     uint32_t candidate;
     while ((candidate = page_candidate(&scan, out)) != 0) {
-        ok = visible_summary(candidate, board, &entry);
+        int ok = visible_summary(candidate, board, &entry);
         if (ok < 0) {
             return ARTICLE_STORAGE;
         }
@@ -649,13 +653,9 @@ static ArticleOutcome unread_articles(const ArticleActor *actor, uint32_t board,
         return ARTICLE_STORAGE;
     }
     if (thread) {
-        ArticleMetadata article;
-        if (!article_find_on_board(board, thread, &article)) {
-            return ARTICLE_NOT_FOUND;
-        }
-        root = article.root;
-        if (!root || root > count) {
-            return ARTICLE_STORAGE;
+        result = article_thread_root(board, thread, count, &root);
+        if (result != ARTICLE_OK) {
+            return result;
         }
     }
     for (uint32_t id = 1; id <= count; id++) {
