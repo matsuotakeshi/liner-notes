@@ -134,7 +134,9 @@ def check_reservation_quota(cli, root, chunk):
     (quota / 'limits.conf').write_text('max_bytes=268435456\n')
     with (quota / '00000050.bin').open('wb') as f:
         f.truncate(240 * 1024 * 1024)
-    reservation_id = int(cli('upload-start', quota, 16 * 1024 * 1024, '0' * 64, 'reserved', '').split()[1])
+    reservation_id = int(
+        cli('upload-start', quota, 16 * 1024 * 1024, '0' * 64, 'reserved', '').split()[1]
+    )
     assert reservation_id == 51
     cli('upload-start', quota, 1, '0' * 64, 'over', '', ok=False)
     chunk.write_bytes(b'x')
