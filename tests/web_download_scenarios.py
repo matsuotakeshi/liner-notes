@@ -155,9 +155,7 @@ class DownloadScenarios:
                 with patch.object(web, 'StreamResponse', return_value=stream):
                     with self.assertRaisesRegex(BridgeError, 'Download ' + error):
                         await route.handler(request)
-                self.assertEqual(
-                    self.exchange_commands(), commands
-                )
+                self.assertEqual(self.exchange_commands(), commands)
                 stream.prepare.assert_awaited_once_with(request)
                 stream.write.assert_not_awaited()
                 stream.write_eof.assert_not_awaited()
