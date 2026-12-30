@@ -970,12 +970,15 @@ async function boardPage(cursor = 1) {
   dialogue(r.text);
   if (!notes.length && r.text.startsWith('ERR')) await handleResult(r);
 }
+function replaceMainResult(result) {
+  $('#main > .result')?.remove();
+  $('#main').append(result);
+}
 async function articleTree(id, cursor = 0) {
   const r = await api('query', { kind: 'tree', id, cursor });
   const result = collectionResult(r, (next) => articleTree(id, next));
   if (!result) return handleResult(r);
-  $('#main > .result')?.remove();
-  $('#main').append(result);
+  replaceMainResult(result);
 }
 async function readArticle(id, global = false) {
   const r = await api('query', { kind: global ? 'readglobal' : 'read', id: +id });
@@ -1442,11 +1445,20 @@ const operationLists = new Set([
   'admin.members',
   'admin.applications',
 ]);
-async function scanAction(id, values, confirmed, cursor, board) {
-  const r = await api('action', { action: id, values, confirmed, cursor, search_board: board });
+function requestActionPage(id, values, confirmed, cursor, board) {
+  return api('action', { action: id, values, confirmed, cursor, search_board: board });
+}
+
+function renderReading(r) {
   if (r.data.article) renderArticle(r);
   else if (r.data.message) renderMail(r);
-  else return handleResult(r);
+  else return false;
+  return true;
+}
+
+async function scanAction(id, values, confirmed, cursor, board) {
+  const r = await requestActionPage(id, values, confirmed, cursor, board);
+  if (!renderReading(r)) return handleResult(r);
   if (r.data.next)
     $('#main').append(
       card(button(t('more'), () => scanAction(id, values, confirmed, r.data.next, board))),
@@ -1482,19 +1494,12 @@ function checkResult(r) {
         can('check.cancel') ? button(t('cancel'), () => execute('check.cancel')) : null,
       ),
     );
-  $('#main > .result')?.remove();
-  $('#main').append(result);
+  replaceMainResult(result);
   if (/^ERR /m.test(r.text)) toast(r.text.trim(), true);
   return r;
 }
 async function searchAction(id, values, confirmed, cursor, searchBoard) {
-  const r = await api('action', {
-    action: id,
-    values,
-    confirmed,
-    cursor,
-    search_board: searchBoard,
-  });
+  const r = await requestActionPage(id, values, confirmed, cursor, searchBoard);
   if (/^(ERR |MAIL ERROR)/m.test(r.text)) return handleResult(r);
   const more = (next) => searchAction(id, values, confirmed, next, searchBoard);
   const empty = el('p', {}, lang === 'ja' ? '該当する結果はありません。' : 'No matching results.');
@@ -1506,8 +1511,7 @@ async function searchAction(id, values, confirmed, cursor, searchBoard) {
       empty,
       r.data.next ? button(t('more'), () => more(r.data.next)) : null,
     );
-  $('#main > .result')?.remove();
-  $('#main').append(result);
+  replaceMainResult(result);
   return r;
 }
 function resumeDraft(draft) {
@@ -1554,11 +1558,8 @@ function showMailResults(mailRows) {
 }
 
 function renderActionResult(id, r) {
-  if (r.data.article) {
-    renderArticle(r);
-  } else if (r.data.message) {
-    renderMail(r);
-  } else if (r.data.tree?.length || r.data.matches?.length) {
+  if (renderReading(r)) return true;
+  if (r.data.tree?.length || r.data.matches?.length) {
     const rows = r.data.tree?.length ? r.data.tree : r.data.matches;
     $('#main > .result')?.remove();
     $('#main').append(
