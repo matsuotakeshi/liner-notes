@@ -88,9 +88,7 @@ def check_japanese_telnet(binary, data, users):
 
 
 def attempt_restart(binary, data, users):
-    result = subprocess.run(
-        [binary, '0', str(data), str(users)], capture_output=True, timeout=10
-    )
+    result = subprocess.run([binary, '0', str(data), str(users)], capture_output=True, timeout=10)
     return result
 
 
@@ -125,9 +123,7 @@ def check_short_write(binary, data, users, raw, board):
         signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
         resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
 
-    server = Server(
-        binary, data, members=users, preexec_fn=size_limit, options=["--user-log", "-"]
-    )
+    server = Server(binary, data, members=users, preexec_fn=size_limit, options=["--user-log", "-"])
     client, peer = Client(server.port), Client(server.port)
     try:
         auth(client, 'alice')
@@ -146,9 +142,7 @@ def check_short_write(binary, data, users, raw, board):
         server.proc.terminate()
         server.proc.wait(timeout=5)
         diagnostic = server.proc.stderr.read()
-        assert diagnostic == 'disconnect preferences: ERR member storage unavailable\n', (
-            diagnostic
-        )
+        assert diagnostic == 'disconnect preferences: ERR member storage unavailable\n', diagnostic
     assert users.stat().st_size == limit and data.read_bytes() == board
     result = attempt_restart(binary, data, users)
     assert result.returncode and users.stat().st_size == limit
