@@ -76,9 +76,7 @@ def check_member_removal(root, alice, admin, retiring, deleted):
     except (OSError, AssertionError):
         reply = b''
     assert not reply.startswith(b'EDIT')
-    assert cmd(retiring, 'RETIRE CONFIRM').startswith(
-        (b'MEMBER REMOVED', b'ERR session revoked')
-    )
+    assert cmd(retiring, 'RETIRE CONFIRM').startswith((b'MEMBER REMOVED', b'ERR session revoked'))
 
 
 def save_mail_draft(alice, connector):
@@ -158,8 +156,7 @@ def check_pending_requests(start, root):
                 client.close()
             result = cmd(admin, f'{action} {ident} CONFIRM')
             assert (
-                result
-                == f'MEMBER REMOVED {ident} KIND {1 if action == "REJECT" else 2}'.encode()
+                result == f'MEMBER REMOVED {ident} KIND {1 if action == "REJECT" else 2}'.encode()
             ), result
             removed_size = (root / 'members').stat().st_size
             assert cmd(admin, f'{action} {ident} CONFIRM') == b'ERR no member'
@@ -342,7 +339,9 @@ def check_admin_menu(start, compacted):
 
 
 def run(binary, vaultctl, memberctl):
-    binary, vaultctl, memberctl = [str(Path(executable).resolve()) for executable in (binary, vaultctl, memberctl)]
+    binary, vaultctl, memberctl = [
+        str(Path(executable).resolve()) for executable in (binary, vaultctl, memberctl)
+    ]
     with tempfile.TemporaryDirectory(prefix='stage63-') as tmp:
         workdir = Path(tmp)
         root = workdir / 'live'
