@@ -47,6 +47,30 @@ def member_states(path):
     return ids, deleted
 
 
+class _FragmentedText:
+    """Read J fragments through E, counting each UTF-8 fragment just once."""
+
+    def __init__(self, size, label):
+        self.remaining = size
+        self.label = label
+        self.parts = []
+
+    def consume(self, row):
+        """Return None until commit. An empty string is a committed clear."""
+        text = row['text']
+        if row['kind'] == 'J':
+            length = len(text.encode())
+            need(0 < length <= self.remaining, f'Invalid {self.label} fragment')
+            self.parts.append(text)
+            self.remaining -= length
+            return None
+        need(
+            row['kind'] == 'E' and not text and self.remaining == 0,
+            f'Invalid {self.label} commit',
+        )
+        return ''.join(self.parts)
+
+
 def _validate_profile_text(field, text):
     need(
         not any(
@@ -80,17 +104,10 @@ def _profile_state(rows, ids):
         user = row['target']
         need(user in ids and row['actor'] in ids, 'Invalid profile member')
         if pending:
-            owner, field, size, text = pending
+            owner, field, fragments = pending
             need(user == owner, 'Interleaved profile transaction')
-            if row['kind'] == 'J':
-                text += row['text']
-                need(row['text'] and len(text.encode()) <= size, 'Invalid profile fragment')
-                pending = (owner, field, size, text)
-            else:
-                need(
-                    row['kind'] == 'E' and not row['text'] and len(text.encode()) == size,
-                    'Invalid profile commit',
-                )
+            text = fragments.consume(row)
+            if text is not None:
                 _validate_profile_text(field, text)
                 values[user, field] = text
                 pending = None
@@ -115,7 +132,7 @@ def _profile_state(rows, ids):
                     ),
                     'Invalid profile size',
                 )
-                pending = (user, field, value, '')
+                pending = (user, field, _FragmentedText(value, 'profile'))
     need(pending is None, 'Incomplete profile transaction')
     return values, visibility
 
@@ -307,20 +324,15 @@ def _check_policy_and_track_deletion(row, deleted):
 
 
 def _continue_board_guide(pending, row, index, latest):
-    first, indexes, text, size = pending
+    first, indexes, fragments = pending
     need(
         row['target'] == first['target'] and row['actor'] == first['actor'],
         'Interleaved board guide',
     )
     indexes.append(index)
-    if row['kind'] == 'J':
-        text += row['text']
-        need(row['text'] and len(text.encode()) <= size, 'Invalid board guide fragment')
-        return first, indexes, text, size
-    need(
-        row['kind'] == 'E' and not row['text'] and len(text.encode()) == size,
-        'Invalid board guide commit',
-    )
+    text = fragments.consume(row)
+    if text is None:
+        return pending
     need(
         not any(ord(c) < 32 and c not in '\r\n\t' or ord(c) == 127 for c in text),
         'Invalid board guide text',
@@ -351,7 +363,7 @@ def policy_copy(source, members=None):
                 'Invalid board guide length',
             )
             need(row['text'] == str(int(row['text'])), 'Noncanonical board guide length')
-            pending = row, [index], '', int(row['text'])
+            pending = row, [index], _FragmentedText(int(row['text']), 'board guide')
         else:
             _check_policy_and_track_deletion(row, deleted)
             latest[row['kind'], row['target']] = [index]
