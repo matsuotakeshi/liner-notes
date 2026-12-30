@@ -204,10 +204,7 @@ def _checked_bindings(bindings, report):
     for binding in bindings:
         filename, sep, number = binding.rpartition('=')
         need(
-            sep
-            and number.isdecimal()
-            and 0 < int(number) <= 0x7FFFFFFE
-            and filename not in chosen,
+            sep and number.isdecimal() and 0 < int(number) <= 0x7FFFFFFE and filename not in chosen,
             'Use unique filename=reservation-ID bindings',
         )
         chosen[filename] = int(number)
