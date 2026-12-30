@@ -39,6 +39,8 @@ from vault_zmodem import (
 from transfer_spool import personal_stage
 
 PERSONAL_MAX = 10240
+# Both directions on FD 3 use hex blocks. Match CHUNK_BYTES in src/zmodem_host.c.
+PERSONAL_BLOCK_BYTES = 500
 
 RECEIVE_ACTIONS = (
     'receive',
@@ -124,15 +126,8 @@ def normalize_personal_text(raw):
     return data
 
 
-def receive_personal(connection, args, protocol):
-    identity, separator, count = args.text.partition(':')
-    if not separator or not identity.isascii() or not identity.isdecimal() or len(identity) > 20:
-        raise TransferFailure('Invalid personal receive session')
-    if args.action == 'send-pfile-bin':
-        if count or protocol != 'z':
-            raise TransferFailure('Invalid personal send request')
-        send_personal(connection, args, int(identity))
-        return
+def _personal_receive_size(protocol, count):
+    """XMODEM variants need an exact byte count to strip transport padding."""
     size = None
     if protocol in ('x', 's', 'k'):
         if not count.isascii() or not count.isdecimal() or len(count) > 5:
@@ -142,6 +137,19 @@ def receive_personal(connection, args, protocol):
             raise TransferFailure('Personal file exceeds 10240 bytes')
     elif count:
         raise TransferFailure('Unexpected personal receive argument')
+    return size
+
+
+def receive_personal(connection, args, protocol):
+    identity, separator, count = args.text.partition(':')
+    if not separator or not identity.isascii() or not identity.isdecimal() or len(identity) > 20:
+        raise TransferFailure('Invalid personal receive session')
+    if args.action == 'send-pfile-bin':
+        if count or protocol != 'z':
+            raise TransferFailure('Invalid personal send request')
+        send_personal(connection, args, int(identity))
+        return
+    size = _personal_receive_size(protocol, count)
 
     def authorize():
         check_member(connection)
@@ -164,9 +172,30 @@ def receive_personal(connection, args, protocol):
         path = engine.receive(directory, 0, 1, authorize)
         data = personal_data(path, binary=args.action == 'receive-pfile-bin')
     authorize()
-    for start in range(0, len(data), 500):
-        connection.protocol.send('PFILE ' + data[start : start + 500].hex())
+    for start in range(0, len(data), PERSONAL_BLOCK_BYTES):
+        connection.protocol.send('PFILE ' + data[start : start + PERSONAL_BLOCK_BYTES].hex())
     connection.protocol.send(f'DONE OK 0 {len(data)}')
+
+
+def _copy_personal_blocks(connection, output):
+    """Read the bounded FD 3 stream, allowing one extra reply for END."""
+    size = 0
+    max_blocks = (PERSONAL_MAX + PERSONAL_BLOCK_BYTES - 1) // PERSONAL_BLOCK_BYTES
+    for _ in range(max_blocks + 1):
+        connection.protocol.send('NEXT')
+        line = connection.protocol.line()
+        if line == b'END':
+            break
+        if not line.startswith(b'DATA ') or not 5 < len(line) <= 5 + 2 * PERSONAL_BLOCK_BYTES:
+            raise TransferFailure('Invalid personal block')
+        chunk = bytes.fromhex(line[5:].decode('ascii'))
+        size += len(chunk)
+        if chunk.hex().encode() != line[5:] or size > PERSONAL_MAX:
+            raise TransferFailure('Invalid personal data')
+        output.write(chunk)
+    else:
+        raise TransferFailure('Missing personal end')
+    return size
 
 
 def send_personal(connection, args, session):
@@ -176,22 +205,8 @@ def send_personal(connection, args, session):
     authorize()
     with personal_stage(args.spool_root, session, args.ident) as (directory, lease_fd):
         path = directory / 'personal.bin'
-        size = 0
         with path.open('xb') as output:
-            for _ in range((PERSONAL_MAX + 499) // 500 + 1):
-                connection.protocol.send('NEXT')
-                line = connection.protocol.line()
-                if line == b'END':
-                    break
-                if not line.startswith(b'DATA ') or not 5 < len(line) <= 1005:
-                    raise TransferFailure('Invalid personal block')
-                chunk = bytes.fromhex(line[5:].decode('ascii'))
-                size += len(chunk)
-                if chunk.hex().encode() != line[5:] or size > PERSONAL_MAX:
-                    raise TransferFailure('Invalid personal data')
-                output.write(chunk)
-            else:
-                raise TransferFailure('Missing personal end')
+            size = _copy_personal_blocks(connection, output)
         authorize()
         engine = ZmodemProcess(
             args.receiver,
