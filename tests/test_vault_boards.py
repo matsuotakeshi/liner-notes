@@ -2,7 +2,6 @@
 
 import hashlib
 import pathlib
-import subprocess
 import sys
 import tempfile
 from test_board import Server
@@ -10,10 +9,20 @@ from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_moderation import expect
 from test_notes import page
+from vault_fixture import register_members, vault_cli
 from test_ui import Menu
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 from transfer_connectors import LineConnector, BinaryConnector, RemoteError
+
+
+def denied(fn):
+    try:
+        fn()
+    except RemoteError as e:
+        assert str(e) in ('ERR vault denied', 'ERR no file'), str(e)
+    else:
+        raise AssertionError('Unauthorized operation succeeded')
 
 
 def check_board_policies(cli, vault_dir, src):
@@ -39,7 +48,7 @@ def check_board_policies(cli, vault_dir, src):
     assert (vault_dir / 'index.dat').read_bytes() == before
 
 
-def check_denied_transfers(bbs, reader, connector, digest, denied):
+def check_denied_transfers(bbs, reader, connector, digest):
     assert not page(reader, 'FILES')[1]
     assert page(reader, 'FILEBOARDS')[1] == [b'VBOARD 1 -', b'VBOARD 1 private2']
     assert not page(reader, 'FILECATEGORIES')[1]
@@ -60,7 +69,7 @@ def check_denied_transfers(bbs, reader, connector, digest, denied):
         binary_connector.close()
 
 
-def check_live_revocation(admin, reader, connector, cli, vault_dir, digest, denied):
+def check_live_revocation(admin, reader, connector, cli, vault_dir, digest):
     assert len(page(reader, 'FILESIN private')[1]) == 1
     connector.upload_category = 'private'
     denied(connector.check_upload)
@@ -181,20 +190,7 @@ def check_damaged_policy(cli, vault_dir):
 def run(binary, ctl):
     binary, ctl = [str(pathlib.Path(x).resolve()) for x in (binary, ctl)]
 
-    def cli(*args, ok=True):
-        r = subprocess.run(
-            [ctl, *map(str, args)], capture_output=True, text=True, encoding='utf-8', timeout=15
-        )
-        assert (r.returncode == 0) == ok, (args, r.stdout, r.stderr)
-        return r.stdout
-
-    def denied(fn):
-        try:
-            fn()
-        except RemoteError as e:
-            assert str(e) in ('ERR vault denied', 'ERR no file'), str(e)
-        else:
-            raise AssertionError('Unauthorized operation succeeded')
+    cli = vault_cli(ctl, timeout=15)
 
     with tempfile.TemporaryDirectory(prefix='vault-boards-') as d:
         root = pathlib.Path(d)
@@ -208,15 +204,7 @@ def run(binary, ctl):
         cli('init', vault_dir)
         cli('import', vault_dir, src, 'legacy', 'old')
         cli('category', vault_dir, 1, 'legacy')
-        bbs = Server(binary, data, members=members)
-        admin, reader = Client(bbs.port), Client(bbs.port)
-        try:
-            auth(admin, 'alice', True)
-            auth(reader, 'bob', True)
-        finally:
-            admin.close()
-            reader.close()
-            bbs.close()
+        register_members(binary, data, members)
         admins.write_text('1\n')
         check_board_policies(cli, vault_dir, src)
 
@@ -229,7 +217,7 @@ def run(binary, ctl):
         try:
             auth(admin, 'alice')
             auth(reader, 'bob')
-            check_denied_transfers(bbs, reader, connector, digest, denied)
+            check_denied_transfers(bbs, reader, connector, digest)
             expect(admin, 'LEVEL 2 5', 'RIGHTS 2 LEVEL 5 GROUPS - STATUS active')
             reader.close()
             connector.close()
@@ -241,7 +229,7 @@ def run(binary, ctl):
             reader = Client(bbs.port)
             auth(reader, 'bob')
             connector = LineConnector('127.0.0.1', bbs.port, 'bob', PASSWORD)
-            check_live_revocation(admin, reader, connector, cli, vault_dir, digest, denied)
+            check_live_revocation(admin, reader, connector, cli, vault_dir, digest)
             check_upload_resume(bbs, cli, root, vault_dir, src)
             cli('board-set', vault_dir, 'legacy', 'member', 'member')
             assert len(page(reader, 'FILESEARCH legacy')[1]) == 1

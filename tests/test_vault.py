@@ -13,6 +13,7 @@ from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_moderation import expect
 from test_notes import page
+from vault_fixture import register_members
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('vault_download', ROOT / 'scripts/vault-download.py')
@@ -57,18 +58,6 @@ def check_upload_fields(cli, root):
         assert rejected.returncode == 1 and rejected.stderr.strip() == 'INVALID'
     assert cli('upload-start', staging, '000', digest, 'empty', 'zero').stdout == 'UPLOAD 1\n'
     cli('upload-cancel', staging, '0001')
-
-
-def register_members(binary, data, users):
-    server = Server(binary, data, members=users)
-    admin, reader = Client(server.port), Client(server.port)
-    try:
-        auth(admin, 'alice', True)
-        auth(reader, 'bob', True)
-    finally:
-        admin.close()
-        reader.close()
-        server.close()
 
 
 def check_download_access(admin, reader, anonymous, payload):

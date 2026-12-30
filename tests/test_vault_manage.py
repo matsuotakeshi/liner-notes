@@ -1,7 +1,6 @@
 import pathlib
 import sys
 import tempfile
-import subprocess
 import hashlib
 import struct
 import datetime
@@ -9,7 +8,15 @@ from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_notes import page
+from vault_fixture import read_audit_events, register_members, vault_cli
 from test_telnet import Client as Telnet
+
+
+def cmd(client, text, prefix):
+    client.send((text + '\n').encode())
+    r = client.line()
+    assert r.startswith(prefix), (text, r)
+    return r
 
 
 def seed_dated_files(cli, vault, source):
@@ -27,7 +34,7 @@ def seed_dated_files(cli, vault, source):
     return journal
 
 
-def check_edit_and_restore(admin, reader, cmd, journal, vault):
+def check_edit_and_restore(admin, reader, journal, vault):
     for command in ['FILEDESC 1 changed', 'FILERESTORE 1 CONFIRM']:
         cmd(reader, command, b'ERR vault denied')
     cmd(admin, 'FILEDESC 1 ' + ('説' * 80), b'FILE EDITED 1')
@@ -50,7 +57,7 @@ def check_edit_and_restore(admin, reader, cmd, journal, vault):
     assert len(page(reader, 'FILESEARCH restored text')[1]) == 1
 
 
-def check_news_dates(reader, cmd):
+def check_news_dates(reader):
     rows = page(reader, 'FILENEWS 2020-01-05')[1]
     assert len(rows) == 8 and rows[0].startswith(b'FILEITEM 5 ')
     _, rows, next_ = page(reader, 'FILENEWS 2020-01-01')
@@ -71,13 +78,7 @@ def check_news_dates(reader, cmd):
 
 
 def check_audit_events(admin):
-    events = []
-    cursor = 0
-    while True:
-        _, rows, cursor = page(admin, 'FILEAUDIT' + (f' {cursor}' if cursor else ''))
-        events += rows
-        if not cursor:
-            break
+    events = read_audit_events(admin)
     assert any(b' E\tlegacy-member:1' in r for r in events)
     assert any(b' S\tlegacy-member:1' in r for r in events)
 
@@ -108,18 +109,7 @@ def run(binary, ctl):
     binary = str(pathlib.Path(binary).resolve())
     ctl = str(pathlib.Path(ctl).resolve())
 
-    def cli(*args, okay=True):
-        r = subprocess.run(
-            [ctl, *map(str, args)], capture_output=True, text=True, encoding='utf-8', timeout=20
-        )
-        assert (r.returncode == 0) == okay, (args, r.stdout, r.stderr)
-        return r.stdout
-
-    def cmd(client, text, prefix):
-        client.send((text + '\n').encode())
-        r = client.line()
-        assert r.startswith(prefix), (text, r)
-        return r
+    cli = vault_cli(ctl, timeout=20)
 
     with tempfile.TemporaryDirectory(prefix='vmanage-') as d:
         root = pathlib.Path(d)
@@ -131,23 +121,15 @@ def run(binary, ctl):
         users = root / 'members'
         admins = root / 'admins'
         admins.write_text('1\n')
-        bbs = Server(binary, data, members=users)
-        admin, reader = Client(bbs.port), Client(bbs.port)
-        try:
-            auth(admin, 'alice', True)
-            auth(reader, 'bob', True)
-        finally:
-            admin.close()
-            reader.close()
-            bbs.close()
+        register_members(binary, data, users)
         args = dict(members=users, admins=admins, vault=vault)
         bbs = Server(binary, data, **args)
         admin, reader = Client(bbs.port), Client(bbs.port)
         try:
             auth(admin, 'alice')
             auth(reader, 'bob')
-            check_edit_and_restore(admin, reader, cmd, journal, vault)
-            check_news_dates(reader, cmd)
+            check_edit_and_restore(admin, reader, journal, vault)
+            check_news_dates(reader)
             check_audit_events(admin)
         finally:
             admin.close()
@@ -161,7 +143,7 @@ def run(binary, ctl):
         check_telnet_management(binary, data, args)
         raw = journal.read_bytes()
         journal.write_bytes(raw[:-1])
-        cli('list', vault, okay=False)
+        cli('list', vault, ok=False)
         assert journal.read_bytes() == raw[:-1]
     print(
         'PASS: admin metadata editing, empty/maximum text, no-op persistence, hidden-file editing, integrity-checked restore, audit, UTC date boundaries, pagination, JP/EN Telnet and corrupted journal rejection'

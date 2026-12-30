@@ -3,7 +3,6 @@
 import hashlib
 import pathlib
 import struct
-import subprocess
 import sys
 import tempfile
 from test_board import Server
@@ -11,6 +10,7 @@ from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_moderation import expect
 from test_notes import page
+from vault_fixture import read_audit_events, register_members, vault_cli
 from test_telnet import Client as Telnet
 
 
@@ -69,13 +69,7 @@ def check_category_audit(admin):
     ]:
         expect(admin, cmd, 'ERR vault syntax')
     expect(admin, 'FILECATEGORY 2 Tools', 'FILE CATEGORY 2')
-    audit = []
-    cursor = 0
-    while True:
-        _, rows, cursor = page(admin, 'FILEAUDIT' + (f' {cursor}' if cursor else ''))
-        audit += rows
-        if not cursor:
-            break
+    audit = read_audit_events(admin)
     assert (
         len(audit) == 25
         and b'\tlegacy-member:1\t' + '資料 Docs'.encode() + b'\tTools' in audit[-1]
@@ -168,16 +162,16 @@ def check_damaged_and_full_journal(cli, journal, vault):
     assert journal.read_bytes() == full and 'doc-12.txt' in cli('list', vault)
 
 
+def check_bbs_stores(stores, root):
+    assert all(f.read_bytes() == content for f, content in stores.items() if f.name != 'users')
+    assert (root / 'users').read_bytes().startswith(stores[root / 'users'])
+
+
 def run(binary, ctl):
     binary = str(pathlib.Path(binary).resolve())
     ctl = str(pathlib.Path(ctl).resolve())
 
-    def cli(*args, ok=True):
-        r = subprocess.run(
-            [ctl, *map(str, args)], capture_output=True, text=True, encoding='utf-8', timeout=15
-        )
-        assert (r.returncode == 0) == ok, (args, r.stdout, r.stderr)
-        return r.stdout
+    cli = vault_cli(ctl, timeout=15)
 
     with tempfile.TemporaryDirectory(prefix='vault-catalog-') as d:
         root = pathlib.Path(d)
@@ -188,15 +182,7 @@ def run(binary, ctl):
         data = root / 'bbs'
         users = root / 'users'
         admins = root / 'admins'
-        bbs = Server(binary, data, members=users)
-        admin, reader = Client(bbs.port), Client(bbs.port)
-        try:
-            auth(admin, 'alice', True)
-            auth(reader, 'bob', True)
-        finally:
-            admin.close()
-            reader.close()
-            bbs.close()
+        register_members(binary, data, users)
         admins.write_text('1\n')
         args = dict(members=users, admins=admins, vault=vault)
         stores = {
@@ -219,14 +205,12 @@ def run(binary, ctl):
             reader.close()
             guest.close()
             bbs.close()
-        assert all(f.read_bytes() == content for f, content in stores.items() if f.name != 'users')
-        assert (root / 'users').read_bytes().startswith(stores[root / 'users'])
+        check_bbs_stores(stores, root)
         assert 'actor=legacy-member:1' in cli('audit', vault) and 'actor=local-operator' in cli(
             'audit', vault
         )
         check_telnet_catalog(binary, data, args)
-        assert all(f.read_bytes() == content for f, content in stores.items() if f.name != 'users')
-        assert (root / 'users').read_bytes().startswith(stores[root / 'users'])
+        check_bbs_stores(stores, root)
         print(
             'PASS: independent category/search/audit, permissions, legacy unknown actor, no-op records, live changes, durable actors, bilingual Telnet, pagination and BBS store isolation'
         )
