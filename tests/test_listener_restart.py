@@ -57,9 +57,7 @@ def check_bind_collision(binary, address, port):
         timeout=10,
     )
     assert collision.returncode != 0 and not collision.stdout, collision
-    assert f'listen setup failed: bind {address}:{port}:' in collision.stderr, (
-        collision.stderr
-    )
+    assert f'listen setup failed: bind {address}:{port}:' in collision.stderr, collision.stderr
     if os.name != 'nt':
         assert 'errno=' in collision.stderr, collision.stderr
     else:
