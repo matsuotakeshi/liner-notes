@@ -62,11 +62,7 @@ def write_door_fixture(root):
 
 def check_board_hierarchy(alice):
     board_list = alice.cmd("b", b"/board> ")
-    assert (
-        b"Workshop" in board_list
-        and b"Library" in board_list
-        and b"Private" not in board_list
-    )
+    assert b"Workshop" in board_list and b"Library" in board_list and b"Private" not in board_list
     assert b"Shared board" not in board_list, board_list
     parent = alice.cmd("1", BOARD)
     assert re.search(rb"(?m)^\s*b\s+Child boards\b", parent), parent
