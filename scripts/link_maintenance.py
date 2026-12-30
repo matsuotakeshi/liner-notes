@@ -18,6 +18,10 @@ def exclusive(database):
         yield
 
 
+def _snapshot_header():
+    return canonical({'format': 'liner-notes-link-snapshot', 'version': 1}) + b'\n'
+
+
 def snapshot(store, destination, peer=None):
     """No private key, credentials, local IDs or peer cursors in the archive."""
     destination = Path(destination)
@@ -28,7 +32,7 @@ def snapshot(store, destination, peer=None):
     digest = hashlib.sha256()
     try:
         with os.fdopen(fd, 'wb') as stream:
-            stream.write(canonical({'format': 'liner-notes-link-snapshot', 'version': 1}) + b'\n')
+            stream.write(_snapshot_header())
             for board, origin, raw in store.db.execute(
                 'SELECT board,origin,envelope FROM events ORDER BY seq'
             ):
@@ -62,6 +66,62 @@ def snapshot(store, destination, peer=None):
     return count
 
 
+def _verify_manifest(envelope, lines, digest, origins, peers):
+    end = envelope['end']
+    if (
+        not isinstance(end, dict)
+        or set(end) != {'format', 'count', 'sha256', 'node'}
+        or end['format'] != 'liner-notes-link-snapshot-end'
+        or type(end['count']) is not int
+        or end['count'] != lines
+        or end['sha256'] != digest.hexdigest()
+        or not hexid(end['node'])
+    ):
+        raise ValueError('Snapshot manifest mismatch')
+    sender = origins.get(end['node']) or peers.get(end['node'])
+    if not sender:
+        raise ValueError('Unknown snapshot signer')
+    Ed25519PublicKey.from_public_bytes(sender['public']).verify(
+        base64.b64decode(envelope['signature'], validate=True), canonical(end)
+    )
+
+
+def _import_snapshot(source, store, origins, peers):
+    """Count accepted events separately from all signed event lines."""
+    count = 0
+    lines = 0
+    digest = hashlib.sha256()
+    complete = False
+    with open(source, 'rb') as stream:
+        if stream.readline(1024) != _snapshot_header():
+            raise ValueError('Unknown snapshot format')
+        while True:
+            raw = stream.readline(2 * 1024 * 1024)
+            if not raw:
+                break
+            if not raw.endswith(b'\n'):
+                raise ValueError('Oversized or incomplete snapshot record')
+            from link_transport import unique
+
+            envelope = json.loads(raw, object_pairs_hook=unique)
+            if not isinstance(envelope, dict):
+                raise ValueError('Invalid snapshot record')
+            if set(envelope) == {'end', 'signature'}:
+                _verify_manifest(envelope, lines, digest, origins, peers)
+                if stream.read(1):
+                    raise ValueError('Unexpected data after snapshot signature')
+                complete = True
+                break
+            if envelope.get('event', {}).get('origin') == store.node:
+                raise ValueError('Bootstrap requires a new receiving node identity')
+            count += store.accept(envelope)
+            digest.update(raw)
+            lines += 1
+    if not complete:
+        raise ValueError('Snapshot is missing its signed completion manifest')
+    return count
+
+
 def bootstrap(source, destination, key, origins, peers, **limits):
     """Build a new DB; signatures/trust/size limits checked before publication."""
     destination = Path(destination).absolute()
@@ -72,57 +132,8 @@ def bootstrap(source, destination, key, origins, peers, **limits):
     ) as directory:
         private = Path(directory) / 'link.sqlite'
         store = Store(private, key, origins, peers, **limits)
-        count = 0
-        lines = 0
-        digest = hashlib.sha256()
-        complete = False
         try:
-            with open(source, 'rb') as stream:
-                if (
-                    stream.readline(1024)
-                    != canonical({'format': 'liner-notes-link-snapshot', 'version': 1}) + b'\n'
-                ):
-                    raise ValueError('Unknown snapshot format')
-                while True:
-                    raw = stream.readline(2 * 1024 * 1024)
-                    if not raw:
-                        break
-                    if not raw.endswith(b'\n'):
-                        raise ValueError('Oversized or incomplete snapshot record')
-                    from link_transport import unique
-
-                    envelope = json.loads(raw, object_pairs_hook=unique)
-                    if not isinstance(envelope, dict):
-                        raise ValueError('Invalid snapshot record')
-                    if isinstance(envelope, dict) and set(envelope) == {'end', 'signature'}:
-                        end = envelope['end']
-                        if (
-                            not isinstance(end, dict)
-                            or set(end) != {'format', 'count', 'sha256', 'node'}
-                            or end['format'] != 'liner-notes-link-snapshot-end'
-                            or type(end['count']) is not int
-                            or end['count'] != lines
-                            or end['sha256'] != digest.hexdigest()
-                            or not hexid(end['node'])
-                        ):
-                            raise ValueError('Snapshot manifest mismatch')
-                        sender = origins.get(end['node']) or peers.get(end['node'])
-                        if not sender:
-                            raise ValueError('Unknown snapshot signer')
-                        Ed25519PublicKey.from_public_bytes(sender['public']).verify(
-                            base64.b64decode(envelope['signature'], validate=True), canonical(end)
-                        )
-                        if stream.read(1):
-                            raise ValueError('Unexpected data after snapshot signature')
-                        complete = True
-                        break
-                    if envelope.get('event', {}).get('origin') == store.node:
-                        raise ValueError('Bootstrap requires a new receiving node identity')
-                    count += store.accept(envelope)
-                    digest.update(raw)
-                    lines += 1
-            if not complete:
-                raise ValueError('Snapshot is missing its signed completion manifest')
+            count = _import_snapshot(source, store, origins, peers)
             if store.db.execute('PRAGMA integrity_check').fetchone() != ('ok',):
                 raise ValueError('Snapshot DB integrity check failed')
             store.db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
