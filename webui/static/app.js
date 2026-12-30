@@ -1217,11 +1217,11 @@ function composeForm(kind, initial) {
     form,
     initial: { ...initial, returnView: initial.returnView || view },
     attachments:
-    initial.attachmentItems ||
-    String(initial.attachments || '')
-      .split(',')
-      .filter(Boolean)
-      .map((id) => ({ id: +id, name: '#' + id })),
+      initial.attachmentItems ||
+      String(initial.attachments || '')
+        .split(',')
+        .filter(Boolean)
+        .map((id) => ({ id: +id, name: '#' + id })),
     resume: new Map(),
   };
   const mailKind = ['mail', 'reply_mail'].includes(kind);
@@ -2193,7 +2193,10 @@ function conferenceRooms({ tr, read, withinPage }) {
   return { roomSelector, moreRooms, rooms };
 }
 
-function conferenceMutationForm({ change, withinPage }, { fields, label, action, values, completed }) {
+function conferenceMutationForm(
+  { change, withinPage },
+  { fields, label, action, values, completed },
+) {
   const form = el(
     'form',
     {},
@@ -2249,7 +2252,10 @@ function conferenceForms(session, roomSelector, reload) {
           ],
           label: tr('会議室を追加', 'Create room'),
           action: 'create',
-          values: (form) => ({ room: Number(form.elements.room.value), body: form.elements.title.value }),
+          values: (form) => ({
+            room: Number(form.elements.room.value),
+            body: form.elements.title.value,
+          }),
           completed: conferencePage,
         })
       : null;
