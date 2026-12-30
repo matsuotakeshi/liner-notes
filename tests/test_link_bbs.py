@@ -136,7 +136,7 @@ async def restart_after_interrupted_receipts(binary, dirs, users, cores, servers
         await cores[i].close()
         servers[i].close()
         # Simulate interruption after applying a change but before its receipt.
-        with sqlite3.connect(str(dirs[i] / 'notes') + '.features.sqlite') as db:
+        with closing(sqlite3.connect(str(dirs[i] / 'notes') + '.features.sqlite')) as db, db:
             db.execute('UPDATE link_articles SET done=0')
         if i == 2:
             check_recovery_order(binary, dirs[i])
@@ -218,6 +218,42 @@ async def check_migrated_snapshot(binary, p, dirs, stores, ids):
         restored.close()
 
 
+async def register_connector(binary, directory):
+    seed = Server(binary, directory / 'notes', members=directory / 'members', telnet=True)
+    client = await Bridge('127.0.0.1', seed.port).open()
+    await client.command('REGISTER link')
+    await client.command('link-test-password')
+    await client.close()
+    seed.close()
+    (directory / 'accounts').write_text('1 1\n')
+    (directory / 'secret').write_text('link-test-password\n')
+    (directory / 'secret').chmod(0o600)
+
+
+async def check_uncommitted_intent(binary, dirs, cores, servers):
+    # An intent without a committed article is removed, never mistaken for a
+    # later local article that happens to receive the reserved next number.
+    await cores[1].close()
+    servers[1].close()
+    with closing(sqlite3.connect(str(dirs[1] / 'notes') + '.features.sqlite')) as db, db:
+        db.execute(
+            "INSERT INTO link_articles SELECT board,origin,?,4,1,'P',author,alias,created,0,'uncommitted',body_hash,0,actor FROM link_articles WHERE local_id=3",
+            ('f' * 64,),
+        )
+    servers[1] = Server(
+        binary,
+        dirs[1] / 'notes',
+        members=dirs[1] / 'members',
+        telnet=True,
+        options=['--link-accounts', str(dirs[1] / 'accounts')],
+    )
+    with closing(sqlite3.connect(str(dirs[1] / 'notes') + '.features.sqlite')) as db, db:
+        assert db.execute('SELECT count(*) FROM link_articles WHERE local_id=4').fetchone() == (
+            0,
+        )
+    servers[1].close()
+
+
 async def exercise(binary, p):
     servers = []
     cores = []
@@ -235,15 +271,7 @@ async def exercise(binary, p):
             d = p / str(i)
             d.mkdir()
             dirs.append(d)
-            seed = Server(binary, d / 'notes', members=d / 'members', telnet=True)
-            b = await Bridge('127.0.0.1', seed.port).open()
-            await b.command('REGISTER link')
-            await b.command('link-test-password')
-            await b.close()
-            seed.close()
-            (d / 'accounts').write_text('1 1\n')
-            (d / 'secret').write_text('link-test-password\n')
-            (d / 'secret').chmod(0o600)
+            await register_connector(binary, d)
             server = Server(
                 binary,
                 d / 'notes',
@@ -298,27 +326,7 @@ async def exercise(binary, p):
         await restart_after_interrupted_receipts(binary, dirs, users, cores, servers)
         await check_recovered_articles(cores, dirs, ids, remote, checkpoint)
 
-        # An intent without a committed article is removed, never mistaken for a
-        # later local article that happens to receive the reserved next number.
-        await cores[1].close()
-        servers[1].close()
-        with sqlite3.connect(str(dirs[1] / 'notes') + '.features.sqlite') as db:
-            db.execute(
-                "INSERT INTO link_articles SELECT board,origin,?,4,1,'P',author,alias,created,0,'uncommitted',body_hash,0,actor FROM link_articles WHERE local_id=3",
-                ('f' * 64,),
-            )
-        servers[1] = Server(
-            binary,
-            dirs[1] / 'notes',
-            members=dirs[1] / 'members',
-            telnet=True,
-            options=['--link-accounts', str(dirs[1] / 'accounts')],
-        )
-        with sqlite3.connect(str(dirs[1] / 'notes') + '.features.sqlite') as db:
-            assert db.execute('SELECT count(*) FROM link_articles WHERE local_id=4').fetchone() == (
-                0,
-            )
-        servers[1].close()
+        await check_uncommitted_intent(binary, dirs, cores, servers)
 
         await check_migrated_snapshot(binary, p, dirs, stores, ids)
         print(
