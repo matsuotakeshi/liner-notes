@@ -52,13 +52,36 @@ static int eligible_recipient(uint32_t id) {
     return id && id <= MEMBER_MAX && members_name(id) && !moderation_suspended(id);
 }
 
+/* Both new and resumed replies require an incoming message. Consume
+ * this borrowed pointer before the next mailbox lookup. */
+static const MailMessage *incoming_message(uint32_t user, uint32_t id) {
+    const MailMessage *message = mailbox_get(id, user);
+    return message && message->recipient == user ? message : NULL;
+}
+
+/* Only the SYSOP path may send as a guest. Select its destination
+ * after authorization and content checks, before the first write. */
+static MailOutcome sysop_recipient(uint32_t *recipient) {
+    uint32_t count = members_count();
+    if (count > MEMBER_MAX) {
+        return MAIL_CORE_MEMBER_STORAGE;
+    }
+    for (uint32_t id = 1; id <= count; id++) {
+        if (moderation_admin(id) && eligible_recipient(id)) {
+            *recipient = id;
+            return MAIL_CORE_OK;
+        }
+    }
+    return MAIL_CORE_SYSOP_UNAVAILABLE;
+}
+
 /** A resumed reply still needs an incoming message from the draft recipient. */
 static int reply_matches(uint32_t user, uint32_t id, uint32_t to) {
     if (!id) {
         return 1;
     }
-    const MailMessage *message = mailbox_get(id, user);
-    return message && message->recipient == user && message->sender == to;
+    const MailMessage *message = incoming_message(user, id);
+    return message && message->sender == to;
 }
 
 MailOutcome mail_core_prepare(const MailActor *actor, const char *login, uint32_t reply,
@@ -79,8 +102,8 @@ MailOutcome mail_core_prepare(const MailActor *actor, const char *login, uint32_
     uint32_t to = 0;
     uint32_t parent = 0;
     if (reply) {
-        const MailMessage *message = mailbox_get(reply, actor->user);
-        if (!message || message->recipient != actor->user) {
+        const MailMessage *message = incoming_message(actor->user, reply);
+        if (!message) {
             return store_failure();
         }
         to = message->sender;
@@ -164,6 +187,10 @@ MailOutcome mail_core_draft_get(const MailActor *actor, int resume, MailDraft *o
     return result;
 }
 
+static int body_fits(const char *body) {
+    return bounded_text_fits(body, (size_t)ln_limit("BODY", CONTENT_BODY));
+}
+
 /** Recheck attachment ownership for both save and send, before the first write. */
 static MailOutcome validate_write(const MailActor *actor, const MailWrite *input) {
     MailOutcome result = authorize(actor);
@@ -174,7 +201,7 @@ static MailOutcome validate_write(const MailActor *actor, const MailWrite *input
         input->attachments.count > MAIL_ATTACH_MAX) {
         return MAIL_CORE_UNAVAILABLE;
     }
-    if (!bounded_text_fits(input->body, (size_t)ln_limit("BODY", CONTENT_BODY))) {
+    if (!body_fits(input->body)) {
         return MAIL_CORE_BODY_LIMIT;
     }
     for (unsigned i = 0; i < input->attachments.count; i++) {
@@ -679,24 +706,15 @@ MailOutcome mail_core_sysop_send(const MailActor *actor, const char *title, cons
     if (!bounded_text_fits(title, 80) || !*title || !body || !*body) {
         return MAIL_CORE_UNAVAILABLE;
     }
-    if (!bounded_text_fits(body, (size_t)ln_limit("BODY", CONTENT_BODY))) {
+    if (!body_fits(body)) {
         return MAIL_CORE_BODY_LIMIT;
     }
-    uint32_t count = members_count();
-    uint32_t to = 0;
+    uint32_t to;
+    result = sysop_recipient(&to);
+    if (result != MAIL_CORE_OK) {
+        return result;
+    }
     uint32_t id = 0;
-    if (count > MEMBER_MAX) {
-        return MAIL_CORE_MEMBER_STORAGE;
-    }
-    for (uint32_t i = 1; i <= count; i++) {
-        if (moderation_admin(i) && eligible_recipient(i)) {
-            to = i;
-            break;
-        }
-    }
-    if (!to) {
-        return MAIL_CORE_SYSOP_UNAVAILABLE;
-    }
     if (!mailbox_send(actor->user, to, 0, title, body, NULL, 0, &id)) {
         return store_failure();
     }
