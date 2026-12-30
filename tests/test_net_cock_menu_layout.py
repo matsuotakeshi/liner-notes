@@ -18,9 +18,7 @@ from test_terminal_menu_layout import cell_count, resize
 def prepare_vault(root, binary, vault, data):
     payload = root / "file"
     payload.write_bytes(b"Fixture payload\n")
-    subprocess.run(
-        [binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True
-    )
+    subprocess.run([binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True)
     subprocess.run(
         [binary.with_name("vaultctl"), "import", vault, payload, "DEMO.TXT", "Test file"],
         check=True,
@@ -64,9 +62,7 @@ def capture_login(client, save, user, width, role, baseline):
     save("main", main)
     if not baseline:
         numbers = re.findall(rb"(?m)^(\d+)\.", main)
-        assert list(map(int, numbers)) == list(
-            range(1, 10 if role == "admin" else 7)
-        )
+        assert list(map(int, numbers)) == list(range(1, 10 if role == "admin" else 7))
     save("member", client.cmd("1", MENU))
     client.cmd("0", MENU)
 
@@ -98,10 +94,7 @@ def capture_reading(client, save, width, role, write, baseline):
     confirmation = client.cmd(".", write)
     save("write", confirmation)
     if not baseline:
-        assert (
-            b"Y / Enter" in confirmation
-            and b"Fixture body" not in confirmation
-        )
+        assert b"Y / Enter" in confirmation and b"Fixture body" not in confirmation
     client.cmd("N", READ)
     client.cmd("Q", MENU)
 
@@ -157,9 +150,7 @@ def capture_session(server, width, role, user, language, destination, baseline, 
                     name,
                     output,
                 )
-            (destination / f"{name}-{language}-{width}-{role}.raw").write_bytes(
-                payload
-            )
+            (destination / f"{name}-{language}-{width}-{role}.raw").write_bytes(payload)
 
         capture_login(client, save, user, width, role, baseline)
         open_boards(client, save, role)
@@ -209,7 +200,9 @@ def capture(binary, destination, baseline):
                 login_observer(observer)
                 for width in (40, 60, 80, 120):
                     for role, user in (("admin", "alice"), ("member", "bob")):
-                        capture_session(server, width, role, user, language, destination, baseline, write)
+                        capture_session(
+                            server, width, role, user, language, destination, baseline, write
+                        )
 
 
 if __name__ == "__main__":
