@@ -116,7 +116,12 @@ def check_read_only_history(binary, data, users, args, journal):
     account = users.read_bytes()
     assert len(original) == 8 + 16 * 32
     server = Server(binary, data, **args)
-    alice, carol, bob, guest = Client(server.port), Client(server.port), Client(server.port), Client(server.port)
+    alice, carol, bob, guest = (
+        Client(server.port),
+        Client(server.port),
+        Client(server.port),
+        Client(server.port),
+    )
     try:
         login_audit_participants(alice, carol, bob)
         first = check_history_visibility(alice, carol, bob, guest)

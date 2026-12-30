@@ -287,7 +287,9 @@ def run(binary, ctl):
         server = Server(binary, board, **options)
         admin, sigop, owner, other = [Client(server.port) for _ in range(4)]
         try:
-            for conn, name in zip((admin, sigop, owner, other), ('admin', 'sigop', 'owner', 'other')):
+            for conn, name in zip(
+                (admin, sigop, owner, other), ('admin', 'sigop', 'owner', 'other')
+            ):
                 auth(conn, name)
             article, child = prepare_delegated_boards(admin, owner)
             check_sigop_assignment(admin, sigop)
