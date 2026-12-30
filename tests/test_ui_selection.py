@@ -90,9 +90,7 @@ def visit_profiles(client, profiles, prompts):
         chooser = client.cmd("UI", prompt)
         for number, name in enumerate(profiles, 1):
             if index == 1:
-                assert re.search(
-                    rf"(?m)^\| +{number}\. +{name} +\|\r?$".encode(), chooser
-                ), chooser
+                assert re.search(rf"(?m)^\| +{number}\. +{name} +\|\r?$".encode(), chooser), chooser
             else:
                 assert f"  {number}. {name}\r\n".encode() in chooser, chooser
         client.cmd("UI CANCEL", prompt)
@@ -147,9 +145,7 @@ def check_all_profiles(binary, root, rows):
         with closing(Terminal(server.port)) as client:
             login_alice(client, prompts[0])
             assert b"Terminal UI selection" in client.cmd("MENU", prompts[0])
-            assert b"Topic posted." in client.cmd(
-                "TOPIC -W Shared topic from RTBBS", prompts[0]
-            )
+            assert b"Topic posted." in client.cmd("TOPIC -W Shared topic from RTBBS", prompts[0])
             visit_profiles(client, profiles, prompts)
             client.cmd("UI RESET", b"UI PREF SAVED DEFAULT")
             client.until(prompts[0])
