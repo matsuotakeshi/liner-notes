@@ -181,6 +181,19 @@ function nextInputPage() {
   return api('input', { line: '+' }).then(handleResult);
 }
 
+// Each reply can replace the session's action list. Always consult the current list.
+function actionById(id) {
+  return actions.find((a) => a.id === id);
+}
+
+function actionAvailable(id) {
+  return actions.some((a) => a.id === id);
+}
+
+function actionsInGroup(group) {
+  return actions.filter((a) => a.group === group);
+}
+
 function reportResult(report, more) {
   return reportView(report, {
     el,
@@ -188,7 +201,7 @@ function reportResult(report, more) {
     lang,
     action: runAction,
     more,
-    available: (id) => actions.some((a) => a.id === id),
+    available: actionAvailable,
   });
 }
 
@@ -1018,7 +1031,7 @@ function articleControls(a) {
     }),
     button(lang === 'ja' ? '返信ツリー' : 'Reply tree', () => articleTree(a.id)),
     ...['parent', 'prev', 'next', 'child'].map((k) =>
-      button(label(actions.find((x) => x.id === 'board.' + k)?.label || k), () =>
+      button(label(actionById('board.' + k)?.label || k), () =>
         execute('board.' + k),
       ),
     ),
@@ -1084,7 +1097,7 @@ async function mailPage(cursor = 0) {
       { class: 'tabs' },
       ...['inbox', 'sent', 'unread', 'draft'].map((k) =>
         button(
-          label(actions.find((a) => a.id === 'mail.' + k)?.label || k),
+          label(actionById('mail.' + k)?.label || k),
           () => execute('mail.' + k),
           'tab',
         ),
@@ -1122,7 +1135,7 @@ function mailControls(m) {
         }),
       'primary-button',
     ),
-    button(label(actions.find((a) => a.id === 'mail.delete').label), () =>
+    button(label(actionById('mail.delete').label), () =>
       runAction('mail.delete', { id: String(m.id) }),
     ),
     button(t('operations'), () => actionDialog('mail')),
@@ -1382,7 +1395,7 @@ function actionDialog(group) {
   function fill() {
     list.replaceChildren(
       ...matchingActions(
-        actions.filter((a) => a.group === group),
+        actionsInGroup(group),
         search,
       ).map((a) => button(label(a.label) + ' ›', () => runAction(a.id), 'card action-card')),
     );
@@ -1424,7 +1437,7 @@ function runAction(id, defaults = {}) {
     if (!state.user) return loginRequired(t('people'));
     return profileEditor();
   }
-  const action = actions.find((a) => a.id === id);
+  const action = actionById(id);
   if (!action) {
     if (!state.user) return loginRequired(t('operations'));
     toast(
@@ -1511,7 +1524,6 @@ async function scanAction(id, values, confirmed, cursor, board) {
 }
 function checkResult(r) {
   const check = r.data.check;
-  const can = (id) => actions.some((a) => a.id === id);
   const more = () => execute('check.next');
   const result =
     collectionResult(r, more) ||
@@ -1529,13 +1541,13 @@ function checkResult(r) {
       el(
         'div',
         { class: 'button-row' },
-        check.finished && can('check.done')
+        check.finished && actionAvailable('check.done')
           ? button(lang === 'ja' ? '確認日時を保存' : 'Save checkpoint', () =>
               execute('check.done'),
             )
           : null,
-        !check.finished && !r.data.next && can('check.next') ? button(t('more'), more) : null,
-        can('check.cancel') ? button(t('cancel'), () => execute('check.cancel')) : null,
+        !check.finished && !r.data.next && actionAvailable('check.next') ? button(t('more'), more) : null,
+        actionAvailable('check.cancel') ? button(t('cancel'), () => execute('check.cancel')) : null,
       ),
     );
   replaceMainResult(result);
@@ -1692,7 +1704,7 @@ function actionSection(rows, title) {
 }
 
 function actionPage(group) {
-  const list = actions.filter((a) => a.group === group);
+  const list = actionsInGroup(group);
   const search = el('input', {
     type: 'search',
     placeholder: t('search'),
@@ -1841,7 +1853,7 @@ function chatPage() {
       'div',
       { class: 'toolbar' },
       button(
-        label(actions.find((a) => a.id === 'chat.open')?.label || 'Join'),
+        label(actionById('chat.open')?.label || 'Join'),
         () => execute('chat.open'),
         'primary-button',
       ),
