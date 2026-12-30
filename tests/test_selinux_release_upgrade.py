@@ -33,6 +33,7 @@ class UpgradeTests(unittest.TestCase):
             (root / 'SELINUX-ACCEPTANCE.json').write_text(json.dumps(original))
             for failed_operation in ('-i', '-U', '-e'):
                 self.check_operation_failures(old, root, sha, original, failed_operation)
+
     def check_operation_failures(self, old, root, sha, original, failed_operation):
         for returncode, diagnostic, error in [
             (
@@ -83,7 +84,6 @@ class UpgradeTests(unittest.TestCase):
             ):
                 upgrade.main(old, root)
             self.assertFalse((root / 'SELINUX-UPGRADE.json').exists())
-
 
 
 if __name__ == '__main__':
