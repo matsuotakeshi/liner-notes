@@ -200,7 +200,9 @@ class FormAction:
         return cls(key, item, args, payload)
 
     def _update(self, names):
-        return UpdateRequest(self.key, self.item['confirm'], core_update(self.key, self.args, names))
+        return UpdateRequest(
+            self.key, self.item['confirm'], core_update(self.key, self.args, names)
+        )
 
     def control(self, state) -> ViewRequest | UpdateRequest | None:
         """Resolve controls before leaving mail. Only unmatched forms proceed to navigation."""
