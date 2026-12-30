@@ -347,6 +347,15 @@ def _report_field(value):
     return re.sub(r'[\x00-\x1f\x7f]', '?', str(value))[:2048]
 
 
+def _mode_bits(st, uid, groups):
+    """Select one permission class, preferring the owner even for group members."""
+    if st.st_uid == uid:
+        return (st.st_mode >> 6) & 7
+    if st.st_gid in groups:
+        return (st.st_mode >> 3) & 7
+    return st.st_mode & 7
+
+
 class Doctor:
     def __init__(self, args):
         self.args = args
@@ -440,13 +449,7 @@ class Doctor:
             return None
         uid, groups = account
         st = path.stat()
-        mode = (
-            (st.st_mode >> 6) & 7
-            if st.st_uid == uid
-            else (st.st_mode >> 3) & 7
-            if st.st_gid in groups
-            else st.st_mode & 7
-        )
+        mode = _mode_bits(st, uid, groups)
         if uid == 0:
             return bits & 1 == 0 or bool(st.st_mode & 0o111)
         if mode & bits != bits:
@@ -455,14 +458,7 @@ class Doctor:
         for parent in path.parents:
             if self.staged and parent == self.root.parent:
                 break
-            ps = parent.stat()
-            pm = (
-                (ps.st_mode >> 6) & 7
-                if ps.st_uid == uid
-                else (ps.st_mode >> 3) & 7
-                if ps.st_gid in groups
-                else ps.st_mode & 7
-            )
+            pm = _mode_bits(parent.stat(), uid, groups)
             if not pm & 1:
                 return False
             if parent == self.root:
