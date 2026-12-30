@@ -1692,41 +1692,41 @@ function actionPage(group) {
       button(lang === 'ja' ? 'BBS間リンクの管理' : 'Shared-board links', linkPage),
     );
 }
+function linkPeer(peer, ja) {
+  async function change(action) {
+    await api('link', { action, peer: peer.id });
+    await linkPage();
+  }
+  return el(
+    'section',
+    { class: 'card card-pad' },
+    el('h3', {}, peer.id),
+    el(
+      'p',
+      {},
+      (ja ? '状態: ' : 'State: ') +
+        (peer.paused ? (ja ? '停止中' : 'Paused') : peer.error || (ja ? '同期可能' : 'Available')),
+    ),
+    el(
+      'p',
+      {},
+      (ja ? '最終成功: ' : 'Last success: ') +
+        (peer.success ? new Date(peer.success * 1000).toLocaleString() : '—'),
+    ),
+    el('p', {}, 'Cursor: ' + peer.cursor + ' / Boards: ' + peer.boards.join(', ')),
+    el(
+      'div',
+      { class: 'button-row' },
+      button(peer.paused ? (ja ? '再開' : 'Resume') : ja ? '一時停止' : 'Pause', () => change(peer.paused ? 'resume' : 'pause')),
+      button(ja ? '再試行' : 'Retry', () => change('retry')),
+    ),
+  );
+}
+
 async function linkPage() {
   const r = await api('link');
   const ja = lang === 'ja';
-  const rows = r.peers.map((p) =>
-    el(
-      'section',
-      { class: 'card card-pad' },
-      el('h3', {}, p.id),
-      el(
-        'p',
-        {},
-        (ja ? '状態: ' : 'State: ') +
-          (p.paused ? (ja ? '停止中' : 'Paused') : p.error || (ja ? '同期可能' : 'Available')),
-      ),
-      el(
-        'p',
-        {},
-        (ja ? '最終成功: ' : 'Last success: ') +
-          (p.success ? new Date(p.success * 1000).toLocaleString() : '—'),
-      ),
-      el('p', {}, 'Cursor: ' + p.cursor + ' / Boards: ' + p.boards.join(', ')),
-      el(
-        'div',
-        { class: 'button-row' },
-        button(p.paused ? (ja ? '再開' : 'Resume') : ja ? '一時停止' : 'Pause', async () => {
-          await api('link', { action: p.paused ? 'resume' : 'pause', peer: p.id });
-          await linkPage();
-        }),
-        button(ja ? '再試行' : 'Retry', async () => {
-          await api('link', { action: 'retry', peer: p.id });
-          await linkPage();
-        }),
-      ),
-    ),
-  );
+  const rows = r.peers.map((peer) => linkPeer(peer, ja));
   main(
     el('h1', {}, ja ? 'BBS間リンク' : 'Shared-board links'),
     el(
@@ -1741,11 +1741,7 @@ async function linkPage() {
     ...r.retry_reasons.map((s) => el('p', {}, s.sequence + ' : ' + s.reason)),
   );
 }
-function chatPage() {
-  if (!state.user) return loginRequired(t('chat'));
-  nav();
-  const log = el('div', { class: 'chat-log', id: 'chat-log', 'aria-live': 'polite' });
-  for (const row of chatHistory) log.append(chatBubble(row.text, row.own));
+function chatForm() {
   const input = el('input', {
     name: 'line',
     placeholder: lang === 'ja' ? 'メッセージを入力…' : 'Write a message…',
@@ -1775,6 +1771,15 @@ function chatPage() {
       input.value = line;
     }
   };
+  return form;
+}
+
+function chatPage() {
+  if (!state.user) return loginRequired(t('chat'));
+  nav();
+  const log = el('div', { class: 'chat-log', id: 'chat-log', 'aria-live': 'polite' });
+  for (const row of chatHistory) log.append(chatBubble(row.text, row.own));
+  const form = chatForm();
   main(
     heading(
       'chat',
