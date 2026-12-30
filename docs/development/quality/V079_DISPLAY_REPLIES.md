@@ -112,3 +112,33 @@ Windows UCRT64 で変更前後と整形後に以下の既存 8 対象、表示�
 
 `test-ui-format` では深さ 13 のツリーとファイル行の出力を確認した。
 監査行失敗時の分岐は差分を照合した。新しい異常入力試験は追加していない。
+
+## 端末の定型応答とホーム表示への復帰（2026-12-30）
+
+比較元 `37409f94`、実装 `8e2e802b`。
+
+- 先頭行とメッセージ ID の対応を、通知 4 件、下書き 3 件、ページ停止 3 件、
+  編集 6 件、役割・待機状態 4 件のグループごとに定義した。各グループの照合位置は
+  従来どおりで、数値付きの応答と優先順位を入れ替えない。
+- 完全一致の判定と描画の成否を分離した。出力領域の不足時も一致済みの応答を
+  別種の応答や未加工の受信行として再出力しない。パスワード入力や管理者向けの案内は
+  改行と描画経路が異なるため対象に含めない。
+- ログインとログアウトではボード名・継続位置・表示先を描画前に共通の処理で戻す。
+
+Windows UCRT64 で変更前後に UI 寿命試験と以下の既存 12 本、表示台帳、
+GCC C11 最適化ビルドと静的解析を確認した。整形差分なし。
+不正な表示リソースの診断は display-catalog の既存の拒否試験による。
+20 件全ての日英表示を実端末で個別に照合した記録ではない。
+
+- `test-ui-format`
+- `test-display-template`
+- `test-display-catalog`
+- `test-terminal-policy`
+- `test-terminal-codec`
+- `test-bounded-text`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-preference-core`
+- `test-notification-core`
+- `test-message-flow-core`
+- `test-editor-interface`
