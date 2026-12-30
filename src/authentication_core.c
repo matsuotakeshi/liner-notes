@@ -77,7 +77,7 @@ static int birthday_today(uint32_t id) {
     struct tm *local = localtime_r(&now, &today);
 #endif
     return local && strlen(birth) == 10 && atoi(birth + 5) == today.tm_mon + 1 &&
-                    atoi(birth + 8) == today.tm_mday;
+           atoi(birth + 8) == today.tm_mday;
 }
 
 static void bootstrap(uint32_t id, AuthenticationSession *out) {
@@ -111,7 +111,8 @@ static void bootstrap(uint32_t id, AuthenticationSession *out) {
 
 /* Registration may already have allocated the login. Preserve its receipt
  * on a partial form save or pending approval, without starting a session. */
-static AuthenticationOutcome finish_authentication(uint32_t id, const AuthenticationRequest *request,
+static AuthenticationOutcome finish_authentication(uint32_t id,
+                                                   const AuthenticationRequest *request,
                                                    AuthenticationResult *out) {
     if (!members_name(id)) {
         return AUTH_MEMBER_STORAGE;
