@@ -25,7 +25,7 @@ from transfer_connectors import (
     download_done,
     download_abort,
 )
-from zmodem_connector import ZmodemProcess, TransferFailure, safe_name, MAX_BYTES
+from zmodem_connector import ZmodemProcess, TransferFailure, safe_name, MAX_BYTES, staged_file, staged_files
 
 _spec = importlib.util.spec_from_file_location(
     'zmodem_upload_workflow', pathlib.Path(__file__).with_name('vault-upload.py')
@@ -209,6 +209,59 @@ def verify_staged_sources(saved, sources):
             raise TransferFailure('Staged contents changed')
 
 
+def prepare_transfer(data, meta, identity, description, batch, *, fresh):
+    """Open the matching receipt or initialize the staging area under its file lock."""
+    if fresh:
+        data.mkdir(mode=0o700)
+        saved = {
+            'identity': identity,
+            'description': description,
+            'batch': batch,
+            'received': False,
+        }
+        meta.write_text(json.dumps(saved), encoding='utf-8')
+        meta.chmod(0o600)
+    else:
+        saved = read_transfer_metadata(meta)
+        if (
+            saved['identity'] != identity
+            or (description is not None and saved['description'] != description)
+            or saved['batch'] != batch
+        ):
+            raise TransferFailure('Resume metadata mismatch', 'MISMATCH')
+        _upload.metadata('received.bin', saved['description'])
+    if data.is_symlink() or not data.is_dir():
+        raise TransferFailure('Invalid staging directory')
+    return saved
+
+
+def staging_engine(engine, work):
+    # A disconnected helper may die before TemporaryDirectory exits.
+    # Keep this attempt's journal with its locked transfer, outside
+    # data/ so it can never become a payload or a resume receipt.
+    # Other users' scratch areas must survive our publication cleanup.
+    if isinstance(engine, ZmodemProcess) and engine.protocol == 'z':
+        engine = copy.copy(engine)
+        engine.scratch_directory = work.resolve()
+    return engine
+
+
+def receive_payload(engine, data, input_fd, output_fd, authorize, *, batch, resume):
+    if batch:
+        receive_files = engine.receive_many_resume if resume else engine.receive_many
+        return receive_files(data, input_fd, output_fd, authorize)
+    receive_file = engine.receive_resume if resume else engine.receive
+    return [receive_file(data, input_fd, output_fd, authorize)]
+
+
+def has_valid_partial(data, batch):
+    try:
+        partials = staged_files(data) if batch else [staged_file(data)]
+        return any(path is not None and path.stat().st_size > 0 for path in partials)
+    except (OSError, ValueError):
+        return False
+
+
 def runtime_receive(
     connection,
     engine,
@@ -229,8 +282,6 @@ def runtime_receive(
     A fresh upload archives an interrupted wire transfer instead of blocking all
     later ZUPLOADs. Uncertain publication still requires an explicit resume.
     """
-    from zmodem_connector import staged_file, staged_files
-
     _upload.metadata('received.bin', description if description is not None else '')
     category = getattr(connection, 'upload_category', '')
     identity = [host, port, user, getattr(connection, 'name', 'line-v1'), category]
@@ -246,58 +297,22 @@ def runtime_receive(
     try:
         meta = work / 'transfer.json'
         data = work / 'data'
-        if fresh:
-            if resume:
-                keep = False
-                raise TransferFailure('No interrupted transfer', 'NO_PENDING')
-            data.mkdir(mode=0o700)
-            saved = {
-                'identity': identity,
-                'description': description,
-                'batch': batch,
-                'received': False,
-            }
-            meta.write_text(json.dumps(saved), encoding='utf-8')
-            meta.chmod(0o600)
-        else:
-            saved = read_transfer_metadata(meta)
-            if (
-                saved['identity'] != identity
-                or (description is not None and saved['description'] != description)
-                or saved['batch'] != batch
-            ):
-                raise TransferFailure('Resume metadata mismatch', 'MISMATCH')
-            description = saved['description']
-            _upload.metadata('received.bin', description)
-            batch = saved['batch']
-        if data.is_symlink() or not data.is_dir():
-            raise TransferFailure('Invalid staging directory')
+        if fresh and resume:
+            keep = False
+            raise TransferFailure('No interrupted transfer', 'NO_PENDING')
+        saved = prepare_transfer(data, meta, identity, description, batch, fresh=fresh)
+        description = saved['description']
+        batch = saved['batch']
         if not saved['received']:
-            # A disconnected helper may die before TemporaryDirectory exits.
-            # Keep this attempt's journal with its locked transfer, outside
-            # data/ so it can never become a payload or a resume receipt.
-            # Other users' scratch areas must survive our publication cleanup.
-            if isinstance(engine, ZmodemProcess) and engine.protocol == 'z':
-                engine = copy.copy(engine)
-                engine.scratch_directory = work.resolve()
+            engine = staging_engine(engine, work)
             try:
-                if batch:
-                    sources = (engine.receive_many_resume if resume else engine.receive_many)(
-                        data, input_fd, output_fd, authorize
-                    )
-                else:
-                    source = (engine.receive_resume if resume else engine.receive)(
-                        data, input_fd, output_fd, authorize
-                    )
-                    sources = [source]
+                sources = receive_payload(
+                    engine, data, input_fd, output_fd, authorize, batch=batch, resume=resume
+                )
             except (OSError, ValueError):
                 # Retain valid partials only. A later receive must acknowledge
                 # every retained file before the batch can be published.
-                try:
-                    partials = staged_files(data) if batch else [staged_file(data)]
-                    keep = any(path is not None and path.stat().st_size > 0 for path in partials)
-                except (OSError, ValueError):
-                    keep = False
+                keep = has_valid_partial(data, batch)
                 if getattr(connection, 'transfer_protocol', 'z') != 'z':
                     keep = False
                 raise
