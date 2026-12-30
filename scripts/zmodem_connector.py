@@ -566,8 +566,9 @@ class ZmodemProcess:
         }:
             raise TransferFailure('Resume receiver does not match its build receipt', 'RECEIVER')
 
-    def receive_resume(self, directory, input_fd, output_fd, authorize):
-        staged_file(directory, required=True)
+    def _resume_receive(self, directory, input_fd, output_fd, authorize, *, batch):
+        inspect_stage = staged_files if batch else staged_file
+        inspect_stage(directory, required=True)
         self._verify_resume_receiver()
         # Double -r compares the retained prefix by ZCRC before requesting data.
         self._run(
@@ -578,25 +579,16 @@ class ZmodemProcess:
             output_fd,
             authorize,
             True,
+            expected_files=0 if batch else 1,
             resume=True,
         )
-        return staged_file(directory, required=True)
+        return inspect_stage(directory, required=True)
+
+    def receive_resume(self, directory, input_fd, output_fd, authorize):
+        return self._resume_receive(directory, input_fd, output_fd, authorize, batch=False)
 
     def receive_many_resume(self, directory, input_fd, output_fd, authorize):
-        staged_files(directory, required=True)
-        self._verify_resume_receiver()
-        self._run(
-            self.receiver,
-            ['--resume', '--resume'],
-            directory,
-            input_fd,
-            output_fd,
-            authorize,
-            True,
-            expected_files=0,
-            resume=True,
-        )
-        return staged_files(directory, required=True)
+        return self._resume_receive(directory, input_fd, output_fd, authorize, batch=True)
 
     def send(self, path, input_fd, output_fd, authorize):
         path = pathlib.Path(path).resolve()
