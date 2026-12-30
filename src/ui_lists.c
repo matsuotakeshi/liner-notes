@@ -451,7 +451,7 @@ int ui_format_list(Ui *u, const char *first, const char *wire, UiOutput *t) {
         return 0;
     }
     if (!list_body(u, wire, t)) {
-        t->ok = 0;
+        t->reply.failed = 1;
     }
     return 1;
 }

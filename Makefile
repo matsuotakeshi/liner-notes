@@ -1015,7 +1015,7 @@ test-transfer-connector: src/vault_commands.h
 runtime vaultctl test-adapters test-transfer-connector test-vault-bridge: src/upload_status.h src/vault_types.h src/app_limits.h
 runtime test-adapters test-transfer-connector test-vault-bridge test-download-core: src/vault_reply.h
 runtime test-adapters vaultctl test-vault-core test-vault-publication test-upload-core test-transfer-connector test-download-core: src/hex_lower.h
-runtime test-adapters test-vault-bridge test-userlog test-stage61-userlog test-download-core test-editor-interface: src/reply_text.h
+runtime test-adapters test-vault-bridge test-userlog test-stage61-userlog test-download-core test-editor-interface test-ui-format: src/reply_text.h
 test-article-core test-traversal-core test-userlog test-stage61-userlog: src/member_fields.h src/userlog_types.h
 vaultctl memberctl dbconvert test-download-core test-vault-core test-vault-query-core test-vault-management-core test-mail-core test-upload-core test-transfer-connector test-vault-publication: src/vault_types.h src/app_limits.h
 

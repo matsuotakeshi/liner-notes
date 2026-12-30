@@ -14,18 +14,10 @@ const char *ui_text(const Ui *u, MessageId id) {
 }
 
 void ui_append(UiOutput *t, const char *format, ...) {
-    if (!t->ok) {
-        return;
-    }
     va_list ap;
     va_start(ap, format);
-    int n = vsnprintf(t->p + t->used, t->size - t->used, format, ap);
+    reply_vappend(&t->reply, format, ap);
     va_end(ap);
-    if (n < 0 || (size_t)n >= t->size - t->used) {
-        t->ok = 0;
-        return;
-    }
-    t->used += (size_t)n;
 }
 
 /* The terminal renderer consumes a complete catalog line. Standalone and
@@ -34,12 +26,13 @@ int ui_render_reply(UiOutput *t, MessageId message, const UiReplyData *data) {
     if (!t->render) {
         return 0;
     }
-    if (t->ok) {
-        char *dst = t->p + t->used;
-        if (t->render(t->context, message, data, dst, t->size - t->used)) {
-            t->used += strlen(dst);
+    ReplyText *reply = &t->reply;
+    if (!reply->failed) {
+        char *dst = reply->text + reply->used;
+        if (t->render(t->context, message, data, dst, reply->capacity - reply->used)) {
+            reply->used += strlen(dst);
         } else {
-            t->ok = 0;
+            reply->failed = 1;
         }
     }
     return 1;
@@ -337,7 +330,7 @@ enum { UI_FIRST_LINE = 1024 };
 
 /* Malformed recognized responses fail without appending the raw wire. */
 static int invalid_response(UiOutput *t) {
-    t->ok = 0;
+    t->reply.failed = 1;
     return 1;
 }
 
@@ -902,7 +895,7 @@ static void format_status(const Ui *u, const char *first, const char *wire, UiOu
  * a short buffer or rejected renderer must not invoke another handler. */
 int ui_format_with_renderer(Ui *u, const char *wire, char *out, size_t size, UiReplyRenderer render,
                             void *context) {
-    UiOutput t = {out, size, 0, 1, render, context};
+    UiOutput t = {.reply = {.text = out, .capacity = size}, .render = render, .context = context};
     if (!size) {
         return 0;
     }
@@ -921,8 +914,8 @@ int ui_format_with_renderer(Ui *u, const char *wire, char *out, size_t size, UiR
         format_article(u, first, wire, &t) || format_preferences(u, first, &t) ||
         format_file(u, first, wire, &t) || ui_format_list(u, first, wire, &t) ||
         format_session(u, first, &t)) {
-        return t.ok;
+        return !t.reply.failed;
     }
     format_status(u, first, wire, &t);
-    return t.ok;
+    return !t.reply.failed;
 }
