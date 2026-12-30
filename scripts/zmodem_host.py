@@ -372,6 +372,24 @@ def download_name(connection, ident):
     return name
 
 
+def _stage_batch(connection, directory, ids):
+    """Keep request order for receipts and the original size and digest for reauthorization."""
+    paths = []
+    snapshots = {}
+    total = 0
+    for ident in ids:
+        name = safe_name(download_name(connection, ident))
+        length, digest = download_begin(connection, ident)
+        total += length
+        if not 0 <= length <= MAX_BYTES or total > MAX_BATCH_BYTES:
+            raise TransferFailure('Batch exceeds 16 GiB')
+        path = batch_path(directory, name, ident)
+        stage_download(connection, ident, path, length, digest, batch=True)
+        snapshots[ident] = (length, digest)
+        paths.append(path)
+    return paths, snapshots, total
+
+
 def send_batch(connection, engine, args):
     ids = [int(x) for x in args.text.split(',')]
     if (
@@ -381,19 +399,7 @@ def send_batch(connection, engine, args):
     ):
         raise TransferFailure('Invalid batch')
     with tempfile.TemporaryDirectory(prefix='liner-zbatch-', dir=args.spool_root) as directory:
-        paths = []
-        snapshots = {}
-        total = 0
-        for ident in ids:
-            name = safe_name(download_name(connection, ident))
-            length, digest = download_begin(connection, ident)
-            total += length
-            if not 0 <= length <= MAX_BYTES or total > MAX_BATCH_BYTES:
-                raise TransferFailure('Batch exceeds 16 GiB')
-            path = batch_path(directory, name, ident)
-            stage_download(connection, ident, path, length, digest, batch=True)
-            snapshots[ident] = (length, digest)
-            paths.append(path)
+        paths, snapshots, total = _stage_batch(connection, directory, ids)
 
         def authorize():
             for ident, metadata in snapshots.items():
