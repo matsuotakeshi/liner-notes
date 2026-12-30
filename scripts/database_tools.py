@@ -386,6 +386,16 @@ def _verify_import_relations(db, schema):
         validate_relations(db)
 
 
+class _DigestWriter:
+    """Feed reconstructed records into the digest of just this stream."""
+
+    def __init__(self, digest):
+        self.digest = digest
+
+    def write(self, data):
+        self.digest.update(data)
+
+
 def _verify_import_streams(db, root, structured):
     # Verify every byte against the source, not just row counts.
     for ident, name, length in db.execute('select id,name,length from streams'):
@@ -401,11 +411,7 @@ def _verify_import_streams(db, root, structured):
         if record:
             import structured_db
 
-            class Digest:
-                def write(self, data):
-                    h.update(data)
-
-            structured_db.export(db, ident, *record, length, Digest())
+            structured_db.export(db, ident, *record, length, _DigestWriter(h))
             remaining = 0
         else:
             for (data,) in db.execute(
