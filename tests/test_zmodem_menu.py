@@ -382,14 +382,13 @@ def ssh_personal_check(binary, root, data, members, helper, spool, sender, sourc
         server.close()
 
 
-def write_transfer_helper(workdir, root, receiver, sender, spool):
-    helper = workdir / 'helper'
+def install_zmodem_host(helper, script, receiver, sender, spool, *, encoding):
     helper.write_text(
         '#!/bin/sh\nexec '
         + shlex.join(
             [
                 sys.executable,
-                str(root / 'scripts/zmodem_host.py'),
+                str(script),
                 '--receiver',
                 receiver,
                 '--sender',
@@ -400,9 +399,15 @@ def write_transfer_helper(workdir, root, receiver, sender, spool):
                 '5',
             ]
         )
-        + ' -- "$@"\n'
+        + ' -- "$@"\n',
+        encoding=encoding,
     )
     helper.chmod(0o700)
+
+
+def write_transfer_helper(workdir, root, receiver, sender, spool):
+    helper = workdir / 'helper'
+    install_zmodem_host(helper, root / 'scripts/zmodem_host.py', receiver, sender, spool, encoding=None)
     return helper
 
 
