@@ -51,7 +51,7 @@ enum {
 /** Account metadata only. Credential bytes stay in the caller's journal row. */
 typedef struct {
     char name[33]; /**< Terminated copy of the login field. */
-    int pending; /**< One for an application awaiting approval. */
+    int pending;   /**< One for an application awaiting approval. */
 } MemberAccountRecord;
 
 /** @brief Decode an account (A) or application (J), allowing legacy padding.
@@ -91,15 +91,15 @@ void member_record_account(unsigned char *row, uint32_t id, int pending, const c
 
 /** Removal event metadata. */
 typedef struct {
-    unsigned kind; /**< Validated X action code. */
+    unsigned kind;  /**< Validated X action code. */
     uint32_t actor; /**< Actor ID to check against allocated members. */
-    uint64_t when; /**< Recorded time in seconds. */
+    uint64_t when;  /**< Recorded time in seconds. */
 } MemberRemovalRecord;
 
 /** Read marker for one article. */
 typedef struct {
     uint32_t article; /**< Article ID from 1 through CONTENT_ID_MAX. */
-    int seen; /**< One to mark read, zero to clear the flag. */
+    int seen;         /**< One to mark read, zero to clear the flag. */
 } MemberSeenRecord;
 
 /** @brief Decode a removal event (X).
@@ -171,8 +171,8 @@ void member_record_preferences(unsigned char *row, uint32_t id, const Preference
 /** Per-account notification or mute setting. */
 typedef struct {
     unsigned char tag; /**< C for chat, N for mail notification, M for mute. */
-    int enabled; /**< One sets the deny or mute flag, zero clears it. */
-    uint32_t target; /**< Member ID for M, zero for C and N. */
+    int enabled;       /**< One sets the deny or mute flag, zero clears it. */
+    uint32_t target;   /**< Member ID for M, zero for C and N. */
 } NotificationRecord;
 
 /** @brief Decode a C, N or M setting.
@@ -195,22 +195,22 @@ void member_record_notification(unsigned char *row, uint32_t id, NotificationRec
 
 /** Legacy L stores only groups 1..32. Both fields must be zero for approval (V). */
 typedef struct {
-    uint32_t actor; /**< Actor ID to check against allocated members. */
-    int level; /**< Level 0 through 5, zero for approval. */
+    uint32_t actor;  /**< Actor ID to check against allocated members. */
+    int level;       /**< Level 0 through 5, zero for approval. */
     uint32_t groups; /**< Mask for groups 1 through 32, zero for approval. */
 } MemberRightsRecord;
 
 /** G replaces all memberships, in ascending group order. */
 typedef struct {
-    uint32_t actor; /**< Actor ID to check against allocated members. */
+    uint32_t actor;                     /**< Actor ID to check against allocated members. */
     uint32_t words[MEMBER_GROUP_WORDS]; /**< Four words covering groups 1 through 100. */
 } MemberGroupsRecord;
 
 /** A g key is a group number rather than a member ID. */
 typedef struct {
     uint32_t actor; /**< Actor ID to check against allocated members. */
-    unsigned from; /**< Source group. */
-    unsigned to; /**< Destination group. */
+    unsigned from;  /**< Source group. */
+    unsigned to;    /**< Destination group. */
 } MemberGroupMoveRecord;
 
 /** @brief Decode a level change (L) or approval (V).
@@ -279,12 +279,12 @@ void member_record_groups(unsigned char *row, uint32_t id, uint32_t actor,
  * index has copied the title. A decoded removal has all lengths and IDs zero.
  */
 typedef struct {
-    uint32_t board, /**< Destination board number. */
-        parent; /**< Parent article ID or zero for a new topic. */
+    uint32_t board,             /**< Destination board number. */
+        parent;                 /**< Parent article ID or zero for a new topic. */
     const unsigned char *title, /**< Borrowed title bytes. */
-        *body; /**< Borrowed body bytes. */
-    size_t title_len, /**< Title length in bytes. */
-        body_len; /**< Body length in bytes. */
+        *body;                  /**< Borrowed body bytes. */
+    size_t title_len,           /**< Title length in bytes. */
+        body_len;               /**< Body length in bytes. */
 } MemberDraftRecord;
 
 /** Storage policy for an encoded draft. */
