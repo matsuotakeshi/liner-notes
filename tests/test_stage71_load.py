@@ -80,9 +80,7 @@ def record_failure(error, lock, failures, stop):
 
 
 def upload_payload(client, i, payload, digest, count):
-    ident = client.begin(
-        len(payload), digest, 'load71-' + str(i) + '.bin', 'load test'
-    )
+    ident = client.begin(len(payload), digest, 'load71-' + str(i) + '.bin', 'load test')
     offset = 0
     while offset < len(payload):
         offset = client.write(ident, offset, payload[offset : offset + client.chunk_size])
@@ -125,7 +123,9 @@ def report_load(failures, counts, peak, baseline, mode, elapsed):
 
 
 def check_restart(binary, directory, vault, options):
-    server = Server(binary, directory / 'notes', members=directory / 'members', vault=vault, options=options)
+    server = Server(
+        binary, directory / 'notes', members=directory / 'members', vault=vault, options=options
+    )
     client = Client(server.port)
     try:
         auth(client, 'load0')
@@ -140,7 +140,9 @@ def run(binary, ctl, seconds, mode):
     with tempfile.TemporaryDirectory(prefix='mixed71-') as tmp:
         directory = Path(tmp)
         vault, options = prepare_vault(directory, ctl, mode)
-        server = Server(binary, directory / 'notes', members=directory / 'members', vault=vault, options=options)
+        server = Server(
+            binary, directory / 'notes', members=directory / 'members', vault=vault, options=options
+        )
         clients = []
         idle = []
         failures = []
