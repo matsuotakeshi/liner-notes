@@ -9,11 +9,27 @@ from .http_boundary import object_body
 from .operations import dialogue_active
 
 
+_PASSWORD_ERROR = 'Password must be 8–128 bytes without controls'
+
+
 def valid_password_text(password: str) -> bool:
     """Check Web input shape only. The BBS authenticates the member."""
     return 8 <= len(password.encode('utf-8')) <= 128 and not any(
         ord(c) < 32 or ord(c) == 127 for c in password
     )
+
+
+def _login_form_error(login, password, *, automatic, detailed):
+    """Only automatic IDs and detailed registration allow their respective fields to be empty."""
+    if not (automatic and login == '') and (
+        not isinstance(login, str) or not re.fullmatch(r'[a-z0-9_-]{1,32}', login)
+    ):
+        return {'code': 'invalid_login', 'error': 'Invalid login name'}
+    if not (detailed and password == '') and (
+        not isinstance(password, str) or not valid_password_text(password)
+    ):
+        return {'code': 'invalid_password', 'error': _PASSWORD_ERROR}
+    return None
 
 
 class DialogueRoutes:
@@ -41,22 +57,9 @@ class DialogueRoutes:
             return web.json_response(
                 {'code': 'registration_closed', 'error': 'Registration is closed'}, status=409
             )
-        if not (automatic and login == '') and (
-            not isinstance(login, str) or not re.fullmatch(r'[a-z0-9_-]{1,32}', login)
-        ):
-            return web.json_response(
-                {'code': 'invalid_login', 'error': 'Invalid login name'}, status=409
-            )
-        if not (detailed and password == '') and (
-            not isinstance(password, str) or not valid_password_text(password)
-        ):
-            return web.json_response(
-                {
-                    'code': 'invalid_password',
-                    'error': 'Password must be 8–128 bytes without controls',
-                },
-                status=409,
-            )
+        error = _login_form_error(login, password, automatic=automatic, detailed=detailed)
+        if error is not None:
+            return web.json_response(error, status=409)
         async with session.bridge.lock:
             self._require_idle(session)
             command = 'REGISTER' if automatic else ('REGISTER ' if register else 'LOGIN ') + login
@@ -96,7 +99,7 @@ class DialogueRoutes:
         if type(cancel) is not bool or (cancel and password) or not isinstance(password, str):
             raise ValueError('Invalid password input')
         if not cancel and not valid_password_text(password):
-            raise ValueError('Password must be 8–128 bytes without controls')
+            raise ValueError(_PASSWORD_ERROR)
         async with session.bridge.lock:
             session.consume_challenge(challenge)
             result = await session.bridge.exchange('/CANCEL' if cancel else password)
