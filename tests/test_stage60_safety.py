@@ -123,9 +123,7 @@ def post_in_protected_board(alice, sigop):
     auth(sigop, 'sigop')
     time.sleep(1.05)
     assert cmd(alice, 'board 3') == b'BOARD PASSWORD'
-    assert (
-        cmd(alice, 'Child-Secret') == b'BOARD PASSWORD'
-    )  # nearest protected ancestor first
+    assert cmd(alice, 'Child-Secret') == b'BOARD PASSWORD'  # nearest protected ancestor first
     assert cmd(alice, 'Parent-Secret').startswith(b'BOARD 3')
     article_id = post(alice, 'Child post', 'Scoped Body')
     assert b'alice' in b'\n'.join(rows(alice, 'profile alice', b'END PROFILE'))
@@ -156,9 +154,7 @@ def check_child_password_change(admin, alice, article_id):
 def check_board_order(admin):
     # Sibling order changes traversal, but root remains first.
     listing = rows(admin, 'BOARDS')
-    sequence = [
-        int(x.strip().split()[0][1:]) for x in listing if x.strip().startswith(b'#')
-    ]
+    sequence = [int(x.strip().split()[0][1:]) for x in listing if x.strip().startswith(b'#')]
     assert sequence.index(4) < sequence.index(2), listing
 
 
@@ -196,9 +192,7 @@ def reject_incomplete_guide(binary, board, users):
     chunks = [original[i : i + 4096] for i in range(8, len(original), 4096)]
     end = max(i for i, row in enumerate(chunks) if row[:1] == b'E')
     policy.write_bytes(original[:8] + b''.join(chunks[:end]))
-    failed = subprocess.run(
-        [binary, '0', str(board), str(users)], capture_output=True, timeout=10
-    )
+    failed = subprocess.run([binary, '0', str(board), str(users)], capture_output=True, timeout=10)
     assert failed.returncode and policy.read_bytes() == original[:8] + b''.join(chunks[:end])
     policy.write_bytes(original)
     return original
@@ -272,7 +266,9 @@ def check_failed_move(binary, data_dir, resource, signal):
     damaged = (fault_dir / 'notes.boardmoves').read_bytes()
     assert len(damaged) == 1024
     result = subprocess.run(
-        [binary, '0', str(fault_dir / 'notes'), str(fault_dir / 'users')], capture_output=True, timeout=10
+        [binary, '0', str(fault_dir / 'notes'), str(fault_dir / 'users')],
+        capture_output=True,
+        timeout=10,
     )
     assert result.returncode and (fault_dir / 'notes.boardmoves').read_bytes() == damaged
 
