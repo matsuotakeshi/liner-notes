@@ -91,6 +91,105 @@ def check_endpoint(state, host, port, user, factory):
         raise ValueError('Invalid saved transfer ID')
 
 
+def _source_identity(f):
+    """Measure the open source, reject size changes and rewind the same descriptor."""
+    st = os.fstat(f.fileno())
+    if not stat.S_ISREG(st.st_mode) or not 0 <= st.st_size <= 1024 * 1024 * 1024:
+        raise ValueError('Source must be a regular file of at most 1 GiB')
+    size = st.st_size
+    digest = hashlib.sha256()
+    total = 0
+    while True:
+        chunk = f.read(65536)
+        if not chunk:
+            break
+        digest.update(chunk)
+        total += len(chunk)
+        if total > size:
+            raise ValueError('Source size changed')
+    if total != size:
+        raise ValueError('Source size changed')
+    expected = digest.hexdigest()
+    f.seek(0)
+    return size, expected
+
+
+def _resume_metadata(saved, source, size, expected, *, name, description, category):
+    """Recover display metadata only after checking the source and saved start outcome."""
+    for key, value in [('source', str(source)), ('size', size), ('sha256', expected)]:
+        if saved.get(key) != value:
+            raise ValueError('Source does not match the saved transfer')
+    saved_name = saved.get('name')
+    saved_description = saved.get('description')
+    if not isinstance(saved_name, str) or not isinstance(saved_description, str):
+        raise ValueError('Invalid saved metadata')
+    if (name is not None and name != saved_name) or (
+        description is not None and description != saved_description
+    ):
+        raise ValueError('Metadata does not match saved transfer')
+    saved_category = saved.get('category', '')
+    if not isinstance(saved_category, str) or (category is not None and category != saved_category):
+        raise ValueError('Category does not match saved transfer')
+    metadata(saved_name, saved_description)
+    if saved.get('phase') not in ('prepared', 'starting', 'active', 'committed'):
+        raise ValueError('Transfer cannot be resumed')
+    if saved.get('id') is None and saved.get('phase') != 'prepared':
+        raise ValueError(
+            'Start outcome is unknown; ask the administrator to locate the reservation in FILEAUDIT. No duplicate start was sent.'
+        )
+    return saved_name, saved_description, saved_category
+
+
+def _start_upload(connector, state, size, expected, name, description):
+    """Persist intent before START. Only a definite refusal permits another attempt."""
+    state.data['phase'] = 'starting'
+    state.save()
+    try:
+        ident = connector.begin(size, expected, name, description)
+    except RemoteError as error:
+        if str(error) in (
+            'ERR vault busy',
+            'ERR vault limit',
+            'ERR vault denied',
+            'ERR vault syntax',
+            'ERR login required',
+            'ERR busy',
+            'ERR session revoked',
+        ):
+            state.data['phase'] = 'prepared'
+            state.save()
+        raise
+    state.data.update(id=ident, phase='active')
+    state.save()
+
+
+def _send_upload(connector, f, ident, size, expected, progress):
+    """Verify the reservation and final result even when a previous commit reply was lost."""
+    phase, offset, remote_size, remote_hash = connector.status(ident)
+    if (remote_size, remote_hash) != (size, expected):
+        raise ValueError('Remote reservation does not match the saved file')
+    if phase == 'CANCELLED':
+        raise ValueError('Reservation was cancelled')
+    if phase not in ('ACTIVE', 'COMMITTED') or not 0 <= offset <= size:
+        raise ValueError('Invalid remote state')
+    if progress:
+        progress(offset, size)
+    if phase == 'ACTIVE':
+        f.seek(offset)
+        while offset < size:
+            data = f.read(min(connector.chunk_size, size - offset))
+            if not data:
+                raise ValueError('Source changed during transfer')
+            next_offset = connector.write(ident, offset, data)
+            if next_offset != offset + len(data):
+                raise ValueError('Invalid write position')
+            offset = next_offset
+            if progress:
+                progress(offset, size)
+    if connector.finish(ident) != (size, expected):
+        raise ValueError('Final size or SHA-256 differs')
+
+
 def upload(
     host,
     port,
@@ -109,52 +208,19 @@ def upload(
     source = pathlib.Path(source).resolve()
     fd = os.open(source, os.O_RDONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NONBLOCK', 0))
     with os.fdopen(fd, 'rb') as f:
-        st = os.fstat(f.fileno())
-        if not stat.S_ISREG(st.st_mode) or not 0 <= st.st_size <= 1024 * 1024 * 1024:
-            raise ValueError('Source must be a regular file of at most 1 GiB')
-        size = st.st_size
-        digest = hashlib.sha256()
-        total = 0
-        while True:
-            chunk = f.read(65536)
-            if not chunk:
-                break
-            digest.update(chunk)
-            total += len(chunk)
-            if total > size:
-                raise ValueError('Source size changed')
-        if total != size:
-            raise ValueError('Source size changed')
-        expected = digest.hexdigest()
-        f.seek(0)
+        size, expected = _source_identity(f)
         if resume:
             state = StateFile(state_path)
             check_endpoint(state.data, host, port, user, connector_factory)
-            for key, value in [('source', str(source)), ('size', size), ('sha256', expected)]:
-                if state.data.get(key) != value:
-                    raise ValueError('Source does not match the saved transfer')
-            saved_name = state.data.get('name')
-            saved_description = state.data.get('description')
-            if not isinstance(saved_name, str) or not isinstance(saved_description, str):
-                raise ValueError('Invalid saved metadata')
-            if (name is not None and name != saved_name) or (
-                description is not None and description != saved_description
-            ):
-                raise ValueError('Metadata does not match saved transfer')
-            saved_category = state.data.get('category', '')
-            if not isinstance(saved_category, str) or (
-                category is not None and category != saved_category
-            ):
-                raise ValueError('Category does not match saved transfer')
-            category = saved_category
-            name, description = saved_name, saved_description
-            metadata(name, description)
-            if state.data.get('phase') not in ('prepared', 'starting', 'active', 'committed'):
-                raise ValueError('Transfer cannot be resumed')
-            if state.data.get('id') is None and state.data.get('phase') != 'prepared':
-                raise ValueError(
-                    'Start outcome is unknown; ask the administrator to locate the reservation in FILEAUDIT. No duplicate start was sent.'
-                )
+            name, description, category = _resume_metadata(
+                state.data,
+                source,
+                size,
+                expected,
+                name=name,
+                description=description,
+                category=category,
+            )
         else:
             name = name if name is not None else source.name
             description = description or ''
@@ -184,49 +250,9 @@ def upload(
                     raise ValueError('Connector does not support file boards')
                 c.upload_category = category
             if state.data['id'] is None:
-                state.data['phase'] = 'starting'
-                state.save()
-                try:
-                    ident = c.begin(size, expected, name, description)
-                except RemoteError as error:
-                    if str(error) in (
-                        'ERR vault busy',
-                        'ERR vault limit',
-                        'ERR vault denied',
-                        'ERR vault syntax',
-                        'ERR login required',
-                        'ERR busy',
-                        'ERR session revoked',
-                    ):
-                        state.data['phase'] = 'prepared'
-                        state.save()
-                    raise
-                state.data.update(id=ident, phase='active')
-                state.save()
+                _start_upload(c, state, size, expected, name, description)
             ident = state.data['id']
-            phase, offset, remote_size, remote_hash = c.status(ident)
-            if (remote_size, remote_hash) != (size, expected):
-                raise ValueError('Remote reservation does not match the saved file')
-            if phase == 'CANCELLED':
-                raise ValueError('Reservation was cancelled')
-            if phase not in ('ACTIVE', 'COMMITTED') or not 0 <= offset <= size:
-                raise ValueError('Invalid remote state')
-            if progress:
-                progress(offset, size)
-            if phase == 'ACTIVE':
-                f.seek(offset)
-                while offset < size:
-                    data = f.read(min(c.chunk_size, size - offset))
-                    if not data:
-                        raise ValueError('Source changed during transfer')
-                    next_offset = c.write(ident, offset, data)
-                    if next_offset != offset + len(data):
-                        raise ValueError('Invalid write position')
-                    offset = next_offset
-                    if progress:
-                        progress(offset, size)
-            if c.finish(ident) != (size, expected):
-                raise ValueError('Final size or SHA-256 differs')
+            _send_upload(c, f, ident, size, expected, progress)
             state.data['phase'] = 'committed'
             state.save()
             return ident, size, expected

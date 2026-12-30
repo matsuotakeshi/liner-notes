@@ -1,23 +1,13 @@
 #define _POSIX_C_SOURCE 200809L
-#include "runtime_limits.h"
-#include "app_limits.h"
-#include "session_internal.h"
-#include "bounded_text.h"
+#include "session_classic_internal.h"
 #include "command_word.h"
 #include "session_policy_core.h"
 #include "registration_policy.h"
 #include "menu.h"
 #include "session_display.h"
 #include "date_filter.h"
-#include "session_transfer_keys.h"
 #include <stdio.h>
 #include <string.h>
-
-static void classic_run(Session *s, const char *text) {
-    char line[INPUT_LINE_MAX + 128];
-    snprintf(line, sizeof(line), "%s", text);
-    session_impl_command(s, line);
-}
 
 static void classic_ask(Session *s, int input, MessageId message) {
     static const DisplayScreen screens[] = {
@@ -91,16 +81,6 @@ static void profile_fields(Session *s, int search) {
     session_display_menu_or_notice(s, DISPLAY_PROFILE_FIELD_INPUT, NULL);
 }
 
-/* Only paging and file size admit a literal zero. IDs stay strictly positive. */
-static int classic_count(const char *line, uint32_t *value) {
-    if (!strcmp(line, "0")) {
-        *value = 0;
-        return 1;
-    }
-    const char *tail;
-    return session_impl_number_arg(line, value, &tail) && !*tail;
-}
-
 static void classic_cancel(Session *s) {
     session_impl_emit(s, "CANCELLED\r\n");
     session_impl_prompt(s);
@@ -161,162 +141,6 @@ static void classic_profile_value(Session *s, int search, const char *line) {
                  request.kind == PROFILE_FORM_SEARCH ? "PROFILEFIND" : "PROFILESET", request.field,
                  line);
     }
-    classic_run(s, text);
-}
-
-static void classic_file_action(Session *s, const char *line) {
-    char text[INPUT_LINE_MAX + 128];
-    if (!strcmp(line, "0")) {
-        rtbbs(s)->files.file_selected = 0;
-        session_impl_prompt(s);
-        return;
-    }
-    if (!strcmp(line, "E")) {
-        session_rtbbs_file_prompt(s, CI_FILE_DESC);
-        return;
-    }
-    if (!strcmp(line, "K")) {
-        session_rtbbs_file_prompt(s, CI_FILE_DELETE);
-        return;
-    }
-    if (!strcmp(line, "B")) {
-        snprintf(text, sizeof(text), "BATCH ADD %u", rtbbs(s)->files.file_selected);
-    } else if (!strcmp(line, "T")) {
-        snprintf(text, sizeof(text), "FILETYPE %u", rtbbs(s)->files.file_selected);
-    } else {
-        if (!*line || line[1] ||
-            !session_transfer_key(TRANSFER_KEYS_CLASSIC, *line, &s->connection.transfer_protocol)) {
-            rtbbs(s)->presentation.classic_input = CI_FILE_ACTION;
-            session_impl_prompt(s);
-            return;
-        }
-        snprintf(text, sizeof(text), "DOWNLOAD %u", rtbbs(s)->files.file_selected);
-    }
-    classic_run(s, text);
-}
-
-/* Only the batch menu accepts single-key choices. Follow-up prompts pass
- * filenames, paths and patterns through unchanged. */
-static void classic_batch_choice(Session *s, const char *line) {
-    int prompt = CI_BATCH;
-    switch (*line && !line[1] ? *line : 0) {
-    case '1':
-        prompt = CI_BATCH_ADD;
-        break;
-    case '2':
-        prompt = CI_BATCH_REMOVE;
-        break;
-    case '3':
-        prompt = CI_BATCH_MATCH;
-        break;
-    case '4':
-    case 'L':
-        classic_run(s, "BATCH LIST");
-        return;
-    case '5':
-    case 'C':
-        prompt = CI_BATCH_CLEAR;
-        break;
-    case '6':
-    case 'D':
-        s->connection.upload_batch = 1;
-        prompt = CI_SEND_PROTOCOL;
-        break;
-    case 'M':
-        prompt = CI_BATCH_COPY;
-        break;
-    case '0':
-        rtbbs(s)->files.batch_screen = 0;
-        session_impl_prompt(s);
-        return;
-    }
-    session_rtbbs_file_prompt(s, prompt);
-}
-
-static void classic_batch_input(Session *s, int mode, const char *line) {
-    char text[INPUT_LINE_MAX + 128];
-    if (mode == CI_BATCH_COPY) {
-        snprintf(text, sizeof(text), "BATCH COPY %s",
-                 *line ? line : (vault_navigation_path(&rtbbs(s)->files.vault)));
-        classic_run(s, text);
-        return;
-    }
-    if (mode == CI_BATCH_CLEAR) {
-        if (!strcmp(line, "Y") || !strcmp(line, "y")) {
-            classic_run(s, "BATCH CLEAR");
-        } else {
-            session_impl_prompt(s);
-        }
-        return;
-    }
-    snprintf(text, sizeof(text), "BATCH %s %s",
-             mode == CI_BATCH_ADD      ? "ADD"
-             : mode == CI_BATCH_REMOVE ? "REMOVE"
-                                       : "MATCH",
-             line);
-    classic_run(s, text);
-}
-
-static void classic_protocol_input(Session *s, int mode, const char *line) {
-    unsigned selected = s->connection.transfer_protocol;
-    if (*line) {
-        char protocol[32];
-        snprintf(protocol, sizeof(protocol), "%s", line);
-        command_upper_bytes(protocol, protocol, strlen(protocol));
-        if (*line >= '1' && *line <= '8' && !line[1]) {
-            selected = (unsigned)(*line - '1');
-        } else if (!transfer_protocol_parse(protocol, TRANSFER_UPPER, &selected)) {
-            session_rtbbs_file_prompt(s, mode);
-            return;
-        }
-    }
-    if (s->connection.upload_batch && transfer_single_file_only(selected)) {
-        session_rtbbs_file_prompt(s, mode);
-        return;
-    }
-    s->connection.transfer_protocol = selected;
-    if (mode == CI_SEND_PROTOCOL) {
-        classic_run(s, "BATCH SEND");
-        return;
-    }
-    session_rtbbs_file_prompt(s, CI_UPLOAD);
-}
-
-static void classic_upload_input(Session *s, int mode, const char *line) {
-    char text[INPUT_LINE_MAX + 128];
-    if (mode == CI_FILENAME) {
-        if (!*line || !bounded_text_line(line, sizeof(s->connection.upload_filename) - 1) ||
-            strpbrk(line, "/\\:|") || !strcmp(line, ".") || !strcmp(line, "..")) {
-            session_rtbbs_file_prompt(s, CI_FILENAME);
-            return;
-        }
-        strcpy(s->connection.upload_filename, line);
-        session_rtbbs_file_prompt(s, CI_FILESIZE);
-        return;
-    }
-    if (mode == CI_FILESIZE) {
-        uint32_t bytes;
-        if (!classic_count(line, &bytes) || bytes > ln_file_byte_limit()) {
-            session_rtbbs_file_prompt(s, CI_FILESIZE);
-            return;
-        }
-        snprintf(text, sizeof(text), "UPLOAD %s|%s|%u|%s",
-                 vault_navigation_path(&rtbbs(s)->files.vault), s->connection.upload_filename,
-                 bytes, s->connection.upload_description);
-        classic_run(s, text);
-        return;
-    }
-    if (!bounded_text_pipe_field(line, sizeof(s->connection.upload_description) - 1)) {
-        session_rtbbs_file_prompt(s, CI_UPLOAD);
-        return;
-    }
-    strcpy(s->connection.upload_description, line);
-    if (transfer_single_file_only(s->connection.transfer_protocol)) {
-        session_rtbbs_file_prompt(s, CI_FILENAME);
-        return;
-    }
-    snprintf(text, sizeof(text), "%s %s|%s", s->connection.upload_batch ? "UPLOADBATCH" : "UPLOAD",
-             vault_navigation_path(&rtbbs(s)->files.vault), line);
     classic_run(s, text);
 }
 
@@ -456,6 +280,9 @@ int session_impl_classic_input(Session *s, const char *line) {
         classic_cancel(s);
         return 1;
     }
+    if (session_classic_transfer_input(s, mode, line)) {
+        return 1;
+    }
     switch (mode) {
     case CI_PROF_TARGET:
         classic_profile_target(s, line);
@@ -470,28 +297,6 @@ int session_impl_classic_input(Session *s, const char *line) {
     case CI_PROF_VALUE:
     case CI_SEARCH_VALUE:
         classic_profile_value(s, mode == CI_SEARCH_VALUE, line);
-        break;
-    case CI_BATCH:
-        classic_batch_choice(s, line);
-        break;
-    case CI_BATCH_COPY:
-    case CI_BATCH_CLEAR:
-    case CI_BATCH_ADD:
-    case CI_BATCH_REMOVE:
-    case CI_BATCH_MATCH:
-        classic_batch_input(s, mode, line);
-        break;
-    case CI_FILE_ACTION:
-        classic_file_action(s, line);
-        break;
-    case CI_PROTOCOL:
-    case CI_SEND_PROTOCOL:
-        classic_protocol_input(s, mode, line);
-        break;
-    case CI_UPLOAD:
-    case CI_FILENAME:
-    case CI_FILESIZE:
-        classic_upload_input(s, mode, line);
         break;
     case CI_EXIT:
     case CI_WITHDRAW:

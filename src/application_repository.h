@@ -8,11 +8,22 @@
  */
 #include "member_fields.h"
 
-/** Copy all notes for one applicant, distinguishing absent from empty.
- * Return 1 on success. Clear the entire output on any failed or partial read. */
+/**
+ * @brief Copy the applicant's private notes after the caller has authorized access.
+ * @param[in] user Stored account number in the inclusive range 1..MEMBER_MAX.
+ * @param[out] out Caller-owned copy. Presence flags distinguish absent from empty.
+ * @return One on a complete read, even with no rows. Zero on invalid input,
+ *         invalid rows or storage failure. A supplied output is cleared on failure.
+ */
 int application_repository_load(uint32_t user, ApplicationNotes *out);
 
-/** Save one field on the worker's settings connection. Return 1 on success.
- * Each write keeps its existing transaction boundary. */
+/**
+ * @brief Insert or replace one application field on the worker's settings connection.
+ * @param[in] user Stored account number in the inclusive range 1..MEMBER_MAX.
+ * @param[in] field Origin BBS or private note to the system operator.
+ * @param[in] value Borrowed NUL-terminated text of at most 320 bytes, valid until return.
+ * @return One if the statement completed, zero for invalid input or storage failure.
+ * @note This statement does not roll back an earlier account creation or note.
+ */
 int application_repository_save(uint32_t user, ApplicationNoteField field, const char *value);
 #endif

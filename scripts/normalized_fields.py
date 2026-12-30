@@ -128,8 +128,41 @@ def spec(kind, event):
     raise ValueError('Unsupported normalized event')
 
 
+def _write_fields(out, fields, row):
+    """Pack unsigned fields, respecting SQLite's signed range for 64-bit values."""
+    for (name, at, width), value in zip(fields, row):
+        if (
+            type(value) is not int
+            or not 0 <= value < 1 << (width * 8)
+            or (width == 8 and value > 0x7FFFFFFFFFFFFFFF)
+        ):
+            raise ValueError('Invalid normalized field: ' + name)
+        out[at : at + width] = value.to_bytes(width, 'little')
+
+
+_MEMBER_GROUP_LIMITS = {'L': 32, 'G': 100}
+
+
+def _write_member_groups(out, db, stream, offset, event):
+    """Restore the legacy L mask or the extended G bitmap. Other rows allow no groups."""
+    groups = list(
+        db.execute(
+            'SELECT group_id FROM member_event_groups WHERE stream=? AND offset=? ORDER BY group_id',
+            (stream, offset),
+        )
+    )
+    tag = chr(event)
+    maximum = _MEMBER_GROUP_LIMITS.get(tag, 0)
+    for (group,) in groups:
+        if type(group) is not int or not 1 <= group <= maximum:
+            raise ValueError('Invalid member group relationship')
+        at = 12 if tag == 'L' else 8 + 4 * ((group - 1) // 32)
+        value = int.from_bytes(out[at : at + 4], 'little') | (1 << ((group - 1) % 32))
+        out[at : at + 4] = value.to_bytes(4, 'little')
+
+
 def attributes(db, stream, offset, kind, event):
-    table, parent, events, size, fields = spec(kind, event)
+    table, _, _, size, fields = spec(kind, event)
     row = db.execute(
         'SELECT '
         + ','.join(f[0] for f in fields)
@@ -143,65 +176,71 @@ def attributes(db, stream, offset, kind, event):
     out = bytearray(size)
     if kind != 1:
         out[0] = event
-    for (name, at, width), value in zip(fields, row):
-        if (
-            type(value) is not int
-            or not 0 <= value < 1 << (width * 8)
-            or (width == 8 and value > 0x7FFFFFFFFFFFFFFF)
-        ):
-            raise ValueError('Invalid normalized field: ' + name)
-        out[at : at + width] = value.to_bytes(width, 'little')
+    _write_fields(out, fields, row)
     if kind == 3:
-        groups = list(
-            db.execute(
-                'SELECT group_id FROM member_event_groups WHERE stream=? AND offset=? ORDER BY group_id',
-                (stream, offset),
-            )
-        )
-        maximum = 32 if chr(event) == 'L' else 100 if chr(event) == 'G' else 0
-        for (group,) in groups:
-            if type(group) is not int or not 1 <= group <= maximum:
-                raise ValueError('Invalid member group relationship')
-            at = 12 if chr(event) == 'L' else 8 + 4 * ((group - 1) // 32)
-            value = int.from_bytes(out[at : at + 4], 'little') | (1 << ((group - 1) % 32))
-            out[at : at + 4] = value.to_bytes(4, 'little')
+        _write_member_groups(out, db, stream, offset, event)
     return bytes(out)
+
+
+def _event_codes(tags):
+    """Use only format tags from the schema definitions, never database input."""
+    return ','.join(str(ord(tag)) for tag in tags)
+
+
+def _relation_count(db, table, parent, events):
+    """Require both a format row for every event and a matching event for every row."""
+    condition = f'event_type IN ({_event_codes(events)})' if events else '1'
+    missing = db.execute(
+        f'SELECT count(*) FROM {parent} p WHERE {condition} AND NOT EXISTS('
+        f'SELECT 1 FROM {table} f WHERE f.stream=p.stream AND f.offset=p.offset)'
+    ).fetchone()[0]
+    wrong = db.execute(
+        f'SELECT count(*) FROM {table} f LEFT JOIN {parent} p USING(stream,offset) '
+        f'WHERE p.stream IS NULL OR NOT ({condition})'
+    ).fetchone()[0]
+    if missing or wrong:
+        raise ValueError('Missing/mismatched normalized relation: ' + table)
+    return db.execute('SELECT count(*) FROM ' + table).fetchone()[0]
+
+
+def _validate_member_relations(db):
+    tags = ''.join(events for _, parent, events, _, _ in SPECS if parent == 'member_records')
+    if db.execute(
+        f'SELECT 1 FROM member_records WHERE event_type NOT IN ({_event_codes(tags)}) LIMIT 1'
+    ).fetchone():
+        raise ValueError('Unsupported member event')
+    # The legacy L mask is narrower than the group_id range in the schema.
+    if db.execute(
+        'SELECT 1 FROM member_event_groups g JOIN member_records m USING(stream,offset) '
+        f'WHERE m.event_type NOT IN ({_event_codes(_MEMBER_GROUP_LIMITS)}) '
+        f"OR (m.event_type={ord('L')} AND g.group_id>{_MEMBER_GROUP_LIMITS['L']}) LIMIT 1"
+    ).fetchone():
+        raise ValueError('Invalid member group relationship')
+
+
+def _validate_mail_attachments(db):
+    """Match the ordered tail size used by structured_db._mail_attachment_count."""
+    if db.execute(
+        'SELECT 1 FROM mail_records m JOIN mail_format f USING(stream,offset) WHERE '
+        '(SELECT count(*) FROM mail_attachments a WHERE a.stream=m.stream AND a.offset=m.offset)'
+        f"!=CASE WHEN m.event_type IN ({_event_codes('ux')}) THEN f.attachment_count "
+        f"WHEN m.event_type IN ({_event_codes('tv')}) THEN 1 ELSE 0 END LIMIT 1"
+    ).fetchone():
+        raise ValueError('Invalid attachment relationship')
 
 
 def validate_relations(db):
     """Read-only relationship audit; no bodies, passwords or personal text returned."""
     counts = {}
-    for table, parent, events, size, fields in SPECS:
-        condition = (
-            'event_type IN (' + ','.join(str(ord(c)) for c in events) + ')' if events else '1'
-        )
-        missing = db.execute(
-            f'SELECT count(*) FROM {parent} p WHERE {condition} AND NOT EXISTS(SELECT 1 FROM {table} f WHERE f.stream=p.stream AND f.offset=p.offset)'
-        ).fetchone()[0]
-        wrong = db.execute(
-            f'SELECT count(*) FROM {table} f LEFT JOIN {parent} p USING(stream,offset) WHERE p.stream IS NULL OR NOT ({condition})'
-        ).fetchone()[0]
-        if missing or wrong:
-            raise ValueError('Missing/mismatched normalized relation: ' + table)
-        counts[table] = db.execute('SELECT count(*) FROM ' + table).fetchone()[0]
+    for table, parent, events, _, _ in SPECS:
+        counts[table] = _relation_count(db, table, parent, events)
     for parent in ('article_records', 'mail_records', 'member_records'):
         if db.execute(
             f"SELECT 1 FROM {parent} WHERE typeof(attributes)!='blob' OR length(attributes)!=0 LIMIT 1"
         ).fetchone():
             raise ValueError('Duplicated normalized attributes: ' + parent)
-    codes = ','.join(str(ord(c)) for item in SPECS if item[1] == 'member_records' for c in item[2])
-    if db.execute(
-        'SELECT 1 FROM member_records WHERE event_type NOT IN (' + codes + ') LIMIT 1'
-    ).fetchone():
-        raise ValueError('Unsupported member event')
-    if db.execute(
-        "SELECT 1 FROM member_event_groups g JOIN member_records m USING(stream,offset) WHERE m.event_type NOT IN (76,71) OR (m.event_type=76 AND g.group_id>32) LIMIT 1"
-    ).fetchone():
-        raise ValueError('Invalid member group relationship')
-    if db.execute(
-        "SELECT 1 FROM mail_records m JOIN mail_format f USING(stream,offset) WHERE (SELECT count(*) FROM mail_attachments a WHERE a.stream=m.stream AND a.offset=m.offset)!=CASE WHEN m.event_type IN (117,120) THEN f.attachment_count WHEN m.event_type IN (116,118) THEN 1 ELSE 0 END LIMIT 1"
-    ).fetchone():
-        raise ValueError('Invalid attachment relationship')
+    _validate_member_relations(db)
+    _validate_mail_attachments(db)
     if db.execute('SELECT 1 FROM blocks b JOIN record_streams r USING(stream) LIMIT 1').fetchone():
         raise ValueError('Duplicated structured stream blocks')
     return counts

@@ -112,25 +112,65 @@ void session_send_probe(Session *s);
 /** Synchronous writer for borrowed text. Context is a Session; return 0 on disconnect. */
 int session_queue_text_callback(void *context, const char *text);
 void session_impl_prompt(Session *);
-/* Localized, tabular labels for the interactive terminal. Keys are UI-owned. */
+/** @brief Borrowed display strings. The adapter owns the meaning of each key. */
 typedef struct {
     const char *key, *en, *ja;
 } SessionMenuItem;
+
 typedef struct {
     SessionMenuItem items[2];
 } SessionPanelRow;
+
+/** @brief Split a rendered terminal panel in place without interpreting its commands.
+ * @param[in,out] text Writable NUL-terminated panel. Keep it alive while using parsed fields.
+ * @param[in,out] rows Caller-owned array with unused rows zeroed for spacers and empty cells.
+ * @param[in,out] count Existing row count, at most limit. Includes newly appended rows on success.
+ * @param[in] limit Total capacity in rows, including any prefilled choices.
+ * @param[in,out] title Pass a pointer to NULL to consume the first line as the title.
+ * @retval 1 Title available. Parsed strings borrow storage in text.
+ * @retval 0 Invalid panel or too many rows. Discard partial output and re-render before retrying.
+ */
 int session_menu_panel_rows(char *text, SessionPanelRow *rows, size_t *count, size_t limit,
                             char **title);
+
 typedef struct {
     const char *en, *ja;
     const SessionMenuItem *items;
     size_t count;
 } SessionMenuGroup;
-void session_menu_wrap(Session *, const char *);
-void session_menu_heading(Session *, const char *en, const char *ja);
-void session_menu_items(Session *, unsigned columns, const SessionMenuItem *, size_t count);
-void session_menu_groups(Session *, const char *en, const char *ja, const SessionMenuGroup *,
+
+/** @brief Wrap authorized text for the terminal, preserving empty lines.
+ * @param[in,out] s Session providing terminal dimensions. A failed write aborts the session.
+ * @param[in] text Borrowed NUL-terminated text, valid through this call.
+ */
+void session_menu_wrap(Session *s, const char *text);
+
+/** @brief Render a localized heading followed by a horizontal rule.
+ * @param[in,out] s Session providing language and dimensions. A failed write aborts the session.
+ * @param[in] en Borrowed English heading.
+ * @param[in] ja Borrowed Japanese heading.
+ */
+void session_menu_heading(Session *s, const char *en, const char *ja);
+
+/** @brief Lay out authorized items in row order using terminal cell widths.
+ * @param[in,out] s Session providing language and dimensions. A failed write aborts the session.
+ * @param[in] max_columns Upper bound on columns. Zero suppresses all output.
+ * @param[in] items Borrowed array of keys and labels, valid through this call.
+ * @param[in] count Number of entries. Zero suppresses all output.
+ */
+void session_menu_items(Session *s, unsigned max_columns, const SessionMenuItem *items,
+                        size_t count);
+
+/** @brief Render a title and up to three groups side by side, wrapping on narrow terminals.
+ * @param[in,out] s Session providing language and dimensions. A failed write aborts the session.
+ * @param[in] en Borrowed English title.
+ * @param[in] ja Borrowed Japanese title.
+ * @param[in] groups Authorized groups in display order. Borrow all nested strings and arrays.
+ * @param[in] count Number of groups. Zero still renders the title.
+ */
+void session_menu_groups(Session *s, const char *en, const char *ja, const SessionMenuGroup *groups,
                          size_t count);
+
 void session_ui_list_choices_with(Session *,
                                   void (*display)(Session *, const char *const *, unsigned));
 int session_ui_menu_choice_available(const Session *);

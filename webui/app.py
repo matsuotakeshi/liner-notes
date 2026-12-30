@@ -8,37 +8,33 @@ import json
 import logging
 import os
 from pathlib import Path
-import re
 import secrets
 import tempfile
 import time
-from urllib.parse import urlsplit, quote
 
 from aiohttp import web, WSMsgType
 from .bridge import Bridge, BridgeError, empty_view, response_data
 from .commands import COMMANDS, visible
-from .composition import Composition
+from .conversations import ConversationRoutes
+from .dialogue import DialogueRoutes
+from .downloads import DownloadRoutes
+from .form_routes import FormRoutes
+from .http_boundary import HttpBoundary, SiteFiles, browser_socket, require_websocket_csrf
 from .identity import SessionIdentity
-from .operations import FormAction, UpdateRequest, ViewRequest, parse_query, validate_link_action
+from .link_control import LinkControl
 from .presentation import Presentation
 from .terminal import relay
 from .transfers import (
     ResumeRecords,
     UploadMetadata,
-    abort_download,
     begin_upload,
-    open_download,
     send_upload,
-    stream_download,
 )
+from .uploads import UploadRoutes
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger(__name__)
 MAX_EVENT_STREAMS = 4
-
-
-class TemplateError(Exception):
-    pass
 
 
 @dataclass
@@ -56,6 +52,28 @@ class WebSession:
     games: list = field(default_factory=list)
     secret_mode: int = 0
     secret_challenge: str = ''
+
+    def challenge_for(self, state):
+        """Keep the same prompt across refreshes until it changes or is answered."""
+        mode = state.get('password_mode', 0) if state.get('secret') else 0
+        if mode != self.secret_mode:
+            self.secret_mode = mode
+            self.secret_challenge = ''
+        if mode and not self.secret_challenge:
+            self.secret_challenge = secrets.token_urlsafe(24)
+        return self.secret_challenge
+
+    def consume_challenge(self, challenge):
+        """Caller holds the bridge lock through the following exchange."""
+        state = self.bridge.state
+        if (
+            not state.get('secret')
+            or not self.secret_mode
+            or state.get('password_mode') != self.secret_mode
+            or not secrets.compare_digest(challenge, self.secret_challenge)
+        ):
+            raise BridgeError('Password prompt expired')
+        self.secret_challenge = ''
 
     def issue_download(self, ident, name, kind):
         """Reserve a one-use browser link, not a BBS transfer or permission."""
@@ -87,6 +105,19 @@ class UploadProgress:
 
     owner: WebSession
     status: dict
+
+    @staticmethod
+    def initial_status(metadata, total, private):
+        return {
+            'name': metadata.name,
+            'kind': 'mail' if private else 'public',
+            'expected': total,
+            'received': 0,
+            'sent': 0,
+            'done': False,
+            'id': 0,
+            'phase': 'receiving',
+        }
 
     def expired(self):
         return self.status['done'] and time.monotonic() - self.status.get('completed', 0) > 1800
@@ -128,621 +159,88 @@ class StagedUpload:
             'description': self.metadata.description,
         }
 
+    def receipt(self, ident, total, *, already_committed):
+        """A recovered receipt has no new transfer token."""
+        result = {'id': ident, 'size': total, 'sha256': self.digest}
+        if already_committed:
+            result['already_committed'] = True
+        else:
+            result['transfer'] = self.token
+        return result
+
+    def interruption(self, error, total):
+        """Snapshot the last confirmed offset before releasing the spool."""
+        status = self.progress.status
+        return {
+            'error': str(error) or 'Transfer interrupted',
+            'resume_id': status['id'],
+            'name': self.metadata.name,
+            'kind': status['kind'],
+            'sent': status['sent'],
+            'expected': total,
+            'phase': status['phase'],
+        }
+
     def complete(self):
         self.progress.status['done'] = True
         self.path.unlink(missing_ok=True)
         self.progress.status['completed'] = time.monotonic()
 
 
-def create_app(config):
-    cfg = config['web']
-    upstream = config['bbs']
-    origin = cfg['origin'].rstrip('/')
-    parsed = urlsplit(origin)
-    if (
-        parsed.scheme not in ('http', 'https')
-        or not parsed.netloc
-        or parsed.path
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise ValueError('origin must be an exact http(s) origin')
-    base = cfg.get('base_path', '/notes/')
-    if not re.fullmatch(r'/(?:[A-Za-z0-9_-]+/)*', base):
-        raise ValueError('Invalid base_path')
-    secure = cfg.get('secure_cookies', True)
-    if not secure and cfg.get('listen', '127.0.0.1') not in ('127.0.0.1', '::1'):
-        raise ValueError('Insecure development mode must bind loopback')
-    cookie = 'liner_notes_web_' + hashlib.sha256(base.encode()).hexdigest()[:12]
-    presentation = Presentation(
-        cfg.get('messages', str(ROOT / 'messages')), cfg.get('timezone', 'Asia/Tokyo')
-    )
-    sessions = {}
-    opening = asyncio.Lock()
-    spool = Path(cfg['spool'])
-    spool.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if spool.is_symlink():
-        raise ValueError('Spool directory must not be a symlink')
-    upload_limit = min(int(cfg.get('max_upload_bytes', 1073741824)), 1073741824)
-    spool_limit = int(cfg.get('max_spool_bytes', 17179869184))
-    transfers = {}
-    transfer_tasks = set()
-    resumes = ResumeRecords(spool, upstream)
-    transfer_timeout = max(30, min(600, int(upstream.get("transfer_timeout", 120))))
+class UploadManager:
+    """Own one application's spool reservations, progress and registration tasks."""
 
-    @web.middleware
-    async def boundary(request, handler):
-        if request.host != parsed.netloc:
-            raise web.HTTPForbidden(text='Unexpected Host')
-        if request.method not in ('GET', 'HEAD') or request.path.endswith(('/events', '/terminal')):
-            if request.headers.get('Origin') != origin:
-                raise web.HTTPForbidden(text='Origin rejected')
-        try:
-            response = await handler(request)
-        except BridgeError as error:
-            response = web.json_response({'error': str(error)}, status=409)
-        except TemplateError:
-            LOG.exception('Web template could not be loaded')
-            response = web.json_response(
-                {'error': 'Web template unavailable; check template files and permissions'},
-                status=500,
-            )
-        except (ValueError, KeyError, TypeError, UnicodeError) as error:
-            response = web.json_response(
-                {'error': 'Invalid request: ' + str(error)[:160]}, status=400
-            )
-        except (ConnectionError, asyncio.TimeoutError):
-            response = web.json_response({'error': 'BBS connection unavailable'}, status=503)
-        except OSError:
-            LOG.exception('Web file operation failed')
-            response = web.json_response(
-                {'error': 'Web file access failed; check service logs and permissions'}, status=500
-            )
-        response.headers['X-Content-Type-Options'] = 'nosniff'
-        response.headers['Referrer-Policy'] = 'same-origin'
-        response.headers['Content-Security-Policy'] = (
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
-        )
-        response.headers['Cache-Control'] = 'no-store'
-        return response
+    def __init__(self, cfg, upstream):
+        spool = Path(cfg['spool'])
+        spool.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if spool.is_symlink():
+            raise ValueError('Spool directory must not be a symlink')
+        self.spool = spool
+        self.upload_limit = min(int(cfg.get('max_upload_bytes', 1073741824)), 1073741824)
+        self.spool_limit = int(cfg.get('max_spool_bytes', 17179869184))
+        self.entries = {}
+        self.tasks = set()
+        self.resumes = ResumeRecords(spool, upstream)
+        self.transfer_timeout = max(30, min(600, int(upstream.get("transfer_timeout", 120))))
 
-    identity = SessionIdentity(sessions, cookie, base, secure)
-    app = web.Application(middlewares=[boundary, identity.check], client_max_size=400000)
-    app['sessions'] = sessions
+    def progress(self, session):
+        return [item.status for item in self.entries.values() if item.owner is session]
 
-    def require_link_admin(request, session):
-        if current(request, mutate=request.method == 'POST') is not session:
-            raise web.HTTPUnauthorized(text='Session changed')
-        state = session.bridge.state
-        if not session.member or state.get('user') != session.member or not state.get('admin'):
-            raise web.HTTPForbidden(text='Administrator required')
-        if any(
-            state.get(k)
-            for k in (
-                'editing',
-                'secret',
-                'chat',
-                'gather',
-                'input',
-                'confirmation',
-                'talk',
-                'door',
-                'binary',
-            )
-        ):
-            raise BridgeError('Finish the current dialogue before managing links')
+    def status(self, session, token):
+        item = self.entries.get(token)
+        if not item or item.owner is not session:
+            raise web.HTTPNotFound()
+        return item.status
 
-    async def link_control(request):
-        session = current(request, mutate=request.method == 'POST')
+    def resume_list(self, session):
+        rows = self.resumes.list(session.bridge.state)
+        for row in rows:
+            row['active'] = any(t.active_resume(session, row) for t in self.entries.values())
+        return rows
 
-        require_link_admin(request, session)
-        path = cfg.get('link_control_socket')
-        if not path:
-            raise web.HTTPNotFound(text='Link management is not configured')
-        body = await object_body(request) if request.method == 'POST' else {'action': 'status'}
-        validate_link_action(body)
-        async with asyncio.timeout(8):
-            reader, writer = await asyncio.open_unix_connection(path, limit=1048576)
-            try:
-                async with session.bridge.lock:
-                    require_link_admin(request, session)
-                    await session.bridge.exchange('PING')
-                    # No await between the renewed authority check and handoff.
-                    require_link_admin(request, session)
-                    writer.write(json.dumps(body).encode() + b'\n')
-                await writer.drain()
-                raw = await reader.readline()
-                if len(raw) > 1048576:
-                    raise ValueError('Link status too large')
-                result = json.loads(raw)
-                if 'error' in result:
-                    raise ValueError(result['error'])
-                return web.json_response(result)
-            finally:
-                writer.close()
-                await writer.wait_closed()
+    def check_admission(self, session):
+        if sum(not t.status['done'] and t.owner is session for t in self.entries.values()) >= 2:
+            raise BridgeError('Two uploads are already active')
 
-    async def object_body(request):
-        value = await request.json()
-        if not isinstance(value, dict):
-            raise ValueError('Expected a JSON object')
-        return value
+    def _check_capacity(self, total):
+        """Count bytes already on disk and outstanding reservations across sessions."""
+        if total is None or not 0 <= total <= self.upload_limit:
+            raise web.HTTPRequestEntityTooLarge(max_size=self.upload_limit, actual_size=total or 0)
+        used = sum(x.stat().st_size for x in self.spool.iterdir() if x.is_file())
+        reserved = sum(t.reserved_bytes() for t in self.entries.values())
+        if used + reserved + total > self.spool_limit:
+            raise BridgeError('Web transfer spool capacity reached')
 
-    def current(request, *, mutate=False, terminal_ok=False):
-        session = sessions.get(request.cookies.get(cookie, ''))
-        if not session:
-            raise web.HTTPUnauthorized(text='Session expired')
-        if session.bridge.closed:
-            raise BridgeError('BBS connection closed; please reconnect')
-        if mutate and not secrets.compare_digest(
-            request.headers.get('X-CSRF-Token', ''), session.csrf
-        ):
-            raise web.HTTPForbidden(text='CSRF token rejected')
-        session.bridge.last_browser = time.monotonic()
-        return session
-
-    def pack(session, result=None):
-        result = result or {'text': '', 'state': dict(session.bridge.state)}
-        result['state']['vault_sigop'] = session.vault_sigop
-        result['state']['games'] = session.games
-        result['state']['link_management'] = bool(cfg.get('link_control_socket')) and bool(
-            result['state'].get('admin')
-        )
-        result['data'] = (
-            {**empty_view(), **result['data']}
-            if 'data' in result
-            else response_data(result['text'])
-        )
-        mode = result['state'].get('password_mode', 0) if result['state'].get('secret') else 0
-        if mode != session.secret_mode:
-            session.secret_mode = mode
-            session.secret_challenge = ''
-        if mode and not session.secret_challenge:
-            session.secret_challenge = secrets.token_urlsafe(24)
-        result['secret_challenge'] = session.secret_challenge
-        result['csrf'] = session.csrf
-        result['actions'] = [
-            {k: v for k, v in item.items() if k != 'command'}
-            for item in COMMANDS.values()
-            if visible(item, result['state'])
-        ]
-        return result
-
-    def response(session, result=None):
-        return web.json_response(pack(session, result))
-
-    async def new_session(request):
-        async with opening:
-            existing = sessions.get(request.cookies.get(cookie, ''))
-            if existing and not existing.bridge.closed:
-                if not secrets.compare_digest(
-                    request.headers.get('X-CSRF-Token', ''), existing.csrf
-                ):
-                    raise web.HTTPForbidden()
-                return response(existing)
-            if len(sessions) >= cfg.get('max_sessions', 64):
-                raise web.HTTPServiceUnavailable(text='Web session capacity reached')
-            bridge = await Bridge(
-                upstream['host'],
-                int(upstream['port']),
-                telnet=upstream.get('telnet', True),
-                timeout=upstream.get('timeout', 30),
-            ).open()
-            session = WebSession(bridge)
-            ident = secrets.token_urlsafe(32)
-            sessions[ident] = session
-        result = response(session)
-        identity.set_cookie(result, ident)
-        return result
-
-    async def session_info(request):
-        session = current(request, terminal_ok=True)
-        async with session.bridge.lock:
-            return response(session)
-
-    async def logout(request):
-        session = current(request, mutate=True, terminal_ok=True)
-        sessions.pop(request.cookies.get(cookie, ''), None)
-        if session.terminal_ws:
-            await session.terminal_ws.close()
-        await session.bridge.close()
-        result = web.json_response({'ok': True})
-        result.del_cookie(cookie, path=base)
-        return result
-
-    async def authenticate(request):
-        session = current(request, mutate=True)
-        body = await object_body(request)
-        if any(
-            session.bridge.state.get(k)
-            for k in ('user', 'editing', 'secret', 'chat', 'gather', 'input')
-        ):
-            raise BridgeError('Finish the current dialogue or sign out before signing in')
-        login = body.get('login', '')
-        password = body.get('password', '')
-        register = bool(body.get('register'))
-        automatic = register and session.bridge.state.get('auto_id')
-        detailed = register and session.bridge.state.get('registration_detailed')
-        if register and session.bridge.state.get('registration_closed'):
-            return web.json_response(
-                {'code': 'registration_closed', 'error': 'Registration is closed'}, status=409
-            )
-        if not (automatic and login == '') and (
-            not isinstance(login, str) or not re.fullmatch(r'[a-z0-9_-]{1,32}', login)
-        ):
-            return web.json_response(
-                {'code': 'invalid_login', 'error': 'Invalid login name'}, status=409
-            )
-        if not (detailed and password == '') and (
-            not isinstance(password, str)
-            or not 8 <= len(password.encode()) <= 128
-            or any(ord(c) < 32 or ord(c) == 127 for c in password)
-        ):
-            return web.json_response(
-                {
-                    'code': 'invalid_password',
-                    'error': 'Password must be 8–128 bytes without controls',
-                },
-                status=409,
-            )
-        async with session.bridge.lock:
-            if any(
-                session.bridge.state.get(k)
-                for k in ('user', 'editing', 'secret', 'chat', 'gather', 'input')
-            ):
-                raise BridgeError('Finish the current dialogue or sign out before signing in')
-            command = 'REGISTER' if automatic else ('REGISTER ' if register else 'LOGIN ') + login
-            result = await session.bridge.exchange(command)
-            if session.bridge.state.get('secret') and not detailed:
-                result = await session.bridge.exchange(password)
-            # Detailed application forms continue through the interactive form.
-        return response(session, result)
-
-    async def apply_update(bridge, update):
-        result = await bridge.update(update.key, flag=update.confirmed, **update.fields)
-        # Cleanup follows the BBS acknowledgement. A local failure cannot undo cancellation.
-        if update.key in ('file.upload_cancel', 'mail.upload_cancel') and result['mutation']['ok']:
-            try:
-                kind = 'mail' if update.key.startswith('mail.') else 'public'
-                resumes.remove(bridge.state, kind, update.fields['id'])
-            except OSError:
-                LOG.warning('Upload cancelled but its Web resume record could not be removed')
-        return result
-
-    async def operate(request):
-        session = current(request, mutate=True)
-        payload = await object_body(request)
-        key = payload['action']
-        async with session.bridge.lock:
-            state = session.bridge.state
-            form = FormAction.parse(key, payload, state, session.vault_sigop)
-            control = form.control(state)
-            if isinstance(control, UpdateRequest):
-                return response(session, await apply_update(session.bridge, control))
-            if control is None:
-                if state.get('mail') and form.item['group'] != 'mail':
-                    await session.bridge.exchange('MAIL EXIT')
-                # MAIL EXIT may replace the state, including capabilities and current IDs.
-                control = form.navigation(session.bridge.state)
-            if isinstance(control, ViewRequest):
-                return response(session, await control.fetch(session.bridge))
-            result = await session.bridge.exchange(control)
-            if form.item['edit'] and session.bridge.state.get('editing'):
-                preview = await session.bridge.exchange('/PREVIEW')
-                result['preview'] = preview['text']
-        return response(session, result)
-
-    async def file_role(session, path):
-        # Display hint only. The core still authorizes every management command.
-        # Read fixed protocol headers, not the freely editable board guide.
-        session.vault_sigop = False
-        if not session.bridge.state.get('user'):
-            return
-        path = '' if path == '-' else path
-        while True:
-            info = await session.bridge.exchange('FILEBOARDINFO ' + (path or '-'))
-            pattern = (
-                r'^FILEBOARDSETTING [^\r\n]+\r\nDISPLAY [^\r\n]*\r\nSIGOP legacy-member:'
-                + str(session.bridge.state['user'])
-                + r'\r\n'
-            )
-            if re.match(pattern, info['text']):
-                session.vault_sigop = True
-                return
-            if not path:
-                return
-            path = path.rsplit('/', 1)[0] if '/' in path else ''
-
-    async def query(request):
-        session = current(request, mutate=True)
-        payload = await object_body(request)
-        view, command = parse_query(payload)
-        async with session.bridge.lock:
-            if (
-                session.bridge.state.get('editing')
-                or session.bridge.state.get('secret')
-                or session.bridge.state.get('chat')
-                or session.bridge.state.get('gather')
-            ):
-                raise BridgeError('Finish or cancel the current dialogue before changing views')
-            if payload.get('board'):
-                selected = await session.bridge.exchange('BOARD ' + str(int(payload['board'])))
-                if 'ERR ' in selected['text'] or session.bridge.state.get('secret'):
-                    return response(session, selected)
-            if session.bridge.state.get('mail') and view.kind not in ('mail', 'mail_read'):
-                await session.bridge.exchange('MAIL EXIT')
-            if session.bridge.state.get('core_views') == 1:
-                result = await view.fetch(session.bridge)
-            else:
-                result = await session.bridge.exchange(command)
-            if view.kind == 'files':
-                await file_role(session, payload.get('path', '-'))
-        return response(session, result)
-
-    async def input_line(request):
-        session = current(request, mutate=True)
-        payload = await object_body(request)
-        line = payload.get('line', '')
-        if not isinstance(line, str):
-            raise ValueError('Invalid input')
-        # The Web console is for line interaction. Passwords have a separate
-        # endpoint so an obsolete form cannot become an ordinary BBS command.
-        async with session.bridge.lock:
-            if session.bridge.state.get('secret'):
-                raise BridgeError('Use the password prompt')
-            in_text = any(session.bridge.state.get(k) for k in ('editing', 'chat', 'gather'))
-            if not in_text and re.match(
-                r'(?i)\s*(CONNECTOR|RAW|MENU|QUIT|TRANSFER|DOOR|Z(?:UPLOAD|DOWNLOAD|RESUME|MAIL)[A-Z]*|(?:MAIL)?(?:UPLOAD|DOWNLOAD)[A-Z]*)\b',
-                line,
-            ):
-                raise BridgeError('Use the Web transfer controls or the terminal for this command')
-            return response(session, await session.bridge.exchange(line))
-
-    async def secret_input(request):
-        session = current(request, mutate=True)
-        payload = await object_body(request)
-        challenge = payload.get('challenge')
-        cancel = payload.get('cancel', False)
-        password = payload.get('password', '')
-        if not isinstance(challenge, str) or not re.fullmatch(r'[A-Za-z0-9_-]{32}', challenge):
-            raise ValueError('Invalid password prompt')
-        if type(cancel) is not bool or (cancel and password) or not isinstance(password, str):
-            raise ValueError('Invalid password input')
-        if not cancel and (
-            not 8 <= len(password.encode('utf-8')) <= 128
-            or any(ord(c) < 32 or ord(c) == 127 for c in password)
-        ):
-            raise ValueError('Password must be 8–128 bytes without controls')
-        async with session.bridge.lock:
-            state = session.bridge.state
-            if (
-                not state.get('secret')
-                or not session.secret_mode
-                or state.get('password_mode') != session.secret_mode
-                or not secrets.compare_digest(challenge, session.secret_challenge)
-            ):
-                raise BridgeError('Password prompt expired')
-            session.secret_challenge = ''
-            result = await session.bridge.exchange('/CANCEL' if cancel else password)
-            return response(session, result)
-
-    async def conference(request):
-        session = current(request, mutate=True)
-        payload = await object_body(request)
-        action = payload.get('action')
-        topic = payload.get('topic', False)
-        if type(topic) is not bool:
-            raise ValueError('Invalid conference type')
-        room, cursor = payload.get('room', 0), payload.get('cursor', 0)
-        if (
-            type(room) is not int
-            or not 0 <= room <= 1500
-            or type(cursor) is not int
-            or not 0 <= cursor <= 2147483646
-        ):
-            raise ValueError('Invalid conference room or position')
-        if topic and room:
-            raise ValueError('Invalid topic room')
-        async with session.bridge.lock:
-            state = session.bridge.state
-            if not state.get('user'):
-                raise web.HTTPForbidden(text='Sign in to use line conference')
-            if topic:
-                if state.get('core_topic') != 1:
-                    raise BridgeError('This BBS backend does not support Web TOPIC')
-                if action in ('history', 'unread'):
-                    return response(
-                        session, await session.bridge.view('topic_' + action, 0, cursor)
-                    )
-                if action not in ('post', 'seen', 'delete'):
-                    raise ValueError('Invalid topic action')
-            if state.get('core_conference') != 1:
-                raise BridgeError('This BBS backend does not support the Web line conference')
-            if not topic and action in ('rooms', 'history', 'unread', 'position'):
-                return response(session, await session.bridge.view('conf_' + action, room, cursor))
-            if not topic and action not in ('post', 'seen', 'create'):
-                raise ValueError('Invalid conference action')
-            body = payload.get('body', '')
-            maximum = 80 if action == 'create' else 512
-            if (
-                not isinstance(body, str)
-                or len(body.encode()) > maximum
-                or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in body)
-            ):
-                raise ValueError('Invalid conference text')
-            return response(
-                session,
-                await session.bridge.update(
-                    ('topic.' if topic else 'conference.') + action, id=room, arg=cursor, body=body
-                ),
-            )
-
-    async def chat_send(request):
-        session = current(request, mutate=True)
-        payload = await object_body(request)
-        body = payload.get('body')
-        if (
-            not isinstance(body, str)
-            or not body
-            or len(body.encode()) > 512
-            or any(ord(c) < 32 or ord(c) == 127 for c in body)
-        ):
-            raise ValueError('Invalid chat text')
-        async with session.bridge.lock:
-            if not session.bridge.state.get('chat'):
-                raise BridgeError('Join chat or private talk first')
-            if session.bridge.state.get('core_updates') == 1:
-                return response(session, await session.bridge.update('chat_send', body=body))
-            return response(session, await session.bridge.exchange('/SAY ' + body))
-
-    async def compose(request):
-        session = current(request, mutate=True)
-        payload = await object_body(request)
-        composition = Composition.parse(payload, session.bridge.state)
-        async with session.bridge.lock:
-            if session.bridge.state.get('secret'):
-                raise BridgeError('Finish or cancel the current password prompt first')
-            if session.bridge.state.get('core_updates') == 1:
-                return response(session, await composition.update(session.bridge))
-            stopped = await composition.open_editor(session.bridge)
-            if stopped is not None:
-                return response(session, stopped)
-            stopped = await composition.write_editor(session.bridge)
-            if stopped is not None:
-                return response(session, stopped)
-            result = await composition.finish_editor(session.bridge)
-        return response(session, result)
-
-    async def messages(request):
-        session = sessions.get(request.cookies.get(cookie, ''))
-        handle = session.bridge.state.get('username', '') if session else ''
-        return web.json_response(presentation.read(request.query.get('lang', 'ja'), handle))
-
-    async def gather(request):
-        session = current(request, mutate=True)
-        payload = await object_body(request)
-        text = payload.get('body')
-        lines = None
-        if text is not None:
-            if not isinstance(text, str):
-                raise ValueError('Invalid Gather text')
-            lines = text.replace('\r\n', '\n').split('\n')
-            if not 1 <= len(lines) <= 10 or any(
-                len(line) > 70
-                or line in ('//', '/CANCEL')
-                or any(ord(c) < 32 or ord(c) == 127 for c in line)
-                for line in lines
-            ):
-                raise ValueError(
-                    'Gather allows 10 lines of 70 characters; // and /CANCEL are reserved'
-                )
-        async with session.bridge.lock:
-            if any(
-                session.bridge.state.get(k)
-                for k in ('editing', 'secret', 'chat', 'gather', 'input')
-            ):
-                raise BridgeError('Finish the current dialogue first')
-            if lines is None and session.bridge.state.get('core_operations') == 1:
-                cursor = payload.get('cursor', 0)
-                if type(cursor) is not int or not 0 <= cursor <= 2147483646:
-                    raise ValueError('Invalid Gather position')
-                return response(session, await session.bridge.view('gather', 0, cursor))
-            if lines is not None and session.bridge.state.get('core_updates') == 1:
-                return response(
-                    session,
-                    await session.bridge.update(
-                        'gather', body=''.join(line + '\r\n' for line in lines)
-                    ),
-                )
-            if session.bridge.state.get('mail'):
-                await session.bridge.exchange('MAIL EXIT')
-            result = await session.bridge.exchange('GATHER' if lines else 'GATHER READ')
-            if not lines:
-                return response(session, result)
-            if not session.bridge.state.get('gather'):
-                return response(session, result)
-            match = re.search(r'GATHER END NEXT (\d+)', result['text'])
-            if match and int(match[1]):
-                await session.bridge.exchange('Q')
-            for line in lines:
-                result = await session.bridge.exchange(line)
-                if result['text'].startswith('ERR '):
-                    return response(session, result)
-            if session.bridge.state.get('gather'):
-                result = await session.bridge.exchange('//')
-        return response(session, result)
-
-    async def events(request):
-        session = current(request, terminal_ok=True)
-        protocols = {
-            part.strip() for part in request.headers.get('Sec-WebSocket-Protocol', '').split(',')
-        }
-        if 'csrf.' + session.csrf not in protocols:
-            raise web.HTTPForbidden()
-        ident = request.cookies.get(cookie, '')
-        if session.event_streams >= MAX_EVENT_STREAMS:
-            raise web.HTTPTooManyRequests(text='Notification stream limit reached')
-        ws = web.WebSocketResponse(protocols=('liner-notes-v1',), heartbeat=30, max_msg_size=4096)
-        session.event_streams += 1
-        try:
-            await ws.prepare(request)
-            while not ws.closed and not session.bridge.closed:
-                if sessions.get(ident) is not session:
-                    break
-                if session.member and session.bridge.state.get('user') != session.member:
-                    break
-                text = '' if session.guest_lock.locked() else session.bridge.idle_output()
-                if text:
-                    await ws.send_json({'text': text})
-                try:
-                    msg = await asyncio.wait_for(ws.receive(), 0.3)
-                    if msg.type in (WSMsgType.CLOSE, WSMsgType.CLOSED, WSMsgType.ERROR):
-                        break
-                except asyncio.TimeoutError:
-                    pass
-            if not ws.closed and sessions.get(ident) is session:
-                await ws.send_json({'closed': True})
-        finally:
-            session.event_streams -= 1
-            if ws.prepared:
-                await ws.close()
-        return ws
-
-    async def terminal(request):
-        session = current(request, terminal_ok=True)
-        ident = request.cookies.get(cookie, '')
-        return await relay(request, session, upstream, lambda: sessions.get(ident) is session)
-
-    async def progress(request):
-        session = current(request)
-        return web.json_response(
-            {'transfers': [item.status for item in transfers.values() if item.owner is session]}
-        )
-
-    async def receive_upload(request, session, metadata, private):
+    async def receive(self, request, session, metadata, private):
         """Reserve capacity before yielding. Registration owns the file only after a full read."""
         total = request.content_length
-        if total is None or not 0 <= total <= upload_limit:
-            raise web.HTTPRequestEntityTooLarge(max_size=upload_limit, actual_size=total or 0)
-        used = sum(x.stat().st_size for x in spool.iterdir() if x.is_file())
-        reserved = sum(t.reserved_bytes() for t in transfers.values())
-        if used + reserved + total > spool_limit:
-            raise BridgeError('Web transfer spool capacity reached')
+        self._check_capacity(total)
         token = secrets.token_urlsafe(24)
-        status = {
-            'name': metadata.name,
-            'kind': 'mail' if private else 'public',
-            'expected': total,
-            'received': 0,
-            'sent': 0,
-            'done': False,
-            'id': 0,
-            'phase': 'receiving',
-        }
+        status = UploadProgress.initial_status(metadata, total, private)
         digest = hashlib.sha256()
-        fd, temp = tempfile.mkstemp(prefix='upload-', dir=spool)
+        fd, temp = tempfile.mkstemp(prefix='upload-', dir=self.spool)
         entry = UploadProgress(session, status)
-        transfers[token] = entry
+        self.entries[token] = entry
         try:
             with os.fdopen(fd, 'wb') as stream:
                 async for chunk in request.content.iter_chunked(65536):
@@ -755,11 +253,11 @@ def create_app(config):
                 raise ValueError('Incomplete HTTP upload')
         except BaseException:
             Path(temp).unlink(missing_ok=True)
-            transfers.pop(token, None)
+            self.entries.pop(token, None)
             raise
         return StagedUpload(token, metadata, Path(temp), digest.hexdigest(), entry)
 
-    async def register_upload(staged, disconnected=None):
+    async def register(self, staged, disconnected=None):
         """Serialize the entire BBS exchange, releasing the spool even on task cancellation."""
         status = staged.progress.status
         bridge = staged.progress.owner.bridge
@@ -773,53 +271,33 @@ def create_app(config):
                 )
                 ident = position.ident
                 if position.committed:
-                    resumes.remove(bridge.state, status['kind'], ident)
-                    return web.json_response(
-                        {
-                            'id': ident,
-                            'size': total,
-                            'sha256': staged.digest,
-                            'already_committed': True,
-                        }
-                    )
+                    self.resumes.remove(bridge.state, status['kind'], ident)
+                    return web.json_response(staged.receipt(ident, total, already_committed=True))
                 status['sent'] = position.received
                 status['id'] = ident
                 status['phase'] = 'sending'
-                resumes.save(bridge.state, staged.resume_record())
+                self.resumes.save(bridge.state, staged.resume_record())
                 await send_upload(
                     bridge,
                     staged.path,
                     status,
                     staged.digest,
-                    timeout=transfer_timeout,
+                    timeout=self.transfer_timeout,
                     disconnected=disconnected,
                 )
             status['done'] = True
-            resumes.remove(bridge.state, status['kind'], ident)
-            return web.json_response(
-                {'id': ident, 'size': total, 'sha256': staged.digest, 'transfer': staged.token}
-            )
+            self.resumes.remove(bridge.state, status['kind'], ident)
+            return web.json_response(staged.receipt(ident, total, already_committed=False))
         except (BridgeError, OSError, asyncio.TimeoutError) as error:
-            return web.json_response(
-                {
-                    'error': str(error) or 'Transfer interrupted',
-                    'resume_id': status['id'],
-                    'name': staged.metadata.name,
-                    'kind': status['kind'],
-                    'sent': status['sent'],
-                    'expected': total,
-                    'phase': status['phase'],
-                },
-                status=409,
-            )
+            return web.json_response(staged.interruption(error, total), status=409)
         finally:
             staged.complete()
 
-    async def background_upload(staged):
+    async def _background(self, staged):
         """Keep the pollable result without retaining the initiating HTTP request."""
         status = staged.progress.status
         try:
-            result = await register_upload(staged)
+            result = await self.register(staged)
             status['result'] = json.loads(result.body)
             status['http_status'] = result.status
         except asyncio.CancelledError:
@@ -836,190 +314,244 @@ def create_app(config):
             }
             status['http_status'] = 503
 
-    async def upload(request):
-        session = current(request, mutate=True)
-        if not session.bridge.state.get('user'):
-            raise web.HTTPForbidden()
-        if sum(not t.status['done'] and t.owner is session for t in transfers.values()) >= 2:
-            raise BridgeError('Two uploads are already active')
-        asynchronous = request.headers.get('X-Upload-Async') == '1'
-        private = request.query.get('kind') == 'mail'
-        metadata = UploadMetadata.from_headers(request.headers)
-        staged = await receive_upload(request, session, metadata, private)
+    def start(self, staged):
+        task = asyncio.create_task(self._background(staged))
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
 
-        def disconnected():
-            return request.transport is None or request.transport.is_closing()
+    def expire(self):
+        for token, item in list(self.entries.items()):
+            if item.expired():
+                self.entries.pop(token, None)
 
-        if not asynchronous:
-            return await register_upload(staged, disconnected)
+    async def shutdown(self):
+        for transfer in list(self.tasks):
+            transfer.cancel()
+        await asyncio.gather(*self.tasks, return_exceptions=True)
 
-        task = asyncio.create_task(background_upload(staged))
-        transfer_tasks.add(task)
-        task.add_done_callback(transfer_tasks.discard)
-        return web.json_response({'transfer': staged.token, 'accepted': True}, status=202)
 
-    async def transfer_status(request):
-        session = current(request)
-        item = transfers.get(request.match_info['token'])
-        if not item or item.owner is not session:
-            raise web.HTTPNotFound()
-        return web.json_response(item.status)
+class BrowserSessions:
+    """Bind browser requests and streams to the same live BBS connection."""
 
-    async def resume_list(request):
-        session = current(request)
-        rows = resumes.list(session.bridge.state)
-        for row in rows:
-            row['active'] = any(t.active_resume(session, row) for t in transfers.values())
-        return web.json_response({'uploads': rows})
+    def __init__(self, cfg, upstream, cookie, base, secure):
+        self.cfg = cfg
+        self.upstream = upstream
+        self.sessions = {}
+        self.opening = asyncio.Lock()
+        self.identity = SessionIdentity(self.sessions, cookie, base, secure)
 
-    async def download_ticket(request):
-        session = current(request, mutate=True)
-        body = await object_body(request)
-        ident = int(body['id'])
-        if not 1 <= ident <= 2147483646:
-            raise ValueError('Invalid file ID')
-        name = body.get('name', f'file-{ident}.bin')
-        if (
-            not isinstance(name, str)
-            or not name
-            or len(name.encode()) > 100
-            or any(c in name for c in '/\\\r\n\0')
+    def current(self, request, *, mutate=False):
+        session = self.sessions.get(request.cookies.get(self.identity.cookie, ''))
+        if not session:
+            raise web.HTTPUnauthorized(text='Session expired')
+        if session.bridge.closed:
+            raise BridgeError('BBS connection closed; please reconnect')
+        if mutate and not secrets.compare_digest(
+            request.headers.get('X-CSRF-Token', ''), session.csrf
         ):
-            raise ValueError('Invalid filename')
-        token = session.issue_download(ident, name, body.get('kind'))
-        return web.json_response({'url': base + 'api/download/' + token})
+            raise web.HTTPForbidden(text='CSRF token rejected')
+        session.bridge.last_browser = time.monotonic()
+        return session
 
-    async def download(request):
-        session = current(request, mutate=request.method == 'POST')
-        if request.method == 'GET':
-            body = session.take_download(request.match_info['ticket'])
-            if body is None:
-                raise web.HTTPNotFound()
-        else:
-            body = await object_body(request)
-        ident = int(body['id'])
-        private = body.get('kind') == 'mail'
-        if not session.bridge.state.get('user') or not 1 <= ident <= 2147483646:
-            raise web.HTTPForbidden()
+    def _pack(self, session, result=None):
+        result = result or {'text': '', 'state': dict(session.bridge.state)}
+        result['state']['vault_sigop'] = session.vault_sigop
+        result['state']['games'] = session.games
+        result['state']['link_management'] = bool(self.cfg.get('link_control_socket')) and bool(
+            result['state'].get('admin')
+        )
+        result['data'] = (
+            {**empty_view(), **result['data']}
+            if 'data' in result
+            else response_data(result['text'])
+        )
+        result['secret_challenge'] = session.challenge_for(result['state'])
+        result['csrf'] = session.csrf
+        result['actions'] = [
+            {k: v for k, v in item.items() if k != 'command'}
+            for item in COMMANDS.values()
+            if visible(item, result['state'])
+        ]
+        return result
+
+    def response(self, session, result=None):
+        return web.json_response(self._pack(session, result))
+
+    async def new_session(self, request):
+        async with self.opening:
+            existing = self.sessions.get(request.cookies.get(self.identity.cookie, ''))
+            if existing and not existing.bridge.closed:
+                if not secrets.compare_digest(
+                    request.headers.get('X-CSRF-Token', ''), existing.csrf
+                ):
+                    raise web.HTTPForbidden()
+                return self.response(existing)
+            if len(self.sessions) >= self.cfg.get('max_sessions', 64):
+                raise web.HTTPServiceUnavailable(text='Web session capacity reached')
+            bridge = await Bridge(
+                self.upstream['host'],
+                int(self.upstream['port']),
+                telnet=self.upstream.get('telnet', True),
+                timeout=self.upstream.get('timeout', 30),
+            ).open()
+            session = WebSession(bridge)
+            ident = secrets.token_urlsafe(32)
+            self.sessions[ident] = session
+        result = self.response(session)
+        self.identity.set_cookie(result, ident)
+        return result
+
+    async def session_info(self, request):
+        session = self.current(request)
         async with session.bridge.lock:
-            source = await open_download(session.bridge, ident, private=private)
-            response_stream = web.StreamResponse(
-                headers={
-                    'Content-Type': 'application/octet-stream',
-                    'Content-Disposition': f'attachment; filename="file-{ident}.bin"',
-                    'X-File-Size': str(source.size),
-                    'Content-Length': str(source.size),
-                    'Cache-Control': 'no-store',
-                    'X-Content-Type-Options': 'nosniff',
-                    'X-Content-SHA256': source.digest,
-                }
-            )
-            if request.method == 'GET':
-                response_stream.headers['Content-Disposition'] = (
-                    "attachment; filename*=UTF-8''" + quote(body['name'], safe='')
-                )
-            await response_stream.prepare(request)
+            return self.response(session)
+
+    async def logout(self, request):
+        session = self.current(request, mutate=True)
+        self.sessions.pop(request.cookies.get(self.identity.cookie, ''), None)
+        if session.terminal_ws:
+            await session.terminal_ws.close()
+        await session.bridge.close()
+        result = web.json_response({'ok': True})
+        result.del_cookie(self.identity.cookie, path=self.identity.base)
+        return result
+
+    async def events(self, request):
+        session = self.current(request)
+        require_websocket_csrf(request, session.csrf)
+        ident = request.cookies.get(self.identity.cookie, '')
+        if session.event_streams >= MAX_EVENT_STREAMS:
+            raise web.HTTPTooManyRequests(text='Notification stream limit reached')
+        ws = browser_socket(max_msg_size=4096)
+        session.event_streams += 1
+        try:
+            await ws.prepare(request)
+            await self._forward_notifications(ws, ident, session)
+        finally:
+            session.event_streams -= 1
+            if ws.prepared:
+                await ws.close()
+        return ws
+
+    async def _forward_notifications(self, ws, ident, session):
+        """Keep the stream on its original cookie and stop on a member change."""
+        while not ws.closed and not session.bridge.closed:
+            if not self.identity.is_current(ident, session):
+                break
+            if session.member and session.bridge.state.get('user') != session.member:
+                break
+            text = '' if session.guest_lock.locked() else session.bridge.idle_output()
+            if text:
+                await ws.send_json({'text': text})
             try:
-                await stream_download(session.bridge, source, response_stream.write)
-                await response_stream.write_eof()
-            except BaseException:
-                await abort_download(session.bridge, source)
-                if request.transport:
-                    request.transport.close()
-                raise
-            return response_stream
+                msg = await asyncio.wait_for(ws.receive(), 0.3)
+                if msg.type in (WSMsgType.CLOSE, WSMsgType.CLOSED, WSMsgType.ERROR):
+                    break
+            except asyncio.TimeoutError:
+                pass
+        if not ws.closed and self.identity.is_current(ident, session):
+            await ws.send_json({'closed': True})
 
-    async def index(request):
-        directory = Path(cfg.get('templates', str(ROOT / 'templates')))
-
-        def template(name):
-            path = directory / name
-            try:
-                try:
-                    return path.read_text(encoding='utf-8')
-                except FileNotFoundError:
-                    return (ROOT / 'templates' / name).read_text(encoding='utf-8')
-            except (OSError, UnicodeError) as error:
-                raise TemplateError(name) from error
-
-        return web.Response(
-            text=template('index.html').replace('{{components}}', template('components.html')),
-            content_type='text/html',
+    async def terminal(self, request):
+        session = self.current(request)
+        ident = request.cookies.get(self.identity.cookie, '')
+        return await relay(
+            request, session, self.upstream, lambda: self.identity.is_current(ident, session)
         )
 
-    async def asset(request):
-        name = request.match_info['name']
-        if name not in (
-            'app.js',
-            'reports-ui.js',
-            'style.css',
-            'xterm.js',
-            'xterm-fit.js',
-            'xterm.css',
-            'terminal-ui.js',
-        ):
-            raise web.HTTPNotFound()
-        return web.FileResponse(ROOT / 'static' / name)
+    async def expire(self):
+        for ident, session in list(self.sessions.items()):
+            if (
+                session.bridge.closed
+                or time.monotonic() - session.bridge.last_browser
+                > self.cfg.get('browser_idle_seconds', 1800)
+            ):
+                if session.terminal_ws:
+                    await session.terminal_ws.close()
+                self.sessions.pop(ident, None)
+                await session.bridge.close()
+
+    async def shutdown(self):
+        await asyncio.gather(
+            *(s.terminal_ws.close() for s in self.sessions.values() if s.terminal_ws),
+            return_exceptions=True,
+        )
+        await asyncio.gather(
+            *(s.bridge.close() for s in self.sessions.values()), return_exceptions=True
+        )
+
+
+def create_app(config):
+    cfg = config['web']
+    upstream = config['bbs']
+    boundary = HttpBoundary(cfg, LOG)
+    base = boundary.base
+    site = SiteFiles(cfg)
+    presentation = Presentation(
+        cfg.get('messages', str(ROOT / 'messages')), cfg.get('timezone', 'Asia/Tokyo')
+    )
+    browser = BrowserSessions(cfg, upstream, boundary.cookie, base, boundary.secure)
+    uploads = UploadManager(cfg, upstream)
+
+    app = web.Application(
+        middlewares=[boundary.check, browser.identity.check], client_max_size=400000
+    )
+    app['sessions'] = browser.sessions
+    current = browser.current
+    conversations = ConversationRoutes(browser)
+    dialogue = DialogueRoutes(browser)
+    downloads = DownloadRoutes(current, base)
+    forms = FormRoutes(browser, uploads.resumes, LOG)
+    links = LinkControl(current, cfg)
+    upload_routes = UploadRoutes(current, uploads)
+
+    async def messages(request):
+        session = browser.sessions.get(request.cookies.get(boundary.cookie, ''))
+        handle = session.bridge.state.get('username', '') if session else ''
+        return web.json_response(presentation.read(request.query.get('lang', 'ja'), handle))
 
     async def lifetime(app):
         async def sweep():
             while True:
                 await asyncio.sleep(15)
-                for token, item in list(transfers.items()):
-                    if item.expired():
-                        transfers.pop(token, None)
-                for ident, session in list(sessions.items()):
-                    if (
-                        session.bridge.closed
-                        or time.monotonic() - session.bridge.last_browser
-                        > cfg.get('browser_idle_seconds', 1800)
-                    ):
-                        if session.terminal_ws:
-                            await session.terminal_ws.close()
-                        sessions.pop(ident, None)
-                        await session.bridge.close()
+                uploads.expire()
+                await browser.expire()
 
         task = asyncio.create_task(sweep())
         yield
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
-        for transfer in list(transfer_tasks):
-            transfer.cancel()
-        await asyncio.gather(*transfer_tasks, return_exceptions=True)
-        await asyncio.gather(
-            *(s.terminal_ws.close() for s in sessions.values() if s.terminal_ws),
-            return_exceptions=True,
-        )
-        await asyncio.gather(*(s.bridge.close() for s in sessions.values()), return_exceptions=True)
+        await uploads.shutdown()
+        await browser.shutdown()
 
     app.cleanup_ctx.append(lifetime)
-    app.router.add_get(base, index)
-    app.router.add_get(base + 'assets/{name}', asset)
+    app.router.add_get(base, site.index)
+    app.router.add_get(base + 'assets/{name}', site.asset)
     for path, handler in [
-        ('session', new_session),
-        ('logout', logout),
-        ('auth', authenticate),
-        ('action', operate),
-        ('query', query),
-        ('input', input_line),
-        ('secret', secret_input),
-        ('compose', compose),
-        ('gather', gather),
-        ('conference', conference),
-        ('chat', chat_send),
-        ('upload', upload),
-        ('download', download),
+        ('session', browser.new_session),
+        ('logout', browser.logout),
+        ('auth', dialogue.authenticate),
+        ('action', forms.operate),
+        ('query', forms.query),
+        ('input', dialogue.input_line),
+        ('secret', dialogue.secret_input),
+        ('compose', conversations.compose),
+        ('gather', conversations.gather),
+        ('conference', conversations.conference),
+        ('chat', conversations.chat_send),
+        ('upload', upload_routes.upload),
+        ('download', downloads.download),
     ]:
         app.router.add_post(base + 'api/' + path, handler)
-    app.router.add_get(base + 'api/session', session_info)
-    app.router.add_get(base + 'api/link', link_control)
-    app.router.add_post(base + 'api/link', link_control)
+    app.router.add_get(base + 'api/session', browser.session_info)
+    app.router.add_get(base + 'api/link', links.handle)
+    app.router.add_post(base + 'api/link', links.handle)
     app.router.add_get(base + 'api/messages', messages)
-    app.router.add_get(base + 'api/events', events)
-    app.router.add_get(base + 'api/terminal', terminal)
-    app.router.add_get(base + 'api/progress', progress)
-    app.router.add_get(base + 'api/resumes', resume_list)
-    app.router.add_get(base + 'api/transfer/{token}', transfer_status)
-    app.router.add_post(base + 'api/download-ticket', download_ticket)
-    app.router.add_get(base + 'api/download/{ticket}', download)
+    app.router.add_get(base + 'api/events', browser.events)
+    app.router.add_get(base + 'api/terminal', browser.terminal)
+    app.router.add_get(base + 'api/progress', upload_routes.progress)
+    app.router.add_get(base + 'api/resumes', upload_routes.resume_list)
+    app.router.add_get(base + 'api/transfer/{token}', upload_routes.transfer_status)
+    app.router.add_post(base + 'api/download-ticket', downloads.ticket)
+    app.router.add_get(base + 'api/download/{ticket}', downloads.download)
     return app

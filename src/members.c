@@ -6,12 +6,12 @@
 #include "member_removal.h"
 #include "member_journal.h"
 #include "member_login.h"
+#include "member_id_format.h"
 #include "app_limits.h"
 /* Single board-worker ownership. Append-only account/read-state journal. */
 #include "members.h"
 #include "member_keys.h"
 #include "hex_lower.h"
-int members_rtbbs_policy;
 #include "store_limits.h"
 #include <stdio.h>
 #include <string.h>
@@ -43,48 +43,11 @@ int members_rtbbs_policy;
 #define SEEK storage_seek
 #endif
 #define USERS MEMBER_MAX
-static char first_id[33];
 static uint32_t count;
-static int automatic_ids, detailed_form;
-static char id_prefix[MEMBER_ID_PREFIX_MAX + 1] = MEMBER_ID_DEFAULT_PREFIX;
-static unsigned id_digits = MEMBER_ID_DEFAULT_DIGITS;
-int members_id_format(const char *prefix, unsigned digits) {
-    if (strlen(prefix) > MEMBER_ID_PREFIX_MAX || !member_id_digits_valid(digits) ||
-        !member_login_characters(prefix)) {
-        return 0;
-    }
-    strcpy(id_prefix, prefix);
-    id_digits = digits;
-    return 1;
-}
-void members_registration_form(int enabled) {
-    detailed_form = enabled;
-}
-int members_detailed_form(void) {
-    return detailed_form;
-}
-void members_id_mode(int automatic) {
-    automatic_ids = automatic;
-}
-int members_auto_ids(void) {
-    return automatic_ids;
-}
+static int fd = -1, broken, profile_required;
+
 uint32_t members_find(const char *name) {
     return member_index_find(name);
-}
-static int fd = -1, broken, registration, profile_required;
-int members_registration_mode(void) {
-    return registration;
-}
-void members_registration(int mode) {
-    registration = mode;
-}
-int members_first_id(const char *name) {
-    if (*name && !member_login_valid(name)) {
-        return 0;
-    }
-    strcpy(first_id, name);
-    return 1;
 }
 
 /** Seal one complete member record, including the four reserved checksum bytes.
@@ -580,12 +543,13 @@ const char *members_name(uint32_t id) {
  * Names of pending and retired members also remain reserved in the index.
  */
 static const char *automatic_name(char *generated, size_t capacity) {
-    if (!count && *first_id) {
-        return first_id;
+    const MemberIdFormat *format = member_startup_id_format();
+    if (!count && *format->first) {
+        return format->first;
     }
     uint32_t candidate = count + 1;
     do {
-        snprintf(generated, capacity, "%s%0*u", id_prefix, (int)id_digits, candidate++);
+        snprintf(generated, capacity, "%s%0*u", format->prefix, (int)format->digits, candidate++);
     } while (members_find(generated) && candidate <= MEMBER_MAX + 1);
     return generated;
 }
@@ -596,7 +560,7 @@ static const char *automatic_name(char *generated, size_t capacity) {
 static int store_new_account(const char *name, const unsigned char salt[MEMBER_SALT_BYTES],
                              const unsigned char hash[MEMBER_HASH_BYTES]) {
     unsigned char row[MEMBER_ROW_BYTES];
-    int pending = registration == MEMBER_REGISTRATION_APPROVAL;
+    int pending = members_registration_mode() == MEMBER_REGISTRATION_APPROVAL;
     member_record_account(row, count + 1, pending, name, salt, hash);
     int stored = append(row);
     if (stored) {
@@ -619,7 +583,7 @@ static int derive_password(const char *password, size_t length,
 
 int members_auth(const char *name, const char *password, int create) {
     char generated[33];
-    if (create && automatic_ids) {
+    if (create && members_auto_ids()) {
         name = automatic_name(generated, sizeof(generated));
     }
     if (fd < 0 || broken || !member_login_valid(name)) {

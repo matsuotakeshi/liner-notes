@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 import re
 
-from .bbs_transport import BridgeError
+from .bbs_transport import MAX_RECORD_ID, BridgeError
 from .commands import CORE_UPDATES, RUNTIME_UPDATES, SESSION_UPDATES, action_arguments, core_update
 
 
@@ -94,17 +94,37 @@ CONNECTION_HISTORY = {
 }
 
 
+def valid_position(value):
+    """A JSON cursor must be an integer, including zero but excluding booleans."""
+    return type(value) is int and 0 <= value <= MAX_RECORD_ID
+
+
 def search_positions(payload, state):
     cursor = payload.get('cursor', 0)
     board = payload.get('search_board', state.get('board', 0))
     for position in (cursor, board):
-        if type(position) is not int or not 0 <= position <= 2147483646:
+        if not valid_position(position):
             raise ValueError('Invalid search position')
     return cursor, board
 
 
+def dialogue_active(state):
+    """Return whether a BBS dialogue owns the next line. Check route-specific modes separately."""
+    return any(state.get(key) for key in ('editing', 'secret', 'chat', 'gather'))
+
+
+async def select_board(bridge, board):
+    """Under the caller's lock, return a blocking reply instead of continuing past it."""
+    if not board:
+        return None
+    selected = await bridge.exchange('BOARD ' + str(int(board)))
+    if 'ERR ' in selected['text'] or bridge.state.get('secret'):
+        return selected
+    return None
+
+
 def target_id(value, message):
-    if not re.fullmatch(r'[0-9]{1,10}', value) or not 1 <= int(value) <= 2147483646:
+    if not re.fullmatch(r'[0-9]{1,10}', value) or not 1 <= int(value) <= MAX_RECORD_ID:
         raise ValueError(message)
     return int(value)
 
@@ -141,7 +161,7 @@ def parse_query(payload) -> tuple[ViewRequest, str]:
     # Explicit operations; all of these still pass the core's ACL checks.
     number = int(payload.get('id', 1))
     cursor = int(payload.get('cursor', 0 if kind in ('mail', 'tree') else 1))
-    if not 0 <= number <= 2147483646 or not 0 <= cursor <= 2147483646:
+    if not 0 <= number <= MAX_RECORD_ID or not 0 <= cursor <= MAX_RECORD_ID:
         raise ValueError('Invalid number')
     commands = {
         'boards': f'BOARDS {max(cursor, 1)}',
@@ -199,8 +219,24 @@ class FormAction:
             raise BridgeError('Finish or cancel the current password prompt first')
         return cls(key, item, args, payload)
 
-    def _update(self):
-        return UpdateRequest(self.key, self.item['confirm'], core_update(self.key, self.args))
+    def _update(self, names):
+        return UpdateRequest(
+            self.key, self.item['confirm'], core_update(self.key, self.args, names)
+        )
+
+    def _session_view(self, state) -> ViewRequest | None:
+        """Use the session view's own cursor, scope or upload identifier."""
+        key = self.key
+        if key in SESSION_VIEWS:
+            return ViewRequest(SESSION_VIEWS[key])
+        if key in CONNECTION_HISTORY:
+            cursor, _ = search_positions(self.payload, state)
+            scope = 'ALL' if key.startswith('admin.') else ''
+            return ViewRequest(CONNECTION_HISTORY[key], cursor=cursor, path=scope)
+        if key in UPLOAD_VIEWS:
+            ident = target_id(self.args['id'], 'Invalid upload ID')
+            return ViewRequest(UPLOAD_VIEWS[key], ident)
+        return None
 
     def control(self, state) -> ViewRequest | UpdateRequest | None:
         """Resolve controls before leaving mail. Only unmatched forms proceed to navigation."""
@@ -210,22 +246,16 @@ class FormAction:
                 cursor, _ = search_positions(self.payload, state)
                 return ViewRequest('usertable', cursor=cursor)
             if key in RUNTIME_UPDATES:
-                return self._update()
+                return self._update(RUNTIME_UPDATES[key])
         if state.get('core_session_controls') == 1:
-            if key in SESSION_VIEWS:
-                return ViewRequest(SESSION_VIEWS[key])
-            if key in CONNECTION_HISTORY:
-                cursor, _ = search_positions(self.payload, state)
-                scope = 'ALL' if key.startswith('admin.') else ''
-                return ViewRequest(CONNECTION_HISTORY[key], cursor=cursor, path=scope)
-            if key in UPLOAD_VIEWS:
-                ident = target_id(self.args['id'], 'Invalid upload ID')
-                return ViewRequest(UPLOAD_VIEWS[key], ident)
+            view = self._session_view(state)
+            if view is not None:
+                return view
             if key in SESSION_UPDATES:
-                return self._update()
+                return self._update(SESSION_UPDATES[key])
         if state.get('core_updates') == 1 and key in CORE_UPDATES:
             if key != 'profile.handle' or state.get('user'):
-                return self._update()
+                return self._update(CORE_UPDATES[key])
         return None
 
     def navigation(self, state) -> ViewRequest | str:

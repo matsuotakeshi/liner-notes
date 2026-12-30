@@ -52,6 +52,19 @@ def safe_name(name):
     return name
 
 
+def _staged_size(path, *, batch):
+    """Use one metadata snapshot for both admission and batch accounting."""
+    safe_name(path.name)
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise TransferFailure(
+            'Invalid batch file' if batch else 'Staging entry is not a private regular file'
+        )
+    if info.st_size > MAX_BYTES:
+        raise TransferFailure('Invalid batch file' if batch else 'File exceeds configured limit')
+    return info.st_size
+
+
 def staged_file(directory, required=False):
     """Reject a batch, paths, links, devices, or oversized output before import."""
     entries = list(pathlib.Path(directory).iterdir())
@@ -60,12 +73,7 @@ def staged_file(directory, required=False):
     if not entries:
         return None
     path = entries[0]
-    safe_name(path.name)
-    info = path.lstat()
-    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-        raise TransferFailure('Staging entry is not a private regular file')
-    if info.st_size > MAX_BYTES:
-        raise TransferFailure('File exceeds configured limit')
+    _staged_size(path, batch=False)
     return path
 
 
@@ -75,14 +83,32 @@ def staged_files(directory, required=False):
         raise TransferFailure('Batch requires 1..16 files')
     total = 0
     for path in entries:
-        safe_name(path.name)
-        info = path.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_BYTES:
-            raise TransferFailure('Invalid batch file')
-        total += info.st_size
+        total += _staged_size(path, batch=True)
     if total > MAX_BATCH_BYTES:
         raise TransferFailure('Batch exceeds 16 GiB')
     return sorted(entries)
+
+
+def _batch_sources(paths):
+    """Validate the outgoing directory without reordering the sender's receipt list."""
+    if not 1 <= len(paths) <= MAX_BATCH_FILES:
+        raise TransferFailure('Batch requires 1..16 files')
+    paths = [pathlib.Path(path) for path in paths]
+    directory = paths[0].parent.resolve()
+    for path in paths:
+        safe_name(path.name)
+        if path.is_symlink() or not path.is_file() or path.parent.resolve() != directory:
+            raise TransferFailure('Invalid batch source')
+    if len(set(path.name for path in paths)) != len(paths) or set(directory.iterdir()) != set(
+        paths
+    ):
+        raise TransferFailure('Unexpected or duplicate batch file')
+    if (
+        any(p.stat().st_size > MAX_BYTES for p in paths)
+        or sum(p.stat().st_size for p in paths) > MAX_BATCH_BYTES
+    ):
+        raise TransferFailure('Configured batch capacity exceeded')
+    return directory, paths
 
 
 @contextlib.contextmanager
@@ -123,6 +149,8 @@ class TransferRelay:
     Drain the engine's final handshake before returning the terminal to the BBS.
     """
 
+    BUFFER_LIMIT = 65536
+
     def __init__(self, proc, input_fd, output_fd):
         self.proc = proc
         self.input = input_fd
@@ -131,7 +159,6 @@ class TransferRelay:
         self.to_peer = bytearray()
         self.eof = False
         self.peer_eof = False
-        self.flags = {}
         self.input_closed = False
         self.child_input = proc.stdin.fileno()
         self.flags = {
@@ -141,65 +168,90 @@ class TransferRelay:
         for fd in self.flags:
             os.set_blocking(fd, False)
 
-    def step(self):
-        ci, co = self.child_input, self.proc.stdout.fileno()
-        live = self.proc.poll() is None
-        reads = [co] if not self.eof and len(self.to_peer) < 65536 else []
-        if live and not self.input_closed and not self.peer_eof and len(self.to_engine) < 65536:
+    def _read_ready(self, fd, engine_output):
+        """Drain one input and report only bytes received from the peer."""
+        from_engine = fd == engine_output
+        buffer = self.to_peer if from_engine else self.to_engine
+        try:
+            data = os.read(fd, min(4096, self.BUFFER_LIMIT - len(buffer)))
+        except BlockingIOError:
+            return False
+        except ConnectionResetError as error:
+            if fd != self.input:
+                raise
+            raise TransferFailure('Peer disconnected') from error
+        if not data:
+            if from_engine:
+                self.eof = True
+            else:
+                self.peer_eof = True
+        buffer.extend(data)
+        return not from_engine and bool(data)
+
+    def _write_ready(self, fd):
+        """Keep unwritten bytes queued and report only bytes sent to the peer."""
+        buffer = self.to_peer if fd == self.output else self.to_engine
+        try:
+            n = os.write(fd, buffer)
+        except BlockingIOError:
+            return False
+        except ConnectionResetError as error:
+            if fd != self.output:
+                raise
+            raise TransferFailure('Peer disconnected') from error
+        except BrokenPipeError:
+            if fd == self.child_input:
+                buffer.clear()
+                return False
+            raise TransferFailure('Peer disconnected')
+        del buffer[:n]
+        return fd == self.output and bool(n)
+
+    def _poll_ready(self, engine_output):
+        """Pause reads at capacity, but drain queued output even after the engine exits."""
+        accepting_input = self.proc.poll() is None and not self.input_closed
+        reads = [engine_output] if not self.eof and len(self.to_peer) < self.BUFFER_LIMIT else []
+        if accepting_input and not self.peer_eof and len(self.to_engine) < self.BUFFER_LIMIT:
             reads.append(self.input)
-        writes = ([ci] if live and not self.input_closed and self.to_engine else []) + (
-            [self.output] if self.to_peer else []
-        )
-        ready_r, ready_w, _ = select.select(reads, writes, [], 0.02)
+        writes = []
+        if accepting_input and self.to_engine:
+            writes.append(self.child_input)
+        if self.to_peer:
+            writes.append(self.output)
+        return select.select(reads, writes, [], 0.02)
+
+    def step(self):
+        engine_output = self.proc.stdout.fileno()
+        ready_r, ready_w, _ = self._poll_ready(engine_output)
+        # Always service every ready descriptor, even after peer activity.
         activity = False
         for fd in ready_r:
-            try:
-                data = os.read(
-                    fd, min(4096, 65536 - len(self.to_peer if fd == co else self.to_engine))
-                )
-            except BlockingIOError:
-                continue
-            except ConnectionResetError as error:
-                if fd != self.input:
-                    raise
-                raise TransferFailure('Peer disconnected') from error
-            if fd == co:
-                if not data:
-                    self.eof = True
-                self.to_peer.extend(data)
-            else:
-                if not data:
-                    self.peer_eof = True
-                self.to_engine.extend(data)
-                activity = activity or bool(data)
+            if self._read_ready(fd, engine_output):
+                activity = True
         for fd in ready_w:
-            buffer = self.to_peer if fd == self.output else self.to_engine
-            try:
-                n = os.write(fd, buffer)
-            except BlockingIOError:
-                continue
-            except ConnectionResetError as error:
-                if fd != self.output:
-                    raise
-                raise TransferFailure('Peer disconnected') from error
-            except BrokenPipeError:
-                if fd == ci:
-                    buffer.clear()
-                    continue
-                raise TransferFailure('Peer disconnected')
-            del buffer[:n]
-            if fd == self.output and n:
+            if self._write_ready(fd):
                 activity = True
         if self.peer_eof and not self.to_engine and not self.input_closed:
             # A sender can close immediately after its final handshake. Deliver
             # buffered bytes and EOF; the engine receipt decides success.
-            self.flags.pop(ci, None)
+            self.flags.pop(self.child_input, None)
             self.proc.stdin.close()
             self.input_closed = True
         return activity
 
     def done(self):
         return self.proc.poll() is not None and self.eof and not self.to_peer
+
+    def send_abort(self):
+        # The old direct wire let lrzsz emit its abort bytes on
+        # termination. Preserve that behavior through the relay.
+        self.to_peer.extend(b'\x18' * 8 + b'\x08' * 8)
+        until = time.monotonic() + 1
+        try:
+            while not self.done() and time.monotonic() < until:
+                self.step()
+        except (OSError, ValueError):
+            pass
 
     def close(self):
         for fd, blocking in self.flags.items():
@@ -209,6 +261,68 @@ class TransferRelay:
                 pass
         self.proc.stdin.close()
         self.proc.stdout.close()
+
+
+class TransferJournal:
+    """Track per-file receipts separately from the final, complete session check."""
+
+    LIMIT = 65536
+
+    def __init__(self, directory, protocol, paths, completed):
+        self.path = pathlib.Path(directory) / 'engine.log'
+        self.protocol = protocol
+        self.file_marker = (' proto=' + protocol + ' filename=').encode()
+        self.paths = paths
+        self.completed = completed
+        self.notified = set()
+
+    @staticmethod
+    def _successful(row):
+        # Filename text can contain status markers. Only the last one counts.
+        return row.rsplit(b' status=', 1)[-1].split(b' ', 1)[0] == b'ok'
+
+    def check_if_present(self):
+        if not self.path.exists():
+            return False
+        if self.path.stat().st_size > self.LIMIT:
+            raise TransferFailure('Oversized engine journal')
+        return True
+
+    def report_completed(self):
+        if not self.completed or not self.check_if_present():
+            return
+        # Ignore a partial last line while the engine may still be writing.
+        rows = self.path.read_bytes().split(b'\n')[:-1]
+        records = [row for row in rows if self.file_marker in row]
+        if len(records) > len(self.paths):
+            raise TransferFailure('Unexpected transfer receipt')
+        for index, row in enumerate(records):
+            if index not in self.notified and self._successful(row):
+                self.completed(self.paths[index])
+                self.notified.add(index)
+
+    def read_final(self):
+        # Exit zero can also mean that the peer skipped an existing file.
+        if not self.path.exists() or self.path.stat().st_size > self.LIMIT:
+            raise TransferFailure('Missing or oversized engine journal')
+        return self.path.read_bytes()
+
+    def verify(self, rows, expected_files):
+        # lrzsz adds a session summary after multi-file transfers.
+        # Accept it only when the completed count matches exactly.
+        if expected_files > 1:
+            marker = (' proto=' + self.protocol + ' files_ok=' + str(expected_files) + ' ').encode()
+            if (
+                len(rows) != expected_files + 1
+                or marker not in rows[-1]
+                or b' filename=' in rows[-1]
+            ):
+                raise TransferFailure('Incomplete ZMODEM batch summary')
+            rows = rows[:-1]
+        if len(rows) != expected_files or any(
+            self.file_marker not in row or not self._successful(row) for row in rows
+        ):
+            raise TransferFailure('All expected ZMODEM files must complete')
 
 
 class ZmodemProcess:
@@ -265,6 +379,84 @@ class ZmodemProcess:
             raise TransferFailure('This prototype requires lrzsz 0.13.1')
         return path
 
+    def _stop_process(self, proc):
+        """Reap an unfinished engine before flushing the abort sequence."""
+
+        def signal_engine(sig):
+            try:
+                (os.killpg if self.process_group else os.kill)(proc.pid, sig)
+            except ProcessLookupError:
+                pass
+
+        signal_engine(signal.SIGTERM)
+        try:
+            proc.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            signal_engine(signal.SIGKILL)
+            proc.wait()
+
+    def _monitor(self, relay, journal, directory, authorize, *, started, receive, expected_files):
+        """Measure idle time from launch, counting wire activity and staged file growth."""
+        last_progress = started
+        received_sizes = ()
+        next_check = started
+        while not relay.done():
+            if relay.step():
+                last_progress = time.monotonic()
+            now = time.monotonic()
+            if receive:
+                (staged_files if expected_files == 0 else staged_file)(directory)
+                sizes = tuple(sorted((p.name, p.stat().st_size) for p in directory.iterdir()))
+                if sizes != received_sizes:
+                    received_sizes = sizes
+                    last_progress = now
+            if now - last_progress >= self.timeout:
+                raise TransferFailure('ZMODEM transfer timed out', 'TIMEOUT')
+            journal.check_if_present()
+            if now >= next_check:
+                authorize()
+                next_check = time.monotonic() + 1
+            journal.report_completed()
+        journal.report_completed()
+
+    def _verify_transfer(self, journal, directory, authorize, *, receive, expected_files):
+        """Validate all receipts and recheck permission before declaring completion."""
+        self.last_journal = journal.read_final()
+        rows = self.last_journal.splitlines()
+        if receive and expected_files == 0:
+            expected_files = len(staged_files(directory, required=True))
+        journal.verify(rows, expected_files)
+        authorize()
+        if receive:
+            if expected_files > 1:
+                staged_files(directory, required=True)
+            else:
+                staged_file(directory, required=True)
+
+    @staticmethod
+    def _environment(directory, resume):
+        # Do not inherit engine options, journal paths, loader overrides or
+        # credentials from the parent environment.
+        env = {'PATH': os.defpath, 'HOME': str(directory), 'LC_ALL': 'C', 'ZMODEM_RESTRICTED': '1'}
+        # lrz Restricted=2 forbids every existing file, including resume.
+        # Its default Restricted=1 still rejects absolute/.. paths and uses
+        # O_NOFOLLOW for every component. Only private resume directories use it.
+        if resume:
+            del env['ZMODEM_RESTRICTED']
+        return env
+
+    def _command(self, executable, arguments, journal, resume):
+        return (
+            [
+                executable,
+                {'z': '--zmodem', 'x': '--xmodem', 'y': '--ymodem'}[self.protocol],
+                '--binary',
+            ]
+            + ([] if resume else ['--restricted'])
+            + ['--quiet', '--escape', '--syslog=off', '--journal', str(journal.path)]
+            + arguments
+        )
+
     def _run(
         self,
         executable,
@@ -282,18 +474,8 @@ class ZmodemProcess:
         executable = self.executable(executable)
         directory = pathlib.Path(directory).resolve()
         authorize()
-        # Do not inherit engine options, journal paths, loader overrides or
-        # credentials from the parent environment.
-        env = {'PATH': os.defpath, 'HOME': str(directory), 'LC_ALL': 'C', 'ZMODEM_RESTRICTED': '1'}
-        # lrz Restricted=2 forbids every existing file, including resume.
-        # Its default Restricted=1 still rejects absolute/.. paths and uses
-        # O_NOFOLLOW for every component. Only private single-file resume uses it.
-        if resume:
-            del env['ZMODEM_RESTRICTED']
+        env = self._environment(directory, resume)
         started = time.monotonic()
-        last_progress = started
-        received_sizes = ()
-        next_check = started
         proc = None
         relay = None
         transfer_complete = False
@@ -305,39 +487,10 @@ class ZmodemProcess:
             ) as logs,
             raw_terminal(input_fd),
         ):
-            journal = pathlib.Path(logs) / 'engine.log'
-            notified = set()
-
-            def report_completed():
-                if not completed or not journal.exists():
-                    return
-                if journal.stat().st_size > 65536:
-                    raise TransferFailure('Oversized engine journal')
-                data = journal.read_bytes()
-                rows = data.split(b'\n')[:-1]
-                records = [
-                    r for r in rows if (' proto=' + self.protocol + ' filename=').encode() in r
-                ]
-                if len(records) > len(paths):
-                    raise TransferFailure('Unexpected transfer receipt')
-                for i, row in enumerate(records):
-                    if (
-                        i not in notified
-                        and row.rsplit(b' status=', 1)[-1].split(b' ', 1)[0] == b'ok'
-                    ):
-                        completed(paths[i])
-                        notified.add(i)
-
+            journal = TransferJournal(logs, self.protocol, paths, completed)
             try:
                 proc = subprocess.Popen(
-                    [
-                        executable,
-                        {'z': '--zmodem', 'x': '--xmodem', 'y': '--ymodem'}[self.protocol],
-                        '--binary',
-                    ]
-                    + ([] if resume else ['--restricted'])
-                    + ['--quiet', '--escape', '--syslog=off', '--journal', str(journal)]
-                    + arguments,
+                    self._command(executable, arguments, journal, resume),
                     cwd=directory,
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
@@ -349,91 +502,29 @@ class ZmodemProcess:
                     preexec_fn=lambda: child_limits(self.file_limit),
                 )
                 relay = TransferRelay(proc, input_fd, output_fd)
-                while not relay.done():
-                    if relay.step():
-                        last_progress = time.monotonic()
-                    now = time.monotonic()
-                    if receive:
-                        (staged_files if expected_files == 0 else staged_file)(directory)
-                        sizes = tuple(
-                            sorted((p.name, p.stat().st_size) for p in directory.iterdir())
-                        )
-                        if sizes != received_sizes:
-                            received_sizes = sizes
-                            last_progress = now
-                    if now - last_progress >= self.timeout:
-                        raise TransferFailure('ZMODEM transfer timed out', 'TIMEOUT')
-                    if journal.exists() and journal.stat().st_size > 65536:
-                        raise TransferFailure('Oversized engine journal')
-                    if now >= next_check:
-                        authorize()
-                        next_check = time.monotonic() + 1
-                    report_completed()
-                report_completed()
+                self._monitor(
+                    relay,
+                    journal,
+                    directory,
+                    authorize,
+                    started=started,
+                    receive=receive,
+                    expected_files=expected_files,
+                )
                 if proc.returncode:
                     raise TransferFailure('ZMODEM peer cancelled or transfer failed')
-                # Exit zero can also mean that the peer skipped an existing file.
-                # Require every expected ZMODEM file to succeed, excluding skipped files
-                # rsplit prevents filename text spoofing the status.
-                if not journal.exists() or journal.stat().st_size > 65536:
-                    raise TransferFailure('Missing or oversized engine journal')
-                self.last_journal = journal.read_bytes()
-                rows = self.last_journal.splitlines()
-                if receive and expected_files == 0:
-                    expected_files = len(staged_files(directory, required=True))
-                # lrzsz adds a session summary after multi-file transfers.
-                # Accept it only when the completed count matches exactly.
-                if expected_files > 1:
-                    marker = (
-                        ' proto=' + self.protocol + ' files_ok=' + str(expected_files) + ' '
-                    ).encode()
-                    if (
-                        len(rows) != expected_files + 1
-                        or marker not in rows[-1]
-                        or b' filename=' in rows[-1]
-                    ):
-                        raise TransferFailure('Incomplete ZMODEM batch summary')
-                    rows = rows[:-1]
-                if len(rows) != expected_files or any(
-                    (' proto=' + self.protocol + ' filename=').encode() not in row
-                    or row.rsplit(b' status=', 1)[-1].split(b' ', 1)[0] != b'ok'
-                    for row in rows
-                ):
-                    raise TransferFailure('All expected ZMODEM files must complete')
-                authorize()
-                if receive:
-                    if expected_files > 1:
-                        staged_files(directory, required=True)
-                    else:
-                        staged_file(directory, required=True)
+                self._verify_transfer(
+                    journal, directory, authorize, receive=receive, expected_files=expected_files
+                )
                 transfer_complete = True
             finally:
                 if proc is not None and proc.poll() is None:
-                    try:
-                        (os.killpg if self.process_group else os.kill)(proc.pid, signal.SIGTERM)
-                    except ProcessLookupError:
-                        pass
-                    try:
-                        proc.wait(timeout=1)
-                    except subprocess.TimeoutExpired:
-                        try:
-                            (os.killpg if self.process_group else os.kill)(proc.pid, signal.SIGKILL)
-                        except ProcessLookupError:
-                            pass
-                        proc.wait()
+                    self._stop_process(proc)
                 if relay is not None:
                     if not transfer_complete:
-                        # The old direct wire let lrzsz emit its abort bytes on
-                        # termination. Preserve that behavior through the relay.
-                        relay.to_peer.extend(b'\x18' * 8 + b'\x08' * 8)
-                        until = time.monotonic() + 1
-                        try:
-                            while not relay.done() and time.monotonic() < until:
-                                relay.step()
-                        except (OSError, ValueError):
-                            pass
+                        relay.send_abort()
                     relay.close()
-                report_completed()
+                journal.report_completed()
 
     def receive(self, directory, input_fd, output_fd, authorize):
         if list(pathlib.Path(directory).iterdir()):
@@ -505,8 +596,9 @@ class ZmodemProcess:
         }:
             raise TransferFailure('Resume receiver does not match its build receipt', 'RECEIVER')
 
-    def receive_resume(self, directory, input_fd, output_fd, authorize):
-        staged_file(directory, required=True)
+    def _resume_receive(self, directory, input_fd, output_fd, authorize, *, batch):
+        inspect_stage = staged_files if batch else staged_file
+        inspect_stage(directory, required=True)
         self._verify_resume_receiver()
         # Double -r compares the retained prefix by ZCRC before requesting data.
         self._run(
@@ -517,25 +609,16 @@ class ZmodemProcess:
             output_fd,
             authorize,
             True,
+            expected_files=0 if batch else 1,
             resume=True,
         )
-        return staged_file(directory, required=True)
+        return inspect_stage(directory, required=True)
+
+    def receive_resume(self, directory, input_fd, output_fd, authorize):
+        return self._resume_receive(directory, input_fd, output_fd, authorize, batch=False)
 
     def receive_many_resume(self, directory, input_fd, output_fd, authorize):
-        staged_files(directory, required=True)
-        self._verify_resume_receiver()
-        self._run(
-            self.receiver,
-            ['--resume', '--resume'],
-            directory,
-            input_fd,
-            output_fd,
-            authorize,
-            True,
-            expected_files=0,
-            resume=True,
-        )
-        return staged_files(directory, required=True)
+        return self._resume_receive(directory, input_fd, output_fd, authorize, batch=True)
 
     def send(self, path, input_fd, output_fd, authorize):
         path = pathlib.Path(path).resolve()
@@ -554,23 +637,7 @@ class ZmodemProcess:
         )
 
     def send_many(self, paths, input_fd, output_fd, authorize, completed=None):
-        if not 1 <= len(paths) <= MAX_BATCH_FILES:
-            raise TransferFailure('Batch requires 1..16 files')
-        paths = [pathlib.Path(path) for path in paths]
-        directory = paths[0].parent.resolve()
-        for path in paths:
-            safe_name(path.name)
-            if path.is_symlink() or not path.is_file() or path.parent.resolve() != directory:
-                raise TransferFailure('Invalid batch source')
-        if len(set(path.name for path in paths)) != len(paths) or set(directory.iterdir()) != set(
-            paths
-        ):
-            raise TransferFailure('Unexpected or duplicate batch file')
-        if (
-            any(p.stat().st_size > MAX_BYTES for p in paths)
-            or sum(p.stat().st_size for p in paths) > MAX_BATCH_BYTES
-        ):
-            raise TransferFailure('Configured batch capacity exceeded')
+        directory, paths = _batch_sources(paths)
         self._run(
             self.sender,
             ['--protect', '--'] + [path.name for path in paths],

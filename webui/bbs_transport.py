@@ -11,6 +11,11 @@ import secrets
 import time
 
 
+# CONTENT_ID_MAX, VAULT_ID_MAX and CONFERENCE_LAST_ID. Each operation
+# determines whether zero is a valid cursor or an absent record.
+MAX_RECORD_ID = 2147483646
+
+
 class BridgeError(Exception):
     pass
 
@@ -21,6 +26,25 @@ class TelnetDecoder:
         self.verb = 0
         self.sub_size = 0
         self.negotiated = set()
+
+    def _negotiate(self, option, reply):
+        key = (self.verb, option)
+        if key not in self.negotiated:
+            self.negotiated.add(key)
+            # The BBS requires server-controlled echo for hidden input.
+            # It suppresses secret bytes; exchange removes command echoes.
+            if self.verb == 251:
+                reply.extend((255, 253 if option in (0, 1, 3) else 254, option))
+            elif self.verb == 253:
+                reply.extend((255, 251 if option in (0, 3) else 252, option))
+
+    async def feed_and_reply(self, chunk, writer):
+        """Send any negotiation response before the caller publishes decoded bytes."""
+        data, reply = self.feed(chunk)
+        if reply:
+            writer.write(reply)
+            await writer.drain()
+        return data
 
     def feed(self, chunk):
         data, reply = bytearray(), bytearray()
@@ -43,15 +67,7 @@ class TelnetDecoder:
                 else:
                     self.mode = 0
             elif self.mode == 2:
-                key = (self.verb, b)
-                if key not in self.negotiated:
-                    self.negotiated.add(key)
-                    # The BBS requires server-controlled echo for hidden input.
-                    # It suppresses secret bytes; exchange removes command echoes.
-                    if self.verb == 251:
-                        reply.extend((255, 253 if b in (0, 1, 3) else 254, b))
-                    elif self.verb == 253:
-                        reply.extend((255, 251 if b in (0, 3) else 252, b))
+                self._negotiate(b, reply)
                 self.mode = 0
             elif self.mode == 3:
                 self.sub_size += 1
@@ -62,6 +78,34 @@ class TelnetDecoder:
             elif self.mode == 4:
                 self.mode = 0 if b == 240 else 3
         return bytes(data), bytes(reply)
+
+
+def _replace_frame(marker, text):
+    """Preserve notices on both sides of the reply to this request."""
+    return marker.string[: marker.start()] + text + marker.string[marker.end() :]
+
+
+def _decode_view_reply(raw, nonce):
+    marker = re.search(r'(?:^|(?<=\r\n))CONNECTOR VIEW ' + nonce + r' ([^\r\n]+)\r\n', raw)
+    payload = json.loads(marker[1]) if marker else None
+    if (
+        not isinstance(payload, dict)
+        or not isinstance(payload.get('data'), dict)
+        or not isinstance(payload.get('text'), str)
+    ):
+        raise ValueError('Invalid structured response')
+    return _replace_frame(marker, payload['text']), payload['data']
+
+
+def _decode_update_reply(raw, nonce):
+    marker = re.search(
+        r'(?:^|(?<=\r\n))CONNECTOR UPDATE ' + nonce + r' ([01]) (\d+) (\d+) ([01]) ([0-9a-f]*)\r\n',
+        raw,
+    )
+    if not marker:
+        raise ValueError('Missing update result')
+    text = bytes.fromhex(marker[5]).decode('utf-8', errors='replace')
+    return _replace_frame(marker, text), marker.group(1, 2, 3, 4)
 
 
 class Bridge:
@@ -102,10 +146,7 @@ class Bridge:
         try:
             while chunk := await self.reader.read(65536):
                 if self.telnet:
-                    chunk, reply = decoder.feed(chunk)
-                    if reply:
-                        self.writer.write(reply)
-                        await self.writer.drain()
+                    chunk = await decoder.feed_and_reply(chunk, self.writer)
                 self.buffer.extend(chunk)
                 if len(self.buffer) > 2 * 1024 * 1024:
                     raise BridgeError('BBS response exceeded limit')
@@ -233,24 +274,13 @@ class Bridge:
             result = await self._exchange_lines([command], limit=2100000)
         else:
             result = await self.exchange(command)
-        marker = re.search(
-            r'(?:^|(?<=\r\n))CONNECTOR VIEW ' + nonce + r' ([^\r\n]+)\r\n', result['text']
-        )
         try:
-            payload = json.loads(marker[1]) if marker else None
-            if (
-                not isinstance(payload, dict)
-                or not isinstance(payload.get('data'), dict)
-                or not isinstance(payload.get('text'), str)
-            ):
-                raise ValueError('Invalid structured response')
+            text, data = _decode_view_reply(result['text'], nonce)
         except ValueError as error:
             await self.close()
             raise BridgeError('Invalid core view reply') from error
-        result['text'] = (
-            result['text'][: marker.start()] + payload['text'] + result['text'][marker.end() :]
-        )
-        result['data'] = payload['data']
+        result['text'] = text
+        result['data'] = data
         return result
 
     def _update_lines(self, payload):
@@ -296,27 +326,20 @@ class Bridge:
         )
         sent = self._update_lines(payload)
         result = await self._exchange_lines(sent, limit=2100000, strip_block_echo=True)
-        marker = re.search(
-            r'(?:^|(?<=\r\n))CONNECTOR UPDATE '
-            + nonce
-            + r' ([01]) (\d+) (\d+) ([01]) ([0-9a-f]*)\r\n',
-            result['text'],
-        )
         try:
-            if not marker:
-                raise ValueError('Missing update result')
-            text = bytes.fromhex(marker[5]).decode('utf-8', errors='replace')
+            text, fields = _decode_update_reply(result['text'], nonce)
         except ValueError as error:
             await self.close()
             raise BridgeError(
                 'Invalid core update reply. Check the result before retrying.'
             ) from error
-        result['text'] = result['text'][: marker.start()] + text + result['text'][marker.end() :]
+        result['text'] = text
+        ok, ident, revision, audit_failed = fields
         result['mutation'] = {
-            'ok': marker[1] == '1',
-            'id': int(marker[2]),
-            'revision': int(marker[3]),
-            'audit_failed': marker[4] == '1',
+            'ok': ok == '1',
+            'id': int(ident),
+            'revision': int(revision),
+            'audit_failed': audit_failed == '1',
         }
         result['data'] = {}
         return result

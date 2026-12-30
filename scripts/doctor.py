@@ -187,6 +187,11 @@ def fingerprint(st):
     )
 
 
+def _private_metadata(st, *, directory=False):
+    """Private files also require a single link; directories can have children."""
+    return not (st.st_mode & 0o077) and (directory or st.st_nlink == 1)
+
+
 @contextmanager
 def open_regular(path, maximum=None, private=False, expected=None):
     """No-follow, nonblocking read; verify the opened object before reading."""
@@ -196,7 +201,7 @@ def open_regular(path, maximum=None, private=False, expected=None):
         if (
             not stat.S_ISREG(st.st_mode)
             or (maximum is not None and st.st_size > maximum)
-            or (private and (st.st_nlink != 1 or st.st_mode & 0o077))
+            or (private and not _private_metadata(st))
         ):
             raise ValueError('unsafe/large file')
 
@@ -347,6 +352,15 @@ def _report_field(value):
     return re.sub(r'[\x00-\x1f\x7f]', '?', str(value))[:2048]
 
 
+def _mode_bits(st, uid, groups):
+    """Select one permission class, preferring the owner even for group members."""
+    if st.st_uid == uid:
+        return (st.st_mode >> 6) & 7
+    if st.st_gid in groups:
+        return (st.st_mode >> 3) & 7
+    return st.st_mode & 7
+
+
 class Doctor:
     def __init__(self, args):
         self.args = args
@@ -405,27 +419,31 @@ class Doctor:
             raise ValueError('large file')
         return data
 
+    def _staged_account(self, name):
+        """Only consult the inspected tree, including supplementary groups."""
+        for line in self.read('/etc/passwd').decode().splitlines():
+            parts = line.split(':')
+            if parts[0] == name and len(parts) >= 4:
+                uid, groups = int(parts[2]), {int(parts[3])}
+                break
+        else:
+            return None
+
+        try:
+            for line in self.read('/etc/group').decode().splitlines():
+                parts = line.split(':')
+                if len(parts) >= 4 and name in parts[3].split(','):
+                    groups.add(int(parts[2]))
+        except FileNotFoundError:
+            pass
+        return uid, groups
+
     def account(self, name):
         if self.staged:
             try:
-                primary = None
-                for line in self.read('/etc/passwd').decode().splitlines():
-                    parts = line.split(':')
-                    if parts[0] == name and len(parts) >= 4:
-                        primary = (int(parts[2]), {int(parts[3])})
-                        break
-                if primary is not None:
-                    try:
-                        for line in self.read('/etc/group').decode().splitlines():
-                            parts = line.split(':')
-                            if len(parts) >= 4 and name in parts[3].split(','):
-                                primary[1].add(int(parts[2]))
-                    except FileNotFoundError:
-                        pass
-                    return primary
+                return self._staged_account(name)
             except (OSError, ValueError, UnicodeError):
-                pass
-            return None
+                return None
         try:
             import pwd
 
@@ -440,13 +458,7 @@ class Doctor:
             return None
         uid, groups = account
         st = path.stat()
-        mode = (
-            (st.st_mode >> 6) & 7
-            if st.st_uid == uid
-            else (st.st_mode >> 3) & 7
-            if st.st_gid in groups
-            else st.st_mode & 7
-        )
+        mode = _mode_bits(st, uid, groups)
         if uid == 0:
             return bits & 1 == 0 or bool(st.st_mode & 0o111)
         if mode & bits != bits:
@@ -455,19 +467,23 @@ class Doctor:
         for parent in path.parents:
             if self.staged and parent == self.root.parent:
                 break
-            ps = parent.stat()
-            pm = (
-                (ps.st_mode >> 6) & 7
-                if ps.st_uid == uid
-                else (ps.st_mode >> 3) & 7
-                if ps.st_gid in groups
-                else ps.st_mode & 7
-            )
+            pm = _mode_bits(parent.stat(), uid, groups)
             if not pm & 1:
                 return False
             if parent == self.root:
                 break
         return True
+
+    def _item_metadata(self, value, *, follow_executable):
+        """Follow only public executable links within the inspected tree."""
+        path = self.path(value)
+        st = path.lstat()
+        if stat.S_ISLNK(st.st_mode) and follow_executable:
+            path = path.resolve()
+            if self.staged and not path.is_relative_to(self.root):
+                raise ValueError('outside inspection root')
+            st = path.stat()
+        return path, st
 
     def item(
         self,
@@ -481,17 +497,11 @@ class Doctor:
         optional=False,
     ):
         try:
-            path = self.path(value)
-            st = path.lstat()
-            if stat.S_ISLNK(st.st_mode) and executable and not private:
-                path = path.resolve()
-                if self.staged and not path.is_relative_to(self.root):
-                    raise ValueError('outside inspection root')
-                st = path.stat()
+            path, st = self._item_metadata(value, follow_executable=executable and not private)
             if not (stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode)):
                 self.add(group, 'unsafe', 'error', value)
                 return False
-            if private and (st.st_mode & 0o077 or (not directory and st.st_nlink != 1)):
+            if private and not _private_metadata(st, directory=directory):
                 self.add(group, 'permission', 'error', value)
                 return False
             bits = (5 if directory or executable else 4) | (2 if writable else 0)
@@ -935,6 +945,39 @@ class Doctor:
             ids.add(int(line))
         return ids
 
+    def _linux_listener(self, pid, port):
+        descriptors = Path('/proc') / str(pid) / 'fd'
+        inodes = set()
+        for fd in descriptors.iterdir():
+            try:
+                target = os.readlink(fd)
+            except OSError:
+                continue
+            match = re.fullmatch(r'socket:\[(\d+)\]', target)
+            if match:
+                inodes.add(match[1])
+        rows = (
+            self.read('/proc/' + str(pid) + '/net/tcp', 4 * 1048576)
+            .decode('ascii')
+            .splitlines()[1:]
+        )
+        return any(
+            len(fields := line.split()) > 9
+            and fields[3] == '0A'
+            and fields[9] in inodes
+            and int(fields[1].split(':')[1], 16) == port
+            for line in rows
+        )
+
+    def _freebsd_listener(self, pid, port):
+        query = self.command('sockstat', ['-4', '-l', '-P', 'tcp', '-p', str(port)])
+        if not query or query[0] != 0:
+            raise OSError('kernel query unavailable')
+        return any(
+            len(fields := line.split()) > 2 and fields[2] == str(pid)
+            for line in query[1].splitlines()[1:]
+        )
+
     def listener(self, group, feature, port):
         """Inspect kernel socket listings only. No connect(), DNS or health request."""
         pid = self.pid.get(feature)
@@ -942,36 +985,9 @@ class Doctor:
             return
         try:
             if self.system == 'Linux':
-                descriptors = Path('/proc') / str(pid) / 'fd'
-                inodes = set()
-                for fd in descriptors.iterdir():
-                    try:
-                        target = os.readlink(fd)
-                    except OSError:
-                        continue
-                    match = re.fullmatch(r'socket:\[(\d+)\]', target)
-                    if match:
-                        inodes.add(match[1])
-                rows = (
-                    self.read('/proc/' + str(pid) + '/net/tcp', 4 * 1048576)
-                    .decode('ascii')
-                    .splitlines()[1:]
-                )
-                found = any(
-                    len(fields := line.split()) > 9
-                    and fields[3] == '0A'
-                    and fields[9] in inodes
-                    and int(fields[1].split(':')[1], 16) == port
-                    for line in rows
-                )
+                found = self._linux_listener(pid, port)
             elif self.system == 'FreeBSD':
-                query = self.command('sockstat', ['-4', '-l', '-P', 'tcp', '-p', str(port)])
-                if not query or query[0] != 0:
-                    raise OSError('kernel query unavailable')
-                found = any(
-                    len(fields := line.split()) > 2 and fields[2] == str(pid)
-                    for line in query[1].splitlines()[1:]
-                )
+                found = self._freebsd_listener(pid, port)
             else:
                 self.add(
                     group,
@@ -1110,6 +1126,19 @@ class Doctor:
         return result
 
     @staticmethod
+    def _copy_snapshot_bytes(inp, out, remaining, deadline):
+        """Return the diagnostic code for a deadline or a short source, if any."""
+        while remaining:
+            if time.monotonic() > deadline:
+                return 'limit'
+            block = inp.read(min(remaining, 1048576))
+            if not block:
+                return 'busy'
+            out.write(block)
+            remaining -= len(block)
+        return None
+
+    @staticmethod
     def _inspect_snapshot(copy, kind, deadline):
         """Open only the private copy and apply a common deadline to SQLite checks."""
         with closing(sqlite3.connect(copy.as_uri() + '?mode=ro', uri=True, timeout=0)) as db:
@@ -1133,6 +1162,46 @@ class Doctor:
                 raise ValueError('link schema')
             if db.execute('PRAGMA foreign_key_check').fetchone() is not None:
                 raise ValueError('foreign key')
+
+    def _check_private_copy(self, group, value, kind, sources, before, deadline):
+        """Copy only the DB and WAL, but check all source metadata around inspection."""
+        path, wal, _ = sources
+        size = sum(v[2] for v in before.values() if v)
+        if size > self.args.max_database_bytes:
+            self.add(group, 'limit', 'warning', value)
+            return
+        with tempfile.TemporaryDirectory(prefix='liner-doctor-') as temporary:
+            os.chmod(temporary, 0o700)
+            if shutil.disk_usage(temporary).free < size * 2 + 16777216:
+                self.add(group, 'space', 'warning', value)
+                return
+            copy = Path(temporary) / 'snapshot.sqlite'
+            for src in (path, wal):
+                if before[src] is None:
+                    continue
+                dst = copy if src == path else Path(str(copy) + '-wal')
+                with (
+                    open_regular(src, self.args.max_database_bytes, expected=before[src]) as inp,
+                    dst.open('xb') as out,
+                ):
+                    os.chmod(dst, 0o600)
+                    warning = self._copy_snapshot_bytes(inp, out, before[src][2], deadline)
+                    if warning is not None:
+                        self.add(group, warning, 'warning', value)
+                        return
+            if self._snapshot_metadata(sources) != before:
+                self.add(group, 'busy', 'warning', value)
+                return
+            self._inspect_snapshot(copy, kind, deadline)
+            if self._snapshot_metadata(sources) != before:
+                self.add(group, 'busy', 'warning', value)
+            else:
+                self.add(
+                    group,
+                    'ok',
+                    location=value,
+                    detail='quick_check/schema/foreign keys; private snapshot including WAL; source never opened by SQLite',
+                )
 
     def snapshot_database(self, group, value, kind):
         """Never give SQLite the source path: locks/SHM/WAL exist only in temp copy."""
@@ -1158,51 +1227,7 @@ class Doctor:
             if before[journal] and before[journal][2]:
                 self.add(group, 'busy', 'warning', value)
                 return
-            size = sum(v[2] for v in before.values() if v)
-            if size > self.args.max_database_bytes:
-                self.add(group, 'limit', 'warning', value)
-                return
-            with tempfile.TemporaryDirectory(prefix='liner-doctor-') as temporary:
-                os.chmod(temporary, 0o700)
-                if shutil.disk_usage(temporary).free < size * 2 + 16777216:
-                    self.add(group, 'space', 'warning', value)
-                    return
-                copy = Path(temporary) / 'snapshot.sqlite'
-                for src in (path, wal):
-                    if before[src] is None:
-                        continue
-                    dst = copy if src == path else Path(str(copy) + '-wal')
-                    with (
-                        open_regular(
-                            src, self.args.max_database_bytes, expected=before[src]
-                        ) as inp,
-                        dst.open('xb') as out,
-                    ):
-                        os.chmod(dst, 0o600)
-                        remaining = before[src][2]
-                        while remaining:
-                            if time.monotonic() > deadline:
-                                self.add(group, 'limit', 'warning', value)
-                                return
-                            block = inp.read(min(remaining, 1048576))
-                            if not block:
-                                self.add(group, 'busy', 'warning', value)
-                                return
-                            out.write(block)
-                            remaining -= len(block)
-                if self._snapshot_metadata(sources) != before:
-                    self.add(group, 'busy', 'warning', value)
-                    return
-                self._inspect_snapshot(copy, kind, deadline)
-                if self._snapshot_metadata(sources) != before:
-                    self.add(group, 'busy', 'warning', value)
-                else:
-                    self.add(
-                        group,
-                        'ok',
-                        location=value,
-                        detail='quick_check/schema/foreign keys; private snapshot including WAL; source never opened by SQLite',
-                    )
+            self._check_private_copy(group, value, kind, sources, before, deadline)
         except InspectionChanged:
             self.add(group, 'busy', 'warning', value)
         except (FileNotFoundError, PermissionError, OSError):
@@ -1372,6 +1397,29 @@ class Doctor:
             'allowlist IDs checked; authentication/account suspension and board ACL require an authorised runtime check',
         )
 
+    @staticmethod
+    def _check_link_assignments(cfg, boards, own, certificate):
+        for section in ('origins', 'peers'):
+            seen = {own}
+            for entry in cfg.get(section, []):
+                remote = hashlib.sha256(certificate(entry['certificate'])).hexdigest()
+                allowed = entry['boards']
+                if (
+                    remote in seen
+                    or not allowed
+                    or len(allowed) != len(set(allowed))
+                    or not set(allowed) <= set(boards)
+                ):
+                    raise ValueError('assignment')
+                seen.add(remote)
+                if section == 'peers' and (
+                    not isinstance(entry['host'], str)
+                    or not entry['host']
+                    or type(entry.get('port', 9044)) is not int
+                    or not 1 <= entry.get('port', 9044) <= 65535
+                ):
+                    raise ValueError('endpoint')
+
     def check_link_certificates(self, cfg, boards):
         try:
             from cryptography import x509
@@ -1420,26 +1468,7 @@ class Doctor:
             ):
                 raise ValueError('key mismatch')
             own = hashlib.sha256(public).hexdigest()
-            for section in ('origins', 'peers'):
-                seen = {own}
-                for entry in cfg.get(section, []):
-                    remote = hashlib.sha256(certificate(entry['certificate'])).hexdigest()
-                    allowed = entry['boards']
-                    if (
-                        remote in seen
-                        or not allowed
-                        or len(allowed) != len(set(allowed))
-                        or not set(allowed) <= set(boards)
-                    ):
-                        raise ValueError('assignment')
-                    seen.add(remote)
-                    if section == 'peers' and (
-                        not isinstance(entry['host'], str)
-                        or not entry['host']
-                        or type(entry.get('port', 9044)) is not int
-                        or not 1 <= entry.get('port', 9044) <= 65535
-                    ):
-                        raise ValueError('endpoint')
+            self._check_link_assignments(cfg, boards, own, certificate)
             self.add(
                 'links',
                 'ok',
@@ -1458,6 +1487,28 @@ class Doctor:
                 self.add(group, 'ok', location=value, detail='socket path only; not connected')
         except OSError:
             self.add(group, 'notrunning', 'warning', value)
+
+    def _validate_door_lock_helper(self, candidate, uid):
+        path = candidate.resolve(strict=True)
+        if self.staged and not path.is_relative_to(self.root):
+            raise ValueError('outside root')
+        st = path.stat()
+        if (
+            not stat.S_ISREG(st.st_mode)
+            or st.st_uid not in (0, uid)
+            or st.st_mode & 0o6022
+            or not self.access(path, self.user, 1)
+        ):
+            raise ValueError('unsafe helper')
+        for parent in path.parents:
+            ps = parent.stat()
+            if not stat.S_ISDIR(ps.st_mode) or ps.st_uid not in (0, uid):
+                raise ValueError('unsafe ancestor owner')
+            if ps.st_mode & 0o022 and not (ps.st_uid == 0 and ps.st_mode & stat.S_ISVTX):
+                raise ValueError('unsafe ancestor mode')
+            if self.staged and parent == self.root:
+                break
+        return path
 
     def check_door_lock_helper(self):
         # Match the native Solaris resolver without launching the helper.
@@ -1480,27 +1531,7 @@ class Doctor:
             )
             for candidate in candidates:
                 try:
-                    path = candidate.resolve(strict=True)
-                    if self.staged and not path.is_relative_to(self.root):
-                        raise ValueError('outside root')
-                    st = path.stat()
-                    if (
-                        not stat.S_ISREG(st.st_mode)
-                        or st.st_uid not in (0, uid)
-                        or st.st_mode & 0o6022
-                        or not self.access(path, self.user, 1)
-                    ):
-                        raise ValueError('unsafe helper')
-                    for parent in path.parents:
-                        ps = parent.stat()
-                        if not stat.S_ISDIR(ps.st_mode) or ps.st_uid not in (0, uid):
-                            raise ValueError('unsafe ancestor owner')
-                        if ps.st_mode & 0o022 and not (
-                            ps.st_uid == 0 and ps.st_mode & stat.S_ISVTX
-                        ):
-                            raise ValueError('unsafe ancestor mode')
-                        if self.staged and parent == self.root:
-                            break
+                    path = self._validate_door_lock_helper(candidate, uid)
                     location = (
                         '/' + path.relative_to(self.root).as_posix() if self.staged else str(path)
                     )
@@ -1662,7 +1693,9 @@ class Doctor:
             detail='Door 26 uses the dedicated FreeBSD service; check Broker and Isolation readiness separately',
         )
 
-    def _check_local_door(self, file, parts, door_user):
+    @staticmethod
+    def _local_door_fields(parts):
+        """Check paths and the optional drop file and slot count before touching the filesystem."""
         exe, directory = parts[3:5]
         if (
             not PurePosixPath(exe).is_absolute()
@@ -1677,6 +1710,27 @@ class Doctor:
             if not match or not 1 <= int(match[2]) <= 32:
                 raise ValueError('slots')
             drop, slots = match[1], int(match[2])
+        return exe, directory, drop, slots
+
+    def _check_clans_wrapper(self, file, directory, door_user, drop, slots):
+        for name in ('clans', 'clans.cfg'):
+            self.item(
+                'doors',
+                str(PurePosixPath(directory) / name),
+                user=door_user,
+                executable=name == 'clans',
+            )
+        if drop != 'dorinfo1' or not slots:
+            self.add(
+                'doors',
+                'syntax',
+                'error',
+                file,
+                detail='Clans wrapper requires dorinfo1 and a slot',
+            )
+
+    def _check_local_door(self, file, parts, door_user):
+        exe, directory, drop, slots = self._local_door_fields(parts)
         executable_ok = self.item('doors', exe, user=door_user, executable=True)
         self.item('doors', directory, user=door_user, directory=True, writable=True)
         if self.user == 'root':
@@ -1696,21 +1750,7 @@ class Doctor:
                 interpreter = first[2:].decode().strip().split()[0]
                 self.item('doors', interpreter, user=door_user, executable=True)
             if PurePosixPath(exe).name == 'door_clans.sh':
-                for name in ('clans', 'clans.cfg'):
-                    self.item(
-                        'doors',
-                        str(PurePosixPath(directory) / name),
-                        user=door_user,
-                        executable=name == 'clans',
-                    )
-                if drop != 'dorinfo1' or not slots:
-                    self.add(
-                        'doors',
-                        'syntax',
-                        'error',
-                        file,
-                        detail='Clans wrapper requires dorinfo1 and a slot',
-                    )
+                self._check_clans_wrapper(file, directory, door_user, drop, slots)
             self.add(
                 'doors',
                 'limited',
@@ -1720,6 +1760,44 @@ class Doctor:
             )
         except (UnicodeError, ValueError):
             self.add('doors', 'limited', 'warning', exe)
+
+    def _check_resume_receipt(self, lrz):
+        receipt = self.env.get('LINER_NOTES_RESUME_RECEIPT', self.data_dir + '/lrz-resume.json')
+        self.item('transfers', receipt, private=True, optional=True)
+        try:
+            value = json.loads(self.read(receipt, 8192, secret=True))
+            binary = self.read(lrz, 16777216)
+            if (
+                value.get('patch') != 'crc32-lp64-v1'
+                or value.get('sha256') != hashlib.sha256(binary).hexdigest()
+            ):
+                raise ValueError('receipt mismatch')
+            self.add(
+                'transfers',
+                'ok',
+                location=receipt,
+                detail='receiver hash matches real-resume receipt; no transfer executed',
+            )
+        except (OSError, ValueError, UnicodeError):
+            self.add('transfers', 'resume', 'warning', receipt)
+
+    def _check_transfer_package(self):
+        for tool, args in [
+            ('rpm', ['-q', '--qf', '%{VERSION}\n', 'lrzsz']),
+            ('dpkg-query', ['-W', '-f=${Version}\n', 'lrzsz']),
+            ('pkg', ['query', '%v', 'lrzsz']),
+        ]:
+            result = self.command(tool, args)
+            if result and result[0] == 0 and re.fullmatch(r'[A-Za-z0-9_.+~:\-]+\s*', result[1]):
+                self.add('transfers', 'ok', detail='lrzsz package ' + result[1].strip())
+                break
+        else:
+            self.add(
+                'transfers',
+                'limited',
+                'warning',
+                detail='lrzsz package version unavailable; helper binaries not executed',
+            )
 
     def check_transfers(self):
         helper = self.core.get('zmodem-helper')
@@ -1742,40 +1820,8 @@ class Doctor:
         lsz = self.env.get('LINER_NOTES_LSZ', self.prefix + '/bin/lsz')
         for value in (lrz, lsz):
             self.item('transfers', value, executable=True)
-        receipt = self.env.get('LINER_NOTES_RESUME_RECEIPT', self.data_dir + '/lrz-resume.json')
-        self.item('transfers', receipt, private=True, optional=True)
-        try:
-            value = json.loads(self.read(receipt, 8192, secret=True))
-            binary = self.read(lrz, 16777216)
-            if (
-                value.get('patch') != 'crc32-lp64-v1'
-                or value.get('sha256') != hashlib.sha256(binary).hexdigest()
-            ):
-                raise ValueError('receipt mismatch')
-            self.add(
-                'transfers',
-                'ok',
-                location=receipt,
-                detail='receiver hash matches real-resume receipt; no transfer executed',
-            )
-        except (OSError, ValueError, UnicodeError):
-            self.add('transfers', 'resume', 'warning', receipt)
-        for tool, args in [
-            ('rpm', ['-q', '--qf', '%{VERSION}\n', 'lrzsz']),
-            ('dpkg-query', ['-W', '-f=${Version}\n', 'lrzsz']),
-            ('pkg', ['query', '%v', 'lrzsz']),
-        ]:
-            result = self.command(tool, args)
-            if result and result[0] == 0 and re.fullmatch(r'[A-Za-z0-9_.+~:\-]+\s*', result[1]):
-                self.add('transfers', 'ok', detail='lrzsz package ' + result[1].strip())
-                break
-        else:
-            self.add(
-                'transfers',
-                'limited',
-                'warning',
-                detail='lrzsz package version unavailable; helper binaries not executed',
-            )
+        self._check_resume_receipt(lrz)
+        self._check_transfer_package()
         try:
             free = shutil.disk_usage(self.path(spool)).free
             self.add(

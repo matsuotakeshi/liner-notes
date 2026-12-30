@@ -10,6 +10,7 @@ import pathlib
 import stat
 import struct
 import tempfile
+from typing import NamedTuple
 
 MAX_BODY = 262144
 
@@ -48,6 +49,93 @@ def valid_checksum(row):
     need(checksum(row[:-4]) == u32(row, len(row) - 4), 'Checksum mismatch')
 
 
+def _in_subtree(parents, root, i):
+    while i >= root:
+        if i == root:
+            return True
+        i = parents[i]
+    return False
+
+
+def _apply_board_move(move, ident, boards, parents, roots):
+    """Replay one checkpoint for validation. The original row and sidecar stay separate."""
+    root, origin, destination, through, kind = move
+    need(
+        through == ident and (kind == 'S' or roots[root] == root) and boards[root] == origin,
+        'Invalid move checkpoint',
+    )
+
+    for i in range(root, through + 1):
+        selected = _in_subtree(parents, root, i) if kind == 'S' else roots[i] == root
+        if selected:
+            need(boards[i] == origin, 'Mixed-board moved thread')
+            boards[i] = destination
+    if kind == 'S':
+        parents[root] = 0
+        for i in range(1, through + 1):
+            roots[i] = roots[parents[i]] if parents[i] else i
+
+
+class _BoardArticle(NamedTuple):
+    ident: int
+    parent: int
+    title: bytes
+    body: bytes
+    timestamp: bytes
+    author: bytes
+    board: int
+
+
+def _read_board_article(prefix, stream, version, boards):
+    need(len(prefix) == 16, 'Truncated board record')
+    encoded, parent, tl, bl = struct.unpack('<4I', prefix)
+    compact, ident = bool(encoded & 0x80000000), encoded & 0x7FFFFFFF
+    need(
+        (not compact or version == 4) and 0 < bl <= (MAX_BODY if compact else 1024),
+        'Invalid body size',
+    )
+    need(
+        ident == len(boards) and ident <= 0x7FFFFFFE and parent < ident and 0 < tl <= 80,
+        'Invalid article identity/title',
+    )
+    base = 100 + bl if compact else 1124
+    size = (
+        base + (8 if version >= 2 else 0) + (32 if version >= 3 else 0) + (4 if version == 4 else 0)
+    )
+    row = prefix + exact(stream, size - 16)
+    valid_checksum(row)
+    title, body = row[16 : 16 + tl], row[96 : 96 + bl]
+    need(b'\0' not in title and b'\0' not in body, 'Embedded NUL')
+    timestamp = row[base - 4 : base + 4] if version >= 2 else b'\0' * 8
+    need(struct.unpack('<Q', timestamp)[0] <= 253402300799, 'Invalid date')
+    author = row[base + 4 : base + 36] if version >= 3 else b'\0' * 32
+    board = u32(row, base + 36) if version == 4 else 1
+    need(
+        0 < board <= 10000 and (not parent or boards[parent] == board),
+        'Invalid board/reply relationship',
+    )
+    return _BoardArticle(ident, parent, title, body, timestamp, author, board)
+
+
+def _compact_article(article, stats, withdrawn):
+    body = article.body
+    if article.ident in withdrawn:
+        stats['reclaimed_articles'] = stats.get('reclaimed_articles', 0) + 1
+        stats['reclaimed_body_bytes'] = stats.get('reclaimed_body_bytes', 0) + max(0, len(body) - 2)
+        body = b'\r\n'
+    out = (
+        struct.pack(
+            '<4I', article.ident | 0x80000000, article.parent, len(article.title), len(body)
+        )
+        + article.title.ljust(80, b'\0')
+        + body
+        + article.timestamp
+        + article.author
+        + struct.pack('<I', article.board)
+    )
+    return sealed(out)
+
+
 def board_records(stream, stats, moves=(), withdrawn=frozenset()):
     magic = exact(stream, 8)
     need(
@@ -60,83 +148,16 @@ def board_records(stream, stats, moves=(), withdrawn=frozenset()):
     roots = [0]
     parents = [0]
     moved = 0
-    while True:
-        prefix = stream.read(16)
-        if not prefix:
-            break
-        need(len(prefix) == 16, 'Truncated board record')
-        encoded, parent, tl, bl = struct.unpack('<4I', prefix)
-        compact, ident = bool(encoded & 0x80000000), encoded & 0x7FFFFFFF
-        need(
-            (not compact or version == 4) and 0 < bl <= (MAX_BODY if compact else 1024),
-            'Invalid body size',
-        )
-        need(
-            ident == len(boards) and ident <= 0x7FFFFFFE and parent < ident and 0 < tl <= 80,
-            'Invalid article identity/title',
-        )
-        base = 100 + bl if compact else 1124
-        size = (
-            base
-            + (8 if version >= 2 else 0)
-            + (32 if version >= 3 else 0)
-            + (4 if version == 4 else 0)
-        )
-        row = prefix + exact(stream, size - 16)
-        valid_checksum(row)
-        title, body = row[16 : 16 + tl], row[96 : 96 + bl]
-        need(b'\0' not in title and b'\0' not in body, 'Embedded NUL')
-        timestamp = row[base - 4 : base + 4] if version >= 2 else b'\0' * 8
-        need(struct.unpack('<Q', timestamp)[0] <= 253402300799, 'Invalid date')
-        author = row[base + 4 : base + 36] if version >= 3 else b'\0' * 32
-        board = u32(row, base + 36) if version == 4 else 1
-        need(
-            0 < board <= 10000 and (not parent or boards[parent] == board),
-            'Invalid board/reply relationship',
-        )
-        boards.append(board)
+    while prefix := stream.read(16):
+        article = _read_board_article(prefix, stream, version, boards)
+        ident, parent = article.ident, article.parent
+        boards.append(article.board)
         roots.append(roots[parent] if parent else ident)
         parents.append(parent)
         while moved < len(moves) and moves[moved][3] <= ident:
-            root, origin, destination, through, kind = moves[moved]
-            need(
-                through == ident
-                and (kind == 'S' or roots[root] == root)
-                and boards[root] == origin,
-                'Invalid move checkpoint',
-            )
-
-            def belongs(i):
-                while i >= root:
-                    if i == root:
-                        return True
-                    i = parents[i]
-                return False
-
-            for i in range(root, through + 1):
-                if belongs(i) if kind == 'S' else roots[i] == root:
-                    need(boards[i] == origin, 'Mixed-board moved thread')
-                    boards[i] = destination
-            if kind == 'S':
-                parents[root] = 0
-                for i in range(1, through + 1):
-                    roots[i] = roots[parents[i]] if parents[i] else i
+            _apply_board_move(moves[moved], ident, boards, parents, roots)
             moved += 1
-        if ident in withdrawn:
-            stats['reclaimed_articles'] = stats.get('reclaimed_articles', 0) + 1
-            stats['reclaimed_body_bytes'] = stats.get('reclaimed_body_bytes', 0) + max(
-                0, len(body) - 2
-            )
-            body, bl = b'\r\n', 2
-        out = (
-            struct.pack('<4I', ident | 0x80000000, parent, tl, bl)
-            + title.ljust(80, b'\0')
-            + body
-            + timestamp
-            + author
-            + struct.pack('<I', board)
-        )
-        yield sealed(out)
+        yield _compact_article(article, stats, withdrawn)
     need(moved == len(moves), 'Move references missing articles')
     stats['articles'] = len(boards) - 1
 
@@ -190,110 +211,178 @@ def text_ok(text, body=False, empty=False):
     return all(value >= 32 and value != 127 for value in text)
 
 
-def mail_records(stream, stats):
-    need(exact(stream, 8) == b'LNMAIL01', 'Unknown mail format')
-    messages, drafts, sequence = [], {}, 0
-    used_attachments = set()
-    while True:
-        prefix = stream.read(128)
-        if not prefix:
-            break
-        need(len(prefix) == 128, 'Truncated mail record')
-        multiple = prefix[0] in b'ux'
-        attach_count = prefix[2] if multiple else int(prefix[0] in b'tv')
-        need(attach_count <= 16 and (not multiple or attach_count >= 2), 'Invalid attachment count')
-        kind = 'S' if prefix[0] in b'tu' else 'W' if prefix[0] in b'vx' else chr(prefix[0]).upper()
-        need(kind in ('S', 'G', 'W', 'R', 'D', 'C', 'A'), 'Unknown mail record')
-        bl = u32(prefix, 32)
-        compact = prefix[0] in b'swrdctvagux'
-        need(bl <= (MAX_BODY if compact else 1024), 'Invalid mail body size')
-        size = 128 + bl + (4 * attach_count) if compact else 1152
-        row = prefix + exact(stream, size - 128)
-        valid_checksum(row)
+class _MailFrame(NamedTuple):
+    row: bytes
+    kind: str
+    multiple: bool
+    body_length: int
+    attachment_count: int
+
+
+def _read_mail_frame(prefix, stream):
+    """Bound the variable tail and check the complete record before replay."""
+    need(len(prefix) == 128, 'Truncated mail record')
+    multiple = prefix[0] in b'ux'
+    attach_count = prefix[2] if multiple else int(prefix[0] in b'tv')
+    need(attach_count <= 16 and (not multiple or attach_count >= 2), 'Invalid attachment count')
+    if prefix[0] in b'tu':
+        kind = 'S'
+    elif prefix[0] in b'vx':
+        kind = 'W'
+    else:
+        kind = chr(prefix[0]).upper()
+    need(kind in ('S', 'G', 'W', 'R', 'D', 'C', 'A'), 'Unknown mail record')
+    bl = u32(prefix, 32)
+    compact = prefix[0] in b'swrdctvagux'
+    need(bl <= (MAX_BODY if compact else 1024), 'Invalid mail body size')
+    size = 128 + bl + (4 * attach_count) if compact else 1152
+    row = prefix + exact(stream, size - 128)
+    valid_checksum(row)
+    return _MailFrame(row, kind, multiple, bl, attach_count)
+
+
+class _MailHistory:
+    """Validate events in source order before emitting any compacted mail."""
+
+    def __init__(self):
+        self.messages = []
+        self.drafts = {}
+        self.sequence = 0
+        self.used_attachments = set()
+
+    def apply(self, frame):
+        row, kind = frame.row, frame.kind
         ident, actor = u32(row, 8), u32(row, 12)
-        sequence += 1
-        need(sequence <= 0xFFFFFFFF and u32(row, 4) == sequence, 'Invalid mail sequence')
+        self.sequence += 1
+        need(self.sequence <= 0xFFFFFFFF and u32(row, 4) == self.sequence, 'Invalid mail sequence')
         need(
             ((kind == 'G' and actor == 0) or 0 < actor <= 999999)
             and row[3] == 0
-            and (multiple or row[2] == 0),
+            and (frame.multiple or row[2] == 0),
             'Invalid actor/reserved fields',
         )
         need(
-            not row[1] or (kind == 'S' and row[1] == 1 and actor in drafts),
+            not row[1] or (kind == 'S' and row[1] == 1 and actor in self.drafts),
             'Invalid draft consumption',
         )
         if kind in ('S', 'G', 'W'):
-            sender, recipient, parent, tl = (u32(row, p) for p in (16, 20, 24, 28))
-            need(kind != 'G' or (sender == 0 and parent == 0 and not row[1]), 'Invalid guest mail')
-            need(
-                sender == actor and 0 < recipient <= 999999 and parent <= len(messages),
-                'Invalid mail participants/parent',
-            )
-            need(
-                0 < tl <= 80 and struct.unpack_from('<Q', row, 36)[0] <= 253402300799,
-                'Invalid mail title/date',
-            )
-            if parent:
-                old = messages[parent - 1]
-                need(
-                    not old['deleted']
-                    and u32(old['row'], 20) == sender
-                    and u32(old['row'], 16) == recipient,
-                    'Invalid reply relationship',
-                )
-            attachment = [u32(row, 124 + bl + 4 * i) for i in range(attach_count)]
-            need(
-                len(set(attachment)) == len(attachment)
-                and all(0 < n <= 0x7FFFFFFE for n in attachment),
-                'Invalid attachment',
-            )
-            used_attachments.update(attachment)
-            need(
-                not any(row[44 + tl : 124]) and not any(row[124 + bl + (4 * attach_count) : -4]),
-                'Nonzero mail padding',
-            )
-            need(
-                text_ok(row[44 : 44 + tl]) and text_ok(row[124 : 124 + bl], True, kind == 'W'),
-                'Invalid mail text',
-            )
-            item = {
-                'row': row[: 124 + bl],
-                'read': False,
-                'deleted': False,
-                'attachment': attachment,
-            }
-            if kind == 'W':
-                need(ident == sequence, 'Invalid draft revision')
-                drafts[actor] = item
-            else:
-                need(ident == len(messages) + 1 and ident <= 0x7FFFFFFE, 'Invalid mail ID')
-                messages.append(item)
-                if row[1]:
-                    del drafts[actor]
+            self._store(frame, ident, actor)
         else:
-            need(not any(row[16:-4]), 'Invalid control record')
-            if kind == 'A':
-                need(0 < ident <= 0x7FFFFFFE, 'Invalid attachment marker')
-                used_attachments.add(ident)
-            elif kind == 'C':
-                need(
-                    actor in drafts and u32(drafts[actor]['row'], 8) == ident,
-                    'Invalid draft deletion',
-                )
-                del drafts[actor]
+            self._control(row, kind, ident, actor)
+
+    def _validate_envelope(self, frame, actor):
+        """Check the address pair and reply chain before using the title length."""
+        row, kind = frame.row, frame.kind
+        sender, recipient, parent, tl = (u32(row, p) for p in (16, 20, 24, 28))
+        need(kind != 'G' or (sender == 0 and parent == 0 and not row[1]), 'Invalid guest mail')
+        need(
+            sender == actor and 0 < recipient <= 999999 and parent <= len(self.messages),
+            'Invalid mail participants/parent',
+        )
+        need(
+            0 < tl <= 80 and struct.unpack_from('<Q', row, 36)[0] <= 253402300799,
+            'Invalid mail title/date',
+        )
+        if parent:
+            old = self.messages[parent - 1]
+            need(
+                not old['deleted']
+                and u32(old['row'], 20) == sender
+                and u32(old['row'], 16) == recipient,
+                'Invalid reply relationship',
+            )
+        return tl
+
+    def _store(self, frame, ident, actor):
+        row, kind = frame.row, frame.kind
+        tl = self._validate_envelope(frame, actor)
+        body_end = 124 + frame.body_length
+        attach_count = frame.attachment_count
+        attachment = [u32(row, body_end + 4 * i) for i in range(attach_count)]
+        need(
+            len(set(attachment)) == len(attachment)
+            and all(0 < n <= 0x7FFFFFFE for n in attachment),
+            'Invalid attachment',
+        )
+        self.used_attachments.update(attachment)
+        need(
+            not any(row[44 + tl : 124]) and not any(row[body_end + (4 * attach_count) : -4]),
+            'Nonzero mail padding',
+        )
+        need(
+            text_ok(row[44 : 44 + tl]) and text_ok(row[124:body_end], True, kind == 'W'),
+            'Invalid mail text',
+        )
+        item = {
+            'row': row[:body_end],
+            'read': False,
+            'deleted': False,
+            'attachment': attachment,
+        }
+        if kind == 'W':
+            need(ident == self.sequence, 'Invalid draft revision')
+            self.drafts[actor] = item
+        else:
+            need(ident == len(self.messages) + 1 and ident <= 0x7FFFFFFE, 'Invalid mail ID')
+            self.messages.append(item)
+            if row[1]:
+                del self.drafts[actor]
+
+    def _control(self, row, kind, ident, actor):
+        need(not any(row[16:-4]), 'Invalid control record')
+        if kind == 'A':
+            need(0 < ident <= 0x7FFFFFFE, 'Invalid attachment marker')
+            self.used_attachments.add(ident)
+        elif kind == 'C':
+            need(
+                actor in self.drafts and u32(self.drafts[actor]['row'], 8) == ident,
+                'Invalid draft deletion',
+            )
+            del self.drafts[actor]
+        else:
+            need(0 < ident <= len(self.messages), 'Unknown mail ID')
+            item = self.messages[ident - 1]
+            need(
+                not item['deleted'] and actor in (u32(item['row'], 16), u32(item['row'], 20)),
+                'Invalid mail access',
+            )
+            if kind == 'R':
+                need(actor == u32(item['row'], 20), 'Invalid read actor')
+                item['read'] = True
             else:
-                need(0 < ident <= len(messages), 'Unknown mail ID')
-                item = messages[ident - 1]
-                need(
-                    not item['deleted'] and actor in (u32(item['row'], 16), u32(item['row'], 20)),
-                    'Invalid mail access',
-                )
-                if kind == 'R':
-                    need(actor == u32(item['row'], 20), 'Invalid read actor')
-                    item['read'] = True
-                else:
-                    item['deleted'] = True
+                item['deleted'] = True
+
+
+def _compact_mail_tag(row, kind, attachment):
+    if len(attachment) == 1:
+        return 't' if kind == 's' else 'v'
+    if attachment:
+        return 'u' if kind == 's' else 'x'
+    if kind == 's' and u32(row, 16) == 0:
+        return 'g'
+    return kind
+
+
+def _message_payload(item):
+    row = item['row']
+    if item['deleted']:
+        # Keep IDs/relationships while removing deleted private text.
+        row = bytearray(row[:124])
+        row[44:124] = b'\0' * 80
+        row[44:53] = b'[deleted]'
+        put(row, 28, 9)
+        put(row, 32, 2)
+        row += b'\r\n'
+    return row
+
+
+def mail_records(stream, stats):
+    need(exact(stream, 8) == b'LNMAIL01', 'Unknown mail format')
+    history = _MailHistory()
+    while prefix := stream.read(128):
+        history.apply(_read_mail_frame(prefix, stream))
+    messages = history.messages
+    drafts = history.drafts
     yield b'LNMAIL01'
     new_sequence = 0
 
@@ -301,17 +390,7 @@ def mail_records(stream, stats):
         nonlocal new_sequence
         new_sequence += 1
         row = bytearray(item)
-        row[0] = ord(
-            (
-                ('t' if kind == 's' else 'v')
-                if len(attachment) == 1
-                else ('u' if kind == 's' else 'x')
-            )
-            if attachment
-            else 'g'
-            if kind == 's' and u32(row, 16) == 0
-            else kind
-        )
+        row[0] = ord(_compact_mail_tag(row, kind, attachment))
         row[1] = 0
         row[2] = len(attachment) if len(attachment) > 1 else 0
         for ident_att in attachment:
@@ -322,15 +401,7 @@ def mail_records(stream, stats):
         return sealed(row)
 
     for item in messages:
-        row = item['row']
-        if item['deleted']:
-            # Keep IDs/relationships while removing deleted private text.
-            row = bytearray(row[:124])
-            row[44:124] = b'\0' * 80
-            row[44:53] = b'[deleted]'
-            put(row, 28, 9)
-            put(row, 32, 2)
-            row += b'\r\n'
+        row = _message_payload(item)
         yield emit(row, 's', attachment=item['attachment'])
     # Drafts may refer to a subsequently deleted message. Rebuild before D.
     for user in sorted(drafts):
@@ -345,7 +416,7 @@ def mail_records(stream, stats):
                 put(row, 8, ident)
                 put(row, 12, actor)
                 yield emit(row, kind)
-    for attachment in sorted(used_attachments):
+    for attachment in sorted(history.used_attachments):
         row = bytearray(124)
         put(row, 8, attachment)
         put(row, 12, 1)
@@ -354,7 +425,7 @@ def mail_records(stream, stats):
         messages=len(messages),
         drafts=len(drafts),
         deleted_bodies_removed=sum(m['deleted'] for m in messages),
-        old_records=sequence,
+        old_records=history.sequence,
         new_records=new_sequence,
     )
 
@@ -412,6 +483,28 @@ def withdrawn_articles(source):
     return removed
 
 
+def _compaction_records(kind, source, stream, stats, reclaim_withdrawn):
+    if kind != 'board':
+        return mail_records(stream, stats)
+    sidecar = str(source) + '.boardmoves'
+    moves = board_moves(pathlib.Path(sidecar))
+    if moves:
+        stats['required_sidecar'] = sidecar
+    withdrawn = withdrawn_articles(source) if reclaim_withdrawn else frozenset()
+    return board_records(stream, stats, moves, withdrawn)
+
+
+def _publish_compacted(temporary, destination):
+    # Atomic publication without overwriting any existing path.
+    os.link(temporary, destination)
+    if os.name != 'nt':
+        directory = os.open(destination.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+
+
 def compact(kind, source, output=None, reclaim_withdrawn=False):
     source = pathlib.Path(source)
     destination = pathlib.Path(output).absolute() if output else None
@@ -431,23 +524,7 @@ def compact(kind, source, output=None, reclaim_withdrawn=False):
                         prefix='.liner-compact-', dir=destination.parent
                     )
                     out = stack.enter_context(os.fdopen(fd, 'wb'))
-                moves = (
-                    board_moves(pathlib.Path(str(source) + '.boardmoves'))
-                    if kind == 'board'
-                    else []
-                )
-                if moves:
-                    stats['required_sidecar'] = str(source) + '.boardmoves'
-                for chunk in (
-                    board_records(
-                        stream,
-                        stats,
-                        moves,
-                        withdrawn_articles(source) if reclaim_withdrawn else frozenset(),
-                    )
-                    if kind == 'board'
-                    else mail_records(stream, stats)
-                ):
+                for chunk in _compaction_records(kind, source, stream, stats, reclaim_withdrawn):
                     digest.update(chunk)
                     size += len(chunk)
                     if out:
@@ -458,14 +535,7 @@ def compact(kind, source, output=None, reclaim_withdrawn=False):
             stream.seek(0)
             original = hashlib.file_digest(stream, 'sha256').hexdigest()
             if destination:
-                # Atomic publication without overwriting any existing path.
-                os.link(temporary, destination)
-                if os.name != 'nt':
-                    directory = os.open(destination.parent, os.O_RDONLY)
-                    try:
-                        os.fsync(directory)
-                    finally:
-                        os.close(directory)
+                _publish_compacted(temporary, destination)
             stats.update(
                 output_bytes=size,
                 source_sha256=original,

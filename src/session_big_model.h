@@ -33,6 +33,10 @@ typedef struct {
 static inline int big_model_active(const Session *s) {
     return s->ui_binding.active == session_ui_big_model();
 }
+static inline const BigModelUi *big_model_view(const Session *s) {
+    return s->ui_binding.state;
+}
+
 int big_model_ready(const Session *s);
 int big_model_secret(const Session *s);
 int big_model_prompt(Session *s);
@@ -42,6 +46,11 @@ void big_model_line(Session *s, char *line);
 int big_model_keys(const Session *s);
 void big_model_key(Session *s, unsigned char ch);
 void big_model_articles(Session *s, const ArticlePage *page, int read_first);
+/** @brief Render a mapped page without advancing the scan or the read position.
+ * @param[in,out] s Active BIG-Model session. A failed write aborts the session.
+ * @param[in] page Borrowed authorized summaries, valid until rendering returns.
+ */
+void big_model_display_articles(Session *s, const ArticlePage *page);
 void big_model_header(Session *s, uint32_t id, uint64_t timestamp, const char *author,
                       const char *title);
 void big_model_set_menu_mode(Session *s, uint32_t mode);

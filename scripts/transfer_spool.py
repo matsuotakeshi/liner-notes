@@ -2,7 +2,9 @@
 
 import argparse
 import contextlib
+import functools
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -18,6 +20,27 @@ from posix_locks import file_lock, namespace_lock
 NAME = re.compile(r"(?:pending-([a-f0-9]{64})|retained-([a-f0-9]{64})-[a-z0-9_]+)")
 LEGACY = re.compile(r'liner-zmodem-[a-zA-Z0-9_-]+')
 PFILE = re.compile(r'pfile-([1-9][0-9]{0,19})-([1-9][0-9]{0,9})-([a-z0-9_]{8})')
+
+
+@functools.cache
+def upload_workflow():
+    """Share the upload state reader with the gateway, loading it only when needed."""
+    spec = importlib.util.spec_from_file_location(
+        'zmodem_upload_workflow', Path(__file__).with_name('vault-upload.py')
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def transfer_key(identity):
+    """Keep the JSON defaults: existing pending and retained paths use these exact bytes."""
+    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+
+def receipt_path(work, name):
+    """Locate a file's registration state by its original UTF-8 name."""
+    return work / (hashlib.sha256(name.encode()).hexdigest() + '.json')
 
 
 def need(ok, message):
@@ -150,7 +173,7 @@ def inspect(work):
         and isinstance(saved.get('received'), bool),
         'Invalid transfer metadata',
     )
-    key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    key = transfer_key(identity)
     match = NAME.fullmatch(work.name)
     need(key in match.groups(), 'Transfer identity mismatch')
     return {
@@ -182,7 +205,7 @@ def details(work):
         with source.open('rb') as f:
             digest = hashlib.file_digest(f, 'sha256').hexdigest()
         need(metadata == [source.stat().st_size, digest], 'Staged file changed')
-        state = work / (hashlib.sha256(name.encode()).hexdigest() + '.json')
+        state = receipt_path(work, name)
         item = dict(name=name, bytes=metadata[0], sha256=digest, phase='received', reservation=None)
         if state.exists() or state.is_symlink():
             need(private(state).st_size <= 8192, 'Oversized state')
@@ -199,11 +222,51 @@ def details(work):
     return row, saved
 
 
+def _checked_bindings(bindings, report):
+    chosen = {}
+    for binding in bindings:
+        filename, sep, number = binding.rpartition('=')
+        need(
+            sep and number.isdecimal() and 0 < int(number) <= 0x7FFFFFFE and filename not in chosen,
+            'Use unique filename=reservation-ID bindings',
+        )
+        chosen[filename] = int(number)
+    need(set(chosen) <= {f['name'] for f in report['files']}, 'Unknown binding filename')
+    return chosen
+
+
+def _sync_spool_root(root):
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _finish_reconciliation(root, work, report, changes, apply, cleanup):
+    all_committed = bool(report['files']) and all(
+        x.get('remote') == 'COMMITTED' for x in report['files']
+    )
+    if cleanup:
+        need(all_committed, 'Cleanup requires every file to be confirmed committed')
+    # Do not modify any receipt until every query and cleanup condition passed.
+    if apply:
+        for state in changes:
+            state.save()
+    report.update(action='reconcile', applied=apply, all_committed=all_committed)
+    if cleanup:
+        if apply:
+            shutil.rmtree(work)
+            _sync_spool_root(root)
+        report['cleanup_applied'] = apply
+    return report
+
+
 def reconcile(root, name, host, port, user, password, bindings=(), apply=False, cleanup=False):
     """Authenticate as the original owner; query status without beginning uploads."""
     from transfer_connectors import CONNECTORS
-    from vault_zmodem import _upload
 
+    workflow = upload_workflow()
     with root_lock(root) as root, entry_lock(root, name) as work:
         report, saved = details(work)
         identity = saved['identity']
@@ -211,29 +274,18 @@ def reconcile(root, name, host, port, user, password, bindings=(), apply=False, 
         need(saved['received'], 'Wire transfer is not complete; use ZRESUME')
         factory = CONNECTORS.get(identity[3])
         need(factory is not None, 'Unsupported connector')
-        chosen = {}
-        for binding in bindings:
-            filename, sep, number = binding.rpartition('=')
-            need(
-                sep
-                and number.isdecimal()
-                and 0 < int(number) <= 0x7FFFFFFE
-                and filename not in chosen,
-                'Use unique filename=reservation-ID bindings',
-            )
-            chosen[filename] = int(number)
-        need(set(chosen) <= {f['name'] for f in report['files']}, 'Unknown binding filename')
+        chosen = _checked_bindings(bindings, report)
         changes = []
         c = factory(host, port, user, password)
         try:
             for item in report['files']:
-                state_path = work / (hashlib.sha256(item['name'].encode()).hexdigest() + '.json')
+                state_path = receipt_path(work, item['name'])
                 if not state_path.exists():
                     need(item['name'] not in chosen, 'No start record: cannot bind a reservation')
                     item['remote'] = 'NOT_STARTED'
                     continue
-                state = _upload.StateFile(state_path)
-                _upload.check_endpoint(state.data, host, port, user, factory)
+                state = workflow.StateFile(state_path)
+                workflow.check_endpoint(state.data, host, port, user, factory)
                 need(state.data.get('category', '') == identity[4], 'File board mismatch')
                 need(state.data.get('name') == item['name'], 'Saved filename mismatch')
                 ident = state.data.get('id')
@@ -266,121 +318,110 @@ def reconcile(root, name, host, port, user, password, bindings=(), apply=False, 
                     changes.append(state)
         finally:
             c.close()
-        all_committed = bool(report['files']) and all(
-            x.get('remote') == 'COMMITTED' for x in report['files']
+        return _finish_reconciliation(root, work, report, changes, apply, cleanup)
+
+
+def _list_entries(root, action, apply):
+    result = []
+    for p in sorted(root.iterdir()):
+        if PFILE.fullmatch(p.name):
+            try:
+                result.append(personal_spool_entry(p, action, apply))
+            except (OSError, ValueError, KeyError) as error:
+                result.append({'id': p.name, 'phase': 'invalid', 'error': str(error)})
+            continue
+        if LEGACY.fullmatch(p.name):
+            try:
+                private(p, True)
+                result.append(
+                    {
+                        'id': p.name,
+                        'phase': 'legacy-recovery',
+                        'modifiable': False,
+                        'instruction': 'Use show; recover with the original upload state. Active legacy processes cannot be identified safely.',
+                    }
+                )
+            except (OSError, ValueError) as error:
+                result.append({'id': p.name, 'phase': 'invalid', 'error': str(error)})
+            continue
+        if not NAME.fullmatch(p.name):
+            continue
+        try:
+            with entry_lock(root, p.name) as work:
+                row = inspect(work)
+                row.pop('key')
+                result.append(row)
+        except BlockingIOError:
+            result.append({'id': p.name, 'phase': 'active'})
+        except (OSError, ValueError, KeyError) as error:
+            result.append({'id': p.name, 'phase': 'invalid', 'error': str(error)})
+    return result
+
+
+def _show_legacy(root, name):
+    work = root / name
+    private(work, True)
+    state = work / 'upload.json'
+    need(private(state).st_size <= 8192, 'Oversized legacy state')
+    saved = json.loads(state.read_text(encoding='utf8'))
+    return dict(
+        id=name,
+        phase='legacy-recovery',
+        modifiable=False,
+        file={
+            k: saved.get(k)
+            for k in (
+                'name',
+                'size',
+                'sha256',
+                'id',
+                'phase',
+                'connector',
+                'user',
+                'category',
+            )
+        },
+    )
+
+
+def _change_interrupted(root, work, action, apply):
+    row = inspect(work)
+    key = row.pop('key')
+    need(
+        row['phase'] == 'interrupted',
+        'Publication is uncertain; use ZRESUME to reconcile before removal/restoration',
+    )
+    if action == 'restore':
+        need(row['kind'] == 'retained', 'Only retained transfers can be restored')
+        target = root / ('pending-' + key)
+        need(
+            not target.exists() and not target.is_symlink(),
+            'Current pending transfer already exists',
         )
-        if cleanup:
-            need(all_committed, 'Cleanup requires every file to be confirmed committed')
-        # Do not modify any receipt until every query and cleanup condition passed.
         if apply:
-            for state in changes:
-                state.save()
-        report.update(action='reconcile', applied=apply, all_committed=all_committed)
-        if cleanup:
-            if apply:
-                shutil.rmtree(work)
-                fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    os.fsync(fd)
-                finally:
-                    os.close(fd)
-            report['cleanup_applied'] = apply
-        return report
+            os.rename(work, target)
+    elif action == 'remove':
+        if apply:
+            shutil.rmtree(work)
+    else:
+        raise ValueError('Unknown action')
+    if apply:
+        _sync_spool_root(root)
+    return dict(row, action=action, applied=apply)
 
 
 def manage(root, action, name=None, apply=False):
     with root_lock(root) as root:
         if action == 'list':
-            result = []
-            for p in sorted(root.iterdir()):
-                if PFILE.fullmatch(p.name):
-                    try:
-                        result.append(personal_spool_entry(p, action, apply))
-                    except (OSError, ValueError, KeyError) as error:
-                        result.append({'id': p.name, 'phase': 'invalid', 'error': str(error)})
-                    continue
-                if LEGACY.fullmatch(p.name):
-                    try:
-                        private(p, True)
-                        result.append(
-                            {
-                                'id': p.name,
-                                'phase': 'legacy-recovery',
-                                'modifiable': False,
-                                'instruction': 'Use show; recover with the original upload state. Active legacy processes cannot be identified safely.',
-                            }
-                        )
-                    except (OSError, ValueError) as error:
-                        result.append({'id': p.name, 'phase': 'invalid', 'error': str(error)})
-                    continue
-                if not NAME.fullmatch(p.name):
-                    continue
-                try:
-                    with entry_lock(root, p.name) as work:
-                        row = inspect(work)
-                        row.pop('key')
-                        result.append(row)
-                except BlockingIOError:
-                    result.append({'id': p.name, 'phase': 'active'})
-                except (OSError, ValueError, KeyError) as error:
-                    result.append({'id': p.name, 'phase': 'invalid', 'error': str(error)})
-            return result
+            return _list_entries(root, action, apply)
         if action == 'show' and LEGACY.fullmatch(name or ''):
-            work = root / name
-            private(work, True)
-            state = work / 'upload.json'
-            need(private(state).st_size <= 8192, 'Oversized legacy state')
-            saved = json.loads(state.read_text(encoding='utf8'))
-            return dict(
-                id=name,
-                phase='legacy-recovery',
-                modifiable=False,
-                file={
-                    k: saved.get(k)
-                    for k in (
-                        'name',
-                        'size',
-                        'sha256',
-                        'id',
-                        'phase',
-                        'connector',
-                        'user',
-                        'category',
-                    )
-                },
-            )
+            return _show_legacy(root, name)
         if PFILE.fullmatch(name or ''):
             return personal_spool_entry(root / name, action, apply)
         with entry_lock(root, name) as work:
             if action == 'show':
                 return details(work)[0]
-            row = inspect(work)
-            key = row.pop('key')
-            need(
-                row['phase'] == 'interrupted',
-                'Publication is uncertain; use ZRESUME to reconcile before removal/restoration',
-            )
-            if action == 'restore':
-                need(row['kind'] == 'retained', 'Only retained transfers can be restored')
-                target = root / ('pending-' + key)
-                need(
-                    not target.exists() and not target.is_symlink(),
-                    'Current pending transfer already exists',
-                )
-                if apply:
-                    os.rename(work, target)
-            elif action == 'remove':
-                if apply:
-                    shutil.rmtree(work)
-            else:
-                raise ValueError('Unknown action')
-            if apply:
-                fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    os.fsync(fd)
-                finally:
-                    os.close(fd)
-            return dict(row, action=action, applied=apply)
+            return _change_interrupted(root, work, action, apply)
 
 
 def main(argv=None):

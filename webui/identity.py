@@ -69,8 +69,12 @@ class SessionIdentity:
                     await session.bridge.close()
                 raise
 
+    def is_current(self, ident, session):
+        """Check only the original cookie binding. Member checks are separate."""
+        return self.sessions.get(ident) is session
+
     def _require_current(self, ident, session):
-        if self.sessions.get(ident) is not session:
+        if not self.is_current(ident, session):
             raise web.HTTPUnauthorized(text='Session expired')
 
     @staticmethod

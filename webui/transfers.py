@@ -10,7 +10,7 @@ import re
 import tempfile
 import time
 
-from .bbs_transport import BridgeError
+from .bbs_transport import MAX_RECORD_ID, BridgeError
 
 
 @dataclass(frozen=True)
@@ -38,7 +38,7 @@ class UploadMetadata:
         if category == '-':
             category = ''
         resume = int(headers.get('X-Upload-Resume', '0'))
-        if not 0 <= resume <= 2147483646:
+        if not 0 <= resume <= MAX_RECORD_ID:
             raise ValueError('Invalid resume ID')
         if (
             not name
@@ -268,7 +268,7 @@ class ResumeRecords:
         ]
 
     def path(self, state, kind, ident):
-        if kind not in ('mail', 'public') or not 1 <= int(ident) <= 2147483646:
+        if kind not in ('mail', 'public') or not 1 <= int(ident) <= MAX_RECORD_ID:
             raise ValueError('Invalid resume record')
         return self.root / f"{self.target}-{int(state['user'])}-{kind}-{int(ident)}.json"
 

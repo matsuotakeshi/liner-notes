@@ -181,6 +181,19 @@ function nextInputPage() {
   return api('input', { line: '+' }).then(handleResult);
 }
 
+// Each reply can replace the session's action list. Always consult the current list.
+function actionById(id) {
+  return actions.find((a) => a.id === id);
+}
+
+function actionAvailable(id) {
+  return actions.some((a) => a.id === id);
+}
+
+function actionsInGroup(group) {
+  return actions.filter((a) => a.group === group);
+}
+
 function reportResult(report, more) {
   return reportView(report, {
     el,
@@ -188,7 +201,7 @@ function reportResult(report, more) {
     lang,
     action: runAction,
     more,
-    available: (id) => actions.some((a) => a.id === id),
+    available: actionAvailable,
   });
 }
 
@@ -216,6 +229,9 @@ function formField(text, name, value = '', type = 'text') {
 }
 function formValues(form) {
   return Object.fromEntries(new FormData(form));
+}
+function setControlsDisabled(controls, disabled) {
+  controls.forEach((control) => (control.disabled = disabled));
 }
 function main(...children) {
   $('#main').replaceChildren(...children.flat().filter((x) => x !== null && x !== undefined));
@@ -300,21 +316,38 @@ function nav() {
   }
   setStatus();
 }
+function apiRequest(data, options, requestedCsrf) {
+  const headers = { ...options.headers };
+  if (data !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    if (requestedCsrf) headers['X-CSRF-Token'] = requestedCsrf;
+  }
+  return {
+    method: data === undefined ? 'GET' : 'POST',
+    credentials: 'same-origin',
+    body: data === undefined ? undefined : JSON.stringify(data),
+    ...options,
+    headers,
+  };
+}
+function applySession(result, requestedCsrf) {
+  if (result.csrf && result.csrf !== csrf) {
+    csrf = result.csrf;
+    if (requestedCsrf) listen();
+  }
+  if (typeof result.secret_challenge === 'string') secretChallenge = result.secret_challenge;
+  if (result.state) {
+    if (state.user !== result.state.user) clearPrivateView();
+    state = result.state;
+    actions = result.actions || actions;
+    connected = true;
+    nav();
+  }
+}
 async function api(path, data, { showError = true, ...options } = {}) {
   const requestedCsrf = csrf;
   try {
-    const headers = { ...options.headers };
-    if (data !== undefined) {
-      headers['Content-Type'] = 'application/json';
-      if (requestedCsrf) headers['X-CSRF-Token'] = requestedCsrf;
-    }
-    const r = await fetch('api/' + path, {
-      method: data === undefined ? 'GET' : 'POST',
-      credentials: 'same-origin',
-      body: data === undefined ? undefined : JSON.stringify(data),
-      ...options,
-      headers,
-    });
+    const r = await fetch('api/' + path, apiRequest(data, options, requestedCsrf));
     const type = r.headers.get('Content-Type') || '';
     const result = type.includes('json') ? await r.json() : { error: await r.text() };
     if (!r.ok) throw Object.assign(new Error(result.error || r.statusText), { code: result.code });
@@ -326,18 +359,7 @@ async function api(path, data, { showError = true, ...options } = {}) {
       await connect();
       return result;
     }
-    if (result.csrf && result.csrf !== csrf) {
-      csrf = result.csrf;
-      if (requestedCsrf) listen();
-    }
-    if (typeof result.secret_challenge === 'string') secretChallenge = result.secret_challenge;
-    if (result.state) {
-      if (state.user !== result.state.user) clearPrivateView();
-      state = result.state;
-      actions = result.actions || actions;
-      connected = true;
-      nav();
-    }
+    applySession(result, requestedCsrf);
     return result;
   } catch (error) {
     if (showError) toast(error.message, true);
@@ -347,7 +369,7 @@ async function api(path, data, { showError = true, ...options } = {}) {
 async function handleResult(r, { show = true } = {}) {
   if (currentArticle && /^(?:HIDDEN |WITHDRAWN |WITHDRAW SAVED )/m.test(r.text || '')) {
     currentArticle = null;
-    main(heading('board', selectedTitle, [button('← ' + t('back'), () => boardPage())]));
+    main(articleHeading());
   }
   if (
     (r.mutation?.ok === false || (r.text && /^(ERR |MAIL ERROR|CHAT ERROR)/m.test(r.text))) &&
@@ -391,11 +413,7 @@ $('#dialog').addEventListener('cancel', (e) => {
   e.preventDefault();
   closeDialog();
 });
-function dialogue(text = '') {
-  $('#main > .dialogue')?.remove();
-  if (!state.secret && !state.input && !state.confirmation && !state.gather && !state.pager) return;
-  const secret = !!state.secret;
-  const challenge = secretChallenge;
+function dialogueField(secret) {
   const mode = String.fromCharCode(state.password_mode || 0);
   const newPassword = 'cpvwg'.includes(mode);
   const passwordLabels = {
@@ -414,6 +432,15 @@ function dialogue(text = '') {
     autocomplete: secret ? (newPassword ? 'new-password' : 'current-password') : 'off',
     'aria-label': label,
   });
+  return { label, input };
+}
+
+function dialogue(text = '') {
+  $('#main > .dialogue')?.remove();
+  if (!state.secret && !state.input && !state.confirmation && !state.gather && !state.pager) return;
+  const secret = !!state.secret;
+  const challenge = secretChallenge;
+  const { label, input } = dialogueField(secret);
   const submit = el('button', { class: 'primary-button', type: 'submit' }, t('input'));
   const send = async (cancel) => {
     submit.disabled = true;
@@ -427,8 +454,7 @@ function dialogue(text = '') {
         $('#main > .dialogue')?.remove();
         showRegistration(result.registration);
         if (state.user) {
-          await loadBoards();
-          await navigate(view, true);
+          await refreshMemberView();
         }
       } else await handleResult(result);
     } finally {
@@ -520,7 +546,39 @@ function authFeedback(alert, login, password, ownsDialog) {
       field.removeAttribute('aria-errormessage');
     }
   }
-  return { reset, showError, showValidation };
+  function showRejection(result) {
+    const rejected = result.text?.match(/^ERR .+/m);
+    if (!state.user && !state.input && !state.secret && rejected) {
+      const message = rejected[0].trim();
+      showValidation(
+        message === 'ERR authentication'
+          ? lang === 'ja'
+            ? 'ログイン名とパスワードを確認してください。'
+            : 'Check the login name and password.'
+          : message,
+      );
+      return true;
+    }
+    return false;
+  }
+  return { reset, showError, showRejection };
+}
+
+function showLoginGreeting() {
+  // Keep the live greeting translatable without interpreting the member name.
+  toast(
+    el(
+      'span',
+      {},
+      el('span', { 'data-i18n': 'loginGreeting' }, t('loginGreeting')),
+      state.username,
+    ),
+  );
+}
+
+async function refreshMemberView() {
+  await loadBoards();
+  await navigate(view, true);
 }
 
 function authDialog(register = false) {
@@ -560,36 +618,15 @@ function authDialog(register = false) {
     if (register && r.registration) {
       if (ownsDialog()) showRegistration(r.registration);
       if (state.user) {
-        await loadBoards();
-        await navigate(view, true);
+        await refreshMemberView();
       }
       return;
     }
-    const rejected = r.text?.match(/^ERR .+/m);
-    if (!state.user && !state.input && !state.secret && rejected) {
-      const message = rejected[0].trim();
-      feedback.showValidation(
-        message === 'ERR authentication'
-          ? lang === 'ja'
-            ? 'ログイン名とパスワードを確認してください。'
-            : 'Check the login name and password.'
-          : message,
-      );
-      return;
-    }
+    if (feedback.showRejection(r)) return;
     if (ownsDialog()) dialog.close();
     if (state.user) {
-      // Keep the live greeting translatable without interpreting the member name.
-      toast(
-        el(
-          'span',
-          {},
-          el('span', { 'data-i18n': 'loginGreeting' }, t('loginGreeting')),
-          state.username,
-        ),
-      );
-      await loadBoards();
-      await navigate(view, true);
+      showLoginGreeting();
+      await refreshMemberView();
     } else await handleResult(r);
   };
   showDialog(register ? t('register') : t('login'), form);
@@ -952,65 +989,75 @@ async function boardPage(cursor = 1) {
   dialogue(r.text);
   if (!notes.length && r.text.startsWith('ERR')) await handleResult(r);
 }
+// Remove the previous direct result before building its replacement.
+// Mail searches use a separate target and must retain other results.
+function clearMainResult() {
+  $('#main > .result')?.remove();
+  return $('#main');
+}
 async function articleTree(id, cursor = 0) {
   const r = await api('query', { kind: 'tree', id, cursor });
   const result = collectionResult(r, (next) => articleTree(id, next));
   if (!result) return handleResult(r);
-  $('#main > .result')?.remove();
-  $('#main').append(result);
+  clearMainResult().append(result);
 }
 async function readArticle(id, global = false) {
   const r = await api('query', { kind: global ? 'readglobal' : 'read', id: +id });
   return renderArticle(r);
+}
+function readingCard(item, { caption, meta, attachments = [], controls }) {
+  return card(
+    el(
+      'article',
+      { class: 'article' },
+      el('div', { class: 'eyebrow' }, caption),
+      el('h2', {}, item.title),
+      el('div', { class: 'article-meta' }, meta),
+      el('div', { class: 'article-body' }, item.body),
+      ...attachments,
+      el('div', { class: 'article-footer button-row' }, ...controls),
+    ),
+  );
+}
+function articleControls(a) {
+  return [
+    button(
+      t('reply'),
+      () => composeDialog({ parent: a.id, title: 'Re: ' + a.title }),
+      'primary-button',
+    ),
+    button(t('markRead'), () => execute('board.seen', { id: String(a.id) })),
+    button(t('viewProfile'), async () => {
+      const author = a.author || /AUTHOR (\S+)/.exec(a.meta)?.[1];
+      if (author) await execute('profile.view', { login: author });
+    }),
+    button(lang === 'ja' ? '返信ツリー' : 'Reply tree', () => articleTree(a.id)),
+    ...['parent', 'prev', 'next', 'child'].map((k) =>
+      button(label(actionById('board.' + k)?.label || k), () => execute('board.' + k)),
+    ),
+    button(t('operations'), () => actionDialog('board')),
+  ];
+}
+function articleHeading() {
+  return heading('board', selectedTitle, [button('← ' + t('back'), () => boardPage())]);
 }
 function renderArticle(r) {
   selectedBoard = state.board;
   selectedTitle = boards.find((b) => +b.id === selectedBoard)?.title || '#' + selectedBoard;
   if (!r.data.article) {
     currentArticle = null;
-    main(heading('board', selectedTitle, [button('← ' + t('back'), () => boardPage())]));
+    main(articleHeading());
     return handleResult(r);
   }
   currentArticle = r.data.article;
   const a = currentArticle;
   main(
-    heading('board', selectedTitle, [button('← ' + t('back'), () => boardPage())]),
-    card(
-      el(
-        'article',
-        { class: 'article' },
-        el('div', { class: 'eyebrow' }, 'NOTE #' + a.id),
-        el('h2', {}, a.title),
-        el(
-          'div',
-          { class: 'article-meta' },
-          el('span', {}, a.meta),
-          el('span', {}, a.parent ? '↳ #' + a.parent : ''),
-        ),
-        el('div', { class: 'article-body' }, a.body),
-        el(
-          'div',
-          { class: 'article-footer button-row' },
-          button(
-            t('reply'),
-            () => composeDialog({ parent: a.id, title: 'Re: ' + a.title }),
-            'primary-button',
-          ),
-          button(t('markRead'), () => execute('board.seen', { id: String(a.id) })),
-          button(t('viewProfile'), async () => {
-            const author = a.author || /AUTHOR (\S+)/.exec(a.meta)?.[1];
-            if (author) await execute('profile.view', { login: author });
-          }),
-          button(lang === 'ja' ? '返信ツリー' : 'Reply tree', () => articleTree(a.id)),
-          ...['parent', 'prev', 'next', 'child'].map((k) =>
-            button(label(actions.find((x) => x.id === 'board.' + k)?.label || k), () =>
-              execute('board.' + k),
-            ),
-          ),
-          button(t('operations'), () => actionDialog('board')),
-        ),
-      ),
-    ),
+    articleHeading(),
+    readingCard(a, {
+      caption: 'NOTE #' + a.id,
+      meta: [el('span', {}, a.meta), el('span', {}, a.parent ? '↳ #' + a.parent : '')],
+      controls: articleControls(a),
+    }),
   );
   setStatus();
 }
@@ -1049,11 +1096,7 @@ async function mailPage(cursor = 0) {
       'div',
       { class: 'tabs' },
       ...['inbox', 'sent', 'unread', 'draft'].map((k) =>
-        button(
-          label(actions.find((a) => a.id === 'mail.' + k)?.label || k),
-          () => execute('mail.' + k),
-          'tab',
-        ),
+        button(label(actionById('mail.' + k)?.label || k), () => execute('mail.' + k), 'tab'),
       ),
     ),
     card(el('div', { class: 'list' }, mail.length ? mail.map((m) => mailListRow(m)) : empty())),
@@ -1065,6 +1108,35 @@ async function readMail(id) {
   const r = await api('query', { kind: 'mail_read', id: +id });
   return renderMail(r);
 }
+function mailAttachmentButtons(allAttachments) {
+  return [
+    allAttachments.length > 1
+      ? button(lang === 'ja' ? '添付をすべて取得' : 'Download all attachments', async () => {
+          for (const f of allAttachments) await download(f.id, 'mail', f.name);
+        })
+      : null,
+    ...allAttachments.map((f) => button('↓ ' + f.name, () => download(f.id, 'mail', f.name))),
+  ];
+}
+function mailControls(m) {
+  return [
+    button(
+      t('reply'),
+      () =>
+        composeDialog({
+          kind: 'reply_mail',
+          parent: m.id,
+          title: 'Re: ' + m.title,
+          recipient: m.sender,
+        }),
+      'primary-button',
+    ),
+    button(label(actionById('mail.delete').label), () =>
+      runAction('mail.delete', { id: String(m.id) }),
+    ),
+    button(t('operations'), () => actionDialog('mail')),
+  ];
+}
 function renderMail(r) {
   if (!r.data.message) return handleResult(r);
   const m = r.data.message;
@@ -1072,41 +1144,12 @@ function renderMail(r) {
   const allAttachments = m.attachments || [];
   main(
     heading('mail', t('mailSub'), [button('← ' + t('back'), () => mailPage())]),
-    card(
-      el(
-        'article',
-        { class: 'article' },
-        el('div', { class: 'eyebrow' }, 'PRIVATE MESSAGE #' + m.id),
-        el('h2', {}, m.title),
-        el('div', { class: 'article-meta' }, m.sender + ' → ' + m.recipient),
-        el('div', { class: 'article-body' }, m.body),
-        allAttachments.length > 1
-          ? button(lang === 'ja' ? '添付をすべて取得' : 'Download all attachments', async () => {
-              for (const f of allAttachments) await download(f.id, 'mail', f.name);
-            })
-          : null,
-        ...allAttachments.map((f) => button('↓ ' + f.name, () => download(f.id, 'mail', f.name))),
-        el(
-          'div',
-          { class: 'article-footer button-row' },
-          button(
-            t('reply'),
-            () =>
-              composeDialog({
-                kind: 'reply_mail',
-                parent: m.id,
-                title: 'Re: ' + m.title,
-                recipient: m.sender,
-              }),
-            'primary-button',
-          ),
-          button(label(actions.find((a) => a.id === 'mail.delete').label), () =>
-            runAction('mail.delete', { id: String(m.id) }),
-          ),
-          button(t('operations'), () => actionDialog('mail')),
-        ),
-      ),
-    ),
+    readingCard(m, {
+      caption: 'PRIVATE MESSAGE #' + m.id,
+      meta: m.sender + ' → ' + m.recipient,
+      attachments: mailAttachmentButtons(allAttachments),
+      controls: mailControls(m),
+    }),
   );
 }
 function chooseArticleBoard(initial) {
@@ -1156,16 +1199,40 @@ function addBoardSelector(form, initial) {
     .append(el('label', {}, lang === 'ja' ? '投稿先ボード' : 'Destination board', select));
 }
 
+function renderAttachments(editor) {
+  editor.form.querySelector('[data-attachment-list]').replaceChildren(
+    ...editor.attachments.map((a) =>
+      el(
+        'div',
+        { class: 'attachment-row' },
+        el('span', {}, a.name),
+        button(
+          '×',
+          () => {
+            editor.attachments = editor.attachments.filter((x) => x !== a);
+            draftDirty = true;
+            renderAttachments(editor);
+          },
+          'text-button',
+        ),
+      ),
+    ),
+  );
+}
+
 function composeForm(kind, initial) {
   const form = template('compose');
-  form._initial = { ...initial, returnView: initial.returnView || view };
-  form._attachments =
-    initial.attachmentItems ||
-    String(initial.attachments || '')
-      .split(',')
-      .filter(Boolean)
-      .map((id) => ({ id: +id, name: '#' + id }));
-  form._resume = new Map();
+  const editor = {
+    form,
+    initial: { ...initial, returnView: initial.returnView || view },
+    attachments:
+      initial.attachmentItems ||
+      String(initial.attachments || '')
+        .split(',')
+        .filter(Boolean)
+        .map((id) => ({ id: +id, name: '#' + id })),
+    resume: new Map(),
+  };
   const mailKind = ['mail', 'reply_mail'].includes(kind);
   form.querySelector('[data-recipient]').hidden = !mailKind;
   form.elements.recipient.required = mailKind;
@@ -1176,15 +1243,16 @@ function composeForm(kind, initial) {
   if (kind === 'article') addBoardSelector(form, initial);
   const attach = state.user && (mailKind || (kind === 'editing' && state.editor_kind === 109));
   form.querySelector('[data-attachments]').hidden = !attach;
-  renderAttachments(form);
+  renderAttachments(editor);
   form.querySelector('[data-cancel]').onclick = closeDialog;
   form.querySelector('[data-draft]').hidden =
     kind === 'editing' && [40, 41, 63, 89].includes(state.editor_kind);
-  form.querySelector('[data-draft]').onclick = () => submitCompose(form, form._initial, true);
-  return form;
+  form.querySelector('[data-draft]').onclick = () => submitCompose(editor, true);
+  return editor;
 }
 
-function bindComposeInput(form) {
+function bindComposeInput(editor) {
+  const { form } = editor;
   const count = () =>
     (form.querySelector('.body-count').textContent =
       new TextEncoder().encode(form.elements.body.value.replace(/\r?\n/g, '\r\n')).length +
@@ -1196,7 +1264,7 @@ function bindComposeInput(form) {
   };
   form.onsubmit = (e) => {
     e.preventDefault();
-    submitCompose(form, form._initial, false);
+    submitCompose(editor, false);
   };
 }
 
@@ -1225,53 +1293,63 @@ async function composeDialog(initial = {}) {
     initial = chooseArticleBoard(initial);
     if (!initial) return;
   }
-  const form = composeForm(kind, initial);
-  bindComposeInput(form);
-  showDialog(kind === 'article' ? t('write') : t('mail'), form);
+  const editor = composeForm(kind, initial);
+  bindComposeInput(editor);
+  showDialog(kind === 'article' ? t('write') : t('mail'), editor.form);
   translate();
 }
 
-async function submitCompose(form, initial, draft) {
+function composePayload(editor, values, draft) {
+  const { initial } = editor;
+  return {
+    ...initial,
+    title: values.title,
+    body: values.body,
+    recipient: values.recipient,
+    kind: initial.kind || 'article',
+    board: +(values.board || initial.board || selectedBoard),
+    attachments: editor.attachments.map((a) => a.id),
+    draft,
+  };
+}
+
+function hasLegacyMessageError(text) {
+  return /^(ERR |MAIL ERROR)/m.test(text);
+}
+
+async function submitCompose(editor, draft) {
+  const { form, initial } = editor;
   if (composing || !form.reportValidity()) return;
   const values = formValues(form),
     chosen = [...form.elements.attachmentFiles.files];
   const controls = [...form.querySelectorAll('button,input,select,textarea')];
-  if (chosen.length + form._attachments.length > 16) {
+  if (chosen.length + editor.attachments.length > 16) {
     toast(lang === 'ja' ? '添付は合計16ファイルまでです。' : 'Up to 16 attachments.', true);
     return;
   }
   composing = true;
-  controls.forEach((b) => (b.disabled = true));
+  setControlsDisabled(controls, true);
   try {
     for (const file of chosen) {
       const key = file.name + ':' + file.size + ':' + file.lastModified;
-      if (form._attachments.some((a) => a.key === key)) continue;
+      if (editor.attachments.some((a) => a.key === key)) continue;
       try {
         const r = await uploadOne(
           file,
-          { kind: 'mail', resume: form._resume.get(key) || 0 },
+          { kind: 'mail', resume: editor.resume.get(key) || 0 },
           form.querySelector('[data-transfers]'),
         );
-        form._attachments.push({ id: r.id, name: file.name, key });
-        form._resume.delete(key);
-        renderAttachments(form);
+        editor.attachments.push({ id: r.id, name: file.name, key });
+        editor.resume.delete(key);
+        renderAttachments(editor);
       } catch (error) {
-        if (error.resume_id) form._resume.set(key, error.resume_id);
+        if (error.resume_id) editor.resume.set(key, error.resume_id);
         throw error;
       }
     }
     form.elements.attachmentFiles.value = '';
-    const r = await api('compose', {
-      ...initial,
-      title: values.title,
-      body: values.body,
-      recipient: values.recipient,
-      kind: initial.kind || 'article',
-      board: +(values.board || initial.board || selectedBoard),
-      attachments: form._attachments.map((a) => a.id),
-      draft,
-    });
-    if (r.mutation ? !r.mutation.ok : state.editing || /^(ERR |MAIL ERROR)/m.test(r.text)) {
+    const r = await api('compose', composePayload(editor, values, draft));
+    if (r.mutation ? !r.mutation.ok : state.editing || hasLegacyMessageError(r.text)) {
       await handleResult(r);
       return;
     }
@@ -1286,7 +1364,7 @@ async function submitCompose(form, initial, draft) {
     toast(error.message, true);
   } finally {
     composing = false;
-    controls.forEach((b) => (b.disabled = false));
+    setControlsDisabled(controls, false);
     if (initial.parent && form.elements.board) form.elements.board.disabled = true;
   }
 }
@@ -1301,18 +1379,20 @@ function previewFields(text) {
     : '';
   return { title, body };
 }
+function matchingActions(list, search) {
+  const term = search.value.toLowerCase();
+  return list.filter((action) => label(action.label).toLowerCase().includes(term));
+}
+
 function actionDialog(group) {
   const box = el('div', {});
   const search = el('input', { placeholder: t('search'), type: 'search' });
   const list = el('div', { class: 'action-grid' });
   function fill() {
     list.replaceChildren(
-      ...actions
-        .filter(
-          (a) =>
-            a.group === group && label(a.label).toLowerCase().includes(search.value.toLowerCase()),
-        )
-        .map((a) => button(label(a.label) + ' ›', () => runAction(a.id), 'card action-card')),
+      ...matchingActions(actionsInGroup(group), search).map((a) =>
+        button(label(a.label) + ' ›', () => runAction(a.id), 'card action-card'),
+      ),
     );
   }
   search.oninput = fill;
@@ -1320,28 +1400,8 @@ function actionDialog(group) {
   fill();
   showDialog(t('tools'), box);
 }
-function runAction(id, defaults = {}) {
-  if (id === 'file.batch_match') defaults = { path: selectedFileBoard, ...defaults };
-  if (id === 'profile.set') {
-    if (!state.user) return loginRequired(t('people'));
-    return profileEditor();
-  }
-  const action = actions.find((a) => a.id === id);
-  if (!action) {
-    if (!state.user) return loginRequired(t('operations'));
-    toast(
-      lang === 'ja'
-        ? 'この操作にはログインまたは権限が必要です。'
-        : 'This action requires sign-in or additional permission.',
-      true,
-    );
-    return;
-  }
-  if (!action.fields.length && !action.confirm) {
-    $('#dialog').close();
-    return execute(id, {});
-  }
-  const form = el(
+function actionForm(action, defaults) {
+  return el(
     'form',
     {},
     ...action.fields.map((f) => actionField(f, defaults[f.name] ?? f.default, action.id)),
@@ -1365,6 +1425,29 @@ function runAction(id, defaults = {}) {
       ),
     ),
   );
+}
+function runAction(id, defaults = {}) {
+  if (id === 'file.batch_match') defaults = { path: selectedFileBoard, ...defaults };
+  if (id === 'profile.set') {
+    if (!state.user) return loginRequired(t('people'));
+    return profileEditor();
+  }
+  const action = actionById(id);
+  if (!action) {
+    if (!state.user) return loginRequired(t('operations'));
+    toast(
+      lang === 'ja'
+        ? 'この操作にはログインまたは権限が必要です。'
+        : 'This action requires sign-in or additional permission.',
+      true,
+    );
+    return;
+  }
+  if (!action.fields.length && !action.confirm) {
+    $('#dialog').close();
+    return execute(id, {});
+  }
+  const form = actionForm(action, defaults);
   form.onsubmit = async (e) => {
     e.preventDefault();
     const b = form.querySelector('[type=submit]');
@@ -1414,11 +1497,20 @@ const operationLists = new Set([
   'admin.members',
   'admin.applications',
 ]);
-async function scanAction(id, values, confirmed, cursor, board) {
-  const r = await api('action', { action: id, values, confirmed, cursor, search_board: board });
+function requestActionPage(id, values, confirmed, cursor, board) {
+  return api('action', { action: id, values, confirmed, cursor, search_board: board });
+}
+
+function renderReading(r) {
   if (r.data.article) renderArticle(r);
   else if (r.data.message) renderMail(r);
-  else return handleResult(r);
+  else return false;
+  return true;
+}
+
+async function scanAction(id, values, confirmed, cursor, board) {
+  const r = await requestActionPage(id, values, confirmed, cursor, board);
+  if (!renderReading(r)) return handleResult(r);
   if (r.data.next)
     $('#main').append(
       card(button(t('more'), () => scanAction(id, values, confirmed, r.data.next, board))),
@@ -1427,7 +1519,6 @@ async function scanAction(id, values, confirmed, cursor, board) {
 }
 function checkResult(r) {
   const check = r.data.check;
-  const can = (id) => actions.some((a) => a.id === id);
   const more = () => execute('check.next');
   const result =
     collectionResult(r, more) ||
@@ -1445,29 +1536,24 @@ function checkResult(r) {
       el(
         'div',
         { class: 'button-row' },
-        check.finished && can('check.done')
+        check.finished && actionAvailable('check.done')
           ? button(lang === 'ja' ? '確認日時を保存' : 'Save checkpoint', () =>
               execute('check.done'),
             )
           : null,
-        !check.finished && !r.data.next && can('check.next') ? button(t('more'), more) : null,
-        can('check.cancel') ? button(t('cancel'), () => execute('check.cancel')) : null,
+        !check.finished && !r.data.next && actionAvailable('check.next')
+          ? button(t('more'), more)
+          : null,
+        actionAvailable('check.cancel') ? button(t('cancel'), () => execute('check.cancel')) : null,
       ),
     );
-  $('#main > .result')?.remove();
-  $('#main').append(result);
+  clearMainResult().append(result);
   if (/^ERR /m.test(r.text)) toast(r.text.trim(), true);
   return r;
 }
 async function searchAction(id, values, confirmed, cursor, searchBoard) {
-  const r = await api('action', {
-    action: id,
-    values,
-    confirmed,
-    cursor,
-    search_board: searchBoard,
-  });
-  if (/^(ERR |MAIL ERROR)/m.test(r.text)) return handleResult(r);
+  const r = await requestActionPage(id, values, confirmed, cursor, searchBoard);
+  if (hasLegacyMessageError(r.text)) return handleResult(r);
   const more = (next) => searchAction(id, values, confirmed, next, searchBoard);
   const empty = el('p', {}, lang === 'ja' ? '該当する結果はありません。' : 'No matching results.');
   const result =
@@ -1478,8 +1564,7 @@ async function searchAction(id, values, confirmed, cursor, searchBoard) {
       empty,
       r.data.next ? button(t('more'), () => more(r.data.next)) : null,
     );
-  $('#main > .result')?.remove();
-  $('#main').append(result);
+  clearMainResult().append(result);
   return r;
 }
 function resumeDraft(draft) {
@@ -1526,14 +1611,10 @@ function showMailResults(mailRows) {
 }
 
 function renderActionResult(id, r) {
-  if (r.data.article) {
-    renderArticle(r);
-  } else if (r.data.message) {
-    renderMail(r);
-  } else if (r.data.tree?.length || r.data.matches?.length) {
+  if (renderReading(r)) return true;
+  if (r.data.tree?.length || r.data.matches?.length) {
     const rows = r.data.tree?.length ? r.data.tree : r.data.matches;
-    $('#main > .result')?.remove();
-    $('#main').append(
+    clearMainResult().append(
       el(
         'section',
         { class: 'card result' },
@@ -1546,15 +1627,13 @@ function renderActionResult(id, r) {
     chatPage();
     appendChat(r.text, true);
   } else if (r.data.file_boards?.length) {
-    $('#main > .result')?.remove();
-    $('#main').append(
+    clearMainResult().append(
       el('section', { class: 'card result' }, ...r.data.file_boards.map(fileBoardButton)),
     );
   } else if (r.data.profile) {
     showProfile(r.data.profile);
   } else if (r.data.profiles?.length) {
-    $('#main > .result')?.remove();
-    $('#main').append(card(...r.data.profiles.map(profileButton)));
+    clearMainResult().append(card(...r.data.profiles.map(profileButton)));
   } else if (r.data.mail?.length) {
     showMailResults(r.data.mail);
   } else {
@@ -1601,8 +1680,25 @@ async function execute(id, values = {}, confirmed = false) {
   if (!renderActionResult(id, r)) await handleResult(r);
   return r;
 }
+function actionSection(rows, title) {
+  const cards = rows.map((a) =>
+    el(
+      'button',
+      { class: 'card action-card', onClick: () => runAction(a.id) },
+      el('strong', {}, label(a.label)),
+      el('span', { class: 'muted' }, '↗'),
+    ),
+  );
+  return el(
+    'section',
+    {},
+    title ? el('h2', {}, title) : null,
+    el('div', { class: 'action-grid' }, ...cards),
+  );
+}
+
 function actionPage(group) {
-  const list = actions.filter((a) => a.group === group);
+  const list = actionsInGroup(group);
   const search = el('input', {
     type: 'search',
     placeholder: t('search'),
@@ -1618,28 +1714,12 @@ function actionPage(group) {
   };
   const fill = () => {
     grid.replaceChildren();
-    const visible = list.filter((a) =>
-      label(a.label).toLowerCase().includes(search.value.toLowerCase()),
-    );
+    const visible = matchingActions(list, search);
     for (const category of group === 'admin' ? Object.keys(labels) : ['all']) {
       const rows = visible.filter((a) => category === 'all' || actionCategory(a.id) === category);
       if (!rows.length) continue;
-      const cards = rows.map((a) =>
-        el(
-          'button',
-          { class: 'card action-card', onClick: () => runAction(a.id) },
-          el('strong', {}, label(a.label)),
-          el('span', { class: 'muted' }, '↗'),
-        ),
-      );
-      grid.append(
-        el(
-          'section',
-          {},
-          category !== 'all' ? el('h2', {}, labels[category][lang === 'en' ? 1 : 0]) : null,
-          el('div', { class: 'action-grid' }, ...cards),
-        ),
-      );
+      const title = category === 'all' ? null : labels[category][lang === 'en' ? 1 : 0];
+      grid.append(actionSection(rows, title));
     }
     if (!visible.length) grid.append(empty());
   };
@@ -1665,41 +1745,43 @@ function actionPage(group) {
       button(lang === 'ja' ? 'BBS間リンクの管理' : 'Shared-board links', linkPage),
     );
 }
+function linkPeer(peer, ja) {
+  async function change(action) {
+    await api('link', { action, peer: peer.id });
+    await linkPage();
+  }
+  return el(
+    'section',
+    { class: 'card card-pad' },
+    el('h3', {}, peer.id),
+    el(
+      'p',
+      {},
+      (ja ? '状態: ' : 'State: ') +
+        (peer.paused ? (ja ? '停止中' : 'Paused') : peer.error || (ja ? '同期可能' : 'Available')),
+    ),
+    el(
+      'p',
+      {},
+      (ja ? '最終成功: ' : 'Last success: ') +
+        (peer.success ? new Date(peer.success * 1000).toLocaleString() : '—'),
+    ),
+    el('p', {}, 'Cursor: ' + peer.cursor + ' / Boards: ' + peer.boards.join(', ')),
+    el(
+      'div',
+      { class: 'button-row' },
+      button(peer.paused ? (ja ? '再開' : 'Resume') : ja ? '一時停止' : 'Pause', () =>
+        change(peer.paused ? 'resume' : 'pause'),
+      ),
+      button(ja ? '再試行' : 'Retry', () => change('retry')),
+    ),
+  );
+}
+
 async function linkPage() {
   const r = await api('link');
   const ja = lang === 'ja';
-  const rows = r.peers.map((p) =>
-    el(
-      'section',
-      { class: 'card card-pad' },
-      el('h3', {}, p.id),
-      el(
-        'p',
-        {},
-        (ja ? '状態: ' : 'State: ') +
-          (p.paused ? (ja ? '停止中' : 'Paused') : p.error || (ja ? '同期可能' : 'Available')),
-      ),
-      el(
-        'p',
-        {},
-        (ja ? '最終成功: ' : 'Last success: ') +
-          (p.success ? new Date(p.success * 1000).toLocaleString() : '—'),
-      ),
-      el('p', {}, 'Cursor: ' + p.cursor + ' / Boards: ' + p.boards.join(', ')),
-      el(
-        'div',
-        { class: 'button-row' },
-        button(p.paused ? (ja ? '再開' : 'Resume') : ja ? '一時停止' : 'Pause', async () => {
-          await api('link', { action: p.paused ? 'resume' : 'pause', peer: p.id });
-          await linkPage();
-        }),
-        button(ja ? '再試行' : 'Retry', async () => {
-          await api('link', { action: 'retry', peer: p.id });
-          await linkPage();
-        }),
-      ),
-    ),
-  );
+  const rows = r.peers.map((peer) => linkPeer(peer, ja));
   main(
     el('h1', {}, ja ? 'BBS間リンク' : 'Shared-board links'),
     el(
@@ -1714,11 +1796,7 @@ async function linkPage() {
     ...r.retry_reasons.map((s) => el('p', {}, s.sequence + ' : ' + s.reason)),
   );
 }
-function chatPage() {
-  if (!state.user) return loginRequired(t('chat'));
-  nav();
-  const log = el('div', { class: 'chat-log', id: 'chat-log', 'aria-live': 'polite' });
-  for (const row of chatHistory) log.append(chatBubble(row.text, row.own));
+function chatForm() {
   const input = el('input', {
     name: 'line',
     placeholder: lang === 'ja' ? 'メッセージを入力…' : 'Write a message…',
@@ -1748,6 +1826,15 @@ function chatPage() {
       input.value = line;
     }
   };
+  return form;
+}
+
+function chatPage() {
+  if (!state.user) return loginRequired(t('chat'));
+  nav();
+  const log = el('div', { class: 'chat-log', id: 'chat-log', 'aria-live': 'polite' });
+  for (const row of chatHistory) log.append(chatBubble(row.text, row.own));
+  const form = chatForm();
   main(
     heading(
       'chat',
@@ -1760,7 +1847,7 @@ function chatPage() {
       'div',
       { class: 'toolbar' },
       button(
-        label(actions.find((a) => a.id === 'chat.open')?.label || 'Join'),
+        label(actionById('chat.open')?.label || 'Join'),
         () => execute('chat.open'),
         'primary-button',
       ),
@@ -1898,7 +1985,7 @@ async function uploadFiles(area) {
     resume,
   };
   const controls = [...area.querySelectorAll('input,button')];
-  controls.forEach((e) => (e.disabled = true));
+  setControlsDisabled(controls, true);
   try {
     for (const file of chosen) {
       try {
@@ -1912,7 +1999,7 @@ async function uploadFiles(area) {
       }
     }
   } finally {
-    controls.forEach((e) => (e.disabled = false));
+    setControlsDisabled(controls, false);
     await refreshResumes(area);
   }
 }
@@ -2116,31 +2203,36 @@ function conferenceRooms({ tr, read, withinPage }) {
   return { roomSelector, moreRooms, rooms };
 }
 
-function conferenceForms({ topic, tr, change, withinPage }, roomSelector, reload) {
-  function mutationForm(fields, label, action, values, completed) {
-    const form = el(
-      'form',
-      {},
-      ...fields,
-      el('button', { type: 'submit', class: 'primary-button' }, label),
-    );
-    form.onsubmit = async (event) => {
-      event.preventDefault();
-      const submit = form.querySelector('button');
-      submit.disabled = true;
-      try {
-        if ((await change(action, values(form))) && withinPage()) {
-          form.reset();
-          await completed();
-        }
-      } finally {
-        submit.disabled = false;
+function conferenceMutationForm(
+  { change, withinPage },
+  { fields, label, action, values, completed },
+) {
+  const form = el(
+    'form',
+    {},
+    ...fields,
+    el('button', { type: 'submit', class: 'primary-button' }, label),
+  );
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const submit = form.querySelector('button');
+    submit.disabled = true;
+    try {
+      if ((await change(action, values(form))) && withinPage()) {
+        form.reset();
+        await completed();
       }
-    };
-    return form;
-  }
-  const post = mutationForm(
-    [
+    } finally {
+      submit.disabled = false;
+    }
+  };
+  return form;
+}
+
+function conferenceForms(session, roomSelector, reload) {
+  const { topic, tr } = session;
+  const post = conferenceMutationForm(session, {
+    fields: [
       el(
         'label',
         {},
@@ -2148,18 +2240,18 @@ function conferenceForms({ topic, tr, change, withinPage }, roomSelector, reload
         el('input', { name: 'body', required: true, autocomplete: 'off' }),
       ),
     ],
-    t('send'),
-    'post',
-    (form) => ({ room: Number(roomSelector.value), body: form.elements.body.value }),
-    () => {
+    label: t('send'),
+    action: 'post',
+    values: (form) => ({ room: Number(roomSelector.value), body: form.elements.body.value }),
+    completed: () => {
       toast(tr('発言を保存しました。', 'Message saved.'));
       return reload();
     },
-  );
+  });
   const manage =
     !topic && state.admin
-      ? mutationForm(
-          [
+      ? conferenceMutationForm(session, {
+          fields: [
             el(
               'label',
               {},
@@ -2168,11 +2260,14 @@ function conferenceForms({ topic, tr, change, withinPage }, roomSelector, reload
             ),
             el('label', {}, t('title'), el('input', { name: 'title', required: true })),
           ],
-          tr('会議室を追加', 'Create room'),
-          'create',
-          (form) => ({ room: Number(form.elements.room.value), body: form.elements.title.value }),
-          conferencePage,
-        )
+          label: tr('会議室を追加', 'Create room'),
+          action: 'create',
+          values: (form) => ({
+            room: Number(form.elements.room.value),
+            body: form.elements.title.value,
+          }),
+          completed: conferencePage,
+        })
       : null;
   return { post, manage };
 }
@@ -2233,7 +2328,7 @@ async function conferencePage(topic = false) {
   async function load(mode, cursor = 0) {
     if (loading) return;
     loading = true;
-    tabs.querySelectorAll('button,select').forEach((item) => (item.disabled = true));
+    setControlsDisabled(tabs.querySelectorAll('button,select'), true);
     const room = Number(roomSelector.value);
     unread = mode;
     try {
@@ -2242,7 +2337,7 @@ async function conferencePage(topic = false) {
       renderConference(session, rows, page, { mode, cursor, room, load });
     } finally {
       loading = false;
-      tabs.querySelectorAll('button,select').forEach((item) => (item.disabled = false));
+      setControlsDisabled(tabs.querySelectorAll('button,select'), false);
     }
   }
   roomSelector.onchange = () => load(unread);
@@ -2262,12 +2357,7 @@ async function conferencePage(topic = false) {
   if (topic || roomSelector.value) await load(false);
 }
 
-async function gatherPage(cursor = 0) {
-  if (!state.user) {
-    actionPage('gather');
-    return;
-  }
-  const r = await api('gather', { cursor });
+function gatherForm() {
   const form = el(
     'form',
     {},
@@ -2293,43 +2383,51 @@ async function gatherPage(cursor = 0) {
       submit.disabled = false;
     }
   };
-  if (r.data.gather) {
-    const rows = r.data.gather.map((row) =>
-      el(
-        'article',
-        { class: 'card-pad' },
-        el('strong', {}, row.handle || row.author),
-        el('time', {}, row.date),
-        el('div', { class: 'article-body' }, row.body),
-      ),
-    );
-    main(
-      heading('gather'),
-      card(
-        ...rows,
-        rows.length ? null : empty(),
-        r.data.next ? button(t('more'), () => gatherPage(r.data.next)) : null,
-      ),
-      card(el('div', { class: 'card-pad' }, form)),
-    );
-    return;
-  }
-  const retained = r.text
+  return form;
+}
+
+function gatherHistory(data) {
+  const rows = data.gather.map((row) =>
+    el(
+      'article',
+      { class: 'card-pad' },
+      el('strong', {}, row.handle || row.author),
+      el('time', {}, row.date),
+      el('div', { class: 'article-body' }, row.body),
+    ),
+  );
+  return card(
+    ...rows,
+    rows.length ? null : empty(),
+    data.next ? button(t('more'), () => gatherPage(data.next)) : null,
+  );
+}
+
+function gatherText(text) {
+  const retained = text
     .replace(/^Gather world\r\n/, '')
     .replace(/GATHER END NEXT \d+\r\n$/, '')
     .trim();
-  main(
-    heading('gather'),
-    card(
-      el(
-        'div',
-        { class: 'card-pad' },
-        retained ? el('pre', { class: 'article-body' }, retained) : empty(),
-      ),
+  return card(
+    el(
+      'div',
+      { class: 'card-pad' },
+      retained ? el('pre', { class: 'article-body' }, retained) : empty(),
     ),
-    card(el('div', { class: 'card-pad' }, form)),
   );
-  dialogue(r.text);
+}
+
+async function gatherPage(cursor = 0) {
+  if (!state.user) {
+    actionPage('gather');
+    return;
+  }
+  const r = await api('gather', { cursor });
+  const form = gatherForm();
+  const typed = r.data.gather;
+  const historyCard = typed ? gatherHistory(r.data) : gatherText(r.text);
+  main(heading('gather'), historyCard, card(el('div', { class: 'card-pad' }, form)));
+  if (!typed) dialogue(r.text);
 }
 
 const profileFields = [
@@ -2520,26 +2618,32 @@ function breadcrumbs() {
     if (currentArticle) add(currentArticle.title, null);
   }
 }
-function renderAttachments(form) {
-  form.querySelector('[data-attachment-list]').replaceChildren(
-    ...form._attachments.map((a) =>
-      el(
-        'div',
-        { class: 'attachment-row' },
-        el('span', {}, a.name),
-        button(
-          '×',
-          () => {
-            form._attachments = form._attachments.filter((x) => x !== a);
-            draftDirty = true;
-            renderAttachments(form);
-          },
-          'text-button',
-        ),
-      ),
-    ),
-  );
+function selectResume(area, row) {
+  area.querySelector('[name=resume]').value = row.id;
+  area.querySelector('[name=category]').value = row.category || '-';
+  area.querySelector('[name=description]').value = row.description;
+  const hint = area.querySelector('[data-resume-selected]');
+  hint.hidden = false;
+  hint.textContent =
+    (lang === 'ja' ? '再開対象: ' : 'Resuming: ') + row.name + ' (#' + row.id + ')';
 }
+
+function resumeChoice(area, row) {
+  const choice = button(
+    row.name +
+      ' · #' +
+      row.id +
+      ' · ' +
+      row.size.toLocaleString() +
+      ' bytes' +
+      (row.active ? (lang === 'ja' ? '（登録中）' : ' (in progress)') : ''),
+    () => selectResume(area, row),
+    'resume-choice',
+  );
+  choice.disabled = !!row.active;
+  return choice;
+}
+
 async function refreshResumes(area) {
   const r = await api('resumes');
   const entries = r.uploads.filter((x) => x.kind === 'public');
@@ -2559,45 +2663,54 @@ async function refreshResumes(area) {
         ? '対象を選び、同じファイルをもう一度選択してください。保存済みの位置からBBS登録を再開します。'
         : 'Select a record and choose the same local file. The BBS resumes from its confirmed offset.',
     ),
-    ...entries.map((row) => {
-      const choice = button(
-        row.name +
-          ' · #' +
-          row.id +
-          ' · ' +
-          row.size.toLocaleString() +
-          ' bytes' +
-          (row.active ? (lang === 'ja' ? '（登録中）' : ' (in progress)') : ''),
-        () => {
-          area.querySelector('[name=resume]').value = row.id;
-          area.querySelector('[name=category]').value = row.category || '-';
-          area.querySelector('[name=description]').value = row.description;
-          const hint = area.querySelector('[data-resume-selected]');
-          hint.hidden = false;
-          hint.textContent =
-            (lang === 'ja' ? '再開対象: ' : 'Resuming: ') + row.name + ' (#' + row.id + ')';
-        },
-        'resume-choice',
-      );
-      choice.disabled = !!row.active;
-      return choice;
-    }),
+    ...entries.map((row) => resumeChoice(area, row)),
   );
 }
-function showTransferProgress(job, status, progress) {
-  progress.value = Math.floor((job.sent / Math.max(1, job.expected)) * 100);
-  status.textContent =
-    job.phase === 'verifying'
-      ? lang === 'ja'
-        ? 'ハッシュ照合・登録確定中…'
-        : 'Verifying and committing…'
-      : (lang === 'ja' ? 'BBS登録 ' : 'BBS registration ') +
-        (job.id ? '#' + job.id + ' · ' : '') +
-        progress.value +
-        '%';
+
+function uploadIndicator(file, results) {
+  const status = el('span', {}, '0%'),
+    progress = el('progress', { value: 0, max: 100 }),
+    row = el('div', { class: 'transfer-row' }, el('span', {}, file.name), progress, status);
+  results.append(row);
+
+  function sending(e) {
+    if (e.lengthComputable) {
+      progress.value = Math.round((e.loaded / Math.max(1, e.total)) * 100);
+      status.textContent =
+        progress.value === 100
+          ? lang === 'ja'
+            ? 'BBSの登録待ち…'
+            : 'Waiting for BBS…'
+          : (lang === 'ja' ? '送信 ' : 'Sending ') + progress.value + '%';
+    }
+  }
+
+  function registering(job) {
+    progress.value = Math.floor((job.sent / Math.max(1, job.expected)) * 100);
+    status.textContent =
+      job.phase === 'verifying'
+        ? lang === 'ja'
+          ? 'ハッシュ照合・登録確定中…'
+          : 'Verifying and committing…'
+        : (lang === 'ja' ? 'BBS登録 ' : 'BBS registration ') +
+          (job.id ? '#' + job.id + ' · ' : '') +
+          progress.value +
+          '%';
+  }
+
+  function complete(result) {
+    progress.value = 100;
+    status.textContent = (lang === 'ja' ? '登録完了 ' : 'Complete ') + '#' + result.id;
+  }
+
+  function failed(text) {
+    status.textContent = text;
+  }
+
+  return { sending, registering, complete, failed };
 }
 
-function pollUploadProgress(xhr, file, options, status, progress) {
+function pollUploadProgress(xhr, file, options, onProgress) {
   let checking = false;
   const timer = setInterval(async () => {
     if (checking) return;
@@ -2607,7 +2720,7 @@ function pollUploadProgress(xhr, file, options, status, progress) {
       const item = r.transfers.find(
         (x) => x.name === file.name && x.kind === (options.kind || 'public') && !x.done,
       );
-      if (item) showTransferProgress(item, status, progress);
+      if (item) onProgress(item);
     } catch {
       // Progress is advisory. Only the upload response or its job can confirm registration.
     } finally {
@@ -2642,49 +2755,44 @@ function uploadResponse(xhr) {
   }
 }
 
+async function watchTransfer(token, onProgress) {
+  for (;;) {
+    const job = await api('transfer/' + encodeURIComponent(token));
+    onProgress(job);
+    if (job.done) return job;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+}
+
 async function uploadOne(file, options, results) {
   if (file.size > 1073741824)
     throw new Error(lang === 'ja' ? '1ファイルは1GiBまでです。' : 'Maximum file size is 1 GiB.');
-  const status = el('span', {}, '0%'),
-    progress = el('progress', { value: 0, max: 100 }),
-    row = el('div', { class: 'transfer-row' }, el('span', {}, file.name), progress, status);
-  results.append(row);
+  const indicator = uploadIndicator(file, results);
   return await new Promise((resolve, reject) => {
     const xhr = createUploadRequest(file, options);
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) {
-        progress.value = Math.round((e.loaded / Math.max(1, e.total)) * 100);
-        status.textContent =
-          progress.value === 100
-            ? lang === 'ja'
-              ? 'BBSの登録待ち…'
-              : 'Waiting for BBS…'
-            : (lang === 'ja' ? '送信 ' : 'Sending ') + progress.value + '%';
-      }
-    };
+    xhr.upload.onprogress = indicator.sending;
     xhr.onload = async () => {
       let r = uploadResponse(xhr);
       try {
         let http = xhr.status;
         if (http === 202) {
-          const job = await watchTransfer(r.transfer, status, progress);
+          const job = await watchTransfer(r.transfer, indicator.registering);
           r = job.result || { error: t('unknown') };
           http = job.http_status;
         }
         if (http === 200) {
-          progress.value = 100;
-          status.textContent = (lang === 'ja' ? '登録完了 ' : 'Complete ') + '#' + r.id;
+          indicator.complete(r);
           resolve(r);
         } else {
           const text =
             (lang === 'ja' ? '未完了: ' : 'Incomplete: ') +
             (r.error || t('unknown')) +
             (r.resume_id ? ' / ' + (lang === 'ja' ? '再開番号 ' : 'Resume ID ') + r.resume_id : '');
-          status.textContent = text;
+          indicator.failed(text);
           reject(Object.assign(new Error(text), r));
         }
       } catch (error) {
-        status.textContent = error.message;
+        indicator.failed(error.message);
         reject(error);
       }
     };
@@ -2693,10 +2801,10 @@ async function uploadOne(file, options, results) {
         lang === 'ja'
           ? '通信が中断しました。再開候補から登録状況を確認してください。'
           : 'Connection interrupted. Check the resume list.';
-      status.textContent = text;
+      indicator.failed(text);
       reject(new Error(text));
     };
-    pollUploadProgress(xhr, file, options, status, progress);
+    pollUploadProgress(xhr, file, options, indicator.registering);
     xhr.send(file);
   });
 }
@@ -2716,60 +2824,53 @@ function profileForm(original) {
   return form;
 }
 
+async function submitProfile(form, original, e) {
+  e.preventDefault();
+  const values = formValues(form),
+    errors = form.querySelector('[data-errors]');
+  errors.replaceChildren();
+  const changed = profileFields.filter(([key]) => values[key] !== (original[key] || ''));
+  const controls = [...form.querySelectorAll('input,textarea,button')];
+  setControlsDisabled(controls, true);
+  composing = true;
+  let failed = false;
+  try {
+    for (const [key, ja, en] of changed) {
+      let r;
+      if (key === 'BIO') {
+        r = await api('action', { action: 'profile.bio', values: {} });
+        if (r.state.editing)
+          r = await api('compose', { kind: 'editing', title: 'Biography', body: values[key] });
+      } else
+        r = await api('action', {
+          action: 'profile.set',
+          values: { field: key, text: values[key] },
+        });
+      if (r.mutation?.ok === false || hasLegacyMessageError(r.text) || r.state.editing) {
+        failed = true;
+        errors.append(el('p', { class: 'danger' }, (lang === 'ja' ? ja : en) + ': ' + r.text));
+        if (r.state.editing) break;
+      } else original[key] = values[key];
+    }
+    if (!failed) {
+      draftDirty = false;
+      $('#dialog').close();
+      toast(lang === 'ja' ? 'プロフィールを保存しました。' : 'Profile saved.');
+    }
+  } catch (error) {
+    errors.append(el('p', { class: 'danger' }, error.message));
+  } finally {
+    setControlsDisabled(controls, false);
+    composing = false;
+  }
+}
+
 async function profileEditor() {
   const response = await api('query', { kind: 'profile', id: state.user });
   const original = response.data.profile?.fields;
   if (!original) return handleResult(response);
   const form = profileForm(original);
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const values = formValues(form),
-      errors = form.querySelector('[data-errors]');
-    errors.replaceChildren();
-    const changed = profileFields.filter(([key]) => values[key] !== (original[key] || ''));
-    const controls = [...form.querySelectorAll('input,textarea,button')];
-    controls.forEach((x) => (x.disabled = true));
-    composing = true;
-    let failed = false;
-    try {
-      for (const [key, ja, en] of changed) {
-        let r;
-        if (key === 'BIO') {
-          r = await api('action', { action: 'profile.bio', values: {} });
-          if (r.state.editing)
-            r = await api('compose', { kind: 'editing', title: 'Biography', body: values[key] });
-        } else
-          r = await api('action', {
-            action: 'profile.set',
-            values: { field: key, text: values[key] },
-          });
-        if (r.mutation?.ok === false || /^(ERR |MAIL ERROR)/m.test(r.text) || r.state.editing) {
-          failed = true;
-          errors.append(el('p', { class: 'danger' }, (lang === 'ja' ? ja : en) + ': ' + r.text));
-          if (r.state.editing) break;
-        } else original[key] = values[key];
-      }
-      if (!failed) {
-        draftDirty = false;
-        $('#dialog').close();
-        toast(lang === 'ja' ? 'プロフィールを保存しました。' : 'Profile saved.');
-      }
-    } catch (error) {
-      errors.append(el('p', { class: 'danger' }, error.message));
-    } finally {
-      controls.forEach((x) => (x.disabled = false));
-      composing = false;
-    }
-  };
+  form.onsubmit = (e) => submitProfile(form, original, e);
   showDialog(lang === 'ja' ? 'プロフィールを編集' : 'Edit profile', form);
   translate();
-}
-
-async function watchTransfer(token, status, progress) {
-  for (;;) {
-    const job = await api('transfer/' + encodeURIComponent(token));
-    showTransferProgress(job, status, progress);
-    if (job.done) return job;
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }
 }

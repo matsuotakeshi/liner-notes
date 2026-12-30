@@ -34,17 +34,7 @@ def private_file(path):
     return path
 
 
-def configuration(filename):
-    with open(filename, 'rb') as f:
-        cfg = tomllib.load(f)
-    node = cfg['node']
-    bbs = cfg['bbs']
-    directory = Path(node['identity']).resolve()
-    key = load_pem_private_key(private_file(directory / 'identity.key').read_bytes(), None)
-    node_id = identity(key.public_key())
-    if transport.certificate_node(directory / 'identity.crt')[0] != node_id:
-        raise ValueError('Identity certificate/key mismatch')
-    private_file(bbs['password_file'])
+def _configured_boards(cfg):
     boards = {}
     for b in cfg['boards']:
         if (
@@ -58,6 +48,10 @@ def configuration(filename):
         boards[b['id']] = b['local']
     if not boards:
         raise ValueError('No shared boards configured')
+    return boards
+
+
+def _configured_routes(cfg, node_id, directory, boards):
     origins = {
         node_id: {
             'public': transport.certificate_node(directory / 'identity.crt')[1],
@@ -84,10 +78,22 @@ def configuration(filename):
                 certificates.append(cert)
     if not peers:
         raise ValueError('No registered peers')
+    return origins, peers, endpoints, certificates
+
+
+def _store_limits(node):
+    return dict(
+        max_events=node.get('max_events', 1000000),
+        max_bytes=node.get('max_bytes', 1073741824),
+    )
+
+
+def _validate_link_options(node, bbs):
     port = node.get('port', 9044)
     interval = node.get('interval', 5)
-    maximum = node.get('max_events', 1000000)
-    capacity = node.get('max_bytes', 1073741824)
+    limits = _store_limits(node)
+    maximum = limits['max_events']
+    capacity = limits['max_bytes']
     if (
         type(port) is not int
         or not 1 <= port <= 65535
@@ -111,7 +117,45 @@ def configuration(filename):
             raise ValueError('Invalid ' + field)
     if 'control_socket' in node and not Path(node['control_socket']).is_absolute():
         raise ValueError('Control socket must be absolute')
+
+
+def configuration(filename):
+    with open(filename, 'rb') as f:
+        cfg = tomllib.load(f)
+    node = cfg['node']
+    bbs = cfg['bbs']
+    directory = Path(node['identity']).resolve()
+    key = load_pem_private_key(private_file(directory / 'identity.key').read_bytes(), None)
+    node_id = identity(key.public_key())
+    if transport.certificate_node(directory / 'identity.crt')[0] != node_id:
+        raise ValueError('Identity certificate/key mismatch')
+    private_file(bbs['password_file'])
+    boards = _configured_boards(cfg)
+    origins, peers, endpoints, certificates = _configured_routes(cfg, node_id, directory, boards)
+    _validate_link_options(node, bbs)
     return cfg, key, boards, origins, peers, endpoints, certificates
+
+
+def _store_report(db, key, peers):
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='peer_health'").fetchone():
+
+        def cursor(peer):
+            row = db.execute('SELECT sequence FROM cursors WHERE peer=?', (peer,)).fetchone()
+            return row[0] if row else 0
+
+        result = maintenance.report(
+            SimpleNamespace(db=db, node=identity(key.public_key()), peers=peers, cursor=cursor)
+        )
+        result['cursors'] = dict(db.execute('SELECT peer,sequence FROM cursors'))
+        return result
+    return dict(
+        node=identity(key.public_key()),
+        events=db.execute('SELECT count(*) FROM events').fetchone()[0],
+        pending=db.execute('SELECT count(*) FROM events WHERE applied=0').fetchone()[0],
+        deferred=db.execute('SELECT count(*) FROM retry').fetchone()[0],
+        cursors=dict(db.execute('SELECT peer,sequence FROM cursors')),
+        retry_reasons=list(db.execute('SELECT seq,reason FROM retry ORDER BY seq LIMIT 20')),
+    )
 
 
 def inspect_store(filename, reset_peer=None):
@@ -131,31 +175,7 @@ def inspect_store(filename, reset_peer=None):
             if reset_peer:
                 db.execute('DELETE FROM cursors WHERE peer=?', (reset_peer,))
                 db.commit()
-            if db.execute("SELECT 1 FROM sqlite_master WHERE name='peer_health'").fetchone():
-
-                def cursor(peer):
-                    row = db.execute(
-                        'SELECT sequence FROM cursors WHERE peer=?', (peer,)
-                    ).fetchone()
-                    return row[0] if row else 0
-
-                result = maintenance.report(
-                    SimpleNamespace(
-                        db=db, node=identity(key.public_key()), peers=peers, cursor=cursor
-                    )
-                )
-                result['cursors'] = dict(db.execute('SELECT peer,sequence FROM cursors'))
-                return result
-            return dict(
-                node=identity(key.public_key()),
-                events=db.execute('SELECT count(*) FROM events').fetchone()[0],
-                pending=db.execute('SELECT count(*) FROM events WHERE applied=0').fetchone()[0],
-                deferred=db.execute('SELECT count(*) FROM retry').fetchone()[0],
-                cursors=dict(db.execute('SELECT peer,sequence FROM cursors')),
-                retry_reasons=list(
-                    db.execute('SELECT seq,reason FROM retry ORDER BY seq LIMIT 20')
-                ),
-            )
+            return _store_report(db, key, peers)
     finally:
         if lock is not None:
             lock.close()
@@ -169,21 +189,155 @@ async def run(filename):
         await run_locked(settings, database)
 
 
+def _apply_control(raw, store, peers, wake):
+    if len(raw) > 1024:
+        raise ValueError('Control request too large')
+    request = json.loads(raw)
+    if not isinstance(request, dict):
+        raise ValueError('Expected a control object')
+    action = request.get('action')
+    peer = request.get('peer')
+    if action not in ('status', 'pause', 'resume', 'retry'):
+        raise ValueError('Unknown control action')
+    if action != 'status':
+        if not isinstance(peer, str) or peer not in peers:
+            raise ValueError('Unknown peer')
+        with store.db:
+            if action == 'pause':
+                store.db.execute('INSERT OR IGNORE INTO paused_peers VALUES(?)', (peer,))
+            elif action == 'resume':
+                store.db.execute('DELETE FROM paused_peers WHERE peer=?', (peer,))
+        wake.set()
+
+
+class _LinkConnections:
+    """Both listeners count against the same set of live tasks."""
+
+    def __init__(self, store, peers, wake):
+        self.store = store
+        self.peers = peers
+        self.wake = wake
+        self.tasks = set()
+
+    async def client(self, reader, writer):
+        task = asyncio.current_task()
+        if len(self.tasks) >= 8:
+            writer.close()
+            await writer.wait_closed()
+            return
+        self.tasks.add(task)
+        try:
+            await transport.serve(self.store, reader, writer)
+        except (OSError, ValueError, asyncio.TimeoutError, asyncio.IncompleteReadError):
+            logging.warning('Rejected or interrupted link exchange')
+        finally:
+            self.tasks.discard(task)
+
+    async def manage(self, reader, writer):
+        if len(self.tasks) >= 16:
+            writer.close()
+            await writer.wait_closed()
+            return
+        task = asyncio.current_task()
+        self.tasks.add(task)
+        try:
+            async with asyncio.timeout(5):
+                raw = await reader.readline()
+                _apply_control(raw, self.store, self.peers, self.wake)
+                writer.write(json.dumps(maintenance.report(self.store)).encode() + b'\n')
+                await writer.drain()
+        except (OSError, ValueError, asyncio.TimeoutError):
+            writer.write(b'{"error":"Invalid link control request"}\n')
+        finally:
+            self.tasks.discard(task)
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except OSError:
+                pass
+
+    async def cancel_pending(self):
+        for task in list(self.tasks):
+            task.cancel()
+        if self.tasks:
+            await asyncio.gather(*self.tasks, return_exceptions=True)
+
+
+async def _pull_peers(store, node, endpoints, client_ctx):
+    for peer, (host, port) in endpoints.items():
+        if store.db.execute('SELECT 1 FROM paused_peers WHERE peer=?', (peer,)).fetchone():
+            continue
+        try:
+            for _ in range(node.get('pull_batches', 16)):
+                old = store.cursor(peer)
+                await transport.pull(store, peer, host, port, client_ctx)
+                if store.cursor(peer) == old:
+                    break
+            store.health(peer)
+        except (
+            OSError,
+            ValueError,
+            InvalidSignature,
+            asyncio.TimeoutError,
+            asyncio.IncompleteReadError,
+        ):
+            store.health(
+                peer,
+                'Exchange incomplete; check peer availability, certificates and protocol version',
+            )
+            logging.warning('Peer %s exchange incomplete; retained for retry', peer)
+
+
+class _LocalExchange:
+    """Keep the pending cursor across reconnects to the local BBS."""
+
+    def __init__(self):
+        self.core = None
+        self.pending_cursor = 0
+
+    async def sync(self, store, cfg, boards):
+        try:
+            if self.core is None:
+                self.core = await Core(cfg['bbs']).open()
+            for board, local in boards.items():
+                await export_board(
+                    store, self.core, board, local, cfg['node'].get('scan_budget', 128)
+                )
+            _, self.pending_cursor = await apply_pending(
+                store, self.core, boards, self.pending_cursor
+            )
+        except (OSError, ValueError, RuntimeError, BridgeError):
+            logging.warning('Local BBS exchange incomplete; events retained for retry')
+            await self.close()
+
+    async def close(self):
+        if self.core:
+            await self.core.close()
+            self.core = None
+
+
+async def _wait_for_sync(stop, wake, node):
+    waiter = [asyncio.create_task(stop.wait()), asyncio.create_task(wake.wait())]
+    try:
+        await asyncio.wait(
+            waiter, timeout=node.get('interval', 5), return_when=asyncio.FIRST_COMPLETED
+        )
+    except asyncio.TimeoutError:
+        pass
+    finally:
+        for task in waiter:
+            task.cancel()
+        await asyncio.gather(*waiter, return_exceptions=True)
+        wake.clear()
+
+
 async def run_locked(settings, database):
     cfg, key, boards, origins, peers, endpoints, certificates = settings
     node = cfg['node']
-    store = Store(
-        database,
-        key,
-        origins,
-        peers,
-        max_events=node.get('max_events', 1000000),
-        max_bytes=node.get('max_bytes', 1073741824),
-    )
-    core = None
+    store = Store(database, key, origins, peers, **_store_limits(node))
+    exchange = _LocalExchange()
     server = None
     control = None
-    tasks = set()
     use_rotation = node.get('rotate_tls', False)
     if type(use_rotation) is not bool:
         raise ValueError('rotate_tls must be true or false')
@@ -197,62 +351,7 @@ async def run_locked(settings, database):
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
 
-    async def client(reader, writer):
-        task = asyncio.current_task()
-        if len(tasks) >= 8:
-            writer.close()
-            await writer.wait_closed()
-            return
-        tasks.add(task)
-        try:
-            await transport.serve(store, reader, writer)
-        except (OSError, ValueError, asyncio.TimeoutError, asyncio.IncompleteReadError):
-            logging.warning('Rejected or interrupted link exchange')
-        finally:
-            tasks.discard(task)
-
-    async def manage(reader, writer):
-        if len(tasks) >= 16:
-            writer.close()
-            await writer.wait_closed()
-            return
-        task = asyncio.current_task()
-        tasks.add(task)
-        try:
-            async with asyncio.timeout(5):
-                raw = await reader.readline()
-                if len(raw) > 1024:
-                    raise ValueError('Control request too large')
-                request = json.loads(raw)
-                if not isinstance(request, dict):
-                    raise ValueError('Expected a control object')
-                action = request.get('action')
-                peer = request.get('peer')
-                if action not in ('status', 'pause', 'resume', 'retry'):
-                    raise ValueError('Unknown control action')
-                if action != 'status':
-                    if not isinstance(peer, str) or peer not in peers:
-                        raise ValueError('Unknown peer')
-                    with store.db:
-                        if action == 'pause':
-                            store.db.execute(
-                                'INSERT OR IGNORE INTO paused_peers VALUES(?)', (peer,)
-                            )
-                        elif action == 'resume':
-                            store.db.execute('DELETE FROM paused_peers WHERE peer=?', (peer,))
-                    wake.set()
-                writer.write(json.dumps(maintenance.report(store)).encode() + b'\n')
-                await writer.drain()
-        except (OSError, ValueError, asyncio.TimeoutError):
-            writer.write(b'{"error":"Invalid link control request"}\n')
-        finally:
-            tasks.discard(task)
-            writer.close()
-            try:
-                await writer.wait_closed()
-            except OSError:
-                pass
-
+    connections = _LinkConnections(store, peers, wake)
     try:
         if node.get('control_socket'):
             control_path = Path(node['control_socket'])
@@ -260,73 +359,25 @@ async def run_locked(settings, database):
                 raise ValueError(
                     'Control socket already exists; verify no daemon owns it before removing the stale socket'
                 )
-            control = await asyncio.start_unix_server(manage, str(control_path), limit=2048)
+            control = await asyncio.start_unix_server(
+                connections.manage, str(control_path), limit=2048
+            )
             os.chmod(control_path, 0o660)
         server = await asyncio.start_server(
-            client,
+            connections.client,
             node.get('listen', '127.0.0.1'),
             node.get('port', 9044),
             ssl=server_ctx,
             ssl_handshake_timeout=10,
         )
         logging.info('Link ready; node %s', store.node)
-        pending_cursor = 0
         while not stop.is_set():
             if use_rotation and time.monotonic() - last_rotation >= 3600:
-                generation, changed = transport.rotate_tls(node['identity'])
-                if changed:
-                    server_ctx.load_cert_chain(
-                        str(generation / 'certificate.pem'), str(generation / 'key.pem')
-                    )
-                    client_ctx.load_cert_chain(
-                        str(generation / 'certificate.pem'), str(generation / 'key.pem')
-                    )
+                transport.refresh_tls(node['identity'], server_ctx, client_ctx)
                 last_rotation = time.monotonic()
-            for peer, (host, port) in endpoints.items():
-                if store.db.execute('SELECT 1 FROM paused_peers WHERE peer=?', (peer,)).fetchone():
-                    continue
-                try:
-                    for _ in range(node.get('pull_batches', 16)):
-                        old = store.cursor(peer)
-                        await transport.pull(store, peer, host, port, client_ctx)
-                        if store.cursor(peer) == old:
-                            break
-                    store.health(peer)
-                except (
-                    OSError,
-                    ValueError,
-                    InvalidSignature,
-                    asyncio.TimeoutError,
-                    asyncio.IncompleteReadError,
-                ):
-                    store.health(
-                        peer,
-                        'Exchange incomplete; check peer availability, certificates and protocol version',
-                    )
-                    logging.warning('Peer %s exchange incomplete; retained for retry', peer)
-            try:
-                if core is None:
-                    core = await Core(cfg['bbs']).open()
-                for board, local in boards.items():
-                    await export_board(store, core, board, local, node.get('scan_budget', 128))
-                _, pending_cursor = await apply_pending(store, core, boards, pending_cursor)
-            except (OSError, ValueError, RuntimeError, BridgeError):
-                logging.warning('Local BBS exchange incomplete; events retained for retry')
-                if core:
-                    await core.close()
-                    core = None
-            waiter = [asyncio.create_task(stop.wait()), asyncio.create_task(wake.wait())]
-            try:
-                await asyncio.wait(
-                    waiter, timeout=node.get('interval', 5), return_when=asyncio.FIRST_COMPLETED
-                )
-            except asyncio.TimeoutError:
-                pass
-            finally:
-                for task in waiter:
-                    task.cancel()
-                await asyncio.gather(*waiter, return_exceptions=True)
-                wake.clear()
+            await _pull_peers(store, node, endpoints, client_ctx)
+            await exchange.sync(store, cfg, boards)
+            await _wait_for_sync(stop, wake, node)
     finally:
         if control:
             control.close()
@@ -335,16 +386,40 @@ async def run_locked(settings, database):
         if server:
             server.close()
             await server.wait_closed()
-        for task in list(tasks):
-            task.cancel()
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
-        if core:
-            await core.close()
+        await connections.cancel_pending()
+        await exchange.close()
         store.close()
 
 
-def main():
+_OFFLINE_COMMANDS = ('checkpoint', 'compact', 'snapshot', 'bootstrap')
+
+
+def _maintain_store(store, args):
+    if args.command == 'checkpoint':
+        return store.make_checkpoints()
+    if args.command == 'compact':
+        maintenance.backup(store, args.backup)
+        return store.compact()
+    return maintenance.snapshot(store, args.file, args.peer)
+
+
+def _offline_maintenance(args):
+    cfg, key, _, origins, peers, _, _ = configuration(args.config)
+    node = cfg['node']
+    database = Path(node['database'])
+    limits = _store_limits(node)
+    with maintenance.exclusive(database):
+        if args.command == 'bootstrap':
+            result = maintenance.bootstrap(args.file, args.output, key, origins, peers, **limits)
+        else:
+            if not database.is_file():
+                raise ValueError('Link database does not exist')
+            with closing(Store(database, key, origins, peers, **limits)) as store:
+                result = _maintain_store(store, args)
+        print(json.dumps(dict(operation=args.command, count=result)))
+
+
+def _command_parser():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest='command', required=True)
     init = sub.add_parser('init')
@@ -353,16 +428,12 @@ def main():
     inspect = sub.add_parser('inspect')
     inspect.add_argument('certificate')
     sub.add_parser('new-board')
-    serve = sub.add_parser('serve')
-    serve.add_argument('--config', required=True)
-    check = sub.add_parser('check')
-    check.add_argument('--config', required=True)
-    status = sub.add_parser('status')
-    status.add_argument('--config', required=True)
+    for name in ('serve', 'check', 'status'):
+        sub.add_parser(name).add_argument('--config', required=True)
     reset = sub.add_parser('reset-peer')
     reset.add_argument('--config', required=True)
     reset.add_argument('peer')
-    for name in ('checkpoint', 'compact', 'snapshot', 'bootstrap'):
+    for name in _OFFLINE_COMMANDS:
         command = sub.add_parser(name)
         command.add_argument('--config', required=True)
         if name == 'compact':
@@ -373,6 +444,11 @@ def main():
             command.add_argument('--peer', required=True)
         if name == 'bootstrap':
             command.add_argument('--output', required=True)
+    return p
+
+
+def main():
+    p = _command_parser()
     a = p.parse_args()
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
     try:
@@ -391,32 +467,8 @@ def main():
                     inspect_store(a.config, getattr(a, 'peer', None)), ensure_ascii=False, indent=2
                 )
             )
-        elif a.command in ('checkpoint', 'compact', 'snapshot', 'bootstrap'):
-            cfg, key, boards, origins, peers, _, _ = configuration(a.config)
-            node = cfg['node']
-            database = Path(node['database'])
-            limits = dict(
-                max_events=node.get('max_events', 1000000),
-                max_bytes=node.get('max_bytes', 1073741824),
-            )
-            with maintenance.exclusive(database):
-                if a.command == 'bootstrap':
-                    result = maintenance.bootstrap(a.file, a.output, key, origins, peers, **limits)
-                else:
-                    if not database.is_file():
-                        raise ValueError('Link database does not exist')
-                    store = Store(database, key, origins, peers, **limits)
-                    try:
-                        if a.command == 'checkpoint':
-                            result = store.make_checkpoints()
-                        elif a.command == 'compact':
-                            maintenance.backup(store, a.backup)
-                            result = store.compact()
-                        else:
-                            result = maintenance.snapshot(store, a.file, a.peer)
-                    finally:
-                        store.close()
-                print(json.dumps(dict(operation=a.command, count=result)))
+        elif a.command in _OFFLINE_COMMANDS:
+            _offline_maintenance(a)
         else:
             asyncio.run(run(a.config))
     except (OSError, ValueError, KeyError, TypeError, sqlite3.Error, InvalidSignature) as error:

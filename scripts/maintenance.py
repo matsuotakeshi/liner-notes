@@ -135,35 +135,24 @@ def outside(path, root):
     )
 
 
-def backup(root, board, members, destination):
-    root = Path(root).absolute()
-    need(not root.is_symlink(), 'Root must not be a symlink')
-    signature(root)
-    root = root.resolve()
-    destination = Path(destination).absolute()
-    outside(destination, root)
-    need(not destination.exists() and not destination.is_symlink(), 'Output already exists')
-    files, directories = inventory(root)
-    import sqlite3
+def _open_backup_source(path):
+    fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0))
+    return os.fdopen(fd, 'rb')
 
+
+def _reject_authoritative_databases(root, files, scratch_dir):
     for name in files:
         if not name.endswith('.sqlite'):
             continue
         # Even mode=ro can create/change WAL shared-memory files. Inspect a
         # private copy (including WAL) so the probe never changes its source.
-        with tempfile.TemporaryDirectory(
-            prefix='.liner-sql-probe-', dir=destination.parent
-        ) as scratch:
+        with tempfile.TemporaryDirectory(prefix='.liner-sql-probe-', dir=scratch_dir) as scratch:
             snapshot = Path(scratch) / 'probe.sqlite'
             for suffix in ('', '-wal'):
                 if name + suffix not in files:
                     continue
-                fd = os.open(
-                    root / (name + suffix),
-                    os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0),
-                )
                 with (
-                    os.fdopen(fd, 'rb') as source,
+                    _open_backup_source(root / (name + suffix)) as source,
                     Path(str(snapshot) + suffix).open('wb') as target,
                 ):
                     shutil.copyfileobj(source, target, CHUNK)
@@ -176,6 +165,94 @@ def backup(root, board, members, destination):
                     raise ValueError(
                         'Authoritative SQLite database found; use db-backup with --database'
                     )
+
+
+def _lock_backup_sources(stack, root, files, board, members):
+    # The runtime locks members before opening its sidecars. Holding both
+    # anchors blocks a restart, as well as rejecting an already running BBS.
+    # Read these through the SAME descriptors: on POSIX closing another
+    # descriptor for that inode would release our process's record lock.
+    anchors = [members, board]
+    anchors += [
+        n
+        for n in files
+        if n not in anchors
+        and (n.endswith('.userlog.lock') or PurePosixPath(n).name == 'index.dat')
+    ]
+    locked = {}
+    for name in anchors:
+        try:
+            locked[name] = stack.enter_context(notes_compact.locked(root / name))
+        except OSError as error:
+            raise ValueError(
+                'Cannot lock '
+                + name
+                + '; stop the BBS, transfer workers and other maintenance tools first'
+            ) from error
+    need(locked[members].read(8) == b'RTMEMB01', 'Not a members journal')
+    board_header = locked[board].read(8)
+    need(
+        board_header in (b'RTBOARD1', b'RTBOARD2', b'RTBOARD3', b'RTBOARD4', b'RTBOARD5'),
+        'Not a board store',
+    )
+    if board_header == b'RTBOARD5':
+        need(
+            all(board + s in files for s in ('.boardpolicy', '.boardmoves', '.boardaccess')),
+            'Missing required board sidecar',
+        )
+    return locked
+
+
+def _archive_source(archive, root, name, before, locked, manifest):
+    with contextlib.ExitStack() as current:
+        stream = locked.get(name)
+        if stream is None:
+            stream = current.enter_context(_open_backup_source(root / name))
+        stream.seek(0)
+        need(signature(root / name) == before, 'Source changed: ' + name)
+        opened = os.fstat(stream.fileno())
+        need(
+            (opened.st_dev, opened.st_ino) == before[:2],
+            'Source replaced: ' + name,
+        )
+        reader = HashedReader(stream)
+        info = tarfile.TarInfo('data/' + name)
+        info.size, info.mtime = before[4], before[5] // 1000000000
+        info.mode = 0o700 if before[2] & 0o111 else 0o600
+        archive.addfile(info, reader)
+        manifest['files'][name] = dict(
+            size=info.size, sha256=reader.digest.hexdigest(), mode=info.mode
+        )
+
+
+def _write_backup(fd, root, files, locked, manifest):
+    with os.fdopen(fd, 'w+b') as raw:
+        with tarfile.open(fileobj=raw, mode='w:gz', format=tarfile.PAX_FORMAT) as archive:
+            for name, before in files.items():
+                _archive_source(archive, root, name, before, locked, manifest)
+            need(
+                inventory(root) == (files, manifest['directories']),
+                'Source changed during backup; no backup published',
+            )
+            encoded = dump(manifest)
+            need(len(encoded) <= MAX_MANIFEST, 'Backup inventory is too large')
+            info = tarfile.TarInfo(MANIFEST)
+            info.size, info.mode = len(encoded), 0o600
+            archive.addfile(info, io.BytesIO(encoded))
+        raw.flush()
+        os.fsync(raw.fileno())
+
+
+def backup(root, board, members, destination):
+    root = Path(root).absolute()
+    need(not root.is_symlink(), 'Root must not be a symlink')
+    signature(root)
+    root = root.resolve()
+    destination = Path(destination).absolute()
+    outside(destination, root)
+    need(not destination.exists() and not destination.is_symlink(), 'Output already exists')
+    files, directories = inventory(root)
+    _reject_authoritative_databases(root, files, destination.parent)
     board, members = relative(board), relative(members)
     need(
         board != members and board in files and members in files,
@@ -184,40 +261,7 @@ def backup(root, board, members, destination):
     temporary = None
     try:
         with contextlib.ExitStack() as stack:
-            # The runtime locks members before opening its sidecars. Holding both
-            # anchors blocks a restart, as well as rejecting an already running BBS.
-            # Read these through the SAME descriptors: on POSIX closing another
-            # descriptor for that inode would release our process's record lock.
-            anchors = [members, board]
-            anchors += [
-                n
-                for n in files
-                if n not in anchors
-                and (n.endswith('.userlog.lock') or PurePosixPath(n).name == 'index.dat')
-            ]
-            locked = {}
-            for name in anchors:
-                try:
-                    locked[name] = stack.enter_context(notes_compact.locked(root / name))
-                except OSError as error:
-                    raise ValueError(
-                        'Cannot lock '
-                        + name
-                        + '; stop the BBS, transfer workers and other maintenance tools first'
-                    ) from error
-            need(locked[members].read(8) == b'RTMEMB01', 'Not a members journal')
-            board_header = locked[board].read(8)
-            need(
-                board_header in (b'RTBOARD1', b'RTBOARD2', b'RTBOARD3', b'RTBOARD4', b'RTBOARD5'),
-                'Not a board store',
-            )
-            if board_header == b'RTBOARD5':
-                need(
-                    all(
-                        board + s in files for s in ('.boardpolicy', '.boardmoves', '.boardaccess')
-                    ),
-                    'Missing required board sidecar',
-                )
+            locked = _lock_backup_sources(stack, root, files, board, members)
             fd, temporary = tempfile.mkstemp(prefix='.liner-backup-', dir=destination.parent)
             manifest = dict(
                 format=FORMAT,
@@ -227,45 +271,7 @@ def backup(root, board, members, destination):
                 directories=directories,
                 files={},
             )
-            with os.fdopen(fd, 'w+b') as raw:
-                with tarfile.open(fileobj=raw, mode='w:gz', format=tarfile.PAX_FORMAT) as archive:
-                    for name, before in files.items():
-                        with contextlib.ExitStack() as current:
-                            stream = locked.get(name)
-                            if stream is None:
-                                fileno = os.open(
-                                    root / name,
-                                    os.O_RDONLY
-                                    | getattr(os, 'O_NOFOLLOW', 0)
-                                    | getattr(os, 'O_BINARY', 0),
-                                )
-                                stream = current.enter_context(os.fdopen(fileno, 'rb'))
-                            stream.seek(0)
-                            need(signature(root / name) == before, 'Source changed: ' + name)
-                            opened = os.fstat(stream.fileno())
-                            need(
-                                (opened.st_dev, opened.st_ino) == before[:2],
-                                'Source replaced: ' + name,
-                            )
-                            reader = HashedReader(stream)
-                            info = tarfile.TarInfo('data/' + name)
-                            info.size, info.mtime = before[4], before[5] // 1000000000
-                            info.mode = 0o700 if before[2] & 0o111 else 0o600
-                            archive.addfile(info, reader)
-                            manifest['files'][name] = dict(
-                                size=info.size, sha256=reader.digest.hexdigest(), mode=info.mode
-                            )
-                    need(
-                        inventory(root) == (files, directories),
-                        'Source changed during backup; no backup published',
-                    )
-                    encoded = dump(manifest)
-                    need(len(encoded) <= MAX_MANIFEST, 'Backup inventory is too large')
-                    info = tarfile.TarInfo(MANIFEST)
-                    info.size, info.mode = len(encoded), 0o600
-                    archive.addfile(info, io.BytesIO(encoded))
-                raw.flush()
-                os.fsync(raw.fileno())
+            _write_backup(fd, root, files, locked, manifest)
             # Verify the actual compressed file before publishing it, exclusively.
             report = inspect_archive(temporary)
             os.link(temporary, destination)
@@ -320,6 +326,36 @@ def private_parents(path, root):
         os.chmod(parent, 0o700)
 
 
+def _inspect_payload(entry, stream, output):
+    """Validate each payload identically in the initial scan and the restore pass."""
+    need(entry.name.startswith('data/'), 'Unexpected archive entry')
+    name = relative(entry.name[5:])
+    need(entry.mode in (0o600, 0o700) and entry.size >= 0, 'Invalid archive metadata')
+    h, size = hashlib.sha256(), 0
+    with contextlib.ExitStack() as stack:
+        out = None
+        if output is not None:
+            target = output / name
+            private_parents(target, output)
+            fd = os.open(
+                target,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0),
+                0o600,
+            )
+            out = stack.enter_context(os.fdopen(fd, 'wb'))
+        for chunk in iter(lambda: stream.read(CHUNK), b''):
+            h.update(chunk)
+            size += len(chunk)
+            if out:
+                out.write(chunk)
+        need(size == entry.size, 'Truncated file')
+        if out:
+            out.flush()
+            os.fsync(out.fileno())
+            os.chmod(output / name, entry.mode)
+    return name, dict(size=size, sha256=h.hexdigest(), mode=entry.mode)
+
+
 def inspect_archive(path, output=None):
     actual, manifest, seen = {}, None, set()
     with open(path, 'rb') as raw:
@@ -341,32 +377,8 @@ def inspect_archive(path, output=None):
                     need(entry.size <= MAX_MANIFEST, 'Manifest too large')
                     manifest = json.loads(stream.read(), object_pairs_hook=unique_object)
                     continue
-                need(entry.name.startswith('data/'), 'Unexpected archive entry')
-                name = relative(entry.name[5:])
-                need(entry.mode in (0o600, 0o700) and entry.size >= 0, 'Invalid archive metadata')
-                h, size = hashlib.sha256(), 0
-                with contextlib.ExitStack() as stack:
-                    out = None
-                    if output is not None:
-                        target = output / name
-                        private_parents(target, output)
-                        fd = os.open(
-                            target,
-                            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0),
-                            0o600,
-                        )
-                        out = stack.enter_context(os.fdopen(fd, 'wb'))
-                    for chunk in iter(lambda: stream.read(CHUNK), b''):
-                        h.update(chunk)
-                        size += len(chunk)
-                        if out:
-                            out.write(chunk)
-                    need(size == entry.size, 'Truncated file')
-                    if out:
-                        out.flush()
-                        os.fsync(out.fileno())
-                        os.chmod(output / name, entry.mode)
-                actual[name] = dict(size=size, sha256=h.hexdigest(), mode=entry.mode)
+                name, details = _inspect_payload(entry, stream, output)
+                actual[name] = details
             # Consume the footer too: TAR's end marker alone does not check gzip CRC.
             for chunk in iter(lambda: compressed.read(CHUNK), b''):
                 need(not chunk.strip(b'\0'), 'Unexpected data after TAR end marker')
@@ -510,19 +522,8 @@ def restore(
     )
 
 
-def main():
-    import sys
-
-    if len(sys.argv) > 1 and sys.argv[1] == 'upgrade-check':
-        import upgrade_check
-
-        return upgrade_check.main(sys.argv[2:])
-    if len(sys.argv) > 1 and sys.argv[1] == 'transfers':
-        import transfer_spool
-
-        return transfer_spool.main(sys.argv[2:])
-    parser = argparse.ArgumentParser(description=__doc__)
-    sub = parser.add_subparsers(dest='operation', required=True)
+def _archive_commands(sub):
+    """Register commands that operate on the file-based archive format."""
     p = sub.add_parser(
         'backup', help='Back up an entire stopped instance; output must be outside root'
     )
@@ -560,6 +561,10 @@ def main():
                 '--tools-dir',
                 help='Directory containing memberctl and vaultctl (default: installation root)',
             )
+
+
+def _database_commands(sub):
+    """Keep the SQLite migration and restore defaults together."""
     p = sub.add_parser(
         'db-backup', help='Logical backup of a stopped SQLite instance and file payloads'
     )
@@ -603,72 +608,95 @@ def main():
         if operation == 'db-compact':
             p.add_argument('--reclaim-withdrawn', action='store_true')
             p.add_argument('--all-stores', action='store_true')
+
+
+def _migrate_instance(args, database):
+    """Restore from a temporary archive on the destination filesystem."""
+    source = Path(args.root).resolve()
+    destination = Path(args.directory).absolute()
+    outside(destination, source)
+    # Existing backup validation and locks also guard initial migration.
+    with tempfile.TemporaryDirectory(prefix='liner-migrate-', dir=destination.parent) as tmp:
+        archive = Path(tmp) / 'source.tar.gz'
+        backup(source, args.board, args.members, archive)
+        return database.restore(
+            archive,
+            destination,
+            database=args.database,
+            structured=args.structured,
+            tools_dir=args.tools_dir,
+        )
+
+
+def _database_operation(args):
+    import database_tools as database
+
+    if args.operation == 'db-backup':
+        return database.backup(args.root, args.database, args.board, args.members, args.archive)
+    if args.operation == 'db-structure':
+        return database.structure(
+            args.root,
+            args.database,
+            args.board,
+            args.members,
+            args.directory,
+            args.tools_dir,
+        )
+    if args.operation == 'db-export':
+        return database.export_instance(args.root, args.database, args.board, args.directory)
+    if args.operation == 'db-migrate':
+        return _migrate_instance(args, database)
+    return database.restore(
+        args.archive,
+        args.directory,
+        args.operation == 'db-compact',
+        getattr(args, 'reclaim_withdrawn', False),
+        getattr(args, 'all_stores', False),
+        args.tools_dir,
+        args.database,
+        args.structured,
+    )
+
+
+def _archive_operation(args):
+    if args.operation == 'backup':
+        return backup(args.root, args.board, args.members, args.archive)
+    if args.operation == 'verify':
+        return dict(operation='verify', **inspect_archive(args.archive))
+    return restore(
+        args.archive,
+        args.directory,
+        args.operation == 'compact',
+        getattr(args, 'log', ()),
+        getattr(args, 'keep_log_days', None),
+        getattr(args, 'gather_count', 16),
+        getattr(args, 'all_stores', False),
+        getattr(args, 'tools_dir', None),
+        getattr(args, 'reclaim_withdrawn', False),
+    )
+
+
+def main():
+    import sys
+
+    if len(sys.argv) > 1 and sys.argv[1] == 'upgrade-check':
+        import upgrade_check
+
+        return upgrade_check.main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == 'transfers':
+        import transfer_spool
+
+        return transfer_spool.main(sys.argv[2:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='operation', required=True)
+    _archive_commands(sub)
+    _database_commands(sub)
     args = parser.parse_args()
     try:
         if args.operation.startswith('db-'):
-            import database_tools as database
-
-            if args.operation == 'db-backup':
-                result = database.backup(
-                    args.root, args.database, args.board, args.members, args.archive
-                )
-            elif args.operation == 'db-structure':
-                result = database.structure(
-                    args.root,
-                    args.database,
-                    args.board,
-                    args.members,
-                    args.directory,
-                    args.tools_dir,
-                )
-            elif args.operation == 'db-export':
-                result = database.export_instance(
-                    args.root, args.database, args.board, args.directory
-                )
-            elif args.operation == 'db-migrate':
-                source = Path(args.root).resolve()
-                destination = Path(args.directory).absolute()
-                outside(destination, source)
-                # Existing backup validation and locks also guard initial migration.
-                with tempfile.TemporaryDirectory(
-                    prefix='liner-migrate-', dir=destination.parent
-                ) as tmp:
-                    archive = Path(tmp) / 'source.tar.gz'
-                    backup(source, args.board, args.members, archive)
-                    result = database.restore(
-                        archive,
-                        destination,
-                        database=args.database,
-                        structured=args.structured,
-                        tools_dir=args.tools_dir,
-                    )
-            else:
-                result = database.restore(
-                    args.archive,
-                    args.directory,
-                    args.operation == 'db-compact',
-                    getattr(args, 'reclaim_withdrawn', False),
-                    getattr(args, 'all_stores', False),
-                    args.tools_dir,
-                    args.database,
-                    args.structured,
-                )
-        elif args.operation == 'backup':
-            result = backup(args.root, args.board, args.members, args.archive)
-        elif args.operation == 'verify':
-            result = dict(operation='verify', **inspect_archive(args.archive))
+            result = _database_operation(args)
         else:
-            result = restore(
-                args.archive,
-                args.directory,
-                args.operation == 'compact',
-                getattr(args, 'log', ()),
-                getattr(args, 'keep_log_days', None),
-                getattr(args, 'gather_count', 16),
-                getattr(args, 'all_stores', False),
-                getattr(args, 'tools_dir', None),
-                getattr(args, 'reclaim_withdrawn', False),
-            )
+            result = _archive_operation(args)
         result.pop('manifest', None)
         print(json.dumps(result, ensure_ascii=True, indent=2))
     except (

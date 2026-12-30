@@ -68,7 +68,33 @@ def add_stats(totals, user, logins, elapsed, last):
         raise ValueError('aggregate overflow')
 
 
-def user_retention(rows, cutoff):
+def _apply_connection_event(live, row, kind, user, target):
+    current = live.get(target)
+    if current is None:
+        raise ValueError('missing connection')
+    if kind == 'L':
+        if not user or current['user'] or row['text']:
+            raise ValueError('bad login')
+        current['user'], current['elapsed'] = user, 0
+        add_stats(current['stats'], user, 1, 0, row['time'])
+    elif kind in ('T', 'O', 'E', 'X'):
+        (elapsed,) = numbers(row['text'], 1)
+        if user != current['user'] or elapsed < current['elapsed'] or (not user and elapsed):
+            raise ValueError('bad duration')
+        if user:
+            add_stats(current['stats'], user, 0, elapsed - current['elapsed'], 0)
+        current['elapsed'] = elapsed
+        if kind == 'O':
+            current['user'], current['elapsed'] = 0, 0
+        elif kind in ('E', 'X'):
+            current['ended'] = True
+            del live[target]
+    else:
+        raise ValueError('bad user event')
+    current['rows'].append(row)
+
+
+def _replay_user_log(rows):
     base, live, sessions = {}, {}, []
     started = False
     for row in rows:
@@ -91,29 +117,12 @@ def user_retention(rows, cutoff):
             live[row['seq']] = current
             sessions.append(current)
             continue
-        current = live.get(target)
-        if current is None:
-            raise ValueError('missing connection')
-        if kind == 'L':
-            if not user or current['user'] or row['text']:
-                raise ValueError('bad login')
-            current['user'], current['elapsed'] = user, 0
-            add_stats(current['stats'], user, 1, 0, row['time'])
-        elif kind in ('T', 'O', 'E', 'X'):
-            (elapsed,) = numbers(row['text'], 1)
-            if user != current['user'] or elapsed < current['elapsed'] or (not user and elapsed):
-                raise ValueError('bad duration')
-            if user:
-                add_stats(current['stats'], user, 0, elapsed - current['elapsed'], 0)
-            current['elapsed'] = elapsed
-            if kind == 'O':
-                current['user'], current['elapsed'] = 0, 0
-            elif kind in ('E', 'X'):
-                current['ended'] = True
-                del live[target]
-        else:
-            raise ValueError('bad user event')
-        current['rows'].append(row)
+        _apply_connection_event(live, row, kind, user, target)
+    return base, sessions
+
+
+def user_retention(rows, cutoff):
+    base, sessions = _replay_user_log(rows)
     keep = set()
     for session in sessions:
         # Retain the whole connection to preserve login/logout dependencies.
@@ -127,6 +136,31 @@ def user_retention(rows, cutoff):
         for u, v in sorted(base.items())
     ]
     return summaries + [r for r in rows if r['seq'] in keep]
+
+
+def _validate_receipt(row):
+    parts = row['text'].split(' ')
+    if (
+        len(parts) != (4 if row['kind'] == 'd' else 3)
+        or not parts[0]
+        or len(parts[0].encode()) > 79
+        or any(c.isspace() for c in parts[0])
+        or not re.fullmatch('[0-9a-f]{32}', parts[1])
+    ):
+        raise ValueError('bad receipt')
+    if row['kind'] == 'd' and parts[3] not in (
+        'LINE',
+        'ZMODEM',
+        'XMODEM',
+        'YMODEM',
+        'YMODEM-G',
+        'MLINK',
+        'TEXT',
+    ):
+        raise ValueError('bad protocol')
+    (size,) = numbers(parts[2], 1)
+    if size > 1024 * 1024 * 1024:
+        raise ValueError('bad download size')
 
 
 def download_retention(rows, cutoff):
@@ -145,28 +179,7 @@ def download_retention(rows, cutoff):
             base[target] = value
         elif row['kind'] in ('D', 'd'):
             started = True
-            parts = row['text'].split(' ')
-            if (
-                len(parts) != (4 if row['kind'] == 'd' else 3)
-                or not parts[0]
-                or len(parts[0].encode()) > 79
-                or any(c.isspace() for c in parts[0])
-                or not re.fullmatch('[0-9a-f]{32}', parts[1])
-            ):
-                raise ValueError('bad receipt')
-            if row['kind'] == 'd' and parts[3] not in (
-                'LINE',
-                'ZMODEM',
-                'XMODEM',
-                'YMODEM',
-                'YMODEM-G',
-                'MLINK',
-                'TEXT',
-            ):
-                raise ValueError('bad protocol')
-            (size,) = numbers(parts[2], 1)
-            if size > 1024 * 1024 * 1024:
-                raise ValueError('bad download size')
+            _validate_receipt(row)
             if row['time'] and row['time'] < cutoff:
                 base[target] = base.get(target, 0) + 1
                 if base[target] > MAX64:
@@ -176,8 +189,7 @@ def download_retention(rows, cutoff):
         else:
             raise ValueError('bad download event')
     return [
-        dict(kind='S', actor=f, target=0, time=0, text=str(n)) | dict(actor=0, target=f)
-        for f, n in sorted(base.items())
+        dict(kind='S', actor=0, target=f, time=0, text=str(n)) for f, n in sorted(base.items())
     ] + keep
 
 
@@ -205,25 +217,52 @@ def access_limits(path):
     return limits
 
 
+def _access_retention(rows, cutoff, board_keep):
+    if board_keep is None:
+        raise ValueError('board policy is required for access-log retention')
+    retained = []
+    counts = {}
+    for row in reversed(rows):
+        (board,) = numbers(row['text'], 1)
+        if (
+            row['kind'] not in ('R', 'P')
+            or not 1 <= board <= 1024
+            or not 0 <= row['actor'] <= 999999
+            or not 1 <= row['target'] <= 0x7FFFFFFE
+        ):
+            raise ValueError('bad article access event')
+        counts[board] = counts.get(board, 0) + 1
+        if counts[board] <= board_keep[board] and (not row['time'] or row['time'] >= cutoff):
+            retained.append(row)
+    return list(reversed(retained))
+
+
+def _validate_chat(row):
+    pieces = row['text'].split('\t')
+    if (
+        row['kind'] != 'S'
+        or row['target']
+        or len(pieces) != 3
+        or any(not s or any(ord(c) < 32 or ord(c) == 127 for c in s) for s in pieces)
+        or any(len(s.encode()) > n for s, n in zip(pieces, (32, 80, 512)))
+    ):
+        raise ValueError('bad chat event')
+
+
+def _validate_gather(row):
+    lines = row['text'].split('\r\n')
+    if (
+        row['target']
+        or lines[-1]
+        or not 1 <= len(lines) - 1 <= 10
+        or any(len(s) > 70 or any(ord(c) < 32 or ord(c) == 127 for c in s) for s in lines[:-1])
+    ):
+        raise ValueError('bad Gather message')
+
+
 def retain(magic, rows, cutoff, gather_count, board_keep=None):
     if magic == b'LNBACC01':
-        if board_keep is None:
-            raise ValueError('board policy is required for access-log retention')
-        retained = []
-        counts = {}
-        for row in reversed(rows):
-            (board,) = numbers(row['text'], 1)
-            if (
-                row['kind'] not in ('R', 'P')
-                or not 1 <= board <= 1024
-                or not 0 <= row['actor'] <= 999999
-                or not 1 <= row['target'] <= 0x7FFFFFFE
-            ):
-                raise ValueError('bad article access event')
-            counts[board] = counts.get(board, 0) + 1
-            if counts[board] <= board_keep[board] and (not row['time'] or row['time'] >= cutoff):
-                retained.append(row)
-        return list(reversed(retained))
+        return _access_retention(rows, cutoff, board_keep)
     if magic == b'LNUSER01':
         return user_retention(rows, cutoff)
     if magic == b'LNDOWN01':
@@ -232,26 +271,9 @@ def retain(magic, rows, cutoff, gather_count, board_keep=None):
         if not 1 <= row['actor'] <= 999999:
             raise ValueError('bad actor')
         if magic == b'LNCHAT01':
-            pieces = row['text'].split('\t')
-            if (
-                row['kind'] != 'S'
-                or row['target']
-                or len(pieces) != 3
-                or any(not s or any(ord(c) < 32 or ord(c) == 127 for c in s) for s in pieces)
-                or any(len(s.encode()) > n for s, n in zip(pieces, (32, 80, 512)))
-            ):
-                raise ValueError('bad chat event')
+            _validate_chat(row)
         elif row['kind'] == 'G':
-            lines = row['text'].split('\r\n')
-            if (
-                row['target']
-                or lines[-1]
-                or not 1 <= len(lines) - 1 <= 10
-                or any(
-                    len(s) > 70 or any(ord(c) < 32 or ord(c) == 127 for c in s) for s in lines[:-1]
-                )
-            ):
-                raise ValueError('bad Gather message')
+            _validate_gather(row)
         elif row['kind'] not in 'AKSC':
             raise ValueError('bad activity event')
     gathers = [r['seq'] for r in rows if r['kind'] == 'G']

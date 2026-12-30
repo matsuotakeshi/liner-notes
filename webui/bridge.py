@@ -23,48 +23,55 @@ def empty_view():
     }
 
 
+def _read_file_row(data, line):
+    m = re.fullmatch(r'VBOARD ([01]) (\S+)(?: \| (.*))?', line)
+    if m:
+        data['file_boards'].append({'upload': m[1] == '1', 'path': m[2], 'title': m[3] or m[2]})
+    m = re.fullmatch(r'FILEITEM (\d+) (\d+) (.*)', line)
+    if m:
+        data['files'].append({'id': int(m[1]), 'size': int(m[2]), 'name': m[3]})
+    m = re.fullmatch(r'FILEDETAIL (\d+) (ASCII|BINARY) (\d+) (.*)', line)
+    if m:
+        for item in data['files']:
+            if item['id'] == int(m[1]):
+                item.update(attribute=m[2], downloads=int(m[3]), description=m[4])
+
+
+# These list fields stay strings, even for IDs and counts. A board row may
+# also match a tree entry, so the response header gates only the latter.
+_BOARD_ROW = re.compile(
+    r'\s*#(?P<id>\d+) parent=(?P<parent>\d+) depth=(?P<depth>\d+) '
+    r'write=(?P<write>yes|no) unread=(?P<unread>\d+|-) (?P<title>.*)'
+)
+_NOTE_ROW = re.compile(
+    r'#(?P<id>\d+) replies=(?P<replies>\d+) latest=(?P<latest>\d+) '
+    r'updated=(?P<updated>\S+) unread=(?P<unread>\d+|-) (?P<title>.*)'
+)
+_MAIL_ROW = re.compile(
+    r'MAIL ROW (?P<id>\d+) (?P<sender>\S+) (?P<recipient>\S+) (?P<read>[01]) (?P<title>.*)'
+)
+_TREE_ROW = re.compile(r'\s*#(?P<id>\d+) parent=(?P<parent>\d+) depth=(?P<depth>\d+) (?P<title>.*)')
+_MATCH_ROW = re.compile(r'(?P<id>\d+) (?P<board>\d+) (?P<parent>\d+) (?P<title>.*)')
+
+
 def _read_list_rows(data, text, lines):
     """Apply details to prior rows only, retaining the last continuation position."""
+    tree = text.startswith('TREE ')
+    matches = text.startswith(('FIND ', 'NEWS '))
     for line in lines:
-        m = re.fullmatch(r'VBOARD ([01]) (\S+)(?: \| (.*))?', line)
-        if m:
-            data['file_boards'].append({'upload': m[1] == '1', 'path': m[2], 'title': m[3] or m[2]})
-        m = re.fullmatch(r'FILEITEM (\d+) (\d+) (.*)', line)
-        if m:
-            data['files'].append({'id': int(m[1]), 'size': int(m[2]), 'name': m[3]})
-        m = re.fullmatch(r'FILEDETAIL (\d+) (ASCII|BINARY) (\d+) (.*)', line)
-        if m:
-            for item in data['files']:
-                if item['id'] == int(m[1]):
-                    item.update(attribute=m[2], downloads=int(m[3]), description=m[4])
-        m = re.fullmatch(
-            r'\s*#(\d+) parent=(\d+) depth=(\d+) write=(yes|no) unread=(\d+|-) (.*)', line
-        )
-        if m:
-            data['boards'].append(
-                dict(zip(('id', 'parent', 'depth', 'write', 'unread', 'title'), m.groups()))
-            )
-        m = re.fullmatch(
-            r'#(\d+) replies=(\d+) latest=(\d+) updated=(\S+) unread=(\d+|-) (.*)', line
-        )
-        if m:
-            data['notes'].append(
-                dict(zip(('id', 'replies', 'latest', 'updated', 'unread', 'title'), m.groups()))
-            )
-        m = re.fullmatch(r'MAIL ROW (\d+) (\S+) (\S+) ([01]) (.*)', line)
-        if m:
-            data['mail'].append(
-                dict(zip(('id', 'sender', 'recipient', 'read', 'title'), m.groups()))
-            )
-        m = re.fullmatch(r'(?:MAIL )?END NEXT (\d+)', line)
-        if m:
+        _read_file_row(data, line)
+        if m := _BOARD_ROW.fullmatch(line):
+            data['boards'].append(m.groupdict())
+        if m := _NOTE_ROW.fullmatch(line):
+            data['notes'].append(m.groupdict())
+        if m := _MAIL_ROW.fullmatch(line):
+            data['mail'].append(m.groupdict())
+        if m := re.fullmatch(r'(?:MAIL )?END NEXT (\d+)', line):
             data['next'] = int(m[1])
-        m = re.fullmatch(r'\s*#(\d+) parent=(\d+) depth=(\d+) (.*)', line)
-        if m and text.startswith('TREE '):
-            data['tree'].append(dict(zip(('id', 'parent', 'depth', 'title'), m.groups())))
-        m = re.fullmatch(r'(\d+) (\d+) (\d+) (.*)', line)
-        if m and text.startswith(('FIND ', 'NEWS ')):
-            data['matches'].append(dict(zip(('id', 'board', 'parent', 'title'), m.groups())))
+        if tree and (m := _TREE_ROW.fullmatch(line)):
+            data['tree'].append(m.groupdict())
+        if matches and (m := _MATCH_ROW.fullmatch(line)):
+            data['matches'].append(m.groupdict())
 
 
 def _sized_body(text, start, length):

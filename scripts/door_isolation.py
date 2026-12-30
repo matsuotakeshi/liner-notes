@@ -225,6 +225,23 @@ def shared_config(config):
     return config
 
 
+# Only launch fields are copied from a dedicated pool to its execution slots.
+# Keep their order stable. Logical capacity belongs to the pool, not an account.
+_LAUNCH_KEYS = ('door', 'exe', 'cwd', 'level', 'seconds', 'drop', 'auth')
+_ACCOUNT_FIELDS = frozenset({'uid', 'gid'})
+_POOL_FIELDS = frozenset(_LAUNCH_KEYS) | {'nodes', 'accounts'}
+_SLOT_FIELDS = frozenset(_LAUNCH_KEYS) | _ACCOUNT_FIELDS | {'node'}
+
+
+def _append_pool_accounts(slots, pool, accounts, nodes):
+    launch = {key: pool[key] for key in _LAUNCH_KEYS}
+    secure_path(launch['cwd'], 0, True)
+    for account in accounts:
+        if set(account) != _ACCOUNT_FIELDS:
+            raise Rejected('pool account fields')
+        slots.append(dict(launch, **account, node=0, _nodes=nodes))
+
+
 def _expand_slot_pools(config):
     pools = config.get('pools', [])
     if not isinstance(config['slots'], list) or not isinstance(pools, list):
@@ -236,17 +253,7 @@ def _expand_slot_pools(config):
     if fixed_slots > maximum or len(pools) > maximum:
         raise Rejected('slot count')
     for pool in pools:
-        if set(pool) != {
-            'door',
-            'nodes',
-            'exe',
-            'cwd',
-            'level',
-            'seconds',
-            'drop',
-            'auth',
-            'accounts',
-        }:
+        if set(pool) != _POOL_FIELDS:
             raise Rejected('pool fields')
         door = positive(pool['door'], 86400)
         nodes = positive(pool['nodes'], maximum)
@@ -258,18 +265,32 @@ def _expand_slot_pools(config):
         if len(config['slots']) + len(accounts) > maximum:
             raise Rejected('slot count')
         pooled_doors.add(door)
-        launch = {
-            key: pool[key] for key in ('door', 'exe', 'cwd', 'level', 'seconds', 'drop', 'auth')
-        }
-        secure_path(launch['cwd'], 0, True)
-        for account in accounts:
-            if set(account) != {'uid', 'gid'}:
-                raise Rejected('pool account fields')
-            config['slots'].append(dict(launch, **account, node=0, _nodes=nodes))
+        _append_pool_accounts(config['slots'], pool, accounts, nodes)
     if 'max_active' in config:
         positive(config['max_active'], len(config['slots']))
     config['_pool_admission'] = bool(pools) or 'max_active' in config
     return maximum, fixed_slots
+
+
+def _validate_slot_fields(slot, pooled, maximum):
+    if set(slot) - ({'_nodes'} if pooled else set()) != _SLOT_FIELDS:
+        raise Rejected('slot fields')
+    positive(slot['door'], 86400)
+    if not pooled:
+        positive(slot['node'], maximum)
+    uid = positive(slot['uid'])
+    positive(slot['gid'])
+    positive(slot['seconds'], 86400)
+    if (
+        type(slot['level']) is not int
+        or not 0 <= slot['level'] <= 5
+        or type(slot['drop']) is not bool
+        or type(slot['auth']) is not bool
+    ):
+        raise Rejected('slot values')
+    if slot['gid'] != uid:
+        raise Rejected('dedicated slot GID must match UID')
+    return uid
 
 
 def _validate_slots(config, maximum, fixed_slots, bbs, broker):
@@ -279,34 +300,7 @@ def _validate_slots(config, maximum, fixed_slots, bbs, broker):
         raise Rejected('slot count')
     for index, slot in enumerate(config['slots']):
         pooled = index >= fixed_slots
-        if set(slot) - ({'_nodes'} if pooled else set()) != {
-            'door',
-            'node',
-            'uid',
-            'gid',
-            'exe',
-            'cwd',
-            'level',
-            'seconds',
-            'drop',
-            'auth',
-        }:
-            raise Rejected('slot fields')
-        positive(slot['door'], 86400)
-        if not pooled:
-            positive(slot['node'], maximum)
-        uid = positive(slot['uid'])
-        positive(slot['gid'])
-        positive(slot['seconds'], 86400)
-        if (
-            type(slot['level']) is not int
-            or not 0 <= slot['level'] <= 5
-            or type(slot['drop']) is not bool
-            or type(slot['auth']) is not bool
-        ):
-            raise Rejected('slot values')
-        if slot['gid'] != uid:
-            raise Rejected('dedicated slot GID must match UID')
+        uid = _validate_slot_fields(slot, pooled, maximum)
         if (
             uid in used
             or uid in (bbs, broker)
@@ -486,6 +480,24 @@ def state_file(path, flags):
         raise
 
 
+def _sync_state_directory(directory):
+    parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(parent)
+    finally:
+        os.close(parent)
+
+
+def _lock_empty_slot(fd):
+    # Only inspect durable reservations after acquiring the nonblocking lock.
+    # On contention or a nonempty marker the caller closes its descriptor.
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return not os.fstat(fd).st_size
+
+
 def verify_uid_binding(config, slot, *, create=False):
     directory = Path(config['state_dir'])
     path = directory / ('pool-uid-' + str(slot['uid']))
@@ -499,11 +511,7 @@ def verify_uid_binding(config, slot, *, create=False):
             out.write(expected)
             out.flush()
             os.fsync(out.fileno())
-        parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(parent)
-        finally:
-            os.close(parent)
+        _sync_state_directory(directory)
         return
     try:
         if '_nodes' not in slot or os.read(fd, 32) != expected:
@@ -558,12 +566,7 @@ def acquire_slot(config, door, level, timing, occupied):
             Path(config['state_dir']) / ('slot-' + str(slot['uid'])), os.O_CREAT | os.O_RDWR
         )
         try:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                continue
-            # Check the durable reservation after taking its lock.
-            if os.fstat(fd).st_size:
+            if not _lock_empty_slot(fd):
                 continue
             timing.mark('slot-uid-scan')
             if processes(slot['uid']):
@@ -583,11 +586,7 @@ def acquire_slot(config, door, level, timing, occupied):
             timing.mark('slot-marker-sync')
             os.fsync(fd)
             if config.get('_pool_admission'):
-                parent = os.open(config['state_dir'], os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    os.fsync(parent)
-                finally:
-                    os.close(parent)
+                _sync_state_directory(config['state_dir'])
             reservation, fd = fd, None
             return slot, reservation
         finally:
@@ -604,26 +603,15 @@ def shared_slot_acquire(config, door, level):
         marker = directory / f"shared-{door}-{slot['node']}"
         fd = state_file(marker, os.O_CREAT | os.O_RDWR)
         try:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                continue
-            if os.fstat(fd).st_size:
+            if not _lock_empty_slot(fd):
                 continue
             launch = secrets.token_hex(16)
-            record = (
-                launch
-                + '\
-'
-            ).encode('ascii')
+            # Existing shared markers contain the ASCII launch ID without a newline.
+            record = launch.encode('ascii')
             if os.write(fd, record) != len(record):
                 raise Rejected('incomplete shared Door reservation')
             os.fsync(fd)
-            parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(parent)
-            finally:
-                os.close(parent)
+            _sync_state_directory(directory)
             selected = fd
             fd = None
             return dict(slot, _launch=launch), selected
@@ -789,17 +777,116 @@ def _monitor_door(pid, seconds, connection, issuer, parent_watch):
             break
 
 
+class _LaunchDescriptors:
+    """Parent-owned PTY and pipes, including partial setup before a failed fork."""
+
+    def __init__(self):
+        self.master = None
+        self.slave = None
+        self.ticket_read = None
+        self.gate_read = None
+        self.gate_write = None
+
+    def open_gate(self):
+        self.gate_read, self.gate_write = os.pipe()
+
+    def prepare_ticket(self, token):
+        self.ticket_read, ticket_write = os.pipe()
+        os.write(ticket_write, (token + '\n').encode())
+        os.close(ticket_write)
+
+    def open_pty(self, request):
+        self.master, self.slave = pty.openpty()
+        fcntl.ioctl(
+            self.slave,
+            termios_TIOCSWINSZ(),
+            struct.pack('HHHH', request['rows'], request['columns'], 0, 0),
+        )
+
+    def spawn(self, slot, env, scope):
+        pid = os.fork()
+        if pid == 0:
+            try:
+                _exec_door(slot, env, self.slave, self.ticket_read, self.gate_read, self.gate_write)
+            finally:
+                # A failed exec must never fall through to the parent handoff.
+                os._exit(126)
+        if self.gate_read is not None:
+            os.close(self.gate_read)
+            self.gate_read = None
+            scope.attach(pid)
+            os.write(self.gate_write, b'1')
+            os.close(self.gate_write)
+            self.gate_write = None
+        os.close(self.slave)
+        self.slave = None
+        if self.ticket_read is not None:
+            os.close(self.ticket_read)
+            self.ticket_read = None
+        return pid
+
+    def handoff(self, connection):
+        connection.sendmsg(
+            [b'OK\n'], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', [self.master]))]
+        )
+        os.close(self.master)
+        self.master = None
+
+    def close(self):
+        for fd in (self.master, self.slave, self.ticket_read, self.gate_read, self.gate_write):
+            if fd is not None:
+                os.close(fd)
+
+
+class _LaunchResources:
+    """Track acquired resources even if the next launch phase aborts."""
+
+    def __init__(self):
+        self.slot = None
+        self.lock = None
+        self.issuer = None
+        self.run = None
+        self.scope = None
+        self.descriptors = _LaunchDescriptors()
+
+    def prepare_scope(self, config):
+        if '_launch' in self.slot and sys.platform.startswith('linux'):
+            self.scope = CgroupScope(config['_cgroup'], self.slot['_launch'])
+            self.descriptors.open_gate()
+        else:
+            self.scope = Scope(self.slot['uid'])
+
+    def cleanup(self, connection):
+        cleanup_phase = 'revoke'
+        try:
+            if self.issuer:
+                self.issuer.close()  # invalidate even consumed leases before cleanup
+            cleanup_phase = 'descriptors'
+            self.descriptors.close()
+            cleanup_phase = 'scope-stop'
+            if self.scope:
+                self.scope.stop()
+            elif self.slot:
+                raise Rejected('Cleanup scope unavailable; slot stays reserved')
+            cleanup_phase = 'dropfile-remove'
+            if self.run:
+                _remove_run_directory(self.run, self.slot)
+            cleanup_phase = 'slot-release'
+            if self.lock is not None:
+                os.ftruncate(self.lock, 0)
+                os.fsync(self.lock)
+                os.close(self.lock)
+            cleanup_phase = 'connection-close'
+            with contextlib.suppress(OSError):
+                connection.sendall(b'DONE\n')
+            connection.close()
+        except BaseException as error:
+            failure_event('cleanup-failed', cleanup_phase, error)
+            raise
+
+
 def supervise(config, connection, parent_watch=None):
-    slot = None
-    lock = None
-    issuer = None
-    master = None
-    slave = None
-    ticket_read = None
-    run = None
-    scope = None
-    gate_read = None
-    gate_write = None
+    launch = _LaunchResources()
     phase = "request"
     timing = LaunchTiming()
     timing.mark(phase)
@@ -810,62 +897,37 @@ def supervise(config, connection, parent_watch=None):
         capacity = config.get('max_active', len(config['slots'])) if area_slot is not None else 2
         name = request_check(request, area_slot, capacity)
         phase = timing.mark('slot')
-        slot, lock = slot_acquire(config, request['door'], request['level'], timing=timing)
+        launch.slot, launch.lock = slot_acquire(
+            config, request['door'], request['level'], timing=timing
+        )
         phase = timing.mark('scope')
-        if '_launch' in slot and sys.platform.startswith('linux'):
-            scope = CgroupScope(config['_cgroup'], slot['_launch'])
-            gate_read, gate_write = os.pipe()
-        else:
-            scope = Scope(slot['uid'])
+        launch.prepare_scope(config)
         token = None
         phase = timing.mark('broker')
-        if slot['auth']:
-            issuer, token = broker_open(config, request, slot)
+        if launch.slot['auth']:
+            launch.issuer, token = broker_open(config, request, launch.slot)
         phase = timing.mark('ticket-pipe')
         if token:
-            ticket_read, ticket_write = os.pipe()
-            os.write(ticket_write, (token + '\n').encode())
-            os.close(ticket_write)
-        if slot['drop'] or '_nodes' in slot:
+            launch.descriptors.prepare_ticket(token)
+        if launch.slot['drop'] or '_nodes' in launch.slot:
             phase = timing.mark('dropfile')
-            run = Path(config['state_dir']) / ('run-' + secrets.token_hex(16))
-            _prepare_run_directory(run, slot, request)
+            launch.run = Path(config['state_dir']) / ('run-' + secrets.token_hex(16))
+            _prepare_run_directory(launch.run, launch.slot, request)
         phase = timing.mark('pty')
-        master, slave = pty.openpty()
-        fcntl.ioctl(
-            slave,
-            termios_TIOCSWINSZ(),
-            struct.pack('HHHH', request['rows'], request['columns'], 0, 0),
+        launch.descriptors.open_pty(request)
+        env = _door_environment(
+            launch.slot,
+            request,
+            name,
+            launch.run,
+            has_ticket=launch.descriptors.ticket_read is not None,
         )
-        env = _door_environment(slot, request, name, run, has_ticket=ticket_read is not None)
         phase = timing.mark('launch')
-        pid = os.fork()
-        if pid == 0:
-            try:
-                _exec_door(slot, env, slave, ticket_read, gate_read, gate_write)
-            finally:
-                # A failed exec must never fall through to the parent handoff.
-                os._exit(126)
-        if gate_read is not None:
-            os.close(gate_read)
-            gate_read = None
-            scope.attach(pid)
-            os.write(gate_write, b'1')
-            os.close(gate_write)
-            gate_write = None
-        os.close(slave)
-        slave = None
-        if ticket_read is not None:
-            os.close(ticket_read)
-            ticket_read = None
+        pid = launch.descriptors.spawn(launch.slot, env, launch.scope)
         phase = timing.mark('handoff')
-        connection.sendmsg(
-            [b'OK\n'], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', [master]))]
-        )
-        os.close(master)
-        master = None
+        launch.descriptors.handoff(connection)
         phase = timing.mark('running')
-        _monitor_door(pid, slot['seconds'], connection, issuer, parent_watch)
+        _monitor_door(pid, launch.slot['seconds'], connection, launch.issuer, parent_watch)
     except (OSError, ValueError, KeyError, TypeError) as error:
         failure_event('launch-rejected', phase, error)
         with contextlib.suppress(OSError):
@@ -874,34 +936,7 @@ def supervise(config, connection, parent_watch=None):
         failure_event('launch-failed', phase, error)
         raise
     finally:
-        cleanup_phase = 'revoke'
-        try:
-            if issuer:
-                issuer.close()  # invalidate even consumed leases before cleanup
-            cleanup_phase = 'descriptors'
-            for fd in (master, slave, ticket_read, gate_read, gate_write):
-                if fd is not None:
-                    os.close(fd)
-            cleanup_phase = 'scope-stop'
-            if scope:
-                scope.stop()
-            elif slot:
-                raise Rejected('Cleanup scope unavailable; slot stays reserved')
-            cleanup_phase = 'dropfile-remove'
-            if run:
-                _remove_run_directory(run, slot)
-            cleanup_phase = 'slot-release'
-            if lock is not None:
-                os.ftruncate(lock, 0)
-                os.fsync(lock)
-                os.close(lock)
-            cleanup_phase = 'connection-close'
-            with contextlib.suppress(OSError):
-                connection.sendall(b'DONE\n')
-            connection.close()
-        except BaseException as error:
-            failure_event('cleanup-failed', cleanup_phase, error)
-            raise
+        launch.cleanup(connection)
 
 
 def termios_TIOCSWINSZ():

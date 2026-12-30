@@ -21,6 +21,7 @@ from pathlib import Path
 from door_broker_core import Broker, Denied, identity, positive
 
 MAX_LINE = 4096
+FIRST_REQUEST_TIMEOUT = 30
 WRITE_TIMEOUT = 3
 
 
@@ -133,6 +134,30 @@ def check_ready(endpoint, uid):
             raise ValueError('socket peer identity')
 
 
+async def _read_request(reader, timeout):
+    raw = await asyncio.wait_for(reader.readline(), timeout)
+    if not raw:
+        return None
+    if len(raw) > MAX_LINE or not raw.endswith(b'\n'):
+        raise Denied('invalid request')
+    request = json.loads(raw)
+    if not isinstance(request, dict):
+        raise Denied('invalid request')
+    return request
+
+
+async def _send_result(writer, result):
+    writer.write(json.dumps({'ok': True, 'result': result}, separators=(',', ':')).encode() + b'\n')
+    await asyncio.wait_for(writer.drain(), WRITE_TIMEOUT)
+
+
+async def _send_denial(writer):
+    # Use a fixed reply even for malformed requests. Never echo credentials.
+    with contextlib.suppress(OSError, ConnectionError, TimeoutError):
+        writer.write(b'{"ok":false,"error":"authorization denied"}\n')
+        await asyncio.wait_for(writer.drain(), WRITE_TIMEOUT)
+
+
 class Server:
     def __init__(self, broker, *, peer=peer_uid):
         self.broker = broker
@@ -142,85 +167,89 @@ class Server:
         self.issuers = set()
         self.consumers = set()
 
+    def _open_issuer(self, request, session):
+        op = request.get('op')
+        fields = {'op', 'member', 'door', 'session', 'generation'}
+        scoped = op == 'open_scoped'
+        if scoped:
+            fields |= {'scope', 'sequence'}
+        if op not in ('open', 'open_scoped') or session is not None or set(request) != fields:
+            raise Denied('invalid issuer request')
+        extra = dict(scope=request['scope'], sequence=request['sequence']) if scoped else {}
+        return self.broker.open(
+            request['member'],
+            request['door'],
+            request['session'],
+            request['generation'],
+            **extra,
+        )
+
+    def _consumer_request(self, uid, request):
+        op = request.get('op')
+        if op not in ('consume', 'check') or set(request) != {
+            'op',
+            'door',
+            'bbs',
+            'token',
+        }:
+            raise Denied('invalid consumer request')
+        positive(request['door'], 86400)
+        identity(request['bbs'])
+        return (self.broker.consume if op == 'consume' else self.broker.check)(
+            uid, request['door'], request['bbs'], request['token']
+        )
+
+    def _client_pool(self, uid):
+        if uid != 0 and uid not in self.broker.consumers:
+            raise Denied('authorization denied')
+        return self.issuers if uid == 0 else self.consumers
+
+    async def _close_client(self, writer, pool):
+        # Release capacity before waiting for the peer, even after cancellation.
+        self.clients.discard(writer)
+        writer.close()
+        if pool is not None:
+            pool.discard(writer)
+        try:
+            await asyncio.wait_for(writer.wait_closed(), WRITE_TIMEOUT)
+        except (OSError, TimeoutError):
+            writer.transport.abort()
+
     async def handle(self, reader, writer):
         session = None
         pool = None
         try:
             uid = self.peer(writer.get_extra_info('socket'))
-            if uid != 0 and uid not in self.broker.consumers:
-                raise Denied('authorization denied')
-            pool = self.issuers if uid == 0 else self.consumers
+            pool = self._client_pool(uid)
             if len(pool) >= self.broker.capacity:
                 # Do not allocate a response/drain timeout for excess sockets.
                 writer.transport.abort()
                 return
             pool.add(writer)
             self.clients.add(writer)
-            while True:
-                # The issuer's socket stays open throughout the Door lifetime.
-                raw = await asyncio.wait_for(
-                    reader.readline(), self.broker.session_ttl if session else 30
-                )
-                if not raw:
-                    break
-                if len(raw) > MAX_LINE or not raw.endswith(b'\n'):
-                    raise Denied('invalid request')
-                request = json.loads(raw)
-                if not isinstance(request, dict):
-                    raise Denied('invalid request')
-                op = request.get('op')
-                if uid == 0:
-                    if op == 'ready':
-                        if session is None or set(request) != {'op'}:
-                            raise Denied('invalid issuer request')
-                        result = {'consumed': self.broker.ready(session)}
-                    else:
-                        fields = {'op', 'member', 'door', 'session', 'generation'}
-                        scoped = op == 'open_scoped'
-                        if scoped:
-                            fields |= {'scope', 'sequence'}
-                        if (
-                            op not in ('open', 'open_scoped')
-                            or session is not None
-                            or set(request) != fields
-                        ):
-                            raise Denied('invalid issuer request')
-                        extra = (
-                            dict(scope=request['scope'], sequence=request['sequence'])
-                            if scoped
-                            else {}
-                        )
-                        session = self.broker.open(
-                            request['member'],
-                            request['door'],
-                            request['session'],
-                            request['generation'],
-                            **extra,
-                        )
-                        result = {
-                            'ticket': self.broker.issue(session),
-                            'expires_in': self.broker.ttl,
-                        }
+            request = await _read_request(reader, FIRST_REQUEST_TIMEOUT)
+            if uid != 0:
+                # A consumer may consume or check once, never keep an issuer session.
+                if request is not None:
+                    result = self._consumer_request(uid, request)
+                    await _send_result(writer, result)
+                return
+
+            # The issuer's socket stays open throughout the Door lifetime.
+            while request is not None:
+                if request.get('op') == 'ready':
+                    if session is None or set(request) != {'op'}:
+                        raise Denied('invalid issuer request')
+                    result = {'consumed': self.broker.ready(session)}
                 else:
-                    if op not in ('consume', 'check') or set(request) != {
-                        'op',
-                        'door',
-                        'bbs',
-                        'token',
-                    }:
-                        raise Denied('invalid consumer request')
-                    positive(request['door'], 86400)
-                    identity(request['bbs'])
-                    result = (self.broker.consume if op == 'consume' else self.broker.check)(
-                        uid, request['door'], request['bbs'], request['token']
-                    )
-                writer.write(
-                    json.dumps({'ok': True, 'result': result}, separators=(',', ':')).encode()
-                    + b'\n'
-                )
-                await asyncio.wait_for(writer.drain(), WRITE_TIMEOUT)
-                if uid != 0:
-                    break
+                    # Retain the session for revocation even if issuing a ticket fails.
+                    session = self._open_issuer(request, session)
+                    result = {
+                        'ticket': self.broker.issue(session),
+                        'expires_in': self.broker.ttl,
+                    }
+                await _send_result(writer, result)
+                request = await _read_request(reader, self.broker.session_ttl)
         except (
             Denied,
             ValueError,
@@ -229,24 +258,14 @@ class Server:
             RecursionError,
             asyncio.LimitOverrunError,
         ):
-            # No exception text, request body, identity or token is logged/reflected.
             # Revoke before attempting to notify a peer that may not read.
             if session:
                 self.broker.close(session)
-            with contextlib.suppress(OSError, ConnectionError, TimeoutError):
-                writer.write(b'{"ok":false,"error":"authorization denied"}\n')
-                await asyncio.wait_for(writer.drain(), WRITE_TIMEOUT)
+            await _send_denial(writer)
         finally:
             if session:
                 self.broker.close(session)
-            self.clients.discard(writer)
-            writer.close()
-            if pool is not None:
-                pool.discard(writer)
-            try:
-                await asyncio.wait_for(writer.wait_closed(), WRITE_TIMEOUT)
-            except (OSError, TimeoutError):
-                writer.transport.abort()
+            await self._close_client(writer, pool)
 
 
 async def serve(config):

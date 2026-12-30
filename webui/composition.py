@@ -3,7 +3,41 @@
 from dataclasses import dataclass
 import re
 
-from .bbs_transport import BridgeError
+from .bbs_transport import MAX_RECORD_ID, BridgeError
+from .commands import LOGIN_NAME_PATTERN, has_ascii_control
+from .operations import dialogue_active, select_board
+
+
+_BODY_ONLY_EDITORS = (40, 41, 89)
+
+
+def _body_lines(text, kind, state):
+    """Budget for the CRLF sent after each logical line, including blank lines."""
+    text = text.replace('\r\n', '\n')
+    lines = text.split('\n')
+    if text.endswith('\n'):
+        lines.pop()
+    allow_empty = kind == 'editing' and state.get('editor_kind') in _BODY_ONLY_EDITORS
+    if not text and allow_empty:
+        lines = []
+    if (not text and not allow_empty) or any(
+        len(line.encode()) > 4096 or has_ascii_control(line) for line in lines
+    ):
+        raise BridgeError('Body lines must be text, at most 4096 bytes per line')
+    if sum(len(line.encode()) + 2 for line in lines) > 262144:
+        raise BridgeError('Body exceeds 256 KiB')
+    return tuple(lines)
+
+
+def _attachment_ids(payload):
+    attachments = payload.get('attachments', [])
+    if (
+        not isinstance(attachments, list)
+        or len(attachments) > 16
+        or any(type(x) is not int or not 1 <= x <= MAX_RECORD_ID for x in attachments)
+    ):
+        raise ValueError('Invalid attachments')
+    return tuple(attachments)
 
 
 @dataclass(frozen=True)
@@ -22,34 +56,10 @@ class Composition:
         kind = payload.get('kind', 'article')
         if not isinstance(text, str) or not isinstance(title, str):
             raise ValueError('Invalid text')
-        text = text.replace('\r\n', '\n')
-        lines = text.split('\n')
-        if text.endswith('\n'):
-            lines.pop()
-        allow_empty = kind == 'editing' and state.get('editor_kind') in (40, 41, 89)
-        if not text and allow_empty:
-            lines = []
-        if (not text and not allow_empty) or any(
-            len(line.encode()) > 4096 or any(ord(c) < 32 or ord(c) == 127 for c in line)
-            for line in lines
-        ):
-            raise BridgeError('Body lines must be text, at most 4096 bytes per line')
-        if sum(len(line.encode()) + 2 for line in lines) > 262144:
-            raise BridgeError('Body exceeds 256 KiB')
-        if (
-            not title
-            or len(title.encode()) > 80
-            or any(ord(c) < 32 or ord(c) == 127 for c in title)
-        ):
+        lines = _body_lines(text, kind, state)
+        if not title or len(title.encode()) > 80 or has_ascii_control(title):
             raise BridgeError('Title must be 1–80 bytes')
-        attachments = payload.get('attachments', [])
-        if (
-            not isinstance(attachments, list)
-            or len(attachments) > 16
-            or any(type(x) is not int or not 1 <= x <= 2147483646 for x in attachments)
-        ):
-            raise ValueError('Invalid attachments')
-        return cls(kind, title, tuple(lines), tuple(attachments), payload)
+        return cls(kind, title, lines, _attachment_ids(payload), payload)
 
     async def update(self, bridge):
         """Send a single typed request with unique attachment IDs in selection order."""
@@ -61,14 +71,14 @@ class Composition:
             raise BridgeError('No active editor')
         recipient = payload.get('recipient', '') if kind == 'mail' else ''
         if kind == 'mail' and (
-            not isinstance(recipient, str) or not re.fullmatch(r'[a-z0-9_-]{1,32}', recipient)
+            not isinstance(recipient, str) or not re.fullmatch(LOGIN_NAME_PATTERN, recipient)
         ):
             raise ValueError('Invalid recipient')
         board = int(payload.get('board') or 0) if kind == 'article' else 0
         parent = int(payload.get('parent') or 0) if kind in ('article', 'reply_mail') else 0
         if (
             not 0 <= board <= 1024
-            or not 0 <= parent <= 2147483646
+            or not 0 <= parent <= MAX_RECORD_ID
             or (kind == 'reply_mail' and not parent)
         ):
             raise ValueError('Invalid number')
@@ -89,41 +99,41 @@ class Composition:
         title = self.title
         payload = self.payload
         if kind == 'editing':
-            if not bridge.state.get('editing'):
-                raise BridgeError('No active editor')
-            # Replace using core editing operations; do not discard a saved draft on error.
-            if bridge.state.get('editor_kind') not in (40, 41, 89):
-                await bridge.exchange('/TITLE ' + title)
-            result = await bridge.exchange('/N')
-            if 'ERR ' in result['text']:
-                return result
+            return await self._replace_editor(bridge)
+        if dialogue_active(bridge.state):
+            raise BridgeError('Finish the current dialogue first')
+        if bridge.state.get('mail') and kind == 'article':
+            await bridge.exchange('MAIL EXIT')
+        if kind == 'mail':
+            recipient = payload.get('recipient', '')
+            if not re.fullmatch(LOGIN_NAME_PATTERN, recipient):
+                raise ValueError('Invalid recipient')
+            command = 'MAIL SEND ' + recipient + ' ' + title
+        elif kind == 'reply_mail':
+            command = 'MAIL REPLY ' + str(int(payload['parent'])) + ' ' + title
+        elif kind == 'article':
+            stopped = await select_board(bridge, payload.get('board'))
+            if stopped is not None:
+                return stopped
+            command = (
+                'REPLY ' + str(int(payload['parent'])) + ' ' if payload.get('parent') else 'POST '
+            ) + title
         else:
-            if any(bridge.state.get(k) for k in ('editing', 'secret', 'chat', 'gather')):
-                raise BridgeError('Finish the current dialogue first')
-            if bridge.state.get('mail') and kind == 'article':
-                await bridge.exchange('MAIL EXIT')
-            if kind == 'mail':
-                recipient = payload.get('recipient', '')
-                if not re.fullmatch(r'[a-z0-9_-]{1,32}', recipient):
-                    raise ValueError('Invalid recipient')
-                command = 'MAIL SEND ' + recipient + ' ' + title
-            elif kind == 'reply_mail':
-                command = 'MAIL REPLY ' + str(int(payload['parent'])) + ' ' + title
-            elif kind == 'article':
-                if payload.get('board'):
-                    selected = await bridge.exchange('BOARD ' + str(int(payload['board'])))
-                    if 'ERR ' in selected['text'] or bridge.state.get('secret'):
-                        return selected
-                command = (
-                    'REPLY ' + str(int(payload['parent'])) + ' '
-                    if payload.get('parent')
-                    else 'POST '
-                ) + title
-            else:
-                raise ValueError('Invalid compose kind')
-            result = await bridge.exchange(command)
-            if not bridge.state.get('editing'):
-                return result
+            raise ValueError('Invalid compose kind')
+        result = await bridge.exchange(command)
+        if not bridge.state.get('editing'):
+            return result
+        return None
+
+    async def _replace_editor(self, bridge):
+        if not bridge.state.get('editing'):
+            raise BridgeError('No active editor')
+        # Replace using core editing operations; do not discard a saved draft on error.
+        if bridge.state.get('editor_kind') not in _BODY_ONLY_EDITORS:
+            await bridge.exchange('/TITLE ' + self.title)
+        result = await bridge.exchange('/N')
+        if 'ERR ' in result['text']:
+            return result
         return None
 
     async def write_editor(self, bridge):

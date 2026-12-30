@@ -157,6 +157,104 @@ class Core:
         return int(match[1])
 
 
+def _restore_local_head(store, board, local_id, key):
+    """Rebuild a missing local mapping before deciding whether to emit an event."""
+    row = store.db.execute(
+        'SELECT revision,kind,title,author FROM article_heads WHERE origin=? AND board=? AND article=?',
+        (store.node, board, key),
+    ).fetchone()
+    previous = dict(zip(('revision', 'kind', 'title', 'author'), row)) if row else None
+    if previous:
+        with store.db:
+            store.db.execute(
+                'INSERT INTO local_articles VALUES(?,?,?,?,?,?) ON CONFLICT(board,local_id) DO NOTHING',
+                (
+                    board,
+                    local_id,
+                    key,
+                    previous['revision'],
+                    previous['title'],
+                    previous['kind'] in ('withdraw', 'tombstone'),
+                ),
+            )
+    return previous
+
+
+async def _export_candidate(core, item, previous):
+    if previous and previous['kind'] in ('withdraw', 'tombstone'):
+        return None
+    if previous and item['state'] != 'WITHDRAWN' and item['title'] == previous['title']:
+        return None
+    if not previous and item['state'] == 'LIVE':
+        # LINKSNAP is a cursor query. Bind the body to the selected local
+        # article again after the asynchronous metadata read.
+        current = await core.snapshot(item['id'], body=True)
+        if (
+            not current
+            or current['id'] != item['id']
+            or current['origin'] != '-'
+            or current['state'] == 'HIDDEN'
+        ):
+            return None
+        return current
+    return item
+
+
+async def _reply_parent(core, node, board, parent_id):
+    if not parent_id:
+        return None
+    p = await core.snapshot(parent_id)
+    if not p or p['id'] != parent_id:
+        raise ValueError('Shared reply parent is outside the configured board')
+    return {
+        'origin': node if p['origin'] == '-' else p['origin'],
+        'article': article_key(node, board, p['id']) if p['origin'] == '-' else p['article'],
+    }
+
+
+def _publish_local_revision(store, board, key, item, previous, parent):
+    """Record accepted events before updating the local article mapping."""
+    tombstone = not previous and item['state'] == 'WITHDRAWN'
+    if not previous:
+        kind = 'post'
+        revision = 1
+        if tombstone:
+            item = dict(item, title='Withdrawn', body='[Article withdrawn at origin]\r\n')
+    elif item['state'] == 'WITHDRAWN':
+        kind = 'withdraw'
+        revision = previous['revision'] + 1
+    elif item['title'] != previous['title']:
+        kind = 'title'
+        revision = previous['revision'] + 1
+    else:
+        return 0
+    event = dict(
+        version=1,
+        origin=store.node,
+        board=board,
+        article=key,
+        parent=parent,
+        revision=revision,
+        kind=kind,
+        author=previous['author'] if previous else item['author'],
+        created=item['created'],
+        title='' if kind == 'withdraw' else item['title'],
+        body=item['body'] if kind == 'post' else '',
+    )
+    count = store.accept(store.sign(event))
+    if tombstone:
+        count += store.accept(
+            store.sign(dict(event, kind='withdraw', revision=2, title='', body=''))
+        )
+        revision = 2
+    with store.db:
+        store.db.execute(
+            'INSERT INTO local_articles VALUES(?,?,?,?,?,?) ON CONFLICT(board,local_id) DO UPDATE SET revision=excluded.revision,title=excluded.title,withdrawn=excluded.withdrawn',
+            (board, item['id'], key, revision, item['title'], kind == 'withdraw' or tombstone),
+        )
+    return count
+
+
 async def export_board(store, core, board, local, budget=128):
     if type(budget) is not int or not 1 <= budget <= 8192:
         raise ValueError('Invalid scan budget')
@@ -181,89 +279,12 @@ async def export_board(store, core, board, local, budget=128):
         if item['origin'] != '-' or item['state'] == 'HIDDEN':
             continue
         key = article_key(store.node, board, item['id'])
-        row = store.db.execute(
-            'SELECT revision,kind,title,author FROM article_heads WHERE origin=? AND board=? AND article=?',
-            (store.node, board, key),
-        ).fetchone()
-        previous = dict(zip(('revision', 'kind', 'title', 'author'), row)) if row else None
-        if previous:
-            with store.db:
-                store.db.execute(
-                    'INSERT INTO local_articles VALUES(?,?,?,?,?,?) ON CONFLICT(board,local_id) DO NOTHING',
-                    (
-                        board,
-                        item['id'],
-                        key,
-                        previous['revision'],
-                        previous['title'],
-                        previous['kind'] in ('withdraw', 'tombstone'),
-                    ),
-                )
-        if previous and previous['kind'] in ('withdraw', 'tombstone'):
+        previous = _restore_local_head(store, board, item['id'], key)
+        item = await _export_candidate(core, item, previous)
+        if item is None:
             continue
-        if previous and item['state'] != 'WITHDRAWN' and item['title'] == previous['title']:
-            continue
-        if not previous and item['state'] == 'LIVE':
-            # LINKSNAP is a cursor query. Bind the body to the selected local
-            # article again after the asynchronous metadata read.
-            current = await core.snapshot(item['id'], body=True)
-            if (
-                not current
-                or current['id'] != item['id']
-                or current['origin'] != '-'
-                or current['state'] == 'HIDDEN'
-            ):
-                continue
-            item = current
-        parent = None
-        if item['parent']:
-            p = await core.snapshot(item['parent'])
-            if not p or p['id'] != item['parent']:
-                raise ValueError('Shared reply parent is outside the configured board')
-            parent = {
-                'origin': store.node if p['origin'] == '-' else p['origin'],
-                'article': article_key(store.node, board, p['id'])
-                if p['origin'] == '-'
-                else p['article'],
-            }
-        tombstone = not previous and item['state'] == 'WITHDRAWN'
-        if not previous:
-            kind = 'post'
-            revision = 1
-            if tombstone:
-                item = dict(item, title='Withdrawn', body='[Article withdrawn at origin]\r\n')
-        elif item['state'] == 'WITHDRAWN':
-            kind = 'withdraw'
-            revision = previous['revision'] + 1
-        elif item['title'] != previous['title']:
-            kind = 'title'
-            revision = previous['revision'] + 1
-        else:
-            continue
-        event = dict(
-            version=1,
-            origin=store.node,
-            board=board,
-            article=key,
-            parent=parent,
-            revision=revision,
-            kind=kind,
-            author=previous['author'] if previous else item['author'],
-            created=item['created'],
-            title='' if kind == 'withdraw' else item['title'],
-            body=item['body'] if kind == 'post' else '',
-        )
-        count += store.accept(store.sign(event))
-        if tombstone:
-            count += store.accept(
-                store.sign(dict(event, kind='withdraw', revision=2, title='', body=''))
-            )
-            revision = 2
-        with store.db:
-            store.db.execute(
-                'INSERT INTO local_articles VALUES(?,?,?,?,?,?) ON CONFLICT(board,local_id) DO UPDATE SET revision=excluded.revision,title=excluded.title,withdrawn=excluded.withdrawn',
-                (board, item['id'], key, revision, item['title'], kind == 'withdraw' or tombstone),
-            )
+        parent = await _reply_parent(core, store.node, board, item['parent'])
+        count += _publish_local_revision(store, board, key, item, previous, parent)
     with store.db:
         store.db.execute(
             'INSERT INTO scans VALUES(?,?) ON CONFLICT(board) DO UPDATE SET next_id=excluded.next_id',
@@ -272,47 +293,59 @@ async def export_board(store, core, board, local, budget=128):
     return count
 
 
+async def _import_parent(store, core, event):
+    """Return a local ID, zero for no parent, or None to wait for the parent."""
+    if event['kind'] in ('post', 'checkpoint', 'tombstone') and event['parent']:
+        ref = event['parent']
+        if ref['origin'] == store.node:
+            row = store.db.execute(
+                'SELECT local_id FROM local_articles WHERE board=? AND article=?',
+                (event['board'], ref['article']),
+            ).fetchone()
+            parent = row[0] if row else 0
+        else:
+            parent, _ = await core.lookup(ref['origin'], ref['article'])
+        return parent or None
+    return 0
+
+
+async def _apply_pending_event(store, core, boards, seq, event):
+    """Count only new BBS writes, not local echoes or already applied revisions."""
+    if event['board'] not in boards or event['board'] not in store.origins.get(
+        event['origin'], {}
+    ).get('boards', set()):
+        return False
+    if event['origin'] == store.node:
+        store.applied(seq)
+        return False
+    await core.select(boards[event['board']])
+    ident, revision = await core.lookup(event['origin'], event['article'])
+    if revision >= event['revision']:
+        store.applied(seq)
+        return False
+    if revision + 1 != event['revision'] and event['version'] != 2:
+        return False
+    parent = await _import_parent(store, core, event)
+    if parent is None:
+        return False
+    try:
+        await core.apply(event, parent)
+    except ValueError:
+        store.defer(
+            seq,
+            'BBS rejected this operation; check board access, local moderation and predecessor state',
+        )
+        return False
+    store.applied(seq)
+    return True
+
+
 async def apply_pending(store, core, boards, after=0):
     rows = store.pending(64, after)
     cursor = 0
     count = 0
     for seq, event in rows:
         cursor = seq
-        if event['board'] not in boards or event['board'] not in store.origins.get(
-            event['origin'], {}
-        ).get('boards', set()):
-            continue
-        if event['origin'] == store.node:
-            store.applied(seq)
-            continue
-        await core.select(boards[event['board']])
-        ident, revision = await core.lookup(event['origin'], event['article'])
-        if revision >= event['revision']:
-            store.applied(seq)
-            continue
-        if revision + 1 != event['revision'] and event['version'] != 2:
-            continue
-        parent = 0
-        if event['kind'] in ('post', 'checkpoint', 'tombstone') and event['parent']:
-            ref = event['parent']
-            if ref['origin'] == store.node:
-                row = store.db.execute(
-                    'SELECT local_id FROM local_articles WHERE board=? AND article=?',
-                    (event['board'], ref['article']),
-                ).fetchone()
-                parent = row[0] if row else 0
-            else:
-                parent, _ = await core.lookup(ref['origin'], ref['article'])
-            if not parent:
-                continue
-        try:
-            await core.apply(event, parent)
-        except ValueError:
-            store.defer(
-                seq,
-                'BBS rejected this operation; check board access, local moderation and predecessor state',
-            )
-            continue
-        store.applied(seq)
-        count += 1
+        if await _apply_pending_event(store, core, boards, seq, event):
+            count += 1
     return count, cursor if len(rows) == 64 else 0

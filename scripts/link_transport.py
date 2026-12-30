@@ -27,6 +27,26 @@ def certificate_time(cert, field):
     return getattr(cert, field).replace(tzinfo=datetime.timezone.utc)
 
 
+def _write_key_pair(key_path, cert_path, key, cert):
+    """Create both PEM files exclusively, flushing the key before the certificate."""
+    for path, data in (
+        (
+            key_path,
+            key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            ),
+        ),
+        (cert_path, cert.public_bytes(serialization.Encoding.PEM)),
+    ):
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, 'wb') as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+
+
 def generate(directory, name):
     directory = Path(directory)
     directory.mkdir(mode=0o700)
@@ -53,22 +73,7 @@ def generate(directory, name):
         )
         .sign(key, None)
     )
-    for filename, data in (
-        (
-            'identity.key',
-            key.private_bytes(
-                serialization.Encoding.PEM,
-                serialization.PrivateFormat.PKCS8,
-                serialization.NoEncryption(),
-            ),
-        ),
-        ('identity.crt', cert.public_bytes(serialization.Encoding.PEM)),
-    ):
-        fd = os.open(directory / filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, 'wb') as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
+    _write_key_pair(directory / 'identity.key', directory / 'identity.crt', key, cert)
     return identity(key.public_key())
 
 
@@ -91,29 +96,24 @@ def context(directory, certificates, server=False):
     return ctx
 
 
-def rotate_tls(directory, force=False):
-    """Rotate only online TLS keys; the pinned signing identity stays stable.
+def _reusable_generation(current, now):
+    value = json.loads(current.read_text())
+    stem = value['generation']
+    if (
+        not isinstance(stem, str)
+        or not stem.startswith('tls-')
+        or '/' in stem
+        or '\\' in stem
+        or '..' in stem
+    ):
+        raise ValueError('Unsafe TLS generation')
+    cert = x509.load_pem_x509_certificate((current.parent / stem / 'certificate.pem').read_bytes())
+    if certificate_time(cert, 'not_valid_after') > now + datetime.timedelta(days=30):
+        return current.parent / stem
+    return None
 
-    The new leaf certificate is signed by that identity. It is not a new origin
-    and cannot grant any additional board permission. Call with the daemon lock.
-    """
-    directory = Path(directory)
-    current = directory / 'tls-current.json'
-    now = datetime.datetime.now(datetime.timezone.utc)
-    if current.exists() and not force:
-        value = json.loads(current.read_text())
-        stem = value['generation']
-        if (
-            not isinstance(stem, str)
-            or not stem.startswith('tls-')
-            or '/' in stem
-            or '\\' in stem
-            or '..' in stem
-        ):
-            raise ValueError('Unsafe TLS generation')
-        cert = x509.load_pem_x509_certificate((directory / stem / 'certificate.pem').read_bytes())
-        if certificate_time(cert, 'not_valid_after') > now + datetime.timedelta(days=30):
-            return directory / stem, False
+
+def _issue_transport_pair(directory, now):
     authority = x509.load_pem_x509_certificate((directory / 'identity.crt').read_bytes())
     signer = serialization.load_pem_private_key((directory / 'identity.key').read_bytes(), None)
     expires = certificate_time(authority, 'not_valid_after')
@@ -147,23 +147,25 @@ def rotate_tls(directory, force=False):
         )
         .sign(signer, None)
     )
+    return key, cert
+
+
+def rotate_tls(directory, force=False):
+    """Rotate only online TLS keys; the pinned signing identity stays stable.
+
+    The new leaf certificate is signed by that identity. It is not a new origin
+    and cannot grant any additional board permission. Call with the daemon lock.
+    """
+    directory = Path(directory)
+    current = directory / 'tls-current.json'
+    now = datetime.datetime.now(datetime.timezone.utc)
+    if current.exists() and not force:
+        generation = _reusable_generation(current, now)
+        if generation is not None:
+            return generation, False
+    key, cert = _issue_transport_pair(directory, now)
     target = Path(tempfile.mkdtemp(prefix='tls-', dir=directory))
-    for name, data in [
-        (
-            'key.pem',
-            key.private_bytes(
-                serialization.Encoding.PEM,
-                serialization.PrivateFormat.PKCS8,
-                serialization.NoEncryption(),
-            ),
-        ),
-        ('certificate.pem', cert.public_bytes(serialization.Encoding.PEM)),
-    ]:
-        fd = os.open(target / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, 'wb') as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
+    _write_key_pair(target / 'key.pem', target / 'certificate.pem', key, cert)
     fd, temp = tempfile.mkstemp(prefix='.tls-current-', dir=directory)
     with os.fdopen(fd, 'w') as stream:
         json.dump(dict(generation=target.name), stream)
@@ -173,10 +175,22 @@ def rotate_tls(directory, force=False):
     return target, True
 
 
+def _load_generation(ctx, generation):
+    ctx.load_cert_chain(str(generation / 'certificate.pem'), str(generation / 'key.pem'))
+
+
+def refresh_tls(directory, server_ctx, client_ctx):
+    """Under the daemon lock, update both directions only for a newly issued pair."""
+    generation, changed = rotate_tls(directory)
+    if changed:
+        _load_generation(server_ctx, generation)
+        _load_generation(client_ctx, generation)
+
+
 def rotated_context(directory, certificates, server=False):
     generation, _ = rotate_tls(directory)
     ctx = context(directory, certificates, server)
-    ctx.load_cert_chain(str(generation / 'certificate.pem'), str(generation / 'key.pem'))
+    _load_generation(ctx, generation)
     return ctx
 
 

@@ -1,5 +1,6 @@
-"""Streaming logical export of schema-2 domain rows (one body at a time)."""
+"""Stream domain rows from SQLite schemas 2 through 5, one body at a time."""
 
+from contextlib import closing
 import hashlib
 import struct
 
@@ -27,6 +28,41 @@ TABLES.update(
 TABLES[17] = 'vault_records'
 
 
+# LNVLT001 uses a file digest inside entries and a separate checksum on every row.
+# Keep the on-disk sizes aligned with src/vault_frame.h.
+VAULT_PAYLOAD_BYTES = 608
+VAULT_CHECKSUM_BYTES = 32
+VAULT_RECORD_BYTES = VAULT_PAYLOAD_BYTES + VAULT_CHECKSUM_BYTES
+VAULT_FILE_HASH_OFFSET = 20
+VAULT_FILE_HASH_BYTES = 32
+
+
+def _vault_layout(event, ident, size, created, digest, checksum):
+    """Validate scalar columns and select the entry and category fields before packing."""
+    if (
+        any(type(x) is not int or x < 0 for x in (event, ident, size, created))
+        or not 1 <= event <= 255
+        or ident > 2147483647
+        or size > 0xFFFFFFFF
+        or created > 0x7FFFFFFFFFFFFFFF
+    ):
+        raise ValueError('Invalid vault fields')
+    tag = chr(event)
+    entry = tag in 'ADRar'
+    if not entry and tag not in 'BnoijkpvCHPXESFOTNQ':
+        raise ValueError('Invalid vault event')
+    if (
+        not isinstance(digest, bytes)
+        or len(digest) != (VAULT_FILE_HASH_BYTES if entry else 0)
+        or not isinstance(checksum, bytes)
+        or len(checksum) != VAULT_CHECKSUM_BYTES
+    ):
+        raise ValueError('Invalid vault digest')
+    if not entry and size:
+        raise ValueError('Unexpected vault size')
+    return entry, tag in 'ar'
+
+
 def vault_encode(row):
     (
         event,
@@ -42,55 +78,35 @@ def vault_encode(row):
         text,
         checksum,
     ) = row
-    if (
-        any(type(x) is not int or x < 0 for x in (event, ident, size, created))
-        or not 1 <= event <= 255
-        or ident > 2147483647
-        or size > 0xFFFFFFFF
-        or created > 0x7FFFFFFFFFFFFFFF
-    ):
-        raise ValueError('Invalid vault fields')
-    entry = chr(event) in 'ADRar'
-    if not entry and chr(event) not in 'BnoijkpvCHPXESFOTNQ':
-        raise ValueError('Invalid vault event')
-    if (
-        not isinstance(digest, bytes)
-        or len(digest) != (32 if entry else 0)
-        or not isinstance(checksum, bytes)
-        or len(checksum) != 32
-    ):
-        raise ValueError('Invalid vault digest')
-    if not entry and size:
-        raise ValueError('Unexpected vault size')
-    r = bytearray(640)
+    entry, has_category = _vault_layout(event, ident, size, created, digest, checksum)
+    r = bytearray(VAULT_RECORD_BYTES)
     r[0] = event
     struct.pack_into('<I', r, 4, ident)
     struct.pack_into('<Q', r, 12 if entry else 8, created)
     if entry:
         struct.pack_into('<I', r, 8, size)
-        r[20:52] = digest
-    for i, (value, at, length_at, maximum) in enumerate(
-        zip(
-            (name, description, publisher, category, actor, text),
-            (60, 188, 444, 532, 24, 104),
-            (52, 56, 524, 528, 16, 20),
-            (100, 240, 79, 48, 79, 240),
-        )
+        r[VAULT_FILE_HASH_OFFSET : VAULT_FILE_HASH_OFFSET + VAULT_FILE_HASH_BYTES] = digest
+    # The entry and activity layouts overlap. Validate even unused columns
+    # but write lengths and bytes only for the fields owned by this event.
+    for value, used, at, length_at, maximum in (
+        (name, entry, 60, 52, 100),
+        (description, entry, 188, 56, 240),
+        (publisher, entry, 444, 524, 79),
+        (category, has_category, 532, 528, 48),
+        (actor, not entry, 24, 16, 79),
+        (text, not entry, 104, 20, 240),
     ):
         if not isinstance(value, str):
             raise ValueError('Invalid vault text type')
         value = value.encode('utf8')
-        used = i < 4 if entry else i >= 4
-        if i == 3 and chr(event) not in 'ar':
-            used = False
         if len(value) > maximum or b'\0' in value or (not used and value):
             raise ValueError('Invalid vault text')
         if used:
             struct.pack_into('<I', r, length_at, len(value))
             r[at : at + len(value)] = value
-    if hashlib.sha256(r[:608]).digest() != checksum:
+    if hashlib.sha256(r[:VAULT_PAYLOAD_BYTES]).digest() != checksum:
         raise ValueError('Vault checksum mismatch')
-    r[608:] = checksum
+    r[VAULT_PAYLOAD_BYTES:] = checksum
     return bytes(r)
 
 
@@ -105,8 +121,15 @@ def _record_checksum(record):
 def event_encode(kind, row):
     stream, offset, event, sequence, actor, target, created, text, checksum, flags, context = row
     text = text.encode('utf8') if isinstance(text, str) else text
-    size = 32 if kind == 15 else 512 if kind == 16 else 4096
-    maximum = 0 if kind == 15 else 320 if kind == 16 else 3000
+    if kind == 15:  # moderation
+        size, maximum = 32, 0
+        actor_at, created_at = 16, 20
+    elif kind == 16:  # content
+        size, maximum = 512, 320
+        actor_at, created_at = 12, 340
+    else:
+        size, maximum = 4096, 3000
+        actor_at, created_at = 8, 16
     if (
         not 0 < event < 256
         or flags not in ((0, 1) if kind >= 15 else (0,))
@@ -123,21 +146,125 @@ def event_encode(kind, row):
 
     put(4, sequence)
     put(8 if kind >= 15 else 12, target)
-    put(16 if kind == 15 else 12 if kind == 16 else 8, actor)
-    struct.pack_into('<Q', r, 20 if kind == 15 else 340 if kind == 16 else 16, created)
+    put(actor_at, actor)
+    struct.pack_into('<Q', r, created_at, created)
     if kind >= 15:
         put(12 if kind == 15 else 348, context)
     if kind != 15:
-        put(16 if kind == 16 else 24, len(text))
-        at = 20 if kind == 16 else 28
-        r[at : at + len(text)] = text
+        length_at = 16 if kind == 16 else 24
+        put(length_at, len(text))
+        text_at = length_at + 4
+        r[text_at : text_at + len(text)] = text
     if checksum != _record_checksum(r):
         raise ValueError('Event checksum mismatch')
     put(size - 4, checksum)
     return bytes(r)
 
 
+def _mail_attachment_count(tag, attr):
+    """Decode the count shared by inline tails and normalized attachment rows."""
+    return attr[2] if tag in 'ux' else int(tag in 'tv')
+
+
+def _validate_record_length(kind, length, attr, event, body_size):
+    """Check the fixed or compact frame before allocating the output buffer."""
+    if kind == 1 and len(attr) == 64:
+        compact = bool(struct.unpack_from('<I', attr)[0] & 0x80000000)
+        expected = 144 + body_size if compact else 1168
+    elif kind == 2 and 48 <= len(attr) <= 112:
+        tag = chr(attr[0])
+        attachments = _mail_attachment_count(tag, attr)
+        if attachments > 16 or len(attr) != 48 + 4 * attachments:
+            raise ValueError('Invalid mail attachment layout')
+        compact = tag in 'swrdctvagux'
+        expected = 128 + body_size + 4 * attachments if compact else 1152
+    elif kind == 3:
+        compact = event == ord('d')
+        if compact:
+            expected = max(128, 116 + body_size)
+        elif event == ord('D'):
+            expected = 1152
+        else:
+            expected = 128
+    else:
+        raise ValueError('Invalid row format')
+    if length != expected or (not compact and body_size > 1024):
+        raise ValueError('Invalid record body length')
+
+
+def _put_word(record, offset, value):
+    """Write one little-endian word, including the low half of a wide timestamp."""
+    struct.pack_into('<I', record, offset, value & 0xFFFFFFFF)
+
+
+def _write_article(record, attr, *, ident, parent, created, title, body, login, board):
+    """The article trailer moves with the body in a compact record."""
+    if len(attr) != 64 or len(record) < 144 + len(body):
+        raise ValueError('Invalid article attributes')
+    base = len(record) - 44
+    record[:16] = attr[:16]
+    record[base - 4 :] = attr[16:]
+    _put_word(record, 0, ident | (struct.unpack_from('<I', record)[0] & 0x80000000))
+    _put_word(record, 4, parent)
+    _put_word(record, 8, len(title))
+    _put_word(record, 12, len(body))
+    record[16 : 16 + len(title)] = title
+    record[96 : 96 + len(body)] = body
+    _put_word(record, base - 4, created)
+    _put_word(record, base, created >> 32)
+    record[base + 4 : base + 4 + len(login)] = login
+    _put_word(record, base + 36, board)
+
+
+def _write_mail(record, attr, *, ident, actor, sender, recipient, parent, created, title, body):
+    """Keep the ordered attachment IDs and checksum at the end of the frame."""
+    if not 48 <= len(attr) <= 112 or len(record) < 128 + len(body):
+        raise ValueError('Invalid mail attributes')
+    record[:44] = attr[:44]
+    record[len(record) - (len(attr) - 44) :] = attr[44:]
+    for at, num in (
+        (8, ident),
+        (12, actor),
+        (16, sender),
+        (20, recipient),
+        (24, parent),
+        (28, len(title)),
+        (32, len(body)),
+        (36, created),
+        (40, created >> 32),
+    ):
+        _put_word(record, at, num)
+    record[44 : 44 + len(title)] = title
+    record[124 : 124 + len(body)] = body
+
+
+def _write_member(record, attr, *, ident, event, title, body, login, salt, password):
+    """Restore the event layout before overlaying any applicable credential fields."""
+    if chr(event) in 'Dd':
+        if len(attr) != 36 or len(record) < 116 + len(body):
+            raise ValueError('Invalid draft attributes')
+        record[:32] = attr[:32]
+        record[-4:] = attr[32:]
+        _put_word(record, 20, len(title))
+        _put_word(record, 24, len(body))
+        record[32 : 32 + len(title)] = title
+        record[112 : 112 + len(body)] = body
+    else:
+        if len(attr) != 128:
+            raise ValueError('Invalid member attributes')
+        record[:128] = attr
+    _put_word(record, 4, ident)
+    if chr(event) in 'AJ':
+        record[8 : 8 + len(login)] = login
+    if chr(event) in 'AJPQ':
+        if len(salt) != 16 or len(password) != 32:
+            raise ValueError('Invalid credentials')
+        record[40:56] = salt
+        record[56:88] = password
+
+
 def encode(kind, row):
+    """Rebuild one structured row. The shared recipient column holds the board for articles."""
     (
         stream,
         offset,
@@ -163,86 +290,46 @@ def encode(kind, row):
     )
     if len(title) > 80 or len(body) > 262144 or len(login) > 32:
         raise ValueError('Invalid row fields')
-    if kind == 1 and len(attr) == 64:
-        compact = bool(struct.unpack_from('<I', attr)[0] & 0x80000000)
-        expected = 144 + len(body) if compact else 1168
-    elif kind == 2 and 48 <= len(attr) <= 112:
-        tag = chr(attr[0])
-        attachments = attr[2] if tag in 'ux' else int(tag in 'tv')
-        if attachments > 16 or len(attr) != 48 + 4 * attachments:
-            raise ValueError('Invalid mail attachment layout')
-        compact = tag in 'swrdctvagux'
-        expected = 128 + len(body) + 4 * attachments if compact else 1152
-    elif kind == 3:
-        compact = event == ord('d')
-        expected = max(128, 116 + len(body)) if compact else 1152 if event == ord('D') else 128
-    else:
-        raise ValueError('Invalid row format')
-    if n != expected or (not compact and len(body) > 1024):
-        raise ValueError('Invalid record body length')
-    r = bytearray(n)
-
-    def put(at, num):
-        struct.pack_into('<I', r, at, num & 0xFFFFFFFF)
-
+    _validate_record_length(kind, n, attr, event, len(body))
+    record = bytearray(n)
     if kind == 1:
-        if len(attr) != 64 or n < 144 + len(body):
-            raise ValueError('Invalid article attributes')
-        base = n - 44
-        r[:16] = attr[:16]
-        r[base - 4 :] = attr[16:]
-        put(0, ident | (struct.unpack_from('<I', r)[0] & 0x80000000))
-        put(4, parent)
-        put(8, len(title))
-        put(12, len(body))
-        r[16 : 16 + len(title)] = title
-        r[96 : 96 + len(body)] = body
-        put(base - 4, created)
-        put(base, created >> 32)
-        r[base + 4 : base + 4 + len(login)] = login
-        put(base + 36, to)
+        _write_article(
+            record,
+            attr,
+            ident=ident,
+            parent=parent,
+            created=created,
+            title=title,
+            body=body,
+            login=login,
+            board=to,
+        )
     elif kind == 2:
-        if not 48 <= len(attr) <= 112 or n < 128 + len(body):
-            raise ValueError('Invalid mail attributes')
-        r[:44] = attr[:44]
-        r[n - (len(attr) - 44) :] = attr[44:]
-        for at, num in (
-            (8, ident),
-            (12, actor),
-            (16, sender),
-            (20, to),
-            (24, parent),
-            (28, len(title)),
-            (32, len(body)),
-            (36, created),
-            (40, created >> 32),
-        ):
-            put(at, num)
-        r[44 : 44 + len(title)] = title
-        r[124 : 124 + len(body)] = body
+        _write_mail(
+            record,
+            attr,
+            ident=ident,
+            actor=actor,
+            sender=sender,
+            recipient=to,
+            parent=parent,
+            created=created,
+            title=title,
+            body=body,
+        )
     else:
-        if chr(event) in 'Dd':
-            if len(attr) != 36 or n < 116 + len(body):
-                raise ValueError('Invalid draft attributes')
-            r[:32] = attr[:32]
-            r[-4:] = attr[32:]
-            put(20, len(title))
-            put(24, len(body))
-            r[32 : 32 + len(title)] = title
-            r[112 : 112 + len(body)] = body
-        else:
-            if len(attr) != 128:
-                raise ValueError('Invalid member attributes')
-            r[:128] = attr
-        put(4, ident)
-        if chr(event) in 'AJ':
-            r[8 : 8 + len(login)] = login
-        if chr(event) in 'AJPQ':
-            if len(salt) != 16 or len(password) != 32:
-                raise ValueError('Invalid credentials')
-            r[40:56] = salt
-            r[56:88] = password
-    return bytes(r)
+        _write_member(
+            record,
+            attr,
+            ident=ident,
+            event=event,
+            title=title,
+            body=body,
+            login=login,
+            salt=salt,
+            password=password,
+        )
+    return bytes(record)
 
 
 def _normalized_row(db, stream, offset, kind, row):
@@ -266,7 +353,7 @@ def _mail_with_attachments(db, stream, row):
     attr = row[13]
     if len(attr) != 48:
         raise ValueError('Invalid normalized mail header')
-    count = attr[2] if chr(attr[0]) in 'ux' else int(chr(attr[0]) in 'tv')
+    count = _mail_attachment_count(chr(attr[0]), attr)
     if count > 16:
         raise ValueError('Invalid attachment count')
     attachments = list(
@@ -283,54 +370,77 @@ def _mail_with_attachments(db, stream, row):
     return (*row[:13], attr, *row[14:])
 
 
-def export(db, stream, kind, magic, length, out):
+def _export_record(db, stream, kind, version, offset, row):
+    if version >= 5:
+        row = _normalized_row(db, stream, offset, kind, row)
+    if kind == 2 and version >= 4:
+        row = _mail_with_attachments(db, stream, row)
+    encoded = encode(kind, row)
+    if version >= 5 and _record_checksum(encoded) != int.from_bytes(encoded[-4:], 'little'):
+        raise ValueError('Normalized record checksum mismatch')
+    return encoded
+
+
+def _write_rows(out, rows, length, *, offset_column, missing, truncated, encode_row):
+    """Check continuity before encoding each row, including the first after the magic."""
     offset = 8
+    # A traceback can keep the cursor alive while import removes its temporary DB.
+    with closing(rows):
+        for row in rows:
+            if row[offset_column] != offset:
+                raise ValueError(missing)
+            data = encode_row(offset, row)
+            out.write(data)
+            offset += len(data)
+    if offset != length:
+        raise ValueError(truncated)
+
+
+def export(db, stream, kind, magic, length, out):
     out.write(magic)
     if kind == 17:
-        for row in db.execute(
+        rows = db.execute(
             'SELECT offset,event_type,file_id,size,created_at,sha256,name,description,publisher,category,actor,text,checksum FROM vault_records WHERE stream=? ORDER BY offset',
             (stream,),
-        ):
-            if row[0] != offset:
-                raise ValueError('Missing vault record')
-            out.write(vault_encode(row[1:]))
-            offset += 640
-        if offset != length:
-            raise ValueError('Truncated vault stream')
-        return
+        )
+        return _write_rows(
+            out,
+            rows,
+            length,
+            offset_column=0,
+            missing='Missing vault record',
+            truncated='Truncated vault stream',
+            encode_row=lambda _, row: vault_encode(row[1:]),
+        )
     if kind >= 4:
-        for row in db.execute(
+        rows = db.execute(
             'SELECT stream,offset,event_type,sequence,actor_id,target_id,created_at,CAST(text AS BLOB),checksum,flags,context_id FROM '
             + TABLES[kind]
             + ' WHERE stream=? ORDER BY offset',
             (stream,),
-        ):
-            if row[1] != offset:
-                raise ValueError('Missing event row')
-            data = event_encode(kind, row)
-            out.write(data)
-            offset += len(data)
-        if offset != length:
-            raise ValueError('Truncated event stream')
-        return
+        )
+        return _write_rows(
+            out,
+            rows,
+            length,
+            offset_column=1,
+            missing='Missing event row',
+            truncated='Truncated event stream',
+            encode_row=lambda _, row: event_encode(kind, row),
+        )
     version = db.execute('SELECT version FROM storage_meta WHERE id=1').fetchone()[0]
-    for row in db.execute(
+    rows = db.execute(
         'SELECT stream,offset,length,record_id,parent_id,actor_id,recipient_id,created_at,CAST(title AS BLOB),CAST(body AS BLOB),CAST(login AS BLOB),salt,password_hash,attributes,event_type,sender_id FROM '
         + TABLES[kind]
         + ' WHERE stream=? ORDER BY offset',
         (stream,),
-    ):
-        if row[1] != offset:
-            raise ValueError('Missing structured record')
-        if version >= 5:
-            row = _normalized_row(db, stream, offset, kind, row)
-        if kind == 2 and version >= 4:
-            row = _mail_with_attachments(db, stream, row)
-        encoded = encode(kind, row)
-        if version >= 5:
-            if _record_checksum(encoded) != int.from_bytes(encoded[-4:], 'little'):
-                raise ValueError('Normalized record checksum mismatch')
-        out.write(encoded)
-        offset += len(encoded)
-    if offset != length:
-        raise ValueError('Truncated structured stream')
+    )
+    return _write_rows(
+        out,
+        rows,
+        length,
+        offset_column=1,
+        missing='Missing structured record',
+        truncated='Truncated structured stream',
+        encode_row=lambda offset, row: _export_record(db, stream, kind, version, offset, row),
+    )

@@ -75,19 +75,17 @@ class Broker:
         now = self.clock()
         for session in list(self.sessions.values()):
             if now >= session.deadline:
-                self.close(session)
+                self._deactivate(session)
+        # A sweep is synchronous. Filter each table once after marking every
+        # expired session inactive, even when many sessions expire together.
         self.tickets = {
             key: value for key, value in self.tickets.items() if value[0].active and now < value[1]
         }
         self.leases = {key: value for key, value in self.leases.items() if value[0].active}
         self.generations = {key: value for key, value in self.generations.items() if now < value[1]}
 
-    def open(self, member, door, session, generation, *, scope=None, sequence=None):
-        member = positive(member, 999999)
-        door = positive(door, 86400)
-        session = identity(session)
-        generation = auth_generation(generation)
-        self.sweep()
+    @staticmethod
+    def _replay_position(session, generation, scope, sequence):
         # Legacy issuers retain session/generation replay semantics. The current
         # supervisor supplies a stable incarnation+slot scope and a parent-owned
         # monotonic launch sequence, while public claims keep the BBS identity.
@@ -99,6 +97,10 @@ class Broker:
             version = positive(sequence)
         else:
             raise Denied('invalid replay scope')
+        return replay_key, version
+
+    def _check_launch(self, session, door, replay_key, version):
+        """Check replay, capacity and assignment before replacing a live session."""
         previous = self.generations.get(replay_key)
         if previous and version <= previous[0]:
             raise Denied('stale generation')
@@ -116,6 +118,16 @@ class Broker:
             raise Denied('capacity reached')
         if not any(door in doors for doors in self.consumers.values()):
             raise Denied('door not authorized')
+        return old
+
+    def open(self, member, door, session, generation, *, scope=None, sequence=None):
+        member = positive(member, 999999)
+        door = positive(door, 86400)
+        session = identity(session)
+        generation = auth_generation(generation)
+        self.sweep()
+        replay_key, version = self._replay_position(session, generation, scope, sequence)
+        old = self._check_launch(session, door, replay_key, version)
         if old:
             self.close(old)
         active = Session(
@@ -126,23 +138,31 @@ class Broker:
         self.generations[replay_key] = (version, active.deadline)
         return active
 
-    def close(self, session):
+    def _deactivate(self, session):
         session.active = False
         if self.sessions.get(session.session) is session:
             del self.sessions[session.session]
+
+    def _discard_tickets(self, session):
         self.tickets = {
             key: value for key, value in self.tickets.items() if value[0] is not session
         }
+
+    def close(self, session):
+        self._deactivate(session)
+        self._discard_tickets(session)
         self.leases = {key: value for key, value in self.leases.items() if value[0] is not session}
+
+    def _is_current_issuer(self, session):
+        """A reused session ID must not grant a previous issuer access to its replacement."""
+        return session.active and self.sessions.get(session.session) is session
 
     def issue(self, session):
         self.sweep()
-        if not session.active or self.sessions.get(session.session) is not session:
+        if not self._is_current_issuer(session):
             raise Denied('inactive session')
         # One unconsumed ticket per session; repeated issuance invalidates the old one.
-        self.tickets = {
-            key: value for key, value in self.tickets.items() if value[0] is not session
-        }
+        self._discard_tickets(session)
         session.consumed = False
         token = secrets.token_hex(32)
         self.tickets[digest(token)] = (
@@ -154,11 +174,7 @@ class Broker:
 
     def ready(self, session):
         """Only the issuer owning this session may ask if its ticket was consumed."""
-        if (
-            not session.active
-            or self.sessions.get(session.session) is not session
-            or self.clock() >= session.deadline
-        ):
+        if not self._is_current_issuer(session) or self.clock() >= session.deadline:
             raise Denied('inactive session')
         return session.consumed
 

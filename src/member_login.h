@@ -7,24 +7,38 @@
 
 #include <string.h>
 
+/** Prefix for automatic login names when no override is supplied. */
 #define MEMBER_ID_DEFAULT_PREFIX "u"
-enum { MEMBER_ID_PREFIX_MAX = 24, MEMBER_ID_DEFAULT_DIGITS = 6, MEMBER_ID_MAX_DIGITS = 8 };
+/** Limits on automatic login spelling, independent of account allocation. */
+enum {
+    MEMBER_ID_PREFIX_MAX = 24,    /**< Maximum prefix length in bytes. */
+    MEMBER_ID_DEFAULT_DIGITS = 6, /**< Default minimum decimal width. */
+    MEMBER_ID_MAX_DIGITS = 8      /**< Maximum configurable minimum width. */
+};
 
-/** Check only the alphabet of a NUL-terminated field. The caller checks
- * length and whether an empty prefix, receipt or reply recipient is legal.
- * This does not establish identity or authorize any account operation. */
+/** @brief Check the alphabet of a login field without verifying identity or length.
+ * @param[in] text Borrowed NUL-terminated field.
+ * @return 1 for lowercase ASCII letters, digits, underscores and hyphens only, else 0.
+ * An empty field passes. The caller determines whether it is optional.
+ */
 static inline int member_login_characters(const char *text) {
     return text[strspn(text, "abcdefghijklmnopqrstuvwxyz0123456789_-")] == 0;
 }
 
-/** Validate a complete, nonempty account name. Optional arguments and ID
- * allocation are separate caller decisions. The input must be terminated. */
+/** @brief Check a complete login without looking up or reserving an account.
+ * @param[in] name Borrowed NUL-terminated name.
+ * @return 1 if the name has 1 to 32 bytes in the login alphabet, otherwise 0.
+ * @see member_login_characters()
+ */
 static inline int member_login_valid(const char *name) {
     size_t n = strlen(name);
     return n && n <= 32 && member_login_characters(name);
 }
 
-/** Zero padding is a minimum width, not a cap on the assigned sequence. */
+/** @brief Validate the minimum decimal width for automatic names.
+ * @param[in] digits Requested minimum decimal width. It does not cap the sequence.
+ * @return 1 for a supported width, 0 if zero or above MEMBER_ID_MAX_DIGITS.
+ */
 static inline int member_id_digits_valid(unsigned digits) {
     return digits >= 1 && digits <= MEMBER_ID_MAX_DIGITS;
 }

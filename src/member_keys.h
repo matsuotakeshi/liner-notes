@@ -10,8 +10,22 @@
 #include <fcntl.h>
 #include <unistd.h>
 #endif
-/* Bounded, fail-closed administrator file: numeric member ID + SHA256 hex.
- * Header-only so existing memberctl/test consumers need no SSH dependency. */
+/**
+ * @file
+ * @brief Administrator-managed SSH key bindings, independent of the SSH library.
+ * The caller resolves the account, checks approval and validates the fingerprint.
+ */
+
+/**
+ * @brief Match an approved member and fingerprint against the entire bindings file.
+ * On POSIX, require a regular file of at most 1 MiB at open time, owned by
+ * root or the effective user and writable by neither group nor others.
+ * A later parse or read error invalidates an earlier match.
+ * @param[in] path Borrowed, non-NULL, NUL-terminated file path.
+ * @param[in] id Positive numeric member ID.
+ * @param[in] hash Borrowed SHA-256 fingerprint with 64 lowercase hexadecimal digits.
+ * @return Nonzero on a valid match. Return zero on failure, no match or Windows.
+ */
 static int member_key_allowed(const char *path, uint32_t id, const char *hash) {
 #ifdef _WIN32
     (void)path;
