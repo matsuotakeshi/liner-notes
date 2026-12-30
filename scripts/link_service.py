@@ -34,17 +34,7 @@ def private_file(path):
     return path
 
 
-def configuration(filename):
-    with open(filename, 'rb') as f:
-        cfg = tomllib.load(f)
-    node = cfg['node']
-    bbs = cfg['bbs']
-    directory = Path(node['identity']).resolve()
-    key = load_pem_private_key(private_file(directory / 'identity.key').read_bytes(), None)
-    node_id = identity(key.public_key())
-    if transport.certificate_node(directory / 'identity.crt')[0] != node_id:
-        raise ValueError('Identity certificate/key mismatch')
-    private_file(bbs['password_file'])
+def _configured_boards(cfg):
     boards = {}
     for b in cfg['boards']:
         if (
@@ -58,6 +48,10 @@ def configuration(filename):
         boards[b['id']] = b['local']
     if not boards:
         raise ValueError('No shared boards configured')
+    return boards
+
+
+def _configured_routes(cfg, node_id, directory, boards):
     origins = {
         node_id: {
             'public': transport.certificate_node(directory / 'identity.crt')[1],
@@ -84,6 +78,10 @@ def configuration(filename):
                 certificates.append(cert)
     if not peers:
         raise ValueError('No registered peers')
+    return origins, peers, endpoints, certificates
+
+
+def _validate_link_options(node, bbs):
     port = node.get('port', 9044)
     interval = node.get('interval', 5)
     maximum = node.get('max_events', 1000000)
@@ -111,6 +109,22 @@ def configuration(filename):
             raise ValueError('Invalid ' + field)
     if 'control_socket' in node and not Path(node['control_socket']).is_absolute():
         raise ValueError('Control socket must be absolute')
+
+
+def configuration(filename):
+    with open(filename, 'rb') as f:
+        cfg = tomllib.load(f)
+    node = cfg['node']
+    bbs = cfg['bbs']
+    directory = Path(node['identity']).resolve()
+    key = load_pem_private_key(private_file(directory / 'identity.key').read_bytes(), None)
+    node_id = identity(key.public_key())
+    if transport.certificate_node(directory / 'identity.crt')[0] != node_id:
+        raise ValueError('Identity certificate/key mismatch')
+    private_file(bbs['password_file'])
+    boards = _configured_boards(cfg)
+    origins, peers, endpoints, certificates = _configured_routes(cfg, node_id, directory, boards)
+    _validate_link_options(node, bbs)
     return cfg, key, boards, origins, peers, endpoints, certificates
 
 
