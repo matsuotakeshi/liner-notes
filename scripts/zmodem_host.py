@@ -18,7 +18,6 @@ from transfer_connectors import (
     MailProtocol,
     download_begin,
     download_done,
-    download_abort,
 )
 from zmodem_connector import (
     ZmodemProcess,
@@ -404,10 +403,6 @@ def main():
     args, protocol = parse_arguments()
     c = local_connector(args.action)
 
-    def release_downloads():
-        for active_id in list(getattr(c, "_downloads", {})):
-            download_abort(c, active_id)
-
     def interrupted(*_):
         raise TransferFailure('Runtime stopped transfer')
 
@@ -443,15 +438,15 @@ def main():
             name = args.text or download_name(c, args.ident)
             size, _ = send(c, engine, args.ident, args.spool_root, name=name)
             ident = args.ident
-        release_downloads()
+        c.release_downloads()
         c.protocol.send(f'DONE OK {ident} {size}')
         return 0
     except PublicationFailure as error:
-        release_downloads()
+        c.release_downloads()
         c.protocol.send('DONE RECOVER ' + ascii(str(error.directory)))
         return 2
     except (OSError, ValueError) as error:
-        release_downloads()
+        c.release_downloads()
         code = getattr(error, "code", "TRANSFER")
         if code not in ("NO_PENDING", "MISMATCH", "RECEIVER", "TIMEOUT"):
             code = "TRANSFER"

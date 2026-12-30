@@ -199,9 +199,13 @@ class LineConnector(TransferConnector):
             self.close()
             raise
 
-    def close(self):
+    def release_downloads(self):
+        """Abort outstanding tickets before reporting an outcome or closing the wire."""
         for ident in list(getattr(self, "_downloads", {})):
             download_abort(self, ident)
+
+    def close(self):
+        self.release_downloads()
         self.protocol.close()
 
     def info(self, ident):
