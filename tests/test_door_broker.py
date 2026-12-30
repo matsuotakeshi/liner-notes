@@ -225,11 +225,16 @@ class ScopedLaunches(unittest.TestCase):
         self.assertEqual(len(self.b.generations), 4)
 
 
+def mock_connection():
+    connection = Mock()
+    connection.__enter__ = Mock(return_value=connection)
+    connection.__exit__ = Mock(return_value=False)
+    return connection
+
+
 class Consumer(unittest.TestCase):
     def test_wrong_socket_peer_receives_no_credential(self):
-        connection = Mock()
-        connection.__enter__ = Mock(return_value=connection)
-        connection.__exit__ = Mock(return_value=False)
+        connection = mock_connection()
         with (
             patch.object(door_auth_client, 'socket', Mock(socket=Mock(return_value=connection))),
             patch.object(door_auth_client, 'peer_uid', return_value=41),
@@ -275,9 +280,7 @@ class Consumer(unittest.TestCase):
                     lease.authorize()
 
     def test_rpc_deadline_covers_trickled_response(self):
-        connection = Mock()
-        connection.__enter__ = Mock(return_value=connection)
-        connection.__exit__ = Mock(return_value=False)
+        connection = mock_connection()
         connection.recv.return_value = b' '
         with (
             patch.object(door_auth_client, 'socket', Mock(socket=Mock(return_value=connection))),
@@ -293,9 +296,7 @@ class Consumer(unittest.TestCase):
         connection.__exit__.assert_called_once()
 
     def test_rpc_rejects_nonobject_response(self):
-        connection = Mock()
-        connection.__enter__ = Mock(return_value=connection)
-        connection.__exit__ = Mock(return_value=False)
+        connection = mock_connection()
         connection.recv.side_effect = [b'[', b']', b'\n']
         with (
             patch.object(door_auth_client, 'socket', Mock(socket=Mock(return_value=connection))),
@@ -355,6 +356,12 @@ class Writer:
 
 
 class Protocol(unittest.IsolatedAsyncioTestCase):
+    def assert_server_drained(self):
+        self.assertFalse(self.server.clients)
+        self.assertFalse(self.b.sessions)
+        self.assertFalse(self.b.tickets)
+        self.assertFalse(self.b.leases)
+
     async def live_issuer(self, name):
         blocked = asyncio.Event()
 
@@ -537,10 +544,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
                 await self.server.handle(reader, writer)
                 self.assertEqual(writer.data, b'{"ok":false,"error":"authorization denied"}\n')
                 self.assertTrue(writer.closed)
-                self.assertFalse(self.server.clients)
-                self.assertFalse(self.b.sessions)
-                self.assertFalse(self.b.tickets)
-                self.assertFalse(self.b.leases)
+                self.assert_server_drained()
 
     async def test_connection_capacity_recovers_after_issuer_disconnect(self):
         self.b.capacity = 1
@@ -642,10 +646,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(self.server.handle(reader, writer), 2)
         self.assertTrue(writer.closed)
         writer.transport.abort.assert_called_once()
-        self.assertFalse(self.server.clients)
-        self.assertFalse(self.b.sessions)
-        self.assertFalse(self.b.tickets)
-        self.assertFalse(self.b.leases)
+        self.assert_server_drained()
         with self.assertRaises(Denied):
             self.b.check(40, 1, 'bbs', consumed[0])
         result = await self.request(

@@ -8,6 +8,11 @@ import sys
 import threading
 
 
+def kill_and_wait(process):
+    process.kill()
+    process.wait()
+
+
 def start(binary, address, port):
     p = subprocess.Popen(
         [binary, '--bind', address, str(port)],
@@ -20,16 +25,14 @@ def start(binary, address, port):
     reader.start()
     reader.join(10)
     if not lines or not lines[0].startswith('LISTEN '):
-        p.kill()
-        p.wait()
+        kill_and_wait(p)
         raise AssertionError((address, port, lines, p.stderr.read()))
     try:
         bound = int(lines[0].split()[-1])
         assert 0 < bound <= 65535 and (not port or port == bound), (port, lines)
         assert lines[0] == f'LISTEN {address} {bound}\n', lines
     except (ValueError, AssertionError):
-        p.kill()
-        p.wait()
+        kill_and_wait(p)
         raise
     return p, bound
 
@@ -40,11 +43,27 @@ def stop(p):
     try:
         p.wait(timeout=10)
     except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait()
+        kill_and_wait(p)
         raise
     errors = p.stderr.read()
     assert p.returncode == 0 and not errors, (p.returncode, errors)
+
+
+def check_bind_collision(binary, address, port):
+    collision = subprocess.run(
+        [binary, '--bind', address, str(port)],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert collision.returncode != 0 and not collision.stdout, collision
+    assert f'listen setup failed: bind {address}:{port}:' in collision.stderr, (
+        collision.stderr
+    )
+    if os.name != 'nt':
+        assert 'errno=' in collision.stderr, collision.stderr
+    else:
+        assert 'Winsock error ' in collision.stderr, collision.stderr
 
 
 def occupied_listener(binary, address, port):
@@ -53,20 +72,7 @@ def occupied_listener(binary, address, port):
         with peer.makefile('rb') as replies:
             assert replies.readline().startswith(b'RTBBS-PROBE ')
             peer.sendall(b'ECHO active')
-            collision = subprocess.run(
-                [binary, '--bind', address, str(port)],
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-            assert collision.returncode != 0 and not collision.stdout, collision
-            assert f'listen setup failed: bind {address}:{port}:' in collision.stderr, (
-                collision.stderr
-            )
-            if os.name != 'nt':
-                assert 'errno=' in collision.stderr, collision.stderr
-            else:
-                assert 'Winsock error ' in collision.stderr, collision.stderr
+            check_bind_collision(binary, address, port)
             peer.sendall(b' peer\r\nPING\r\nQUIT\r\n')
             assert replies.readline() == b'active peer\r\n'
             assert replies.readline() == b'PONG\r\n'
