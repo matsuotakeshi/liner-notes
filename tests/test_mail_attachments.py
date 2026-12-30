@@ -97,7 +97,8 @@ def share_attachment(start, payload, digest):
     server = start(options=['--disable', 'vault'])
     alice, bob = [Client(server.port) for _ in range(2)]
     sender, recipient, sysop = [
-        MailConnector('127.0.0.1', server.port, login, PASSWORD) for login in ('alice', 'bob', 'carol')
+        MailConnector('127.0.0.1', server.port, login, PASSWORD)
+        for login in ('alice', 'bob', 'carol')
     ]
     try:
         auth(alice, 'alice')
@@ -151,7 +152,9 @@ def remove_unsent_uploads(alice, sender):
 def check_reclamation(start, root, ident, payload, digest):
     server = start()
     alice, bob = [Client(server.port) for _ in range(2)]
-    sender, recipient = [MailConnector('127.0.0.1', server.port, login, PASSWORD) for login in ('alice', 'bob')]
+    sender, recipient = [
+        MailConnector('127.0.0.1', server.port, login, PASSWORD) for login in ('alice', 'bob')
+    ]
     try:
         auth(alice, 'alice')
         auth(bob, 'bob')
