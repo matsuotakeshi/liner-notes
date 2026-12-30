@@ -36,3 +36,24 @@ Windows の Python 3.14 で既存の Door 関連 5 スクリプトを実行し�
 - `test_door_isolation_admission.py` の 14 件は POSIX 専用のため変更前後ともスキップした。
   実際の UID 切替、PTY、子孫の回収やアカウント照合は Windows で検証していない。
   Ruff の検査が成功し、整形前後の Python 構文木が一致した。
+
+## Broker の要求処理と監督プロセスの資源管理（2026-12-30）
+
+- `scripts/door_broker.py` は制限付きの行読み取り、成功応答、発行元による開始、
+  利用側の消費・確認を分けた。接続の所有者は引き続き `Server.handle` で、
+  発行元と利用側の接続数を別々に制限する。セッションを記録してからチケットを発行し、
+  エラー時は拒否の通知より先に失効させる。切断やキャンセルでも最後に失効と接続枠の解放を行う。
+- `scripts/door_isolation.py` の `_LaunchDescriptors` は親が所有する PTY とパイプを追跡する。
+  Linux の一般 Door は対象 cgroup への所属が確定してから子を通す。子の実行失敗は
+  終了コード 126 とし、親だけが PTY を引き渡す。専用の認証経路でのみチケットを渡す。
+- `_LaunchResources` は準備途中の失敗にも備え、監督範囲、起動枠、認証接続、作業場所を保持する。
+  監督範囲の停止を確認できない場合は枠を解放しない。起動段階と後片付けの失敗記録を区別し、
+  設定、認可、通信形式、制限時間に変更はない。
+
+Windows の Python 3.14 で変更前、各構造変更後、別コミットの整形後に既存の試験を実行した。
+`test_door_worker_diagnostics.py` は 14 件、`test_door_processes.py` は 10 件、
+`test_door_services.py` は 9 件、`test_door_broker.py` は 31 件成功した。
+この 4 本で 9 件と `test_door_isolation_admission.py` の全 14 件は既存の条件によりスキップした。
+同時発行、発行元の中断、遅い応答、回収失敗時の枠保持を確認した。実際の UID 変更と
+PTY の引き渡し、プロセスの回収は Windows で検証していない。Ruff の検査と整形前後の
+Python 構文木の照合に成功した。既存の試験コードは変更していない。
