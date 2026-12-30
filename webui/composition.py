@@ -102,41 +102,44 @@ class Composition:
         title = self.title
         payload = self.payload
         if kind == 'editing':
-            if not bridge.state.get('editing'):
-                raise BridgeError('No active editor')
-            # Replace using core editing operations; do not discard a saved draft on error.
-            if bridge.state.get('editor_kind') not in _BODY_ONLY_EDITORS:
-                await bridge.exchange('/TITLE ' + title)
-            result = await bridge.exchange('/N')
-            if 'ERR ' in result['text']:
-                return result
+            return await self._replace_editor(bridge)
+        if any(bridge.state.get(k) for k in ('editing', 'secret', 'chat', 'gather')):
+            raise BridgeError('Finish the current dialogue first')
+        if bridge.state.get('mail') and kind == 'article':
+            await bridge.exchange('MAIL EXIT')
+        if kind == 'mail':
+            recipient = payload.get('recipient', '')
+            if not re.fullmatch(r'[a-z0-9_-]{1,32}', recipient):
+                raise ValueError('Invalid recipient')
+            command = 'MAIL SEND ' + recipient + ' ' + title
+        elif kind == 'reply_mail':
+            command = 'MAIL REPLY ' + str(int(payload['parent'])) + ' ' + title
+        elif kind == 'article':
+            if payload.get('board'):
+                selected = await bridge.exchange('BOARD ' + str(int(payload['board'])))
+                if 'ERR ' in selected['text'] or bridge.state.get('secret'):
+                    return selected
+            command = (
+                'REPLY ' + str(int(payload['parent'])) + ' '
+                if payload.get('parent')
+                else 'POST '
+            ) + title
         else:
-            if any(bridge.state.get(k) for k in ('editing', 'secret', 'chat', 'gather')):
-                raise BridgeError('Finish the current dialogue first')
-            if bridge.state.get('mail') and kind == 'article':
-                await bridge.exchange('MAIL EXIT')
-            if kind == 'mail':
-                recipient = payload.get('recipient', '')
-                if not re.fullmatch(r'[a-z0-9_-]{1,32}', recipient):
-                    raise ValueError('Invalid recipient')
-                command = 'MAIL SEND ' + recipient + ' ' + title
-            elif kind == 'reply_mail':
-                command = 'MAIL REPLY ' + str(int(payload['parent'])) + ' ' + title
-            elif kind == 'article':
-                if payload.get('board'):
-                    selected = await bridge.exchange('BOARD ' + str(int(payload['board'])))
-                    if 'ERR ' in selected['text'] or bridge.state.get('secret'):
-                        return selected
-                command = (
-                    'REPLY ' + str(int(payload['parent'])) + ' '
-                    if payload.get('parent')
-                    else 'POST '
-                ) + title
-            else:
-                raise ValueError('Invalid compose kind')
-            result = await bridge.exchange(command)
-            if not bridge.state.get('editing'):
-                return result
+            raise ValueError('Invalid compose kind')
+        result = await bridge.exchange(command)
+        if not bridge.state.get('editing'):
+            return result
+        return None
+
+    async def _replace_editor(self, bridge):
+        if not bridge.state.get('editing'):
+            raise BridgeError('No active editor')
+        # Replace using core editing operations; do not discard a saved draft on error.
+        if bridge.state.get('editor_kind') not in _BODY_ONLY_EDITORS:
+            await bridge.exchange('/TITLE ' + self.title)
+        result = await bridge.exchange('/N')
+        if 'ERR ' in result['text']:
+            return result
         return None
 
     async def write_editor(self, bridge):
