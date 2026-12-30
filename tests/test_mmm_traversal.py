@@ -114,11 +114,9 @@ def check_scan_filters(alice):
 
 def check_ordered_pages(alice):
     first = alice.cmd("new", NEW)
-    assert (
-        b"Retro item" in first
-        and b"Sound item" not in first
-        and b"General item" not in first
-    ), first
+    assert b"Retro item" in first and b"Sound item" not in first and b"General item" not in first, (
+        first
+    )
     second = alice.cmd("more", NEW)
     assert b"Sound item" in second and b"General item" not in second, second
     alice.cmd(".", MAIN)
@@ -132,17 +130,13 @@ def check_revocation_between_pages(alice, raw):
     restrict_board(raw, 2, "Private sound")
     denied = alice.cmd("more", NEW)
     assert (
-        b"Sound item" not in denied
-        and b"General item" not in denied
-        and b"No matching" in denied
+        b"Sound item" not in denied and b"General item" not in denied and b"No matching" in denied
     ), denied
     alice.cmd(".", MAIN)
     restrict_board(raw, 3, "Private retro")
     assert b"unavailable" in alice.cmd("go @retro.g", MAIN)
     own = alice.cmd("scanlist", MAIN)
-    assert b"No readable boards" in own and b"retro.g" not in own and b"synth" not in own, (
-        own
-    )
+    assert b"No readable boards" in own and b"retro.g" not in own and b"synth" not in own, own
     empty = alice.cmd("new", NEW)
     assert b"No matching" in empty and b"General item" not in empty, empty
 
@@ -177,16 +171,14 @@ def check_exported_order(root, database):
         result = subprocess.run(command, capture_output=True, text=True, timeout=30)
         assert result.returncode == 0, result.stderr
         with closing(
-            sqlite3.connect(
-                (exported / "notes.features.sqlite").as_uri() + "?mode=ro", uri=True
-            )
+            sqlite3.connect((exported / "notes.features.sqlite").as_uri() + "?mode=ro", uri=True)
         ) as db:
             assert db.execute(
                 "SELECT board FROM mmm_scanlist WHERE user=2 ORDER BY position"
             ).fetchall() == [(3,), (2,)]
-            assert db.execute(
-                "SELECT label FROM mmm_board_labels WHERE board=3"
-            ).fetchone() == ("retro.g",)
+            assert db.execute("SELECT label FROM mmm_board_labels WHERE board=3").fetchone() == (
+                "retro.g",
+            )
 
 
 def check_restart_and_sequencer(start):
