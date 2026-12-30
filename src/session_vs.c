@@ -627,18 +627,31 @@ static int pending_input(Session *s, VsCommand c, char *line) {
     }
 }
 
-static int direct_chain(Session *s, char *line) {
-    const char *start = line + strspn(line, " \t");
-    VsDirect direct = vs_direct(start);
-    if (direct.kind == VS_DIRECT_INVALID && !strchr(start, ';')) {
+static int direct_screen(const VsUi *u) {
+    return u->common.screen == MAIN_SCREEN || u->common.screen == BOARD_SCREEN;
+}
+
+/* Jump is available beyond the posting screens. Only those screens
+ * interpret a malformed semicolon chain as a failed direct command. */
+static int direct_input(Session *s, const char *line) {
+    VsUi *u = vs(s);
+    if (u->input != VS_IDLE && u->input != VS_DIRECT_MENU) {
         return 0;
     }
+    VsDirect direct = vs_direct(line);
     if (direct.kind == VS_DIRECT_JUMP) {
         jump(s);
-    } else if (direct.kind == VS_DIRECT_INVALID) {
+        return 1;
+    }
+    if (!direct_screen(u)) {
+        return 0;
+    }
+    if (direct.kind == VS_DIRECT_INVALID) {
+        if (!strchr(line, ';')) {
+            return 0;
+        }
         bad(s);
     } else {
-        VsUi *u = vs(s);
         u->direct = direct;
         open_post_board(s);
     }
@@ -876,14 +889,8 @@ void vs_line(Session *s, char *line) {
         login_command(s, c, line);
         return;
     }
-    if (u->input == VS_IDLE || u->input == VS_DIRECT_MENU) {
-        if ((m->screen == MAIN_SCREEN || m->screen == BOARD_SCREEN) && direct_chain(s, line)) {
-            return;
-        }
-        if (vs_direct(line).kind == VS_DIRECT_JUMP) {
-            jump(s);
-            return;
-        }
+    if (direct_input(s, line)) {
+        return;
     }
     if (key(c, "H") || key(c, "?")) {
         vs_help(s, c.argument);
@@ -895,7 +902,7 @@ void vs_line(Session *s, char *line) {
     if (vs_telegram_command(s, c)) {
         return;
     }
-    if (!u->scan && (m->screen == MAIN_SCREEN || m->screen == BOARD_SCREEN) && extensions(s, c)) {
+    if (!u->scan && direct_screen(u) && extensions(s, c)) {
         return;
     }
     screen_command(s, c, line);
