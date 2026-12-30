@@ -122,6 +122,56 @@ class LogicalExport(unittest.TestCase):
 
 
 class Normalized(unittest.TestCase):
+    def assert_export_matches_native_records(self, db, prefix):
+        self.assertEqual(normalized_fields.validate_relations(db)['member_terminal'], 1)
+        for kind in (1, 3, 17):
+            expected = Path(str(prefix) + f'-{kind}.raw').read_bytes()
+            out = io.BytesIO()
+            structured_db.export(db, kind, kind, expected[:8], len(expected), out)
+            self.assertEqual(out.getvalue(), expected)
+
+    def assert_normalized_columns_and_integrity(self, db):
+        for table in ('member_records', 'article_records'):
+            self.assertEqual(
+                db.execute('SELECT sum(length(attributes)) FROM ' + table).fetchone(), (0,)
+            )
+        self.assertEqual(
+            db.execute(
+                'SELECT group_id FROM member_event_groups WHERE offset=776 ORDER BY group_id'
+            ).fetchall(),
+            [(1,), (32,), (33,), (96,), (100,)],
+        )
+        self.assertEqual(db.execute('PRAGMA integrity_check').fetchall(), [('ok',)])
+        self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
+        self.assertEqual(
+            db.execute('SELECT max(length(body)) FROM article_records').fetchone(),
+            (262144,),
+        )
+        self.assertEqual(
+            db.execute(
+                'SELECT iterations,length(password_hash) FROM member_registration JOIN member_records USING(stream,offset) ORDER BY offset LIMIT 1'
+            ).fetchone(),
+            (600000, 32),
+        )
+
+    def assert_corruption_rejected(self, db, prefix):
+        # Parent ID overflow must never alias a legitimate 32-bit ID.
+        db.execute('UPDATE article_records SET record_id=4294967297 WHERE offset=8')
+        with self.assertRaisesRegex(ValueError, 'identity'):
+            structured_db.export(db, 1, 1, b'RTBOARD5', 1, io.BytesIO())
+        db.rollback()
+        db.execute('DELETE FROM member_terminal')
+        with self.assertRaisesRegex(ValueError, 'normalized relation'):
+            normalized_fields.validate_relations(db)
+        expected = Path(str(prefix) + '-3.raw').read_bytes()
+        with self.assertRaisesRegex(ValueError, 'Missing normalized'):
+            structured_db.export(db, 3, 3, expected[:8], len(expected), io.BytesIO())
+        db.rollback()
+        db.execute("UPDATE vault_records SET name='changed' WHERE offset=8")
+        with self.assertRaisesRegex(ValueError, 'checksum'):
+            structured_db.export(db, 17, 17, b'LNVLT001', 648, io.BytesIO())
+        db.rollback()
+
     def test_cross_language_all_domains(self):
         binary = ROOT / (
             'test-storage-normalized.exe' if os.name == 'nt' else 'test-storage-normalized'
@@ -131,50 +181,9 @@ class Normalized(unittest.TestCase):
             subprocess.run([str(binary), str(prefix)], check=True, capture_output=True)
             original = prefix.with_suffix('.sqlite').read_bytes()
             with contextlib.closing(sqlite3.connect(prefix.with_suffix('.sqlite'))) as db:
-                self.assertEqual(normalized_fields.validate_relations(db)['member_terminal'], 1)
-                for kind in (1, 3, 17):
-                    expected = Path(str(prefix) + f'-{kind}.raw').read_bytes()
-                    out = io.BytesIO()
-                    structured_db.export(db, kind, kind, expected[:8], len(expected), out)
-                    self.assertEqual(out.getvalue(), expected)
-                for table in ('member_records', 'article_records'):
-                    self.assertEqual(
-                        db.execute('SELECT sum(length(attributes)) FROM ' + table).fetchone(), (0,)
-                    )
-                self.assertEqual(
-                    db.execute(
-                        'SELECT group_id FROM member_event_groups WHERE offset=776 ORDER BY group_id'
-                    ).fetchall(),
-                    [(1,), (32,), (33,), (96,), (100,)],
-                )
-                self.assertEqual(db.execute('PRAGMA integrity_check').fetchall(), [('ok',)])
-                self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
-                self.assertEqual(
-                    db.execute('SELECT max(length(body)) FROM article_records').fetchone(),
-                    (262144,),
-                )
-                self.assertEqual(
-                    db.execute(
-                        'SELECT iterations,length(password_hash) FROM member_registration JOIN member_records USING(stream,offset) ORDER BY offset LIMIT 1'
-                    ).fetchone(),
-                    (600000, 32),
-                )
-                # Parent ID overflow must never alias a legitimate 32-bit ID.
-                db.execute('UPDATE article_records SET record_id=4294967297 WHERE offset=8')
-                with self.assertRaisesRegex(ValueError, 'identity'):
-                    structured_db.export(db, 1, 1, b'RTBOARD5', 1, io.BytesIO())
-                db.rollback()
-                db.execute('DELETE FROM member_terminal')
-                with self.assertRaisesRegex(ValueError, 'normalized relation'):
-                    normalized_fields.validate_relations(db)
-                expected = Path(str(prefix) + '-3.raw').read_bytes()
-                with self.assertRaisesRegex(ValueError, 'Missing normalized'):
-                    structured_db.export(db, 3, 3, expected[:8], len(expected), io.BytesIO())
-                db.rollback()
-                db.execute("UPDATE vault_records SET name='changed' WHERE offset=8")
-                with self.assertRaisesRegex(ValueError, 'checksum'):
-                    structured_db.export(db, 17, 17, b'LNVLT001', 648, io.BytesIO())
-                db.rollback()
+                self.assert_export_matches_native_records(db, prefix)
+                self.assert_normalized_columns_and_integrity(db)
+                self.assert_corruption_rejected(db, prefix)
             self.assertEqual(prefix.with_suffix('.sqlite').read_bytes(), original)
 
     def test_legacy_body_limits(self):
