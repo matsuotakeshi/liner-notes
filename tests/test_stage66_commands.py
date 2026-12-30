@@ -225,7 +225,9 @@ def run(binary, vaultctl):
         directory = Path(tmp)
         admins = directory / 'admins'
         admins.write_text('1\n')
-        subprocess.run([vaultctl, 'init', str(directory / 'vault')], check=True, capture_output=True)
+        subprocess.run(
+            [vaultctl, 'init', str(directory / 'vault')], check=True, capture_output=True
+        )
         seed_articles_and_mail(binary, directory)
         check_telnet_commands(binary, directory, admins)
         check_title_after_restart(binary, directory)
