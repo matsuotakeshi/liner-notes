@@ -23,25 +23,38 @@ def supported():
     )
 
 
+def _freebsd_uid_in_use(uid):
+    # Read only. Saved/real/effective IDs all reserve a dedicated slot.
+    # FreeBSD consumes everything after '=' as that column's header.
+    # Repeat -o so empty headers do not swallow the remaining UID columns.
+    result = subprocess.run(
+        ['/bin/ps', '-ax', '-o', 'uid=', '-o', 'ruid=', '-o', 'svuid='],
+        env={'PATH': '/bin:/usr/bin', 'LC_ALL': 'C'},
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=True,
+    )
+    rows = [line.split() for line in result.stdout.splitlines() if line.strip()]
+    if not rows or any(len(row) != 3 or not all(v.isdecimal() for v in row) for row in rows):
+        raise OSError('Cannot establish slot UID availability')
+    return any(uid in map(int, row) for row in rows)
+
+
+def _linux_live_uid(status, uid):
+    lines = status.splitlines()
+    values = next(line for line in lines if line.startswith('Uid:')).split()[1:]
+    if uid not in map(int, values):
+        return False
+    state = next(line for line in lines if line.startswith('State:')).split()[1]
+    return state != 'Z'
+
+
 def processes(uid, terminate=False, sig=None):
     if sys.platform.startswith('freebsd'):
         if terminate:
             raise OSError('FreeBSD signalling requires an owned reaper scope')
-        # Read only. Saved/real/effective IDs all reserve a dedicated slot.
-        # FreeBSD consumes everything after '=' as that column's header.
-        # Repeat -o so empty headers do not swallow the remaining UID columns.
-        result = subprocess.run(
-            ['/bin/ps', '-ax', '-o', 'uid=', '-o', 'ruid=', '-o', 'svuid='],
-            env={'PATH': '/bin:/usr/bin', 'LC_ALL': 'C'},
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=True,
-        )
-        rows = [line.split() for line in result.stdout.splitlines() if line.strip()]
-        if not rows or any(len(row) != 3 or not all(v.isdecimal() for v in row) for row in rows):
-            raise OSError('Cannot establish slot UID availability')
-        return any(uid in map(int, row) for row in rows)
+        return _freebsd_uid_in_use(uid)
     if not sys.platform.startswith('linux'):
         raise OSError('Process isolation unsupported on this OS')
     if sig is None:
@@ -67,15 +80,7 @@ def processes(uid, terminate=False, sig=None):
             # on every cleanup pass can stall the isolated worker on Rocky.
             with (entry / 'status').open('r', buffering=8192) as stream:
                 status = stream.read()
-            values = next(line for line in status.splitlines() if line.startswith('Uid:')).split()[
-                1:
-            ]
-            if uid not in map(int, values):
-                continue
-            if (
-                next(line for line in status.splitlines() if line.startswith('State:')).split()[1]
-                == 'Z'
-            ):
+            if not _linux_live_uid(status, uid):
                 continue
             active = True
             if terminate:
