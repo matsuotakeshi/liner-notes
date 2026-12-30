@@ -224,6 +224,20 @@ class FormAction:
             self.key, self.item['confirm'], core_update(self.key, self.args, names)
         )
 
+    def _session_view(self, state) -> ViewRequest | None:
+        """Use the session view's own cursor, scope or upload identifier."""
+        key = self.key
+        if key in SESSION_VIEWS:
+            return ViewRequest(SESSION_VIEWS[key])
+        if key in CONNECTION_HISTORY:
+            cursor, _ = search_positions(self.payload, state)
+            scope = 'ALL' if key.startswith('admin.') else ''
+            return ViewRequest(CONNECTION_HISTORY[key], cursor=cursor, path=scope)
+        if key in UPLOAD_VIEWS:
+            ident = target_id(self.args['id'], 'Invalid upload ID')
+            return ViewRequest(UPLOAD_VIEWS[key], ident)
+        return None
+
     def control(self, state) -> ViewRequest | UpdateRequest | None:
         """Resolve controls before leaving mail. Only unmatched forms proceed to navigation."""
         key = self.key
@@ -234,15 +248,9 @@ class FormAction:
             if key in RUNTIME_UPDATES:
                 return self._update(RUNTIME_UPDATES[key])
         if state.get('core_session_controls') == 1:
-            if key in SESSION_VIEWS:
-                return ViewRequest(SESSION_VIEWS[key])
-            if key in CONNECTION_HISTORY:
-                cursor, _ = search_positions(self.payload, state)
-                scope = 'ALL' if key.startswith('admin.') else ''
-                return ViewRequest(CONNECTION_HISTORY[key], cursor=cursor, path=scope)
-            if key in UPLOAD_VIEWS:
-                ident = target_id(self.args['id'], 'Invalid upload ID')
-                return ViewRequest(UPLOAD_VIEWS[key], ident)
+            view = self._session_view(state)
+            if view is not None:
+                return view
             if key in SESSION_UPDATES:
                 return self._update(SESSION_UPDATES[key])
         if state.get('core_updates') == 1 and key in CORE_UPDATES:
