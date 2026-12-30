@@ -277,7 +277,9 @@ def check_userlog_write_failure(binary, resource):
         bad = path.read_bytes()
         assert len(bad) == 128
         check = subprocess.run(
-            [binary, '0', str(data_dir / 'notes'), str(data_dir / 'users')], capture_output=True, timeout=8
+            [binary, '0', str(data_dir / 'notes'), str(data_dir / 'users')],
+            capture_output=True,
+            timeout=8,
         )
         assert check.returncode and b'userlog:' in check.stderr and path.read_bytes() == bad
 
