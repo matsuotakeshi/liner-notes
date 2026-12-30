@@ -280,8 +280,7 @@ def check_exclusive_backup_lock(binary, root, archive):
                 timeout=10,
             )
             assert (
-                blocked.returncode != 0
-                and b'members: cannot open/lock/validate' in blocked.stderr
+                blocked.returncode != 0 and b'members: cannot open/lock/validate' in blocked.stderr
             )
 
     with patch.object(tarfile.TarFile, 'addfile', restart_during_backup):
@@ -301,8 +300,7 @@ def check_restored_copies(archive, workspace, root, before):
         keep_days=90,
     )
     assert (
-        len([c for c in result['changes'] if c.get('operation') != 'drop-rebuildable-index'])
-        == 5
+        len([c for c in result['changes'] if c.get('operation') != 'drop-rebuildable-index']) == 5
     )
     assert b'deleted mail secret' not in (workspace / 'compacted' / 'members.mail').read_bytes()
     assert any(item.get('saved_bytes', 0) > 0 for item in result['changes'])
