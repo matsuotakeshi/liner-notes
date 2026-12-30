@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import re
 
 from .bbs_transport import BridgeError
+from .operations import select_board
 
 
 _BODY_ONLY_EDITORS = (40, 41, 89)
@@ -115,10 +116,9 @@ class Composition:
         elif kind == 'reply_mail':
             command = 'MAIL REPLY ' + str(int(payload['parent'])) + ' ' + title
         elif kind == 'article':
-            if payload.get('board'):
-                selected = await bridge.exchange('BOARD ' + str(int(payload['board'])))
-                if 'ERR ' in selected['text'] or bridge.state.get('secret'):
-                    return selected
+            stopped = await select_board(bridge, payload.get('board'))
+            if stopped is not None:
+                return stopped
             command = (
                 'REPLY ' + str(int(payload['parent'])) + ' ' if payload.get('parent') else 'POST '
             ) + title

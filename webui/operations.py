@@ -103,6 +103,16 @@ def search_positions(payload, state):
     return cursor, board
 
 
+async def select_board(bridge, board):
+    """Under the caller's lock, return a blocking reply instead of continuing past it."""
+    if not board:
+        return None
+    selected = await bridge.exchange('BOARD ' + str(int(board)))
+    if 'ERR ' in selected['text'] or bridge.state.get('secret'):
+        return selected
+    return None
+
+
 def target_id(value, message):
     if not re.fullmatch(r'[0-9]{1,10}', value) or not 1 <= int(value) <= 2147483646:
         raise ValueError(message)

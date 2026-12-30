@@ -4,7 +4,7 @@ import re
 
 from .bbs_transport import BridgeError
 from .http_boundary import object_body
-from .operations import FormAction, UpdateRequest, ViewRequest, parse_query
+from .operations import FormAction, UpdateRequest, ViewRequest, parse_query, select_board
 
 
 class FormRoutes:
@@ -85,10 +85,9 @@ class FormRoutes:
                 or session.bridge.state.get('gather')
             ):
                 raise BridgeError('Finish or cancel the current dialogue before changing views')
-            if payload.get('board'):
-                selected = await session.bridge.exchange('BOARD ' + str(int(payload['board'])))
-                if 'ERR ' in selected['text'] or session.bridge.state.get('secret'):
-                    return self.browser.response(session, selected)
+            stopped = await select_board(session.bridge, payload.get('board'))
+            if stopped is not None:
+                return self.browser.response(session, stopped)
             if session.bridge.state.get('mail') and view.kind not in ('mail', 'mail_read'):
                 await session.bridge.exchange('MAIL EXIT')
             if session.bridge.state.get('core_views') == 1:
