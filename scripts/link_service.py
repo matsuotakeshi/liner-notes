@@ -132,15 +132,11 @@ def _store_report(db, key, peers):
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='peer_health'").fetchone():
 
         def cursor(peer):
-            row = db.execute(
-                'SELECT sequence FROM cursors WHERE peer=?', (peer,)
-            ).fetchone()
+            row = db.execute('SELECT sequence FROM cursors WHERE peer=?', (peer,)).fetchone()
             return row[0] if row else 0
 
         result = maintenance.report(
-            SimpleNamespace(
-                db=db, node=identity(key.public_key()), peers=peers, cursor=cursor
-            )
+            SimpleNamespace(db=db, node=identity(key.public_key()), peers=peers, cursor=cursor)
         )
         result['cursors'] = dict(db.execute('SELECT peer,sequence FROM cursors'))
         return result
@@ -150,9 +146,7 @@ def _store_report(db, key, peers):
         pending=db.execute('SELECT count(*) FROM events WHERE applied=0').fetchone()[0],
         deferred=db.execute('SELECT count(*) FROM retry').fetchone()[0],
         cursors=dict(db.execute('SELECT peer,sequence FROM cursors')),
-        retry_reasons=list(
-            db.execute('SELECT seq,reason FROM retry ORDER BY seq LIMIT 20')
-        ),
+        retry_reasons=list(db.execute('SELECT seq,reason FROM retry ORDER BY seq LIMIT 20')),
     )
 
 
