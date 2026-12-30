@@ -776,3 +776,34 @@ Windows UCRT64 で変更前後に以下の既存 13 本と UI 寿命試験、表
 - `test-batch-core`
 - `test-vault-query-core`
 - `test-list-navigation-core`
+
+## WANI-BBS の親階層と NET-COCK の読書キー（2026-12-30）
+
+基準 `3e98ff09`、整形 `cb22d9f8`。
+
+- `457616fa` で WANI-BBS の親階層を決める処理を仮想ディレクトリ指定から分離。
+  子ボード一覧の親履歴、読書からの一覧復帰、メール・管理からの設定復帰を維持した。
+  ボード一覧では表示中の行番号を先に調べ、名前は現在の親の下で探す。
+  pool とパス指定で保管庫に入るときの画面切り替えを共通化した。
+- `2748ba2e` で NET-COCK の読書画面でコマンド名だけを見る操作をまとめた。
+  GROUP の引数確認を先に行う。V は本文要求の前に連続読書を有効にする。
+  Enter と R は現在の設定を保ち、一覧、投稿、親記事と履歴、削除・購読の優先順も保つ。
+
+Windows UCRT64 で変更前後と整形後に以下の既存 14 本、表示台帳、
+対象 C の GCC C11 最適化ビルドと静的解析、書式を確認。端末での連続操作は
+Hosted CI で確認する。
+
+- `test-wani-bbs-input`
+- `test-net-cock-input`
+- `test-mmm-input`
+- `test-mmm-numbers`
+- `test-board-wani`
+- `test-board-subscriptions`
+- `test-traversal-core`
+- `test-list-navigation-core`
+- `test-mail-navigation-core`
+- `test-bounded-text`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-article-core`
+- `test-vault-query-core`
