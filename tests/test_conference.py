@@ -42,13 +42,9 @@ def check_anonymous_and_guest(connect):
     anonymous = connect()
     anonymous.until(PROMPT)
     assert b"Log in to use the line conference." in anonymous.cmd("LINECONF")
-    assert b"Log in to use the line conference." in anonymous.cmd(
-        "LINECONF POST 1 anonymous"
-    )
+    assert b"Log in to use the line conference." in anonymous.cmd("LINECONF POST 1 anonymous")
     anonymous.cmd("LANG ja")
-    assert "一行会議を利用するにはログインしてください。".encode() in anonymous.cmd(
-        "LINECONF"
-    )
+    assert "一行会議を利用するにはログインしてください。".encode() in anonymous.cmd("LINECONF")
     guest = connect("guest")
     assert b"Line conference access denied." in guest.cmd("LINECONF")
     assert b"Line conference access denied." in guest.cmd("LINECONF POST 1 guest")
@@ -109,10 +105,7 @@ def check_failed_write(root, bob, alice):
         )
     try:
         answer = bob.cmd("LINECONF POST 1 not durable")
-        assert (
-            b"The line conference storage operation failed." in answer
-            and b"SAVED" not in answer
-        )
+        assert b"The line conference storage operation failed." in answer and b"SAVED" not in answer
     finally:
         with closing(sqlite3.connect(root / "liner.sqlite")) as db, db:
             db.execute("DROP TRIGGER fail_conference")
