@@ -1,5 +1,6 @@
 """Persist all three checkpoints and replay an interrupted group migration."""
 
+from contextlib import closing
 from pathlib import Path
 import sys
 import tempfile
@@ -71,7 +72,7 @@ def save_mail_and_files(alice):
 
 
 def read_checkpoints(board):
-    with sqlite3.connect(str(board) + '.features.sqlite') as db:
+    with closing(sqlite3.connect(str(board) + '.features.sqlite')) as db, db:
         saved = db.execute('select kind,stamp from news where user=2 order by kind').fetchall()
     assert len(saved) == 3 and all(x[1] > 0 for x in saved)
     return saved
@@ -98,7 +99,7 @@ def save_checkpoints_and_group(start, board):
 
 def interrupt_group_move(board):
     # Simulate a durable move intent followed by process loss before either journal changes.
-    with sqlite3.connect(str(board) + '.features.sqlite') as db:
+    with closing(sqlite3.connect(str(board) + '.features.sqlite')) as db, db:
         db.execute('insert into group_moves values(2,1,10,11,0)')
 
 
@@ -118,7 +119,7 @@ def cancel_news_checks(alice):
 
 
 def check_recovered_state(board, saved):
-    with sqlite3.connect(str(board) + '.features.sqlite') as db:
+    with closing(sqlite3.connect(str(board) + '.features.sqlite')) as db, db:
         assert (
             db.execute('select kind,stamp from news where user=2 order by kind').fetchall() == saved
         )
