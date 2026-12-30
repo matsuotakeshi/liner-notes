@@ -39,19 +39,164 @@ def toggle_expert(client):
         ) from None
 
 
+def prepare_storage(binary, catalog, vault):
+    catalog.write_text(
+        "1|0|all|member|Lobby / ロビー\n2|1|all|member|Workshop / 工作室\n"
+        "3|1|g1|g1|Hidden SIG\n",
+        encoding="utf8",
+    )
+    subprocess.run(
+        [binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True
+    )
+
+
+def seed_article(server, admins):
+    with closing(server(interactive=False)) as raw_server:
+        for name in ("moderator", "writer"):
+            with closing(Raw(raw_server.port)) as raw:
+                auth(raw, name, True)
+    admins.write_text("1\n", encoding="ascii")
+    time.sleep(1.05)
+    with ExitStack() as stack:
+        starter = stack.enter_context(closing(server()))
+        writer = login(stack, starter, "writer")
+        writer.cmd("B", b"SIG> ")
+        writer.cmd("1", BOARD)
+        writer.cmd("W", b"Title> ")
+        post(
+            writer,
+            "Field notes / 日本語の件名と長い題名".encode(),
+            b"Example body with separate paragraph.",
+            BOARD,
+        )
+    time.sleep(1.05)
+
+
+def check_main_layout(screen, width, widths):
+    lines = screen.splitlines()
+    borders = [
+        i for i, line in enumerate(lines) if re.fullmatch(r"=+", line)
+    ]
+    assert len(borders) == 2, screen
+    top, bottom = borders
+    assert all(
+        w == min(74, width - 1) for w in widths[top : bottom + 1]
+    ), screen
+    keys = [
+        re.findall(r"\[([A-Z])\]", row)
+        for row in lines[top + 1 : bottom]
+    ]
+    if width >= 80:
+        assert keys == [
+            list("BMT"),
+            list("CNU"),
+            list("EOW"),
+            list("HPX"),
+        ], screen
+
+
+def capture_board(client, capture):
+    capture("main", client.cmd("?", MAIN))
+    capture("sig", client.cmd("B", b"SIG> "))
+    capture("board", client.cmd("1", BOARD))
+    listing = capture("list", client.cmd("R", INDEX))
+    assert ids(listing) == [1], listing
+    assert b"Example body" in capture("article", client.cmd("R 1", ARTICLE))
+    client.cmd("/", MAIN)
+
+
+def capture_mail_and_files(client, capture):
+    capture("mail", client.cmd("M", b"MAIL> "))
+    client.cmd("0", MAIN)
+    client.cmd("P", b"FILES> ")
+    capture("files", client.cmd("?", b"FILES> "))
+    client.cmd("0", MAIN)
+
+
+def capture_connections(client, capture, language, other):
+    task = (
+        b"Task number (0 cancels) > "
+        if language == "en"
+        else "送り先タスク番号 (0 中止) > ".encode()
+    )
+    assert other.encode() in capture("telegram", client.cmd("T", task))
+    client.cmd("0", MAIN)
+    assert other.encode() in capture("connections", client.cmd("W", MAIN))
+
+
+def capture_news_and_extensions(client, capture):
+    capture("settings", client.cmd("U", b"SETUP> "))
+    client.cmd("5", b"> ")
+    client.cmd("1970-01-02", b"SETUP> ")
+    client.cmd("0", MAIN)
+    latest = capture("news", client.cmd("O", b"NEWS> "))
+    assert ids(latest) == [1], latest
+    client.cmd("Q", MAIN)
+    capture("extensions", client.cmd("+", b"LINER> "))
+    client.cmd("0", MAIN)
+
+
+def capture_expert_mode(client, capture):
+    client.cmd("U", b"SETUP> ")
+    toggle_expert(client)
+    quiet = capture("expert", client.cmd("0", MAIN))
+    assert b"BIG-Model |" not in quiet, quiet
+    capture("expert-help", client.cmd("H", MAIN))
+    client.cmd("U", b"SETUP> ")
+    toggle_expert(client)
+
+
+def capture_pair(server, language, width, rows, baseline, output, records):
+    with ExitStack() as stack:
+        bbs = stack.enter_context(closing(server(language)))
+        # Both accounts remain online throughout the pair of captures.
+        peers = {
+            name: login(stack, bbs, name, width, rows, language)
+            for name in ("moderator", "writer")
+        }
+        for name, client in peers.items():
+            other = "writer" if name == "moderator" else "moderator"
+
+            def capture(scene, payload):
+                screen = payload.decode("utf-8")
+                assert PASSWORD not in screen and "Hidden SIG" not in screen, (
+                    scene,
+                    screen,
+                )
+                widths = [cell_count(row) for row in screen.splitlines()]
+                if not baseline and scene in (
+                    "main",
+                    "list",
+                    "article",
+                    "news",
+                    "telegram",
+                ):
+                    assert max(widths) <= width, (scene, width, screen)
+                if not baseline and scene == "main":
+                    check_main_layout(screen, width, widths)
+                if not baseline and scene == "extensions":
+                    assert ("MANAGE" in screen) == (name == "moderator"), screen
+                if output:
+                    path = f"{scene}-{language}-{width}x{rows}-{name}.raw"
+                    (output / path).write_bytes(payload)
+                    records.append(
+                        {"screen": path, "max_width": max(widths), "lines": len(widths)}
+                    )
+                return payload
+
+            capture_board(client, capture)
+            capture_mail_and_files(client, capture)
+            capture_connections(client, capture, language, other)
+            capture_news_and_extensions(client, capture)
+            capture_expert_mode(client, capture)
+
+
 def run(binary, output, baseline):
     records = []
     with tempfile.TemporaryDirectory(prefix="ln-big-model-menu-") as temporary:
         root = Path(temporary)
         catalog, admins, vault = (root / name for name in ("catalog", "admins", "vault"))
-        catalog.write_text(
-            "1|0|all|member|Lobby / ロビー\n2|1|all|member|Workshop / 工作室\n"
-            "3|1|g1|g1|Hidden SIG\n",
-            encoding="utf8",
-        )
-        subprocess.run(
-            [binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True
-        )
+        prepare_storage(binary, catalog, vault)
 
         def server(language="en", interactive=True):
             return Server(
@@ -74,120 +219,11 @@ def run(binary, output, baseline):
                 ],
             )
 
-        with closing(server(interactive=False)) as raw_server:
-            for name in ("moderator", "writer"):
-                with closing(Raw(raw_server.port)) as raw:
-                    auth(raw, name, True)
-        admins.write_text("1\n", encoding="ascii")
-        time.sleep(1.05)
-        with ExitStack() as stack:
-            starter = stack.enter_context(closing(server()))
-            writer = login(stack, starter, "writer")
-            writer.cmd("B", b"SIG> ")
-            writer.cmd("1", BOARD)
-            writer.cmd("W", b"Title> ")
-            post(
-                writer,
-                "Field notes / 日本語の件名と長い題名".encode(),
-                b"Example body with separate paragraph.",
-                BOARD,
-            )
-        time.sleep(1.05)
+        seed_article(server, admins)
 
         for language in ("en", "ja"):
             for width, rows in ((40, 24), (60, 24), (80, 24), (120, 40)):
-                with ExitStack() as stack:
-                    bbs = stack.enter_context(closing(server(language)))
-                    # Both accounts remain online throughout the pair of captures.
-                    peers = {
-                        name: login(stack, bbs, name, width, rows, language)
-                        for name in ("moderator", "writer")
-                    }
-                    for name, client in peers.items():
-                        other = "writer" if name == "moderator" else "moderator"
-
-                        def capture(scene, payload):
-                            screen = payload.decode("utf-8")
-                            assert PASSWORD not in screen and "Hidden SIG" not in screen, (
-                                scene,
-                                screen,
-                            )
-                            widths = [cell_count(row) for row in screen.splitlines()]
-                            if not baseline and scene in (
-                                "main",
-                                "list",
-                                "article",
-                                "news",
-                                "telegram",
-                            ):
-                                assert max(widths) <= width, (scene, width, screen)
-                            if not baseline and scene == "main":
-                                lines = screen.splitlines()
-                                borders = [
-                                    i for i, line in enumerate(lines) if re.fullmatch(r"=+", line)
-                                ]
-                                assert len(borders) == 2, screen
-                                top, bottom = borders
-                                assert all(
-                                    w == min(74, width - 1) for w in widths[top : bottom + 1]
-                                ), screen
-                                keys = [
-                                    re.findall(r"\[([A-Z])\]", row)
-                                    for row in lines[top + 1 : bottom]
-                                ]
-                                if width >= 80:
-                                    assert keys == [
-                                        list("BMT"),
-                                        list("CNU"),
-                                        list("EOW"),
-                                        list("HPX"),
-                                    ], screen
-                            if not baseline and scene == "extensions":
-                                assert ("MANAGE" in screen) == (name == "moderator"), screen
-                            if output:
-                                path = f"{scene}-{language}-{width}x{rows}-{name}.raw"
-                                (output / path).write_bytes(payload)
-                                records.append(
-                                    {"screen": path, "max_width": max(widths), "lines": len(widths)}
-                                )
-                            return payload
-
-                        capture("main", client.cmd("?", MAIN))
-                        capture("sig", client.cmd("B", b"SIG> "))
-                        capture("board", client.cmd("1", BOARD))
-                        listing = capture("list", client.cmd("R", INDEX))
-                        assert ids(listing) == [1], listing
-                        assert b"Example body" in capture("article", client.cmd("R 1", ARTICLE))
-                        client.cmd("/", MAIN)
-                        capture("mail", client.cmd("M", b"MAIL> "))
-                        client.cmd("0", MAIN)
-                        client.cmd("P", b"FILES> ")
-                        capture("files", client.cmd("?", b"FILES> "))
-                        client.cmd("0", MAIN)
-                        task = (
-                            b"Task number (0 cancels) > "
-                            if language == "en"
-                            else "送り先タスク番号 (0 中止) > ".encode()
-                        )
-                        assert other.encode() in capture("telegram", client.cmd("T", task))
-                        client.cmd("0", MAIN)
-                        assert other.encode() in capture("connections", client.cmd("W", MAIN))
-                        capture("settings", client.cmd("U", b"SETUP> "))
-                        client.cmd("5", b"> ")
-                        client.cmd("1970-01-02", b"SETUP> ")
-                        client.cmd("0", MAIN)
-                        latest = capture("news", client.cmd("O", b"NEWS> "))
-                        assert ids(latest) == [1], latest
-                        client.cmd("Q", MAIN)
-                        capture("extensions", client.cmd("+", b"LINER> "))
-                        client.cmd("0", MAIN)
-                        client.cmd("U", b"SETUP> ")
-                        toggle_expert(client)
-                        quiet = capture("expert", client.cmd("0", MAIN))
-                        assert b"BIG-Model |" not in quiet, quiet
-                        capture("expert-help", client.cmd("H", MAIN))
-                        client.cmd("U", b"SETUP> ")
-                        toggle_expert(client)
+                capture_pair(server, language, width, rows, baseline, output, records)
 
     if output:
         (output / "screens.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf8")
