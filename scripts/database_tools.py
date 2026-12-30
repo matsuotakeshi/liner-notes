@@ -182,6 +182,38 @@ def _copy_feature_tables(source, destination):
             destination.execute(f'INSERT INTO {table} VALUES({placeholders})', row)
 
 
+def _export_record_stream(db, ident, length, writer):
+    """Replay a structured stream to a file or digest, returning False for legacy blocks."""
+    record = db.execute(
+        'SELECT kind,magic FROM record_streams WHERE stream=?', (ident,)
+    ).fetchone()
+    if not record:
+        return False
+
+    import structured_db
+
+    structured_db.export(db, ident, *record, length, writer)
+    return True
+
+
+def _export_blocks(db, ident, length, f):
+    """Require complete, contiguous storage blocks before accepting a file export."""
+    remaining = length
+    number = 0
+    for index, data in db.execute(
+        'select number,value from blocks where stream=? order by number', (ident,)
+    ):
+        maintenance.need(
+            index == number and len(data) == BLOCK and remaining > 0,
+            'Missing, extra or invalid storage block',
+        )
+        n = min(remaining, BLOCK)
+        f.write(data[:n])
+        remaining -= n
+        number += 1
+    maintenance.need(remaining == 0, 'Truncated storage stream')
+
+
 def export_streams(db, destination, board):
     names = []
     for ident, name, length in db.execute('select id,name,length from streams order by id'):
@@ -189,37 +221,13 @@ def export_streams(db, destination, board):
         maintenance.need(length >= 0, 'Negative stream length')
         target = destination / name
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        remaining = length
-        number = 0
         with target.open('wb') as f:
             target.chmod(0o600)
             structured = db.execute(
                 "SELECT 1 FROM sqlite_master WHERE name='record_streams'"
             ).fetchone()
-            record = (
-                db.execute(
-                    'SELECT kind,magic FROM record_streams WHERE stream=?', (ident,)
-                ).fetchone()
-                if structured
-                else None
-            )
-            if record:
-                import structured_db
-
-                structured_db.export(db, ident, *record, length, f)
-            else:
-                for index, data in db.execute(
-                    'select number,value from blocks where stream=? order by number', (ident,)
-                ):
-                    maintenance.need(
-                        index == number and len(data) == BLOCK and remaining > 0,
-                        'Missing, extra or invalid storage block',
-                    )
-                    n = min(remaining, BLOCK)
-                    f.write(data[:n])
-                    remaining -= n
-                    number += 1
-                maintenance.need(remaining == 0, 'Truncated storage stream')
+            if not structured or not _export_record_stream(db, ident, length, f):
+                _export_blocks(db, ident, length, f)
             f.flush()
             os.fsync(f.fileno())
         names.append(name)
@@ -406,15 +414,7 @@ def _verify_import_streams(db, root, structured):
     for ident, name, length in db.execute('select id,name,length from streams'):
         h = hashlib.sha256()
         remaining = length
-        record = (
-            db.execute('SELECT kind,magic FROM record_streams WHERE stream=?', (ident,)).fetchone()
-            if structured
-            else None
-        )
-        if record:
-            import structured_db
-
-            structured_db.export(db, ident, *record, length, _DigestWriter(h))
+        if structured and _export_record_stream(db, ident, length, _DigestWriter(h)):
             remaining = 0
         else:
             for (data,) in db.execute(
