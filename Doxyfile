@@ -5,6 +5,7 @@ INPUT                 += src/member_startup.h src/registration_policy.h src/memb
 INPUT                 += src/member_frame.h src/member_removal.h src/member_display_name.h
 INPUT                 += src/member_record.h src/member_fields.h
 INPUT                 += src/member_settings_repository.h
+INPUT                 += src/member_core_internal.h src/member_keys.h
 FILE_PATTERNS          = *.h *.c
 EXTRACT_ALL            = NO
 EXTRACT_STATIC         = YES
