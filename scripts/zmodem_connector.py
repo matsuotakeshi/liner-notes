@@ -123,6 +123,8 @@ class TransferRelay:
     Drain the engine's final handshake before returning the terminal to the BBS.
     """
 
+    BUFFER_LIMIT = 65536
+
     def __init__(self, proc, input_fd, output_fd):
         self.proc = proc
         self.input = input_fd
@@ -131,7 +133,6 @@ class TransferRelay:
         self.to_peer = bytearray()
         self.eof = False
         self.peer_eof = False
-        self.flags = {}
         self.input_closed = False
         self.child_input = proc.stdin.fileno()
         self.flags = {
@@ -141,59 +142,69 @@ class TransferRelay:
         for fd in self.flags:
             os.set_blocking(fd, False)
 
+    def _read_ready(self, fd, engine_output):
+        """Drain one input and report only bytes received from the peer."""
+        from_engine = fd == engine_output
+        buffer = self.to_peer if from_engine else self.to_engine
+        try:
+            data = os.read(fd, min(4096, self.BUFFER_LIMIT - len(buffer)))
+        except BlockingIOError:
+            return False
+        except ConnectionResetError as error:
+            if fd != self.input:
+                raise
+            raise TransferFailure('Peer disconnected') from error
+        if not data:
+            if from_engine:
+                self.eof = True
+            else:
+                self.peer_eof = True
+        buffer.extend(data)
+        return not from_engine and bool(data)
+
+    def _write_ready(self, fd):
+        """Keep unwritten bytes queued and report only bytes sent to the peer."""
+        buffer = self.to_peer if fd == self.output else self.to_engine
+        try:
+            n = os.write(fd, buffer)
+        except BlockingIOError:
+            return False
+        except ConnectionResetError as error:
+            if fd != self.output:
+                raise
+            raise TransferFailure('Peer disconnected') from error
+        except BrokenPipeError:
+            if fd == self.child_input:
+                buffer.clear()
+                return False
+            raise TransferFailure('Peer disconnected')
+        del buffer[:n]
+        return fd == self.output and bool(n)
+
     def step(self):
-        ci, co = self.child_input, self.proc.stdout.fileno()
-        live = self.proc.poll() is None
-        reads = [co] if not self.eof and len(self.to_peer) < 65536 else []
-        if live and not self.input_closed and not self.peer_eof and len(self.to_engine) < 65536:
+        engine_output = self.proc.stdout.fileno()
+        accepting_input = self.proc.poll() is None and not self.input_closed
+        reads = [engine_output] if not self.eof and len(self.to_peer) < self.BUFFER_LIMIT else []
+        if accepting_input and not self.peer_eof and len(self.to_engine) < self.BUFFER_LIMIT:
             reads.append(self.input)
-        writes = ([ci] if live and not self.input_closed and self.to_engine else []) + (
-            [self.output] if self.to_peer else []
-        )
+        writes = []
+        if accepting_input and self.to_engine:
+            writes.append(self.child_input)
+        if self.to_peer:
+            writes.append(self.output)
         ready_r, ready_w, _ = select.select(reads, writes, [], 0.02)
+        # Always service every ready descriptor, even after peer activity.
         activity = False
         for fd in ready_r:
-            try:
-                data = os.read(
-                    fd, min(4096, 65536 - len(self.to_peer if fd == co else self.to_engine))
-                )
-            except BlockingIOError:
-                continue
-            except ConnectionResetError as error:
-                if fd != self.input:
-                    raise
-                raise TransferFailure('Peer disconnected') from error
-            if fd == co:
-                if not data:
-                    self.eof = True
-                self.to_peer.extend(data)
-            else:
-                if not data:
-                    self.peer_eof = True
-                self.to_engine.extend(data)
-                activity = activity or bool(data)
+            if self._read_ready(fd, engine_output):
+                activity = True
         for fd in ready_w:
-            buffer = self.to_peer if fd == self.output else self.to_engine
-            try:
-                n = os.write(fd, buffer)
-            except BlockingIOError:
-                continue
-            except ConnectionResetError as error:
-                if fd != self.output:
-                    raise
-                raise TransferFailure('Peer disconnected') from error
-            except BrokenPipeError:
-                if fd == ci:
-                    buffer.clear()
-                    continue
-                raise TransferFailure('Peer disconnected')
-            del buffer[:n]
-            if fd == self.output and n:
+            if self._write_ready(fd):
                 activity = True
         if self.peer_eof and not self.to_engine and not self.input_closed:
             # A sender can close immediately after its final handshake. Deliver
             # buffered bytes and EOF; the engine receipt decides success.
-            self.flags.pop(ci, None)
+            self.flags.pop(self.child_input, None)
             self.proc.stdin.close()
             self.input_closed = True
         return activity
