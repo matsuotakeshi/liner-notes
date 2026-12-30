@@ -54,9 +54,8 @@ class ReadOnlyRestoreTests(unittest.TestCase):
             if path.is_file()
         }
 
-    def test_wal_without_shm_is_read_only_and_included(self):
-        self.create(wal=True)
-        before = self.state()
+    @contextlib.contextmanager
+    def observe_snapshot_connections(self):
         connect = sqlite3.connect
         seen = []
 
@@ -66,6 +65,12 @@ class ReadOnlyRestoreTests(unittest.TestCase):
             return connect(database_uri, **kwargs)
 
         with patch.object(restore.sqlite3, 'connect', side_effect=copied_connection):
+            yield seen
+
+    def test_wal_without_shm_is_read_only_and_included(self):
+        self.create(wal=True)
+        before = self.state()
+        with self.observe_snapshot_connections() as seen:
             self.assertEqual(
                 restore.snapshot_rows(self.database, 'SELECT * FROM records'),
                 [(7, 'committed WAL content')],
@@ -86,18 +91,10 @@ class ReadOnlyRestoreTests(unittest.TestCase):
         self.create(wal=True)
         before = self.state()
         destination = self.root / 'copy.sqlite'
-        connect = sqlite3.connect
-        seen = []
-
-        def copied_connection(database_uri, **kwargs):
-            self.assertNotIn(self.source.as_uri(), database_uri)
-            seen.append(database_uri)
-            return connect(database_uri, **kwargs)
-
-        with patch.object(restore.sqlite3, 'connect', side_effect=copied_connection):
+        with self.observe_snapshot_connections() as seen:
             restore.backup_database_snapshot(self.database, destination)
         self.assertEqual(len(seen), 2)
-        with contextlib.closing(connect(destination)) as db:
+        with contextlib.closing(sqlite3.connect(destination)) as db:
             self.assertEqual(
                 db.execute('SELECT * FROM records').fetchall(), [(7, 'committed WAL content')]
             )
