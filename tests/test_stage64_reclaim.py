@@ -17,10 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def file_digests(source):
     return {
-            f.name: hashlib.sha256(f.read_bytes()).hexdigest()
-            for f in source.iterdir()
-            if f.is_file()
-        }
+        f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in source.iterdir() if f.is_file()
+    }
 
 
 def seed_withdrawn_article(binary, board, members):
