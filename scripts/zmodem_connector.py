@@ -89,6 +89,28 @@ def staged_files(directory, required=False):
     return sorted(entries)
 
 
+def _batch_sources(paths):
+    """Validate the outgoing directory without reordering the sender's receipt list."""
+    if not 1 <= len(paths) <= MAX_BATCH_FILES:
+        raise TransferFailure('Batch requires 1..16 files')
+    paths = [pathlib.Path(path) for path in paths]
+    directory = paths[0].parent.resolve()
+    for path in paths:
+        safe_name(path.name)
+        if path.is_symlink() or not path.is_file() or path.parent.resolve() != directory:
+            raise TransferFailure('Invalid batch source')
+    if len(set(path.name for path in paths)) != len(paths) or set(directory.iterdir()) != set(
+        paths
+    ):
+        raise TransferFailure('Unexpected or duplicate batch file')
+    if (
+        any(p.stat().st_size > MAX_BYTES for p in paths)
+        or sum(p.stat().st_size for p in paths) > MAX_BATCH_BYTES
+    ):
+        raise TransferFailure('Configured batch capacity exceeded')
+    return directory, paths
+
+
 @contextlib.contextmanager
 def raw_terminal(fd):
     """Restore terminal flags even after timeout, failed authentication or signals."""
@@ -615,23 +637,7 @@ class ZmodemProcess:
         )
 
     def send_many(self, paths, input_fd, output_fd, authorize, completed=None):
-        if not 1 <= len(paths) <= MAX_BATCH_FILES:
-            raise TransferFailure('Batch requires 1..16 files')
-        paths = [pathlib.Path(path) for path in paths]
-        directory = paths[0].parent.resolve()
-        for path in paths:
-            safe_name(path.name)
-            if path.is_symlink() or not path.is_file() or path.parent.resolve() != directory:
-                raise TransferFailure('Invalid batch source')
-        if len(set(path.name for path in paths)) != len(paths) or set(directory.iterdir()) != set(
-            paths
-        ):
-            raise TransferFailure('Unexpected or duplicate batch file')
-        if (
-            any(p.stat().st_size > MAX_BYTES for p in paths)
-            or sum(p.stat().st_size for p in paths) > MAX_BATCH_BYTES
-        ):
-            raise TransferFailure('Configured batch capacity exceeded')
+        directory, paths = _batch_sources(paths)
         self._run(
             self.sender,
             ['--protect', '--'] + [path.name for path in paths],
