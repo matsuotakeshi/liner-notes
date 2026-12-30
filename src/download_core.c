@@ -359,6 +359,31 @@ DownloadOutcome download_core_history(const Principal *principal, uint32_t file,
     return DOWNLOAD_OK;
 }
 
+/* A zero file number means skip this candidate. For the continuation we
+ * need only the ID, but an inaccessible file still requires a retained
+ * count and management rights before its ID can be exposed. */
+static DownloadOutcome stats_candidate(Vault *vault, const Principal *principal, uint32_t file,
+                                       int need_count, DownloadCount *out) {
+    *out = (DownloadCount){0};
+    VaultEntry entry;
+    VaultResult visibility = vault_info(vault, principal, file, &entry);
+    if (visibility == VAULT_OK) {
+        out->file = file;
+        out->count = need_count ? downloads_count(file) : 0;
+        return DOWNLOAD_OK;
+    }
+    if (visibility != VAULT_NOT_FOUND && visibility != VAULT_DENIED) {
+        return vault_outcome(visibility);
+    }
+    if (principal->capabilities & CAP_VAULT_MANAGE) {
+        out->count = downloads_count(file);
+        if (out->count) {
+            out->file = file;
+        }
+    }
+    return DOWNLOAD_OK;
+}
+
 DownloadOutcome download_core_stats(Vault *vault, const Principal *principal, uint32_t file,
                                     uint32_t cursor, DownloadStats *out) {
     if (!out) {
@@ -380,27 +405,19 @@ DownloadOutcome download_core_stats(Vault *vault, const Principal *principal, ui
     /* Look past the eighth row for the next visible file, including any lookup error. */
     uint32_t i = first;
     for (; i <= vault_last_id(vault) && (!file || i == file); i++) {
-        VaultEntry entry;
-        VaultResult visibility = vault_info(vault, principal, i, &entry);
-        if (visibility != VAULT_OK && visibility != VAULT_NOT_FOUND && visibility != VAULT_DENIED) {
-            return vault_outcome(visibility);
+        int room = page.count < sizeof(page.rows) / sizeof(page.rows[0]);
+        DownloadCount candidate;
+        status = stats_candidate(vault, principal, i, room, &candidate);
+        if (status != DOWNLOAD_OK) {
+            return status;
         }
-        uint64_t retained = 0;
-        if (visibility != VAULT_OK) {
-            if (!(principal->capabilities & CAP_VAULT_MANAGE)) {
-                continue;
-            }
-            retained = downloads_count(i);
-            if (!retained) {
-                continue;
-            }
+        if (!candidate.file) {
+            continue;
         }
-        if (page.count == sizeof(page.rows) / sizeof(page.rows[0])) {
+        if (!room) {
             break;
         }
-        DownloadCount *row = &page.rows[page.count++];
-        row->file = i;
-        row->count = visibility == VAULT_OK ? downloads_count(i) : retained;
+        page.rows[page.count++] = candidate;
     }
     page.next = !file && i <= vault_last_id(vault) ? i : 0;
     *out = page;
