@@ -63,7 +63,7 @@ def interrupt_first_upload(send, interrupt, state):
     )
     saved = json.loads(state.read_text(encoding='utf-8'))
     ident = saved['id']
-    assert saved['phase'] == 'active' and PASSWORD not in state.read_text()
+    assert saved['phase'] == 'active' and PASSWORD not in state.read_text(encoding='utf-8')
     return ident
 
 
@@ -116,7 +116,7 @@ def check_cancellation(cancel, state, work_dir, send, interrupt, vault):
     )  # published file cannot be deleted by cancellation
     cancel_state = work_dir / 'cancel.json'
     fails(lambda: send(cancel_state, progress=interrupt), 'test interruption')
-    second = json.loads(cancel_state.read_text())['id']
+    second = json.loads(cancel_state.read_text(encoding='utf-8'))['id']
     cancel(cancel_state)
     cancel(cancel_state)
     assert not (vault / f'{second:08d}.part').exists()
@@ -163,7 +163,7 @@ def check_suspended_upload(work_dir, admin, send):
             admin.protocol.request('SUSPEND 2', lambda x: x == b'SUSPENDED 2')
 
     fails(lambda: send(suspended, progress=suspend))
-    assert admin.status(json.loads(suspended.read_text())['id'])[1] == 672
+    assert admin.status(json.loads(suspended.read_text(encoding='utf-8'))['id'])[1] == 672
     fails(lambda: send(suspended, resume=True))
     admin.protocol.request('RESUME 2', lambda x: x == b'RESUMED 2')
     send(suspended, resume=True)
@@ -214,7 +214,7 @@ def check_cli_progress(work_dir, server):
     assert (
         cli.returncode == 0 and '100%' in cli.stderr and 'Published file' in cli.stdout
     ), (cli.stdout, cli.stderr)
-    assert PASSWORD not in cli.stdout + cli.stderr + (work_dir / 'cli.json').read_text()
+    assert PASSWORD not in cli.stdout + cli.stderr + (work_dir / 'cli.json').read_text(encoding='utf-8')
 
 
 def run(binary, ctl):
