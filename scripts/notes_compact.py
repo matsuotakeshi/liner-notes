@@ -270,9 +270,9 @@ class _MailHistory:
         else:
             self._control(row, kind, ident, actor)
 
-    def _store(self, frame, ident, actor):
+    def _validate_envelope(self, frame, actor):
+        """Check the address pair and reply chain before using the title length."""
         row, kind = frame.row, frame.kind
-        bl, attach_count = frame.body_length, frame.attachment_count
         sender, recipient, parent, tl = (u32(row, p) for p in (16, 20, 24, 28))
         need(kind != 'G' or (sender == 0 and parent == 0 and not row[1]), 'Invalid guest mail')
         need(
@@ -291,7 +291,14 @@ class _MailHistory:
                 and u32(old['row'], 16) == recipient,
                 'Invalid reply relationship',
             )
-        attachment = [u32(row, 124 + bl + 4 * i) for i in range(attach_count)]
+        return tl
+
+    def _store(self, frame, ident, actor):
+        row, kind = frame.row, frame.kind
+        tl = self._validate_envelope(frame, actor)
+        body_end = 124 + frame.body_length
+        attach_count = frame.attachment_count
+        attachment = [u32(row, body_end + 4 * i) for i in range(attach_count)]
         need(
             len(set(attachment)) == len(attachment)
             and all(0 < n <= 0x7FFFFFFE for n in attachment),
@@ -299,15 +306,15 @@ class _MailHistory:
         )
         self.used_attachments.update(attachment)
         need(
-            not any(row[44 + tl : 124]) and not any(row[124 + bl + (4 * attach_count) : -4]),
+            not any(row[44 + tl : 124]) and not any(row[body_end + (4 * attach_count) : -4]),
             'Nonzero mail padding',
         )
         need(
-            text_ok(row[44 : 44 + tl]) and text_ok(row[124 : 124 + bl], True, kind == 'W'),
+            text_ok(row[44 : 44 + tl]) and text_ok(row[124 : body_end], True, kind == 'W'),
             'Invalid mail text',
         )
         item = {
-            'row': row[: 124 + bl],
+            'row': row[: body_end],
             'read': False,
             'deleted': False,
             'attachment': attachment,
