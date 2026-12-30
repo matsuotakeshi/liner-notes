@@ -124,9 +124,7 @@ def check_removals_persist(binary, data, users):
 def malformed_record(original, kind, offset, value):
     row = bytearray(
         next(
-            original[i : i + 128]
-            for i in range(8, len(original), 128)
-            if original[i] == ord(kind)
+            original[i : i + 128] for i in range(8, len(original), 128) if original[i] == ord(kind)
         )
     )
     if offset in (4, 12):
@@ -139,9 +137,7 @@ def malformed_record(original, kind, offset, value):
 
 
 def restart_damaged(binary, data, users):
-    result = subprocess.run(
-        [binary, '0', str(data), str(users)], capture_output=True, timeout=10
-    )
+    result = subprocess.run([binary, '0', str(data), str(users)], capture_output=True, timeout=10)
     return result
 
 
@@ -176,9 +172,7 @@ def check_short_write(binary, data, users, raw):
         signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
         resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
 
-    server = Server(
-        binary, data, members=users, preexec_fn=size_limit, options=["--user-log", "-"]
-    )
+    server = Server(binary, data, members=users, preexec_fn=size_limit, options=["--user-log", "-"])
     bob = connect(server, 'bob')
     try:
         command(bob, '/TALK OFF', b'ERR member storage unavailable')
