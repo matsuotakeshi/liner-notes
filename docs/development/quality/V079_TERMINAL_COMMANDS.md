@@ -932,3 +932,28 @@ GCC 16.2.0 で対象 C の最適化ビルドと静的解析を実施し、clang-
 - `test-connection-core`
 - `test-bounded-text`
 - `test-session-ui-lifecycle`
+
+## 言語・配色・文字コードの保存応答（2026-12-30）
+
+基準 `216a55b5`、構造変更 `061eef1e`。
+
+- `session_ui.c` で設定ごとの返信を分離した。複数の結果フラグが同時に立つ場合は文字コード、配色、言語の順で最初の一つを選び、入力プロンプトは一度だけ出す。
+- 文字コードの保存失敗時に限り、RAW・コネクタにも局所化した保管エラーと改行を返す。配色解除の成功時は表示経路の選択前に既定配色を初期化する。言語の画面表示は成功と失敗の明示結果に限り、その他は従来の応答を使う。
+- 失効した応答を除外する順番、設定の永続化、UI の復元、各アダプターへの通常結果の配送は変更していない。
+
+Windows UCRT64 で変更前後に既存の次の 13 本、表示台帳、対象 C の GCC 16.2.0 C11 最適化ビルドと静的解析を確認した。
+UI 寿命試験では接続世代の不一致、複数フラグ時の文字コードエラー優先とプロンプト回数を確認した。clang-format 21.1.8 の差分はなかった。
+
+- `test-ui-format`
+- `test-display-template`
+- `test-display-catalog`
+- `test-terminal-policy`
+- `test-terminal-codec`
+- `test-bounded-text`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-preference-core`
+- `test-notification-core`
+- `test-message-flow-core`
+- `test-editor-interface`
+- `test-session-ui-lifecycle`
