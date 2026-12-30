@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "3a019ff53487370c62ca561dfdaeb1b7c1dd7600aa0d4838639d2667490f9e42",
+  "Makefile": "33591710b7bf593e75f88141d9076a29e6040d44765ddd95352c6c23f5bfe1c3",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "207b3de274b765753b7572ac0cbff59325628442674c8c37ebce919544145542",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -383,7 +383,7 @@
   "src/mmm_input.c": "906fc038386f5c640b137f7f82a76dd67a2919e94b7e9ea705b9886c65264259",
   "src/mmm_input.h": "2d8f5a489d1d4ebff166b7e4e71543fd1154ab1a7491dae4110d1bcdedd0faf1",
   "src/session_mmm_menu.c": "22b997405f15a4723058b5c894f38c877d039378bbc5473d889d57492df3b8dd",
-  "src/session_mmm.c": "d4ddcfbbb4651ce2404c92c3134eeee2012ac85e227fc4fdad54e8e53e4b3768",
+  "src/session_mmm.c": "f42698dedaa7135a086981474ce1d22f625630ad98aa16a16f8a1a59a005ca3e",
   "tests/test_mmm_input.c": "d454d0e369241cfc063964a019e5caec4c9c6421eb693ba686114d0e10e18847",
   "tests/test_mmm_ui.py": "52812c44a56349a946b89fa4f87abcc5617c07daa2608d47d650ce4d0e04da42",
   "src/session_mmm_internal.h": "4bdc17b9f7e97ba199584f5b149ab636a1a77d3595f144f0fd74ef2a88c0875a",
@@ -861,5 +861,6 @@
   "src/session_menu_layout.c": "47fc272d4ac40cd62af142d00dc79c62037244963116176cd80615c845b9ae18",
   "src/session_big_model_display.c": "441b99ac4349e77a3449bcdd22a90f037920101e08b76f4235d54945646d4eeb",
   "src/session_classic_files.c": "7f564158924586d37c2fd9c042f2b155b6850b0f892642a8998a682d5a94c9bb",
-  "src/session_classic_internal.h": "856b843a0481ca68f950bc63cde367a0308930e7e71c4968cbf6856b0b0a6964"
+  "src/session_classic_internal.h": "856b843a0481ca68f950bc63cde367a0308930e7e71c4968cbf6856b0b0a6964",
+  "src/session_mmm_commands.c": "b15a6e87ac6ec089ca07a1e80f86a44706573be0b916d10e92d80ba363e76629"
 }
