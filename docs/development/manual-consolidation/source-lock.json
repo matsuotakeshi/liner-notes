@@ -351,7 +351,7 @@
   "src/door_handoff.inc": "b5162ba44a32a6dbca2082608c30fec5961d13439ea44650689cf6c3ea56adc2",
   "src/door_isolation.inc": "d4621af684f9fcb521c70486f63fa430afe725c2b6f20095e7f7428adaa4a767",
   "src/door_service_client.inc": "c5bd503d62e33105f17936c3fbafae27afa057aa5e452b181ef980800936f7e7",
-  "tests/test_door_broker.py": "70179915d12b14f390327b1970100118d95d0d6d591bfbcd4d3ae0f5ca4876ca",
+  "tests/test_door_broker.py": "c3eb342fb087ebf03832a4c0cf067a26e8e39a51090378057388b69be9ce909d",
   "tests/test_door_broker_linux.py": "9047b3e9f7e421147c2a38ecceeaad7de96903ad3f0f4b314182544fafa278d6",
   "tests/test_door_processes.py": "6516f325d208cc9d6a98dae687f6144117d0996f894117d1a652c8ca9a1c4537",
   "src/ui_profile.h": "aeb5743d658f0a0dfc693b21af9bb621c591fa15894a1855a699739ec12186e6",
