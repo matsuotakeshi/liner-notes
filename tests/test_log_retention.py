@@ -123,7 +123,9 @@ def check_shared_connection(old, now):
 
 
 def retain_downloads(downloads, root, old, now):
-    download_rows = [record('D', 0, 1, f'legacy-member:2 {i:032x} 3', old + i) for i in range(1, 13)]
+    download_rows = [
+        record('D', 0, 1, f'legacy-member:2 {i:032x} 3', old + i) for i in range(1, 13)
+    ]
     downloads.write_bytes(data(b'LNDOWN01', download_rows))
     m.run(downloads, root / 'retained-download', 30, now=now)
     retained_downloads = (root / 'retained-download/retained.dat').read_bytes()
