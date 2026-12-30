@@ -209,6 +209,27 @@ static int receive_line_byte(Terminal *t, unsigned char byte, int echo, int secr
     return !echo || terminal_write(t, &byte, 1) ? 0 : -1;
 }
 
+/* Telnet EL and Ctrl-U discard any unfinished character before erasing
+ * the buffered line. Stop at the first echo failure. */
+static int erase_line(Terminal *t, int echo) {
+    terminal_charset_reset(&t->charset);
+    while (t->size) {
+        if (!erase(t, echo)) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int receive_key(Terminal *t, unsigned char byte) {
+    if (!byte || byte >= 128) {
+        return 0;
+    }
+    t->key = byte;
+    t->after_cr = byte == '\r';
+    return TERMINAL_KEY;
+}
+
 int terminal_receive(Terminal *t, unsigned char byte, int secret) {
     int event = TN_DATA;
     if (t->mode == TERMINAL_TELNET) {
@@ -230,26 +251,12 @@ int terminal_receive(Terminal *t, unsigned char byte, int secret) {
         return erase(t, echo) ? 0 : -1;
     }
     if (event == TN_KILL || byte == 21) {
-        terminal_charset_reset(&t->charset);
-        while (t->size) {
-            if (!erase(t, echo)) {
-                return -1;
-            }
-        }
-        return 0;
+        return erase_line(t, echo);
     }
     if (t->escape || byte == 27) {
         return receive_escape(t, byte);
     }
-    if (!t->keys) {
-        return receive_line_byte(t, byte, echo, secret);
-    }
-    if (!byte || byte >= 128) {
-        return 0;
-    }
-    t->key = byte;
-    t->after_cr = byte == '\r';
-    return TERMINAL_KEY;
+    return t->keys ? receive_key(t, byte) : receive_line_byte(t, byte, echo, secret);
 }
 
 int terminal_receive_interrupt(Terminal *t, const unsigned char *data, size_t size) {
