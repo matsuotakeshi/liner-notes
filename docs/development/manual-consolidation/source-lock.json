@@ -405,7 +405,7 @@
   "src/session_mmm_conference.c": "d686392b7bacceeb1849409170be992cabced6f3a88423d0a9b7b8b63463ede4",
   "tests/test_conference.py": "92c5b491d3d13d3de826ff42eb5265fcb40666ad3fa55bdfb6b3a96891886d6c",
   "tests/test_conference_core.c": "18dcb675ef128512e177b73258dd982fe7f7cbdb71bcbb066dabdfb19121cdce",
-  "scripts/zmodem_connector.py": "5a1ae6a8d42055f1d6e7ef0d5168ed9adb7504c2b9522bee8bb7bb4550c08759",
+  "scripts/zmodem_connector.py": "6b95e22d25a9c5719cc6909d6f90677eea7c948a4cbdc9e3741965db1e104acd",
   "scripts/zmodem_host.py": "8207245c4ee74a4e4a5f890e11ae711a59278556393afe0a91eced2e56c9f8e0",
   "src/zmodem_host.c": "a565519b1390cdb7efda056bfece98c9b84197991ce2ba09e8db8854883d6cac",
   "src/zmodem_host.h": "3896a3fba9a214d29cb9c98c5ec02903b52cc14ff306a1f13ae01e250ff76685",
@@ -867,5 +867,6 @@
   "scripts/vault-upload.py": "16986870dbea1e0067639b4c9cdeeaa0b807a55afceba4c355d115e8a6a933a9",
   "scripts/state_compact.py": "60a6f7d7ef3c2e5a1eb98b1b3d9dfd5d060e4e6054e01114582b347991eb040b",
   "scripts/link_transport.py": "4ed4b069e5b23304fa89aca2f16705040dcbe0b9a192b94ff2dc849493941131",
-  "scripts/link_store.py": "729697fa4287f3b5f60306854c88571fb1b9af32133666548f0d190cdf2c7531"
+  "scripts/link_store.py": "729697fa4287f3b5f60306854c88571fb1b9af32133666548f0d190cdf2c7531",
+  "scripts/transfer_connectors.py": "ee99e39dd01238235bc362b587265fa5d4c7084984ea294c078b2209f0864d43"
 }

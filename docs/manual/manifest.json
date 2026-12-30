@@ -1062,6 +1062,7 @@
         "STAGE70.md",
         "scripts/vault_zmodem.py",
         "scripts/vault-upload.py",
+        "scripts/transfer_connectors.py",
         "webui/bridge.py",
         "ports/test-resume.py",
         "scripts/posix_locks.py",
