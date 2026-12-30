@@ -68,6 +68,47 @@ static int sub_byte(Telnet *t, unsigned char byte) {
     t->sub_size++;
     return 1;
 }
+
+/* After IAC, only a doubled IAC is ordinary data. */
+static int receive_command(Telnet *t, unsigned char byte, unsigned char *data) {
+    enum { ERASE_CHAR = 247, ERASE_LINE = 248 };
+    t->state = DATA;
+    if (byte == IAC) {
+        *data = IAC;
+        return TN_DATA;
+    }
+    if (byte >= WILL && byte <= DONT) {
+        t->verb = byte;
+        t->state = OPTION;
+    } else if (byte == SB) {
+        t->state = SUB_OPTION;
+        t->sub_size = 0;
+    } else if (byte == ERASE_CHAR) {
+        return TN_ERASE;
+    } else if (byte == ERASE_LINE) {
+        return TN_KILL;
+    }
+    return TN_NONE;
+}
+
+/* An escaped IAC inside SB belongs to the option payload. Publish the
+ * negotiated size only after a complete four-byte NAWS followed by IAC SE. */
+static int sub_command(Telnet *t, unsigned char byte) {
+    if (byte == IAC) {
+        t->state = SUB_DATA;
+        return sub_byte(t, byte) ? TN_NONE : -1;
+    }
+    if (byte != SE) {
+        return -1;
+    }
+    t->state = DATA;
+    if (t->option == NAWS && t->remote[NAWS] == YES && t->sub_size == 4) {
+        t->width = (unsigned)t->sub[0] * 256 + t->sub[1];
+        t->height = (unsigned)t->sub[2] * 256 + t->sub[3];
+    }
+    return TN_NONE;
+}
+
 int telnet_receive(Telnet *t, unsigned char byte, unsigned char *data) {
     switch (t->state) {
     case DATA:
@@ -78,23 +119,7 @@ int telnet_receive(Telnet *t, unsigned char byte, unsigned char *data) {
         *data = byte;
         return TN_DATA;
     case COMMAND:
-        t->state = DATA;
-        if (byte == IAC) {
-            *data = IAC;
-            return TN_DATA;
-        }
-        if (byte >= WILL && byte <= DONT) {
-            t->verb = byte;
-            t->state = OPTION;
-        } else if (byte == SB) {
-            t->state = SUB_OPTION;
-            t->sub_size = 0;
-        } else if (byte == 247) {
-            return TN_ERASE;
-        } else if (byte == 248) {
-            return TN_KILL;
-        }
-        return TN_NONE;
+        return receive_command(t, byte, data);
     case OPTION:
         t->state = DATA;
         return negotiate(t, t->verb, byte) ? TN_NONE : -1;
@@ -109,19 +134,7 @@ int telnet_receive(Telnet *t, unsigned char byte, unsigned char *data) {
         }
         return sub_byte(t, byte) ? TN_NONE : -1;
     case SUB_IAC:
-        if (byte == IAC) {
-            t->state = SUB_DATA;
-            return sub_byte(t, byte) ? TN_NONE : -1;
-        }
-        if (byte != SE) {
-            return -1;
-        }
-        t->state = DATA;
-        if (t->option == NAWS && t->remote[NAWS] == YES && t->sub_size == 4) {
-            t->width = (unsigned)t->sub[0] * 256 + t->sub[1];
-            t->height = (unsigned)t->sub[2] * 256 + t->sub[3];
-        }
-        return TN_NONE;
+        return sub_command(t, byte);
     }
     return -1;
 }
