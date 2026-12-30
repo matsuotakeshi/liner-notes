@@ -22,9 +22,7 @@ def gather_lines(text: str | None) -> list[str] | None:
             or any(ord(c) < 32 or ord(c) == 127 for c in line)
             for line in lines
         ):
-            raise ValueError(
-                'Gather allows 10 lines of 70 characters; // and /CANCEL are reserved'
-            )
+            raise ValueError('Gather allows 10 lines of 70 characters; // and /CANCEL are reserved')
     return lines
 
 
@@ -67,7 +65,9 @@ class ConversationRoutes:
             if state.get('core_conference') != 1:
                 raise BridgeError('This BBS backend does not support the Web line conference')
             if not topic and action in ('rooms', 'history', 'unread', 'position'):
-                return self.browser.response(session, await session.bridge.view('conf_' + action, room, cursor))
+                return self.browser.response(
+                    session, await session.bridge.view('conf_' + action, room, cursor)
+                )
             if not topic and action not in ('post', 'seen', 'create'):
                 raise ValueError('Invalid conference action')
             body = payload.get('body', '')
@@ -100,7 +100,9 @@ class ConversationRoutes:
             if not session.bridge.state.get('chat'):
                 raise BridgeError('Join chat or private talk first')
             if session.bridge.state.get('core_updates') == 1:
-                return self.browser.response(session, await session.bridge.update('chat_send', body=body))
+                return self.browser.response(
+                    session, await session.bridge.update('chat_send', body=body)
+                )
             return self.browser.response(session, await session.bridge.exchange('/SAY ' + body))
 
     async def compose(self, request):
@@ -135,7 +137,9 @@ class ConversationRoutes:
                 cursor = payload.get('cursor', 0)
                 if type(cursor) is not int or not 0 <= cursor <= 2147483646:
                     raise ValueError('Invalid Gather position')
-                return self.browser.response(session, await session.bridge.view('gather', 0, cursor))
+                return self.browser.response(
+                    session, await session.bridge.view('gather', 0, cursor)
+                )
             if lines is not None and session.bridge.state.get('core_updates') == 1:
                 return self.browser.response(
                     session,

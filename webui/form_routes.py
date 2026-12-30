@@ -35,7 +35,9 @@ class FormRoutes:
             form = FormAction.parse(key, payload, state, session.vault_sigop)
             control = form.control(state)
             if isinstance(control, UpdateRequest):
-                return self.browser.response(session, await self._apply_update(session.bridge, control))
+                return self.browser.response(
+                    session, await self._apply_update(session.bridge, control)
+                )
             if control is None:
                 if state.get('mail') and form.item['group'] != 'mail':
                     await session.bridge.exchange('MAIL EXIT')
