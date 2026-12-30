@@ -170,9 +170,12 @@ def _copy_feature_tables(source, destination):
     """
     for table, columns in TABLES.items():
         destination.execute(f'CREATE TABLE {table}({columns})')
-        if source is None or not source.execute(
-            "select 1 from sqlite_master where type='table' and name=?", (table,)
-        ).fetchone():
+        if (
+            source is None
+            or not source.execute(
+                "select 1 from sqlite_master where type='table' and name=?", (table,)
+            ).fetchone()
+        ):
             continue
         for row in source.execute(f'SELECT * FROM {table}'):
             placeholders = ','.join('?' for _ in row)
