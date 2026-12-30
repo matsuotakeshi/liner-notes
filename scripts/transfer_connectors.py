@@ -15,6 +15,11 @@ class RemoteError(ValueError):
     """An explicit error response from the server, distinct from a lost reply."""
 
 
+_DATA, _COMMAND, _OPTION, _SUBNEGOTIATION, _SUB_COMMAND = range(5)
+_SE, _SB, _WILL, _WONT, _DO, _DONT, _IAC = 240, 250, 251, 252, 253, 254, 255
+_BINARY, _ECHO, _SUPPRESS_GO_AHEAD = 0, 1, 3
+
+
 class Protocol:
     def __init__(self, host, port, *, connection=None):
         self.sock = (
@@ -26,7 +31,7 @@ class Protocol:
         self.binary_stream = False
         self.remote_echo = False
         self.buf = bytearray()
-        self.state = 0
+        self.state = _DATA
         self.verb = 0
         self.subsize = 0
 
@@ -36,50 +41,60 @@ class Protocol:
     def send(self, text):
         self.sock.sendall(text.encode('utf-8').replace(b'\xff', b'\xff\xff') + b'\r\n')
 
+    def _command(self, b):
+        if b == _IAC:
+            self.buf.append(b)
+            self.state = _DATA
+        elif b in (_WILL, _WONT, _DO, _DONT):
+            self.verb = b
+            self.state = _OPTION
+        elif b == _SB:
+            self.state = _SUBNEGOTIATION
+            self.subsize = 0
+        else:
+            self.state = _DATA
+
+    def _negotiate(self, option):
+        if self.verb == _WILL:
+            reply = _DO if option in (_BINARY, _ECHO, _SUPPRESS_GO_AHEAD) else _DONT
+            self.sock.sendall(bytes([_IAC, reply, option]))
+        elif self.verb == _DO:
+            reply = _WILL if option in (_BINARY, _SUPPRESS_GO_AHEAD) else _WONT
+            self.sock.sendall(bytes([_IAC, reply, option]))
+        if option == _ECHO and self.verb in (_WILL, _WONT):
+            self.remote_echo = self.verb == _WILL
+        self.state = _DATA
+
+    def _feed_telnet(self, data):
+        """Carry partial commands and subnegotiation across socket reads."""
+        for b in data:
+            if self.state == _DATA:
+                if b == _IAC:
+                    self.state = _COMMAND
+                    self.telnet = True
+                else:
+                    self.buf.append(b)
+            elif self.state == _COMMAND:
+                self._command(b)
+            elif self.state == _OPTION:
+                self._negotiate(b)
+            elif self.state == _SUBNEGOTIATION:
+                self.subsize += 1
+                if self.subsize > 1024:
+                    raise ValueError('Oversized Telnet control')
+                if b == _IAC:
+                    self.state = _SUB_COMMAND
+            elif self.state == _SUB_COMMAND:
+                self.state = _DATA if b == _SE else _SUBNEGOTIATION
+
     def receive(self):
         data = self.sock.recv(4096)
         if not data:
             raise ValueError('Connection closed')
         if self.binary_stream and not self.telnet:
             self.buf.extend(data)
-            if len(self.buf) > 32768:
-                raise ValueError('Oversized response')
-            return
-        for b in data:
-            if self.state == 0:
-                if b == 255:
-                    self.state = 1
-                    self.telnet = True
-                else:
-                    self.buf.append(b)
-            elif self.state == 1:
-                if b == 255:
-                    self.buf.append(b)
-                    self.state = 0
-                elif b in (251, 252, 253, 254):
-                    self.verb = b
-                    self.state = 2
-                elif b == 250:
-                    self.state = 3
-                    self.subsize = 0
-                else:
-                    self.state = 0
-            elif self.state == 2:
-                if self.verb == 251:
-                    self.sock.sendall(bytes([255, 253 if b in (0, 1, 3) else 254, b]))
-                elif self.verb == 253:
-                    self.sock.sendall(bytes([255, 251 if b in (0, 3) else 252, b]))
-                if b == 1 and self.verb in (251, 252):
-                    self.remote_echo = self.verb == 251
-                self.state = 0
-            elif self.state == 3:
-                self.subsize += 1
-                if self.subsize > 1024:
-                    raise ValueError('Oversized Telnet control')
-                if b == 255:
-                    self.state = 4
-            elif self.state == 4:
-                self.state = 0 if b == 240 else 3
+        else:
+            self._feed_telnet(data)
         if len(self.buf) > 32768:
             raise ValueError('Oversized response')
 
