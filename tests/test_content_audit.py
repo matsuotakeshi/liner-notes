@@ -102,9 +102,7 @@ def check_mixed_history(binary, data, server_options):
 
 
 def snapshot_journals(directory, data, users, extra):
-    assert (
-        extra.stat().st_size == 8 + 7 * 512
-    )  # HANDLE now lives in the separate profile journal
+    assert extra.stat().st_size == 8 + 7 * 512  # HANDLE now lives in the separate profile journal
     snapshot = {
         f: f.read_bytes()
         for f in (data, users, extra, directory / 'board.moderation', directory / 'users.profile')
@@ -208,7 +206,9 @@ def run(binary):
     binary = str(pathlib.Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='content-audit-') as d:
         directory = pathlib.Path(d)
-        data, users, admins, config = [directory / n for n in ('board', 'users', 'admins', 'config')]
+        data, users, admins, config = [
+            directory / n for n in ('board', 'users', 'admins', 'config')
+        ]
         extra = directory / 'board.extras'
         seed_public_article(binary, data, users)
         admins.write_text('1\n3\n')
