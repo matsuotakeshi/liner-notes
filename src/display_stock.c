@@ -402,29 +402,37 @@ size_t display_stock_uis(const char **names, size_t capacity) {
     return count;
 }
 
+/* Direct common files are a distinct catalog scope. They are not the
+ * per-UI shared defaults selected by shared_stock_menu. */
+static int stock_common(DisplayScreen screen) {
+    if (screen <= DISPLAY_SYSINFO || screen == DISPLAY_MANAGE_RESULT) {
+        return 1;
+    }
+    if (screen == DISPLAY_ACTIVITY_LOG_HEADING || screen == DISPLAY_ACTIVITY_LOG_ROW ||
+        screen == DISPLAY_ACTIVITY_STATS || screen == DISPLAY_ACTIVITY_FOOTER ||
+        screen == DISPLAY_GUIDE_RT_HISTORY_EMPTY) {
+        return 1;
+    }
+    return (screen >= DISPLAY_DIALOG_PASSWORD_CHANGED &&
+            screen <= DISPLAY_DIALOG_WWIV_NEWS_COMPLETE) ||
+           screen == DISPLAY_PANEL_MANAGEMENT ||
+           (screen >= DISPLAY_SHARED_LOGIN_PROMPT && screen <= DISPLAY_SHARED_MANAGE) ||
+           screen == DISPLAY_CONFERENCE_PROMPT || screen == DISPLAY_AUTH_PASSWORD_PROMPT ||
+           (screen >= DISPLAY_UI_HINT && screen <= DISPLAY_LN_VAULT) ||
+           screen == DISPLAY_TALK_MENU || screen == DISPLAY_BOARD_LIST_FOOTER;
+}
+
 /* These rules restrict the automatic stock catalog only. Configured
  * directories can supply any known screen, including a UI-specific override. */
 static int stock_menu(const char *ui, DisplayScreen screen) {
-    if (!strcmp(ui, "common") &&
-        (screen == DISPLAY_ACTIVITY_LOG_HEADING || screen == DISPLAY_ACTIVITY_LOG_ROW ||
-         screen == DISPLAY_ACTIVITY_STATS || screen == DISPLAY_ACTIVITY_FOOTER ||
-         screen == DISPLAY_GUIDE_RT_HISTORY_EMPTY)) {
-        return 1;
+    if (!strcmp(ui, "common")) {
+        return stock_common(screen);
     }
     if (screen == DISPLAY_MANAGE_RESULT) {
-        return !strcmp(ui, "common") || !strcmp(ui, "wani-bbs");
+        return !strcmp(ui, "wani-bbs");
     }
     if (screen <= DISPLAY_SYSINFO) {
-        return !strcmp(ui, "common");
-    }
-    if (!strcmp(ui, "common")) {
-        return (screen >= DISPLAY_DIALOG_PASSWORD_CHANGED &&
-                screen <= DISPLAY_DIALOG_WWIV_NEWS_COMPLETE) ||
-               screen == DISPLAY_PANEL_MANAGEMENT ||
-               (screen >= DISPLAY_SHARED_LOGIN_PROMPT && screen <= DISPLAY_SHARED_MANAGE) ||
-               screen == DISPLAY_CONFERENCE_PROMPT || screen == DISPLAY_AUTH_PASSWORD_PROMPT ||
-               (screen >= DISPLAY_UI_HINT && screen <= DISPLAY_LN_VAULT) ||
-               screen == DISPLAY_TALK_MENU || screen == DISPLAY_BOARD_LIST_FOOTER;
+        return 0;
     }
     for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
         if (!strcmp(ui, profiles[i].name)) {

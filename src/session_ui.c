@@ -29,6 +29,11 @@ SessionUiConfig session_ui_default(void) {
     return config;
 }
 
+/* Check the registry bounds before indexing slots or shifting an allow mask. */
+static int registry_size_valid(const SessionUiConfig *config) {
+    return config && config->count && config->count <= SESSION_UI_MAX;
+}
+
 /* Only search validated adapter names. A missing name maps to count, never a slot. */
 static unsigned adapter_index(const SessionUiConfig *config, const char *name) {
     for (unsigned i = 0; i < config->count; i++) {
@@ -65,7 +70,7 @@ static uint32_t allowed_adapters(const SessionUiConfig *config, const char *allo
 
 int session_ui_configure(SessionUiConfig *config, const char *policy, const char *name,
                          const char *allow) {
-    if (!config || !config->count || config->count > SESSION_UI_MAX || !policy ||
+    if (!registry_size_valid(config) || !policy ||
         !ui_profile_valid(name) || !allow || !*allow || strlen(allow) > SESSION_UI_ALLOW_MAX) {
         return 0;
     }
@@ -96,8 +101,25 @@ int session_ui_configure(SessionUiConfig *config, const char *policy, const char
     return 1;
 }
 
+/* Registration requires the full session contract, even for a disabled
+ * slot. Single-key input and personal file hooks remain optional. */
+static int adapter_complete(const SessionUiAdapter *a) {
+    if (!a || !a->state_size || !a->snapshot || !a->cleanup || !a->connector_line ||
+        !a->binary_byte || !a->prepare_request || !a->preferences || !a->signature) {
+        return 0;
+    }
+    if (!a->scan_pause || !a->scan_stop || !a->board_refresh || !a->access_refresh ||
+        !a->chat_kick || !a->chat_event || !a->announce || !a->notify || !a->mail_arrived ||
+        !a->mail_notify || !a->transfer_receipt || !a->transfer_finish || !a->notice) {
+        return 0;
+    }
+    return ui_profile_valid(a->name) && a->enter && a->leave && a->can_leave && a->line &&
+           a->keep_position && a->result && a->emit && a->prompt && a->menu && a->help &&
+           a->uppercase && a->tick && a->door_finish;
+}
+
 int session_ui_config_valid(const SessionUiConfig *config) {
-    if (!config || !config->count || config->count > SESSION_UI_MAX ||
+    if (!registry_size_valid(config) ||
         config->default_index >= config->count || config->policy < SESSION_UI_FIXED ||
         config->policy > SESSION_UI_ALL || (config->allowed >> config->count) ||
         !(config->allowed & (UINT32_C(1) << config->default_index))) {
@@ -105,14 +127,7 @@ int session_ui_config_valid(const SessionUiConfig *config) {
     }
     for (unsigned i = 0; i < config->count; i++) {
         const SessionUiAdapter *a = config->adapters[i];
-        if (!a || !a->state_size || !a->snapshot || !a->cleanup || !a->connector_line ||
-            !a->binary_byte || !a->prepare_request || !a->preferences || !a->signature ||
-            !a->scan_pause || !a->scan_stop || !a->board_refresh || !a->access_refresh ||
-            !a->chat_kick || !a->chat_event || !a->announce || !a->notify || !a->mail_arrived ||
-            !a->mail_notify || !a->transfer_receipt || !a->transfer_finish || !a->notice ||
-            !ui_profile_valid(a->name) || !a->enter || !a->leave || !a->can_leave || !a->line ||
-            !a->keep_position || !a->result || !a->emit || !a->prompt || !a->menu || !a->help ||
-            !a->uppercase || !a->tick || !a->door_finish) {
+        if (!adapter_complete(a)) {
             return 0;
         }
         for (unsigned j = 0; j < i; j++) {
