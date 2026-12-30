@@ -97,49 +97,52 @@ class MemoryConnector(TransferConnector):
         self.payload.clear()
 
 
-with tempfile.TemporaryDirectory() as directory:
-    p = pathlib.Path(directory)
-    source = p / 'source'
-    source.write_bytes(bytes(range(256)) * 20)
-    result = uploader.upload(
+def upload_fixture(source, state, connector):
+    return uploader.upload(
         'unused',
         1,
         'member',
         'not-a-credential',
         source,
-        p / 'state',
-        connector_factory=MemoryConnector,
+        state,
+        connector_factory=connector,
     )
+
+
+def check_round_trip(folder, source):
+    result = upload_fixture(source, folder / 'state', MemoryConnector)
     downloader.download(
         'unused',
         1,
         'member',
         'not-a-credential',
         result[0],
-        p / 'received',
+        folder / 'received',
         connector_factory=MemoryConnector,
     )
-    assert (p / 'received').read_bytes() == source.read_bytes()
+    assert (folder / 'received').read_bytes() == source.read_bytes()
 
+
+def check_refused_retry(folder, source):
     class Refused(MemoryConnector):
         def begin(self, *args):
             raise RemoteError('ERR vault limit')
 
     try:
-        uploader.upload(
-            'unused',
-            1,
-            'member',
-            'not-a-credential',
-            source,
-            p / 'refused',
-            connector_factory=Refused,
-        )
+        upload_fixture(source, folder / 'refused', Refused)
     except RemoteError:
         pass
     else:
         raise AssertionError('refusal was ignored')
-    assert uploader.StateFile(p / 'refused').data['phase'] == 'prepared'
+    assert uploader.StateFile(folder / 'refused').data['phase'] == 'prepared'
+
+
+with tempfile.TemporaryDirectory() as directory:
+    p = pathlib.Path(directory)
+    source = p / 'source'
+    source.write_bytes(bytes(range(256)) * 20)
+    check_round_trip(p, source)
+    check_refused_retry(p, source)
 print(
     'PASS: upload/download workflows accept an independent connector and chunk sizing; explicit refusal permits a safe retry'
 )
