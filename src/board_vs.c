@@ -172,7 +172,8 @@ static ArticleOutcome position_access(const ArticleActor *actor, uint32_t board)
 
 /* Automatic completion cannot undo a newer commit. An explicit pointer
  * change, including zero, must use the requested time without that floor. */
-static int position_stamp(const BoardRequest *q, uint32_t board, uint64_t fallback, uint64_t *stamp) {
+static int position_stamp(const BoardRequest *q, uint32_t board, uint64_t fallback,
+                          uint64_t *stamp) {
     *stamp = q->until;
     if (q->action != VS_COMMIT) {
         return 1;
