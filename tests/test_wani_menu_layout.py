@@ -16,18 +16,96 @@ from test_terminal_menu_layout import cell_count, resize
 from test_wani_bbs_ui import BOARD, EDITOR, INDEX, MAIN, PAGES, READ, PROFILE, post
 
 
+def prepare_site(binary, root):
+    catalog, admins, vault = (root / name for name in ("catalog", "admins", "vault"))
+    catalog.write_text(
+        "1|0|all|member|Notes / ノート\n2|0|all|member|Flat / 掲示板\n3|1|g1|g1|Hidden Board\n",
+        encoding="utf8",
+    )
+    subprocess.run(
+        [binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True
+    )
+    return catalog, admins, vault
+
+
+def register_accounts(server, admins):
+    with closing(server(interactive=False)) as active:
+        for name in ("moderator", "writer"):
+            with closing(Raw(active.port)) as seed:
+                auth(seed, name, True)
+    admins.write_text("1\n", encoding="ascii")
+    time.sleep(1.05)
+
+
+def seed_screens(server, login):
+    with ExitStack() as stack:
+        active = stack.enter_context(closing(server()))
+        client, _ = login(stack, active, "moderator")
+        client.cmd("board #1", BOARD)
+        post(client, "Notebook / ノートの表紙", "Cover fixture", BOARD)
+        client.cmd("1", READ)
+        post(client, "Page / 多段返信の件名", "Page fixture", READ, "W")
+        client.cmd("cd /", MAIN)
+        client.cmd("layout 2 flat", MAIN)
+        client.cmd("board #2", b"/board/2> ")
+        post(client, "Flat article / 日本語の長い件名", "Article fixture", b"/board/2> ")
+        client.cmd("cd /", MAIN)
+        client.cmd("topic -w Reference / 検証用伝言", MAIN)
+    time.sleep(1.05)
+
+
+def capture_notebook(client, response, save, baseline, lang):
+    save("login", response)
+    save("root", client.cmd("?", MAIN))
+    save("directory", client.cmd("b", b"/board> "))
+    save("notes-board", client.cmd("1", BOARD))
+    assert (
+        b"Note #1" if baseline or lang == "en" else "ノート #1".encode()
+    ) in save("note-index", client.cmd("l", INDEX))
+    assert b"Cover fixture" in save("cover", client.cmd("1", READ))
+    assert (
+        b"Page 1  #" if baseline or lang == "en" else "ページ 1  #".encode()
+    ) in save("pages", client.cmd(".", PAGES))
+    assert b"Page fixture" in save("page-body", client.cmd("1", READ))
+
+
+def capture_flat_board(client, save, baseline, lang):
+    client.cmd("cd /", MAIN)
+    save("flat-board", client.cmd("board #2", b"/board/2> "))
+    assert (
+        b"Article #" if baseline or lang == "en" else "記事 #".encode()
+    ) in save("articles", client.cmd("l", b"/board/2 index> "))
+    assert b"Article fixture" in save(
+        "article-body", client.cmd("3", b"/board/2 read> ")
+    )
+
+
+def capture_mail_and_pool(client, save):
+    client.cmd("cd /", MAIN)
+    client.cmd("mail", b"/system/mail> ")
+    save("mail", client.cmd("?", b"/system/mail> "))
+    client.cmd("cd /", MAIN)
+    client.cmd("p", b"/pool> ")
+    save("pool", client.cmd("?", b"/pool> "))
+    client.cmd("cd /", MAIN)
+
+
+def capture_topic_and_settings(client, save):
+    assert b"Topic #1" in save("topic", client.cmd("topic all", MAIN))
+    save("topic-help", client.cmd("help topic", MAIN))
+    save("settings", client.cmd("s", b"/system> "))
+    client.cmd("cd /", MAIN)
+    client.cmd("edit", EDITOR)
+    save("editor", client.cmd("?", EDITOR))
+    client.cmd("Q", b"(y/N)> ")
+    client.cmd("y", MAIN)
+
+
 def capture(binary, output, baseline):
     reports = {}
     with tempfile.TemporaryDirectory(prefix="ln-wani-menus-") as temporary:
         root = Path(temporary)
-        catalog, admins, vault = (root / name for name in ("catalog", "admins", "vault"))
-        catalog.write_text(
-            "1|0|all|member|Notes / ノート\n2|0|all|member|Flat / 掲示板\n3|1|g1|g1|Hidden Board\n",
-            encoding="utf8",
-        )
-        subprocess.run(
-            [binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True
-        )
+        catalog, admins, vault = prepare_site(binary, root)
 
         def server(language="en", interactive=True):
             return Server(
@@ -52,26 +130,8 @@ def capture(binary, output, baseline):
             assert PASSWORD.encode() not in response
             return client, response
 
-        with closing(server(interactive=False)) as active:
-            for name in ("moderator", "writer"):
-                with closing(Raw(active.port)) as seed:
-                    auth(seed, name, True)
-        admins.write_text("1\n", encoding="ascii")
-        time.sleep(1.05)
-        with ExitStack() as stack:
-            active = stack.enter_context(closing(server()))
-            client, _ = login(stack, active, "moderator")
-            client.cmd("board #1", BOARD)
-            post(client, "Notebook / ノートの表紙", "Cover fixture", BOARD)
-            client.cmd("1", READ)
-            post(client, "Page / 多段返信の件名", "Page fixture", READ, "W")
-            client.cmd("cd /", MAIN)
-            client.cmd("layout 2 flat", MAIN)
-            client.cmd("board #2", b"/board/2> ")
-            post(client, "Flat article / 日本語の長い件名", "Article fixture", b"/board/2> ")
-            client.cmd("cd /", MAIN)
-            client.cmd("topic -w Reference / 検証用伝言", MAIN)
-        time.sleep(1.05)
+        register_accounts(server, admins)
+        seed_screens(server, login)
 
         for lang in ("en", "ja"):
             for width, rows in ((40, 24), (60, 24), (80, 24), (120, 40)):
@@ -95,41 +155,10 @@ def capture(binary, output, baseline):
                                 reports[path] = {"columns": max_width, "lines": len(lines)}
                             return result
 
-                        save("login", response)
-                        save("root", client.cmd("?", MAIN))
-                        save("directory", client.cmd("b", b"/board> "))
-                        save("notes-board", client.cmd("1", BOARD))
-                        assert (
-                            b"Note #1" if baseline or lang == "en" else "ノート #1".encode()
-                        ) in save("note-index", client.cmd("l", INDEX))
-                        assert b"Cover fixture" in save("cover", client.cmd("1", READ))
-                        assert (
-                            b"Page 1  #" if baseline or lang == "en" else "ページ 1  #".encode()
-                        ) in save("pages", client.cmd(".", PAGES))
-                        assert b"Page fixture" in save("page-body", client.cmd("1", READ))
-                        client.cmd("cd /", MAIN)
-                        save("flat-board", client.cmd("board #2", b"/board/2> "))
-                        assert (
-                            b"Article #" if baseline or lang == "en" else "記事 #".encode()
-                        ) in save("articles", client.cmd("l", b"/board/2 index> "))
-                        assert b"Article fixture" in save(
-                            "article-body", client.cmd("3", b"/board/2 read> ")
-                        )
-                        client.cmd("cd /", MAIN)
-                        client.cmd("mail", b"/system/mail> ")
-                        save("mail", client.cmd("?", b"/system/mail> "))
-                        client.cmd("cd /", MAIN)
-                        client.cmd("p", b"/pool> ")
-                        save("pool", client.cmd("?", b"/pool> "))
-                        client.cmd("cd /", MAIN)
-                        assert b"Topic #1" in save("topic", client.cmd("topic all", MAIN))
-                        save("topic-help", client.cmd("help topic", MAIN))
-                        save("settings", client.cmd("s", b"/system> "))
-                        client.cmd("cd /", MAIN)
-                        client.cmd("edit", EDITOR)
-                        save("editor", client.cmd("?", EDITOR))
-                        client.cmd("Q", b"(y/N)> ")
-                        client.cmd("y", MAIN)
+                        capture_notebook(client, response, save, baseline, lang)
+                        capture_flat_board(client, save, baseline, lang)
+                        capture_mail_and_pool(client, save)
+                        capture_topic_and_settings(client, save)
     if output:
         (output / "screens.json").write_text(json.dumps(reports, indent=2) + "\n", encoding="utf8")
     print("PASS WANI-BBS terminal menus: 2 languages, 4 dimensions, 2 roles")

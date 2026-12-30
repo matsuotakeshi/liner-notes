@@ -76,9 +76,7 @@ def approve(root, binary, options, operator_secret, applicant_secret):
         approved_login(binary, root / "board", root / "members", options, ui, applicant_secret)
 
 
-def exercise(binary, display, local, x86):
-    if not __debug__ or not os.geteuid():
-        raise RuntimeError("Run installed display checks as the non-root fixture account")
+def read_station_markers(display, local, x86):
     # FreeBSD 15 and the x86 transaction fixtures preserve a Japanese prompt and
     # an English MMM menu. The other package fixtures override English RTBBS.
     language = "ja" if x86 else "en"
@@ -91,6 +89,70 @@ def exercise(binary, display, local, x86):
         raise ValueError("Password marker indistinguishable from the default")
     if menu == (display / f"ui/{menu_ui}/en/menus/main.txt").read_bytes().rstrip():
         raise ValueError("Menu marker indistinguishable from the default")
+    return language, menu_ui, prompt, menu
+
+
+def check_open_registration(station, language, prompt, secret, x86):
+    with closing(station(language, "open")) as server, closing(Client(server.port)) as client:
+        client.until()
+        intro = client.cmd("REGISTER", prompt)
+        if ("自動発行".encode() if x86 else b"assigned automatically") not in intro:
+            raise AssertionError("Missing automatic registration guide")
+        receipt = client.cmd(
+            secret, ("会員IDは ".encode() if x86 else b"Your ID is ") + b"ln00001"
+        )
+        if secret in receipt + client.until():
+            raise AssertionError("Secret appeared in the registration output")
+
+
+def check_retained_menu(server, x86, prompt, secret, menu):
+    with closing(Client(server.port)) as client:
+        client.until()
+        client.cmd("LOGIN ln00001", b"> " if x86 else prompt)
+        answer = client.cmd(secret)
+        if secret in answer or b"Logged in as ln00001" not in answer:
+            raise AssertionError("Installed runtime failed to restore the member")
+        page = client.cmd("UI mmm", b"MAIN>> ") if x86 else client.cmd("MENU")
+        if menu not in page:
+            raise AssertionError("Retained menu was not used")
+
+
+def check_application_receipt(server, x86, prompt, applicant):
+    with closing(Client(server.port)) as client:
+        client.until()
+        client.cmd("REGISTER", b"> " if x86 else prompt)
+        result = client.cmd(applicant)
+        if (
+            applicant in result
+            or b"Keep your ID ln00002" not in result
+            or b"Logged in as" in result
+        ):
+            raise AssertionError("Missing or incorrect pending receipt")
+
+
+def check_next_id(root, binary, options):
+    # The allocator must continue after both an immediate registration and
+    # an approval, even across independent installed runtime processes.
+    next_secret = secrets.token_hex(16)
+    for create in (True, False):
+        mode = "open" if create else "closed"
+        with closing(
+            Server(
+                str(binary),
+                root / "board",
+                members=root / "members",
+                bind="127.0.0.1",
+                options=[*options, "--registration", mode],
+            )
+        ) as server:
+            with closing(Raw(server.port)) as client:
+                auth(client, "ln00003", create=create, password=next_secret)
+
+
+def exercise(binary, display, local, x86):
+    if not __debug__ or not os.geteuid():
+        raise RuntimeError("Run installed display checks as the non-root fixture account")
+    language, menu_ui, prompt, menu = read_station_markers(display, local, x86)
     binary, display, local = (path.resolve(strict=True) for path in (binary, display, local))
     options = [
         "--display-dir",
@@ -131,54 +193,13 @@ def exercise(binary, display, local, x86):
                 ],
             )
 
-        with closing(station(language, "open")) as server, closing(Client(server.port)) as client:
-            client.until()
-            intro = client.cmd("REGISTER", prompt)
-            if ("自動発行".encode() if x86 else b"assigned automatically") not in intro:
-                raise AssertionError("Missing automatic registration guide")
-            receipt = client.cmd(
-                secret, ("会員IDは ".encode() if x86 else b"Your ID is ") + b"ln00001"
-            )
-            if secret in receipt + client.until():
-                raise AssertionError("Secret appeared in the registration output")
+        check_open_registration(station, language, prompt, secret, x86)
 
         with closing(station("en", "approval")) as server:
-            with closing(Client(server.port)) as client:
-                client.until()
-                client.cmd("LOGIN ln00001", b"> " if x86 else prompt)
-                answer = client.cmd(secret)
-                if secret in answer or b"Logged in as ln00001" not in answer:
-                    raise AssertionError("Installed runtime failed to restore the member")
-                page = client.cmd("UI mmm", b"MAIN>> ") if x86 else client.cmd("MENU")
-                if menu not in page:
-                    raise AssertionError("Retained menu was not used")
-            with closing(Client(server.port)) as client:
-                client.until()
-                client.cmd("REGISTER", b"> " if x86 else prompt)
-                result = client.cmd(applicant)
-                if (
-                    applicant in result
-                    or b"Keep your ID ln00002" not in result
-                    or b"Logged in as" in result
-                ):
-                    raise AssertionError("Missing or incorrect pending receipt")
+            check_retained_menu(server, x86, prompt, secret, menu)
+            check_application_receipt(server, x86, prompt, applicant)
         approve(root, binary, options, secret, applicant)
-        # The allocator must continue after both an immediate registration and
-        # an approval, even across independent installed runtime processes.
-        next_secret = secrets.token_hex(16)
-        for create in (True, False):
-            mode = "open" if create else "closed"
-            with closing(
-                Server(
-                    str(binary),
-                    root / "board",
-                    members=root / "members",
-                    bind="127.0.0.1",
-                    options=[*options, "--registration", mode],
-                )
-            ) as server:
-                with closing(Raw(server.port)) as client:
-                    auth(client, "ln00003", create=create, password=next_secret)
+        check_next_id(root, binary, options)
     print("PASS installed allocator: next ID and restart with registration closed")
     print("PASS installed approval: pending rejected, approved login after restart in MMM and MASH")
     print(
