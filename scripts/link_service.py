@@ -373,14 +373,7 @@ async def run_locked(settings, database):
         logging.info('Link ready; node %s', store.node)
         while not stop.is_set():
             if use_rotation and time.monotonic() - last_rotation >= 3600:
-                generation, changed = transport.rotate_tls(node['identity'])
-                if changed:
-                    server_ctx.load_cert_chain(
-                        str(generation / 'certificate.pem'), str(generation / 'key.pem')
-                    )
-                    client_ctx.load_cert_chain(
-                        str(generation / 'certificate.pem'), str(generation / 'key.pem')
-                    )
+                transport.refresh_tls(node['identity'], server_ctx, client_ctx)
                 last_rotation = time.monotonic()
             await _pull_peers(store, node, endpoints, client_ctx)
             await exchange.sync(store, cfg, boards)

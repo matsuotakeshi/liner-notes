@@ -175,10 +175,22 @@ def rotate_tls(directory, force=False):
     return target, True
 
 
+def _load_generation(ctx, generation):
+    ctx.load_cert_chain(str(generation / 'certificate.pem'), str(generation / 'key.pem'))
+
+
+def refresh_tls(directory, server_ctx, client_ctx):
+    """Under the daemon lock, update both directions only for a newly issued pair."""
+    generation, changed = rotate_tls(directory)
+    if changed:
+        _load_generation(server_ctx, generation)
+        _load_generation(client_ctx, generation)
+
+
 def rotated_context(directory, certificates, server=False):
     generation, _ = rotate_tls(directory)
     ctx = context(directory, certificates, server)
-    ctx.load_cert_chain(str(generation / 'certificate.pem'), str(generation / 'key.pem'))
+    _load_generation(ctx, generation)
     return ctx
 
 
