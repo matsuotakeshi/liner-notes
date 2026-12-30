@@ -40,9 +40,7 @@ def check_guest(guest):
 
 
 def check_read_only_import(admin, alice, bob):
-    assert (
-        cmd(admin, "BOARDSET 2|1|all|u1|Read only|Import without posting") == b"BOARD UPDATED 2"
-    )
+    assert cmd(admin, "BOARDSET 2|1|all|u1|Read only|Import without posting") == b"BOARD UPDATED 2"
     assert cmd(admin, "BOARD 2").startswith(b"BOARD 2")
     parent = post(admin, "parent", "Imported parent body")
     child = post(admin, "child", "Imported child body", parent)

@@ -14,7 +14,9 @@ from test_stage58 import cmd, rows
 
 
 def register_members(binary, directory):
-    server = Server(binary, directory / 'notes', members=directory / 'members', vault=directory / 'vault')
+    server = Server(
+        binary, directory / 'notes', members=directory / 'members', vault=directory / 'vault'
+    )
     for name in ('admin', 'sigop', 'alice', 'bob'):
         client = Client(server.port)
         auth(client, name, True)
@@ -122,9 +124,17 @@ def run(binary, vaultctl):
         directory = Path(tmp)
         admins = directory / 'admins'
         admins.write_text('1\n')
-        subprocess.run([vaultctl, 'init', str(directory / 'vault')], check=True, capture_output=True)
+        subprocess.run(
+            [vaultctl, 'init', str(directory / 'vault')], check=True, capture_output=True
+        )
         register_members(binary, directory)
-        server = Server(binary, directory / 'notes', members=directory / 'members', vault=directory / 'vault', admins=admins)
+        server = Server(
+            binary,
+            directory / 'notes',
+            members=directory / 'members',
+            vault=directory / 'vault',
+            admins=admins,
+        )
         clients = [Client(server.port) for _ in range(4)]
         try:
             for client, name in zip(clients, ('admin', 'sigop', 'alice', 'bob')):
