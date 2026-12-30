@@ -266,18 +266,18 @@ int connector_state_format(const ConnectorState *q, const char *nonce, char *out
                  ",\"core_operations\":1,\"core_session_controls\":1,\"core_runtime_controls\":1"
                  ",\"input_limit\":%u",
                  nonce, q->input_limit);
-    reply_append(&reply, ",\"connection\":%lu,\"user\":%u,\"username\":\"%s\"",
-                 q->connection, q->user, q->username);
+    reply_append(&reply, ",\"connection\":%lu,\"user\":%u,\"username\":\"%s\"", q->connection,
+                 q->user, q->username);
     reply_append(&reply, ",\"board\":%u,\"article\":%u,\"admin\":%d,\"sigop\":%d,\"level\":%u",
                  q->board, q->article, q->admin, q->sigop, q->level);
     reply_append(&reply, ",\"editing\":%d,\"editor_kind\":%u,\"secret\":%d,\"password_mode\":%d",
                  q->editing, q->editor_kind, q->secret, q->password_mode);
-    reply_append(&reply, ",\"mail\":%d,\"mail_current\":%u,\"chat\":%d,\"talk\":%d",
-                 q->mail, q->mail_current, q->chat, q->talk);
-    reply_append(&reply, ",\"pager\":%d,\"gather\":%d,\"input\":%d,\"confirmation\":%u",
-                 q->pager, q->gather, q->input, q->confirmation);
-    reply_append(&reply, ",\"binary\":%d,\"door\":%d,\"members\":%d%s",
-                 q->binary, q->door, q->members, registration);
+    reply_append(&reply, ",\"mail\":%d,\"mail_current\":%u,\"chat\":%d,\"talk\":%d", q->mail,
+                 q->mail_current, q->chat, q->talk);
+    reply_append(&reply, ",\"pager\":%d,\"gather\":%d,\"input\":%d,\"confirmation\":%u", q->pager,
+                 q->gather, q->input, q->confirmation);
+    reply_append(&reply, ",\"binary\":%d,\"door\":%d,\"members\":%d%s", q->binary, q->door,
+                 q->members, registration);
     reply_append(&reply, ",\"features\":{\"mail\":%d,\"chat\":%d,\"vault\":%d}}\r\n",
                  q->feature_mail, q->feature_chat, q->feature_vault);
     if (reply.failed) {
