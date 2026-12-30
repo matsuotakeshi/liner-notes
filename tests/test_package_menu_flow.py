@@ -89,9 +89,7 @@ def check_menu_phases(binary, data, catalog, options, assets):
             responses = readback(server.port)
             assert responses["mail"].endswith(MAIL_PROMPT)
             print(
-                "PASS installed-menu "
-                + phase
-                + ": login/article/mail marker/body/exit/main PING"
+                "PASS installed-menu " + phase + ": login/article/mail marker/body/exit/main PING"
             )
         finally:
             server.close()

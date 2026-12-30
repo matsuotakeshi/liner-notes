@@ -43,7 +43,11 @@ def check_invalid_options(binary, directory, game, config, base):
             f'9|0|30|{game}|{directory}|Accepted before invalid row\n' + base + '|' + bad + '\n'
         )
         result = try_invalid_config(binary, config, directory)
-        assert result.returncode and b'LISTEN ' not in result.stdout, (bad, result.stdout, result.stderr)
+        assert result.returncode and b'LISTEN ' not in result.stdout, (
+            bad,
+            result.stdout,
+            result.stderr,
+        )
 
 
 def check_invalid_rows(binary, directory, game, config, base):
@@ -57,7 +61,11 @@ def check_invalid_rows(binary, directory, game, config, base):
     for row in invalid_rows:
         config.write_text(row + '\n')
         result = try_invalid_config(binary, config, directory)
-        assert result.returncode and b'LISTEN ' not in result.stdout, (row[:120], result.stdout, result.stderr)
+        assert result.returncode and b'LISTEN ' not in result.stdout, (
+            row[:120],
+            result.stdout,
+            result.stderr,
+        )
 
 
 def configured_server(binary, directory, config):
@@ -97,7 +105,12 @@ def check_failed_launch(binary, directory, config, base, options):
 
 def check_empty_menu(binary, directory):
     server = Server(
-        binary, directory / 'notes', members=directory / 'members', menu=True, telnet=True, language='en'
+        binary,
+        directory / 'notes',
+        members=directory / 'members',
+        menu=True,
+        telnet=True,
+        language='en',
     )
     player = Client(server.port)
     try:
