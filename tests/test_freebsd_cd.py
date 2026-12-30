@@ -64,9 +64,7 @@ def workflow_jobs(label, gate, published_solaris, matrix_solaris):
                 'steps': [
                     {
                         'name': step,
-                        'conclusion': 'skipped'
-                        if matrix_solaris == 'skipped'
-                        else 'success',
+                        'conclusion': 'skipped' if matrix_solaris == 'skipped' else 'success',
                     }
                 ],
             }
@@ -96,18 +94,12 @@ def matrix_solaris_receipt(sha, matrix_solaris):
         'ok': True,
         'source_sha': source,
         'suite': suite,
-        'results': [
-            dict(target='solaris', source_sha=source, suite=suite, status='passed')
-        ],
+        'results': [dict(target='solaris', source_sha=source, suite=suite, status='passed')],
     }
 
 
 def native_receipt(sha, label, native_debian_target):
-    targets = (
-        ['solaris']
-        if label == 'solaris'
-        else ['freebsd', 'rocky', native_debian_target]
-    )
+    targets = ['solaris'] if label == 'solaris' else ['freebsd', 'rocky', native_debian_target]
     return {
         'ok': True,
         'source_sha': sha,
@@ -575,9 +567,7 @@ class FreeBSDDelivery(unittest.TestCase):
             controller_sha=controller_sha,
             release_tag=release_tag,
             suite=suite,
-            results=[
-                dict(target='solaris', source_sha=source, suite=suite, status='passed')
-            ],
+            results=[dict(target='solaris', source_sha=source, suite=suite, status='passed')],
         )
 
     def _release_set_receipt(self, sha):
@@ -588,8 +578,7 @@ class FreeBSDDelivery(unittest.TestCase):
                 p: {
                     'version': '0.75',
                     'packages': {
-                        n: {k: i[k] for k in ('filename', 'sha256')}
-                        for n, i in packages.items()
+                        n: {k: i[k] for k in ('filename', 'sha256')} for n, i in packages.items()
                     },
                 }
                 for p, packages in self.doc['platforms'].items()
@@ -601,9 +590,7 @@ class FreeBSDDelivery(unittest.TestCase):
             source_sha=sha,
             candidate_version='0.75',
             previous_version='0.74.1',
-            candidate_package_sha256=self.doc['platforms']['freebsd15']['liner-notes'][
-                'sha256'
-            ],
+            candidate_package_sha256=self.doc['platforms']['freebsd15']['liner-notes']['sha256'],
             revision_only_fixture=False,
             full_service_update_verified=True,
             backup_restore_verified=True,
