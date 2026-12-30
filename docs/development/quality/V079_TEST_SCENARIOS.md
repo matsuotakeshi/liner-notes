@@ -148,3 +148,9 @@ DB 2 本の assert 55 箇所、保管庫 2 本の 66 箇所を含む構文木が
 - `test_display_resources.py` の実行入口を `run(runtime)` にまとめ、試験対象の実行ファイルを各処理へ直接渡す。コマンドラインからの起動方法は従来どおりで、テストを別の検査から読み込むだけではサーバーを起動しない。
 - 局固有リソースの優先順位、会員ニュース、各 UI の差し替え、追加言語の切替と再接続、不正な翻訳と代替表示、危険なファイルの拒否を分けた。切替可能な UI の指定は同じ設定を引き継ぎ、危険なファイルの試験は POSIX 条件を維持した。
 - 関数の抽出前後で 577 箇所の assert を含む構文木と、引数追加前後で各呼び出しを照合した。Windows でモジュールの読み込みがサーバーを起動しないこと、日英の案内 ID 533 個、メニュー棚卸し、表示テンプレートの C 試験を確認した。試験の呼び出しを模擬し、標準メニュー 12 通りを含む 44 回の実行順と条件が変更前と一致した。実際の Telnet・RAW の表示と操作は Linux CI の対象。
+
+## 表示リソースの機能別シナリオ（2026-12-31）
+
+`tests/test_display_resources.py` に実行順と共通の検証手順を残し、個別の操作は `display_menu_scenarios.py`、`display_reading_scenarios.py`、`display_service_scenarios.py`、`display_admin_scenarios.py`、`display_help_scenarios.py`、`display_locale_scenarios.py` へ移した。局ファイルの作成、起動検査、ソケット操作と UI 別のプロンプトは `display_resource_fixture.py` が提供する。各モジュールは入口を参照せず、同じ一時領域・実行ファイル・条件で動く。
+
+Windows で分割前後の全関数と定数を構文木で照合し、577 箇所の assert、各関数の参照先、標準メニュー 12 条件を含む 44 回の模擬実行順を確認した。日英 533 件の案内 ID、メニュー棚卸しと表示テンプレートの C 試験も成功。実サーバーとの Telnet・RAW 通信は Linux CI で確認する。
