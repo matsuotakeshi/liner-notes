@@ -192,6 +192,59 @@ def _apply_control(raw, store, peers, wake):
         wake.set()
 
 
+class _LinkConnections:
+    """Both listeners count against the same set of live tasks."""
+
+    def __init__(self, store, peers, wake):
+        self.store = store
+        self.peers = peers
+        self.wake = wake
+        self.tasks = set()
+
+    async def client(self, reader, writer):
+        task = asyncio.current_task()
+        if len(self.tasks) >= 8:
+            writer.close()
+            await writer.wait_closed()
+            return
+        self.tasks.add(task)
+        try:
+            await transport.serve(self.store, reader, writer)
+        except (OSError, ValueError, asyncio.TimeoutError, asyncio.IncompleteReadError):
+            logging.warning('Rejected or interrupted link exchange')
+        finally:
+            self.tasks.discard(task)
+
+    async def manage(self, reader, writer):
+        if len(self.tasks) >= 16:
+            writer.close()
+            await writer.wait_closed()
+            return
+        task = asyncio.current_task()
+        self.tasks.add(task)
+        try:
+            async with asyncio.timeout(5):
+                raw = await reader.readline()
+                _apply_control(raw, self.store, self.peers, self.wake)
+                writer.write(json.dumps(maintenance.report(self.store)).encode() + b'\n')
+                await writer.drain()
+        except (OSError, ValueError, asyncio.TimeoutError):
+            writer.write(b'{"error":"Invalid link control request"}\n')
+        finally:
+            self.tasks.discard(task)
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except OSError:
+                pass
+
+    async def cancel_pending(self):
+        for task in list(self.tasks):
+            task.cancel()
+        if self.tasks:
+            await asyncio.gather(*self.tasks, return_exceptions=True)
+
+
 async def run_locked(settings, database):
     cfg, key, boards, origins, peers, endpoints, certificates = settings
     node = cfg['node']
@@ -206,7 +259,6 @@ async def run_locked(settings, database):
     core = None
     server = None
     control = None
-    tasks = set()
     use_rotation = node.get('rotate_tls', False)
     if type(use_rotation) is not bool:
         raise ValueError('rotate_tls must be true or false')
@@ -220,43 +272,7 @@ async def run_locked(settings, database):
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
 
-    async def client(reader, writer):
-        task = asyncio.current_task()
-        if len(tasks) >= 8:
-            writer.close()
-            await writer.wait_closed()
-            return
-        tasks.add(task)
-        try:
-            await transport.serve(store, reader, writer)
-        except (OSError, ValueError, asyncio.TimeoutError, asyncio.IncompleteReadError):
-            logging.warning('Rejected or interrupted link exchange')
-        finally:
-            tasks.discard(task)
-
-    async def manage(reader, writer):
-        if len(tasks) >= 16:
-            writer.close()
-            await writer.wait_closed()
-            return
-        task = asyncio.current_task()
-        tasks.add(task)
-        try:
-            async with asyncio.timeout(5):
-                raw = await reader.readline()
-                _apply_control(raw, store, peers, wake)
-                writer.write(json.dumps(maintenance.report(store)).encode() + b'\n')
-                await writer.drain()
-        except (OSError, ValueError, asyncio.TimeoutError):
-            writer.write(b'{"error":"Invalid link control request"}\n')
-        finally:
-            tasks.discard(task)
-            writer.close()
-            try:
-                await writer.wait_closed()
-            except OSError:
-                pass
-
+    connections = _LinkConnections(store, peers, wake)
     try:
         if node.get('control_socket'):
             control_path = Path(node['control_socket'])
@@ -264,10 +280,10 @@ async def run_locked(settings, database):
                 raise ValueError(
                     'Control socket already exists; verify no daemon owns it before removing the stale socket'
                 )
-            control = await asyncio.start_unix_server(manage, str(control_path), limit=2048)
+            control = await asyncio.start_unix_server(connections.manage, str(control_path), limit=2048)
             os.chmod(control_path, 0o660)
         server = await asyncio.start_server(
-            client,
+            connections.client,
             node.get('listen', '127.0.0.1'),
             node.get('port', 9044),
             ssl=server_ctx,
@@ -339,10 +355,7 @@ async def run_locked(settings, database):
         if server:
             server.close()
             await server.wait_closed()
-        for task in list(tasks):
-            task.cancel()
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
+        await connections.cancel_pending()
         if core:
             await core.close()
         store.close()
