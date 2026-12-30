@@ -5,6 +5,7 @@ import tempfile
 import struct
 import os
 import signal
+from journal_fixture import journal_checksum
 from test_board import Server, post, read
 from runtime_startup_fixture import probe_startup
 from test_runtime import Client
@@ -318,9 +319,7 @@ def check_invalid_extras(binary, data, users, catalog_path, extra):
         bad = bytearray(original)
         row = bytearray(bad[8:520])
         struct.pack_into('<I', row, offset, val)
-        h = 2166136261
-        for v in row[:508]:
-            h = ((h ^ v) * 16777619) & 0xFFFFFFFF
+        h = journal_checksum(row[:508])
         struct.pack_into('<I', row, 508, h)
         bad[8:520] = row
         extra.write_bytes(bad)

@@ -5,6 +5,7 @@ import subprocess
 import os
 import signal
 import struct
+from journal_fixture import journal_checksum
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -97,9 +98,7 @@ def check_corrupt_records(binary, data, users, raw):
         bad = bytearray(raw)
         row = bytearray(bad[-128:])
         row[field] = value if value < 256 else 255
-        checksum = 2166136261
-        for byte in row[:124]:
-            checksum = ((checksum ^ byte) * 16777619) & 0xFFFFFFFF
+        checksum = journal_checksum(row[:124])
         struct.pack_into('<I', row, 124, checksum)
         bad[-128:] = row
         users.write_bytes(bad)

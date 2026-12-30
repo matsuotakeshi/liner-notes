@@ -5,6 +5,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from journal_fixture import journal_checksum
 
 binary = str(Path(sys.argv[1]).resolve())
 
@@ -22,9 +23,7 @@ def record(sequence, text, reserved=0, padding=0):
         len(text),
     )
     data = (header + text).ljust(4091, b"\0") + bytes([padding])
-    checksum = 2166136261
-    for byte in data:
-        checksum = ((checksum ^ byte) * 16777619) & 0xFFFFFFFF
+    checksum = journal_checksum(data)
     return data + struct.pack("<I", checksum)
 
 

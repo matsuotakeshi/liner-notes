@@ -9,6 +9,7 @@ import os
 import signal
 import sqlite3
 from contextlib import closing
+from journal_fixture import journal_checksum
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -43,10 +44,7 @@ def read(c, n):
 
 
 def mail_checksum(data):
-    value = 2166136261
-    for byte in data:
-        value = ((value ^ byte) * 16777619) & 0xFFFFFFFF
-    return value
+    return journal_checksum(data)
 
 
 def check_mail_records(raw):

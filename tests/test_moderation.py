@@ -7,6 +7,7 @@ import struct
 import sys
 import tempfile
 from runtime_startup_fixture import probe_startup
+from journal_fixture import journal_checksum
 from test_runtime import Client
 from test_board import Server, post, read
 from test_members import auth, unread, PASSWORD
@@ -33,9 +34,7 @@ def inspect(c, id):
 
 
 def checksum(row):
-    h = 2166136261
-    for b in row[:28]:
-        h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+    h = journal_checksum(row[:28])
     return struct.pack('<I', h)
 
 

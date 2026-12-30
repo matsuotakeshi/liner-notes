@@ -7,6 +7,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from journal_fixture import journal_checksum
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -131,9 +132,7 @@ def check_invalid_journal(binary, admins, data, users, journal, raw):
             row[offset] = value
         else:
             struct.pack_into('<I', row, offset, value)
-        checksum = 2166136261
-        for byte in row[:28]:
-            checksum = ((checksum ^ byte) * 16777619) & 0xFFFFFFFF
+        checksum = journal_checksum(row[:28])
         struct.pack_into('<I', row, 28, checksum)
         bad[-32:] = row
         journal.write_bytes(bad)

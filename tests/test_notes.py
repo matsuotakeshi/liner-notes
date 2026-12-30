@@ -5,6 +5,7 @@ import pathlib
 import struct
 import sys
 import tempfile
+from journal_fixture import journal_checksum
 from test_runtime import Client
 from test_board import Server, post, read
 
@@ -57,9 +58,7 @@ def fixture(path, count):
     data = bytearray(b'RTBOARD1')
     for i in range(1, count + 1):
         raw = struct.pack('<IIII', i, i - 1, 1, 3) + b't' + bytes(79) + b'b\r\n' + bytes(1021)
-        h = 2166136261
-        for b in raw:
-            h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+        h = journal_checksum(raw)
         data += raw + struct.pack('<I', h)
     path.write_bytes(data)
 

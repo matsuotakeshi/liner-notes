@@ -5,6 +5,7 @@ import os
 import signal
 import struct
 from contextlib import closing
+from journal_fixture import journal_checksum
 from test_board import Server, post
 from test_notes import page
 from runtime_startup_fixture import probe_startup
@@ -319,9 +320,7 @@ def check_invalid_records(binary, data, users, catalog):
     bad = bytearray(original)
     offset = next(i for i in range(8, len(bad), 128) if bad[i] == ord('L'))
     bad[offset + 8] = 6
-    checksum = 2166136261
-    for byte in bad[offset : offset + 124]:
-        checksum = ((checksum ^ byte) * 16777619) & 0xFFFFFFFF
+    checksum = journal_checksum(bad[offset : offset + 124])
     struct.pack_into('<I', bad, offset + 124, checksum)
     users.write_bytes(bad)
     result = probe_startup(binary, data, users, catalog)

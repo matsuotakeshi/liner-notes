@@ -6,6 +6,7 @@ import tempfile
 import struct
 import datetime
 import os
+from journal_fixture import journal_checksum
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -58,9 +59,7 @@ def run(binary):
                 pos + 1120,
                 int(datetime.datetime(2020, 1, i + 1, tzinfo=datetime.timezone.utc).timestamp()),
             )
-            h = 2166136261
-            for v in raw[pos : pos + 1164]:
-                h = ((h ^ v) * 16777619) & 0xFFFFFFFF
+            h = journal_checksum(raw[pos : pos + 1164])
             struct.pack_into('<I', raw, pos + 1164, h)
         data.write_bytes(raw)
         admins.write_text('1\n')

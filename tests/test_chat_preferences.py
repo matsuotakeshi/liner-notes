@@ -7,6 +7,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from journal_fixture import journal_checksum
 from test_board import Server
 from test_runtime import Client
 from test_members import auth
@@ -134,9 +135,7 @@ def run(binary):
                 struct.pack_into('<I', row, offset, value)
             else:
                 row[offset] = value
-            h = 2166136261
-            for byte in row[:124]:
-                h = ((h ^ byte) * 16777619) & 0xFFFFFFFF
+            h = journal_checksum(row[:124])
             struct.pack_into('<I', row, 124, h)
             bad = raw + row
             users.write_bytes(bad)

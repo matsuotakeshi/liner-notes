@@ -6,6 +6,7 @@ import tempfile
 import struct
 import subprocess
 import shutil
+from journal_fixture import journal_checksum
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, mark
@@ -15,9 +16,7 @@ from test_notes import page
 
 
 def checksum(row):
-    h = 2166136261
-    for byte in row[:-4]:
-        h = ((h ^ byte) * 16777619) & 0xFFFFFFFF
+    h = journal_checksum(row[:-4])
     struct.pack_into('<I', row, len(row) - 4, h)
 
 
