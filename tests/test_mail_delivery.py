@@ -55,9 +55,7 @@ def register_members(start, admins):
 
 
 def open_clients(server, stack):
-    alice, bob, carol, guest = [
-        stack.enter_context(closing(Client(server.port))) for _ in range(4)
-    ]
+    alice, bob, carol, guest = [stack.enter_context(closing(Client(server.port))) for _ in range(4)]
     for client, name in ((alice, "alice"), (bob, "bob"), (carol, "carol")):
         auth(client, name)
     return alice, bob, carol, guest
@@ -67,8 +65,7 @@ def check_guest_request(guest, bob, carol):
     sysop(guest, "guest request", "guest private body")
     delivered = read(bob, 1)
     assert all(
-        text in delivered
-        for text in (b"FROM guest", b"guest request", b"guest private body")
+        text in delivered for text in (b"FROM guest", b"guest request", b"guest private body")
     ), delivered
     assert read(carol, 1) == b"MAIL ERROR unavailable"
     assert cmd(guest, "MAIL READ 1") == b"ERR login required"
@@ -84,8 +81,7 @@ def check_retained_draft(alice, bob, carol):
     assert info(alice) == revision
     delivered = read(bob, 2)
     assert all(
-        text in delivered
-        for text in (b"FROM alice", b"member request", b"member private body")
+        text in delivered for text in (b"FROM alice", b"member request", b"member private body")
     ), delivered
     assert read(carol, 2) == b"MAIL ERROR unavailable"
     assert cmd(carol, "MAIL EXIT") == b"MAIL CLOSED"
@@ -142,8 +138,7 @@ def check_recipient_change(start, admins, revision):
         sysop(guest, "new recipient", "carol private body")
         delivered = read(carol, 3)
         assert all(
-            text in delivered
-            for text in (b"FROM guest", b"new recipient", b"carol private body")
+            text in delivered for text in (b"FROM guest", b"new recipient", b"carol private body")
         ), delivered
         assert read(bob, 3) == b"MAIL ERROR unavailable"
         assert read(carol, 1) == b"MAIL ERROR unavailable"
