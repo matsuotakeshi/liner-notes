@@ -377,9 +377,8 @@ static ConferenceStatus dispatch_topic(sqlite3 *db, uint32_t user, const Confere
     if (request->room || request->cursor > CONFERENCE_LAST_ID) {
         return CONFERENCE_INVALID;
     }
-    return request->action <= TOPIC_REVERSE
-               ? topic_list(db, user, request, reply)
-               : topic_write(db, user, who, request, reply);
+    return request->action <= TOPIC_REVERSE ? topic_list(db, user, request, reply)
+                                            : topic_write(db, user, who, request, reply);
 }
 
 /* Listing and creating rooms do not require an existing room. Only check
