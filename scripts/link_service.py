@@ -169,6 +169,29 @@ async def run(filename):
         await run_locked(settings, database)
 
 
+def _apply_control(raw, store, peers, wake):
+    if len(raw) > 1024:
+        raise ValueError('Control request too large')
+    request = json.loads(raw)
+    if not isinstance(request, dict):
+        raise ValueError('Expected a control object')
+    action = request.get('action')
+    peer = request.get('peer')
+    if action not in ('status', 'pause', 'resume', 'retry'):
+        raise ValueError('Unknown control action')
+    if action != 'status':
+        if not isinstance(peer, str) or peer not in peers:
+            raise ValueError('Unknown peer')
+        with store.db:
+            if action == 'pause':
+                store.db.execute(
+                    'INSERT OR IGNORE INTO paused_peers VALUES(?)', (peer,)
+                )
+            elif action == 'resume':
+                store.db.execute('DELETE FROM paused_peers WHERE peer=?', (peer,))
+        wake.set()
+
+
 async def run_locked(settings, database):
     cfg, key, boards, origins, peers, endpoints, certificates = settings
     node = cfg['node']
@@ -221,26 +244,7 @@ async def run_locked(settings, database):
         try:
             async with asyncio.timeout(5):
                 raw = await reader.readline()
-                if len(raw) > 1024:
-                    raise ValueError('Control request too large')
-                request = json.loads(raw)
-                if not isinstance(request, dict):
-                    raise ValueError('Expected a control object')
-                action = request.get('action')
-                peer = request.get('peer')
-                if action not in ('status', 'pause', 'resume', 'retry'):
-                    raise ValueError('Unknown control action')
-                if action != 'status':
-                    if not isinstance(peer, str) or peer not in peers:
-                        raise ValueError('Unknown peer')
-                    with store.db:
-                        if action == 'pause':
-                            store.db.execute(
-                                'INSERT OR IGNORE INTO paused_peers VALUES(?)', (peer,)
-                            )
-                        elif action == 'resume':
-                            store.db.execute('DELETE FROM paused_peers WHERE peer=?', (peer,))
-                    wake.set()
+                _apply_control(raw, store, peers, wake)
                 writer.write(json.dumps(maintenance.report(store)).encode() + b'\n')
                 await writer.drain()
         except (OSError, ValueError, asyncio.TimeoutError):
