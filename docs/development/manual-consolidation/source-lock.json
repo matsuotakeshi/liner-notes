@@ -343,7 +343,7 @@
   "src/ssh_transport.h": "edbaf690384689c8c1a62769c09c414bf3c1a36bea10ffa35ce6020742402959",
   "src/member_keys.h": "9480f570321178c4d372b99f685085fd2d0ea237210af82de958c7418f5a6371",
   "src/storage_records.inc": "ceeaf84cb7ed5d10ec697d907d5fc9a080a011f506e56f270dc5073ee5217153",
-  "scripts/door_broker.py": "7729ad2d6f5a4329621286ec3db17065b70fc5c0c5b6e5b89ae74e31520c0813",
+  "scripts/door_broker.py": "3940b09c798261c5d06b3376e74229bc64242c90d23962137305e0d50c36b822",
   "scripts/door_broker_core.py": "71904e55b38a6af7704ad33f7c252c722881ee7dd2ab87d3e5ddff1cd48cd527",
   "scripts/door_auth_client.py": "f94624ec41b1e839d5e36b00523668cc20475f1a01ecd5e648b677e9f3f5d433",
   "scripts/door_isolation.py": "ebabe0eb196ffad8eb19ecf89b3327edf73d54fb5203c13ed385660dd4fdcad2",
