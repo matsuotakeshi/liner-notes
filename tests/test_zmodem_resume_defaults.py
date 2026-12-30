@@ -164,7 +164,9 @@ def run(binary, ctl, receiver, sender, payload_file=None):
                 'ZMODEM failure: NO_PENDING',
             ]
             enter_file_board(terminal, payload_file)
-            name, original = interrupt_upload(terminal, payload_file, source, sender, spool, receipt)
+            name, original = interrupt_upload(
+                terminal, payload_file, source, sender, spool, receipt
+            )
             elapsed = check_resume(terminal, api, sender, name, source, payload_file, original)
             assert not spool_contents(spool)
             terminal.cmd('ZRESUME', b'1 GiB.\r\n')
