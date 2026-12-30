@@ -50,19 +50,14 @@ def member_states(path):
 def _validate_profile_text(field, text):
     need(
         not any(
-            ord(c) < 32
-            and not (field in (1, 13) and c in '\r\n\t')
-            or 127 <= ord(c) <= 159
+            ord(c) < 32 and not (field in (1, 13) and c in '\r\n\t') or 127 <= ord(c) <= 159
             for c in text
         ),
         'Invalid profile text',
     )
     if field == 8 and text:
         need(
-            len(text) == 10
-            and text[:4].isascii()
-            and text[:4].isdigit()
-            and int(text[:4]) >= 1900,
+            len(text) == 10 and text[:4].isascii() and text[:4].isdigit() and int(text[:4]) >= 1900,
             'Invalid birthday',
         )
         need(datetime.date.fromisoformat(text).isoformat() == text, 'Invalid birthday')
@@ -266,8 +261,7 @@ def _validate_sigop(row, ids):
         'Invalid SIGOP',
     )
     need(
-        row['text'] == str(int(row['text']))
-        and (not int(row['text']) or int(row['text']) in ids),
+        row['text'] == str(int(row['text'])) and (not int(row['text']) or int(row['text']) in ids),
         'Unknown SIGOP',
     )
 
