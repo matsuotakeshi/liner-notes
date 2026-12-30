@@ -283,9 +283,7 @@ def transfer_engine(args, protocol):
             scratch_directory=args.spool_root,
             keep_incomplete=protocol == 'z',
         )
-    return LegacyEngine(
-        protocol, args.timeout, filename, expected_size, args.receiver, args.sender
-    )
+    return LegacyEngine(protocol, args.timeout, filename, expected_size, args.receiver, args.sender)
 
 
 def receive_files(connection, engine, args, protocol):
@@ -383,9 +381,7 @@ def send_batch(connection, engine, args):
         or any(not 1 <= i <= 0x7FFFFFFE for i in ids)
     ):
         raise TransferFailure('Invalid batch')
-    with tempfile.TemporaryDirectory(
-        prefix='liner-zbatch-', dir=args.spool_root
-    ) as directory:
+    with tempfile.TemporaryDirectory(prefix='liner-zbatch-', dir=args.spool_root) as directory:
         paths = []
         snapshots = {}
         total = 0
