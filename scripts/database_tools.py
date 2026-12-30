@@ -402,9 +402,7 @@ def _verify_import_streams(db, root, structured):
         h = hashlib.sha256()
         remaining = length
         record = (
-            db.execute(
-                'SELECT kind,magic FROM record_streams WHERE stream=?', (ident,)
-            ).fetchone()
+            db.execute('SELECT kind,magic FROM record_streams WHERE stream=?', (ident,)).fetchone()
             if structured
             else None
         )
