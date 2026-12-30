@@ -844,7 +844,7 @@
   "src/member_snapshot.c": "949e23831c29fe8fa1adb459c87bc8d7ea32d58ff653890da07229a6cef2f7b0",
   "tests/test_display_template.c": "c93a218af3c8dc082948e3366d3a228e5a265655695dc2553b16359096b8a3ae",
   "src/display_template.c": "a0e14c95319bcca082db085c2b8486a162f341dcbb0eefa96a0ece94ff39176c",
-  "src/terminal.c": "5d4a4284d1b55e706252f90c8ce43531e944aa05d6609e292debc2bf3c3652b4",
+  "src/terminal.c": "07866fac11214037ab7048228cd617a0d4408a3c6b7e0bbeb17e7c64f407e7fb",
   "tests/test_vault_query_core.c": "f9ab33e35a6f91949aa9b8dc6a8fd89fcf384484b181fbb77217549b7b0b1b44",
   "src/session_ktbbs_reader.c": "4803edb8509c42e991ebaf9eb8dcb13b5bc3674be3724f1996ca104c6be00af9",
   "src/session_wwiv_reader.c": "6945a7c803095b3cc53d4c73d4d5605c1b66b924ace26a08495197b03554e924",

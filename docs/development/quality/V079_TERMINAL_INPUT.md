@@ -130,3 +130,22 @@ Windows UCRT64 で変更前後に以下の既存 10 本が成功した。対象 
 - `test-batch-core`
 - `test-connector-core`
 - `test-message-flow-core`
+
+## テキスト入力とバイナリ転送の受信境界（2026-12-30）
+
+基準 `574cde1e`、構造変更 `1feb5c9b`。
+
+- Telnet の受信処理を一か所にまとめた。テキスト側は編集イベントを解釈し、バイナリ側はネゴシエーション後の状態を必ず確認してからデータだけを渡す。CR に続く LF または NUL を消費する位置は維持した。
+- 通常行の入力で編集キーと文字の追記を分けた。大文字化の設定がある場合でも、秘密入力中と従来の文字コードの後続バイトでは ASCII の大文字化を行わない。RAW の行処理、キー入力、転送のデータにはこの変換を適用しない。
+
+Windows UCRT64 で変更前後に以下の既存 9 本が成功した。対象 C は GCC 16.2.0 の C11 最適化ビルド・静的解析と clang-format 21.1.8 の書式検査を通過した。
+
+- `test-terminal-codec`
+- `test-terminal-policy`
+- `test-connector-core`
+- `test-connector-protocol`
+- `test-batch-core`
+- `test-session-policy-core`
+- `test-session-core`
+- `test-bounded-text`
+- `test-editor-interface`
