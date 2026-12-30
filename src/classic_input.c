@@ -22,6 +22,24 @@ static int uppercase_prefix(const char *line, size_t size, const char *const *wo
     return 0;
 }
 
+static int text_entry(const ClassicInput *c) {
+    return c->editing || c->chatting || c->gather || c->talk;
+}
+
+/* A leading slash introduces a command in free text. Two slashes
+ * escape it. The line editor can also accept a bare verb. */
+static int uppercase_in_text(const ClassicInput *c, const char *line, size_t size) {
+    if (!size || line[0] != '/') {
+        return !c->chatting && c->editing && c->line_editor && !c->editor_input &&
+               !memchr(line, ' ', size);
+    }
+    if (size > 1 && line[1] == '/') {
+        return 0;
+    }
+    static const char *const slash[] = {"/EDITOR", "/LANG", "/NOTIFY"};
+    return uppercase_prefix(line, size, slash, sizeof(slash) / sizeof(*slash));
+}
+
 int classic_input_uppercase(const ClassicInput *c, const char *line, size_t size) {
     if (c->memo) {
         return 0;
@@ -35,16 +53,8 @@ int classic_input_uppercase(const ClassicInput *c, const char *line, size_t size
     if (c->secret || c->input || c->mail_input || c->paging || c->binary || c->transfer) {
         return 0;
     }
-    if (c->editing || c->chatting || c->gather || c->talk) {
-        if (!size || line[0] != '/') {
-            return !c->chatting && c->editing && c->line_editor && !c->editor_input &&
-                   !memchr(line, ' ', size);
-        }
-        if (size > 1 && line[1] == '/') {
-            return 0;
-        }
-        static const char *const slash[] = {"/EDITOR", "/LANG", "/NOTIFY"};
-        return uppercase_prefix(line, size, slash, sizeof(slash) / sizeof(*slash));
+    if (text_entry(c)) {
+        return uppercase_in_text(c, line, size);
     }
     static const char *const words[] = {
         "MENUMODE",  "BOARDGUEST", "LANG",      "HELP",        "PAGER",    "PREFS", "PROTOCOL",
@@ -197,7 +207,7 @@ void classic_input_normalize(const ClassicInput *c, char *line, size_t n) {
         return;
     }
     normalize_words(c, line, n);
-    if (c->editing || c->chatting || c->gather || c->talk || c->input || c->mail_input) {
+    if (text_entry(c) || c->input || c->mail_input) {
         return;
     }
     normalize_arguments(c, line);
