@@ -530,7 +530,7 @@
   "src/board_job.c": "f1273fd02cdaa8c7d308d7c618905ebab50d5d741f7ae32cc4bb934656c5f61d",
   "tests/test_board_job.c": "1935d3ab9f0fb0dda852c81525c658b7eeca1b9d95accda60177f2b1077a041f",
   "src/board_access.c": "9e37aca983daa1566fb6033ded70c686f28d2bb06bedc32a8dd570f604f00a6d",
-  "tests/test_board_policy_core.py": "eb359a20eef6d0181a8548c17149a47790ce08f8954ee07eef2c2ab7dd6fac21",
+  "tests/test_board_policy_core.py": "332c65a030bc23fa190fdc9f8fefa26c8dd1717b5cfd1bf8d400d5396de31e9c",
   "src/board_moves.c": "2235ae6d12c47a175b84e3acaee70c4c93f20b0376e95370d7b27c5ba031a5b0",
   "src/board_moves.h": "08a1cb75214879ccacefa1466a4d3b6d06fee8d94dae23f84373a7d907c8c6b5",
   "src/board_management.c": "ea06ef65f45a313098439bf268cc9f305de821e73e152a9c8c4ce7801c672d90",
