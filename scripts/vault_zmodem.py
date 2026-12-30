@@ -45,6 +45,37 @@ def check_member(connection):
         raise TransferFailure('Active member login required')
 
 
+def upload_authorizer(connection):
+    """Check live membership and the current upload permission on every callback."""
+    def authorize():
+        check_member(connection)
+        if hasattr(connection, 'check_upload'):
+            connection.check_upload()
+
+    return authorize
+
+
+class BorrowedConnector:
+    """Supply the authenticated connection without reconnecting after suspension."""
+
+    def __init__(self, connection):
+        self.name = getattr(connection, 'name', 'line-v1')
+        self.connection = connection
+
+    def __call__(self, *_):
+        connection = self.connection
+
+        class Lease:
+            def __getattr__(self, key):
+                return getattr(connection, key)
+
+            def close(self):
+                # The host owns the connection even when an upload fails.
+                pass
+
+        return Lease()
+
+
 def receive(
     connection, engine, host, port, user, spool_root, input_fd=0, output_fd=1, description=''
 ):
@@ -55,11 +86,7 @@ def receive(
     """
     _upload.metadata('received.bin', description)
 
-    def authorize():
-        check_member(connection)
-        if hasattr(connection, 'check_upload'):
-            connection.check_upload()
-
+    authorize = upload_authorizer(connection)
     authorize()
     work = pathlib.Path(tempfile.mkdtemp(prefix='liner-zmodem-', dir=spool_root))
     data = work / 'data'
@@ -70,21 +97,7 @@ def receive(
         _upload.metadata(source.name, description)
         source.chmod(0o600)
 
-        # Borrow the authenticated connection, preserving its revocation epoch.
-        # Never reconnect automatically with an old password after suspension.
-        class Borrowed:
-            name = getattr(connection, 'name', 'line-v1')
-
-            def __new__(cls, *_):
-                class Lease:
-                    def __getattr__(self, key):
-                        return getattr(connection, key)
-
-                    def close(self):
-                        pass
-
-                return Lease()
-
+        factory = BorrowedConnector(connection)
         try:
             return _upload.upload(
                 host,
@@ -95,7 +108,7 @@ def receive(
                 work / 'upload.json',
                 description=description,
                 category=getattr(connection, 'upload_category', ''),
-                connector_factory=Borrowed,
+                connector_factory=factory,
                 progress=getattr(connection, 'registration_progress', None),
             )
         except (OSError, ValueError) as error:
@@ -137,11 +150,7 @@ def runtime_receive(
     key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
     work = pathlib.Path(spool_root) / ('pending-' + key)
 
-    def authorize():
-        check_member(connection)
-        if hasattr(connection, 'check_upload'):
-            connection.check_upload()
-
+    authorize = upload_authorizer(connection)
     authorize()
     fresh = False
     lockfd = None
@@ -267,19 +276,7 @@ def runtime_receive(
             _upload.sync_directory(work)
         sources = staged_files(data, required=True) if batch else [staged_file(data, required=True)]
 
-        class Borrowed:
-            name = getattr(connection, 'name', 'line-v1')
-
-            def __new__(cls, *_):
-                class Lease:
-                    def __getattr__(self, key):
-                        return getattr(connection, key)
-
-                    def close(self):
-                        pass
-
-                return Lease()
-
+        factory = BorrowedConnector(connection)
         if set(saved['manifest']) != {source.name for source in sources}:
             raise TransferFailure('Staged file set changed')
         for source in sources:
@@ -302,7 +299,7 @@ def runtime_receive(
                     resume=state.exists(),
                     description=description,
                     category=category,
-                    connector_factory=Borrowed,
+                    connector_factory=factory,
                     progress=getattr(connection, 'registration_progress', None),
                 )
                 receipts.append(receipt)
