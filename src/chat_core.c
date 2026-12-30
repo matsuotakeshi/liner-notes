@@ -500,7 +500,8 @@ int chat_core_private(ChatCore *core, unsigned long from, unsigned long to, cons
 int chat_core_restore_public(ChatCore *core, const ChatEvent *event) {
     if (!event || event->kind != 'S' || !event->user || event->user > MEMBER_MAX ||
         !required_text(event->login, sizeof(event->login) - 1) ||
-        !required_text(event->name, sizeof(event->name) - 1) || !chat_core_text_valid(event->text)) {
+        !required_text(event->name, sizeof(event->name) - 1) ||
+        !chat_core_text_valid(event->text)) {
         return 0;
     }
     reserve_history_slot(core);
