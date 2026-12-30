@@ -189,19 +189,13 @@ def check_rejected_restarts(binary, board, users, admins, journal, raw):
         bad = change_last_action(raw, pos, value)
         journal.write_bytes(bad)
         result = probe_startup(binary, board, users, admins=admins)
-        assert (
-            result.returncode
-            and b'moderation:' in result.stderr
-            and journal.read_bytes() == bad
-        )
+        assert result.returncode and b'moderation:' in result.stderr and journal.read_bytes() == bad
     journal.write_bytes(raw)
 
 
 def check_telnet_suspension(binary, board, users, admins):
     # Menu and Telnet use the same session revocation path.
-    bbs = Server(
-        binary, board, members=users, admins=admins, menu=True, telnet=True, language='en'
-    )
+    bbs = Server(binary, board, members=users, admins=admins, menu=True, telnet=True, language='en')
     alice, bob = TelnetClient(bbs.port), TelnetClient(bbs.port)
     try:
         alice.until()

@@ -215,8 +215,7 @@ def check_moderation_journal(journal):
         row = raw[offset : offset + 32]
         assert row[0] == ord('M') and struct.unpack_from('<I', row, 4)[0] == seq
         assert (
-            struct.unpack_from('<I', row, 16)[0] == 1
-            and struct.unpack_from('<Q', row, 20)[0] > 0
+            struct.unpack_from('<I', row, 16)[0] == 1 and struct.unpack_from('<Q', row, 20)[0] > 0
         )
         assert row[28:] == checksum(row)
     return raw
