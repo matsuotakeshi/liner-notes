@@ -105,8 +105,15 @@ def _record_checksum(record):
 def event_encode(kind, row):
     stream, offset, event, sequence, actor, target, created, text, checksum, flags, context = row
     text = text.encode('utf8') if isinstance(text, str) else text
-    size = 32 if kind == 15 else 512 if kind == 16 else 4096
-    maximum = 0 if kind == 15 else 320 if kind == 16 else 3000
+    if kind == 15:  # moderation
+        size, maximum = 32, 0
+        actor_at, created_at = 16, 20
+    elif kind == 16:  # content
+        size, maximum = 512, 320
+        actor_at, created_at = 12, 340
+    else:
+        size, maximum = 4096, 3000
+        actor_at, created_at = 8, 16
     if (
         not 0 < event < 256
         or flags not in ((0, 1) if kind >= 15 else (0,))
@@ -123,14 +130,15 @@ def event_encode(kind, row):
 
     put(4, sequence)
     put(8 if kind >= 15 else 12, target)
-    put(16 if kind == 15 else 12 if kind == 16 else 8, actor)
-    struct.pack_into('<Q', r, 20 if kind == 15 else 340 if kind == 16 else 16, created)
+    put(actor_at, actor)
+    struct.pack_into('<Q', r, created_at, created)
     if kind >= 15:
         put(12 if kind == 15 else 348, context)
     if kind != 15:
-        put(16 if kind == 16 else 24, len(text))
-        at = 20 if kind == 16 else 28
-        r[at : at + len(text)] = text
+        length_at = 16 if kind == 16 else 24
+        put(length_at, len(text))
+        text_at = length_at + 4
+        r[text_at : text_at + len(text)] = text
     if checksum != _record_checksum(r):
         raise ValueError('Event checksum mismatch')
     put(size - 4, checksum)
