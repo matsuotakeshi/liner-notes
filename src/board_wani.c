@@ -2,6 +2,7 @@
 #include "board_traversal.h"
 #include "board_subscriptions.h"
 #include "board_request.h"
+#include "command_word.h"
 #include "catalog.h"
 #include <string.h>
 #include "members.h"
@@ -76,22 +77,25 @@ static ArticleOutcome browse_page(const BoardRequest *q, const ArticleActor *act
                                 *q->title ? q->title : NULL, page);
 }
 
-/* The existing minimum for a shortened name is two bytes, not two characters. */
-static int title_prefix(const ArticleBoardEntry *entry, const char *query) {
-    size_t n = strlen(query);
-    if (n < 2 || n > strlen(entry->title)) {
-        return 0;
+/* An exact name can be shorter than the two-byte abbreviation minimum.
+ * Check the parent only after access has been revalidated for this ID. */
+static CommandNameMatch board_name_match(const BoardRequest *q, uint32_t id, const char *title) {
+    if (q->number && catalog_parent(id) != q->number) {
+        return COMMAND_NAME_DIFFERENT;
     }
-    char candidate[sizeof(entry->title)];
-    memcpy(candidate, entry->title, n);
-    candidate[n] = 0;
-    return wani_equal(candidate, query);
+    size_t length = strlen(q->title);
+    CommandNameMatch match = command_match_name(q->title, length, title);
+    if (match == COMMAND_NAME_PREFIX && length < 2) {
+        return COMMAND_NAME_DIFFERENT;
+    }
+    return match;
 }
 
 /* A prefix remains provisional until the entire authorized search succeeds.
  * Scans use the same access checks but omit menus and password boards. */
 static ArticleOutcome query_boards(const BoardRequest *q, const ArticleActor *actor,
                                    BoardResult *r) {
+    int resolve = q->action == WANI_RESOLVE;
     MmmScanList list = {0};
     uint32_t prefix = 0;
     for (uint32_t id = 1; id <= CATALOG_MAX; id++) {
@@ -100,23 +104,21 @@ static ArticleOutcome query_boards(const BoardRequest *q, const ArticleActor *ac
         }
         ArticleBoardEntry entry;
         /* Name resolution also visits menus and granted password boards. */
-        ArticleOutcome outcome = q->action == WANI_RESOLVE ? article_enter_board(actor, id, &entry)
-                                                           : board_scan_target(actor, id, &entry);
+        ArticleOutcome outcome = resolve ? article_enter_board(actor, id, &entry)
+                                         : board_scan_target(actor, id, &entry);
         if (outcome == ARTICLE_BOARD_DENIED) {
             continue;
         }
         if (outcome != ARTICLE_OK) {
             return outcome;
         }
-        if (q->action == WANI_RESOLVE) {
-            if (q->number && catalog_parent(id) != q->number) {
-                continue;
-            }
-            if (wani_equal(entry.title, q->title)) {
+        if (resolve) {
+            CommandNameMatch match = board_name_match(q, id, entry.title);
+            if (match == COMMAND_NAME_EXACT) {
                 r->service_number = id;
                 return ARTICLE_OK;
             }
-            if (!prefix && title_prefix(&entry, q->title)) {
+            if (!prefix && match == COMMAND_NAME_PREFIX) {
                 prefix = id;
             }
             continue;
@@ -128,7 +130,7 @@ static ArticleOutcome query_boards(const BoardRequest *q, const ArticleActor *ac
             return ARTICLE_INVALID_QUERY;
         }
     }
-    if (q->action == WANI_RESOLVE) {
+    if (resolve) {
         if (!prefix) {
             return ARTICLE_BOARD_DENIED;
         }
