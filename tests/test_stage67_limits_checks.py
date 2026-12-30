@@ -66,7 +66,9 @@ def check_upload_limit(api):
 
 
 def check_reduced_limits(binary, board, members, vault_path, admins, options):
-    server = Server(binary, board, members=members, vault=vault_path, admins=admins, options=options)
+    server = Server(
+        binary, board, members=members, vault=vault_path, admins=admins, options=options
+    )
     client = Client(server.port)
     api = LineConnector('127.0.0.1', server.port, 'admin', PASSWORD)
     try:
@@ -86,9 +88,7 @@ def check_cancelled_page(client, db):
     client.cmd('Q')
     time.sleep(0.2)
     with closing(sqlite3.connect(db)) as sql, sql:
-        assert sql.execute('select count(*) from news_scoped where user=2').fetchone() == (
-            0,
-        )
+        assert sql.execute('select count(*) from news_scoped where user=2').fetchone() == (0,)
 
 
 def check_full_display(client, db):
