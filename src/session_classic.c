@@ -111,48 +111,48 @@ static void classic_error(Session *s) {
     session_impl_prompt(s);
 }
 
-static void classic_profile_input(Session *s, int mode, const char *line) {
-    if (mode == CI_PROF_TARGET) {
-        const char *end;
-        uint32_t target = 0;
-        if (*line && (!session_impl_number_arg(line, &target, &end) || *end)) {
-            rtbbs(s)->presentation.classic_input = CI_PROF_TARGET;
-            session_display_menu_or_notice(s, DISPLAY_PROFILE_TARGET_INPUT, NULL);
-            return;
-        }
-        profile_form_target(&rtbbs(s)->reading.profile_form, target);
-        profile_fields(s, 0);
+static void classic_profile_target(Session *s, const char *line) {
+    const char *end;
+    uint32_t target = 0;
+    if (*line && (!session_impl_number_arg(line, &target, &end) || *end)) {
+        rtbbs(s)->presentation.classic_input = CI_PROF_TARGET;
+        session_display_menu_or_notice(s, DISPLAY_PROFILE_TARGET_INPUT, NULL);
         return;
     }
-    if (mode == CI_PROF_NEXT) {
-        if (!strcmp(line, "0") || !strcmp(line, "N")) {
-            rtbbs(s)->reading.profile_walk.active = 0;
-            session_impl_prompt(s);
-            return;
-        }
-        session_impl_profile_continue(s);
+    profile_form_target(&rtbbs(s)->reading.profile_form, target);
+    profile_fields(s, 0);
+}
+
+static void classic_profile_next(Session *s, const char *line) {
+    if (!strcmp(line, "0") || !strcmp(line, "N")) {
+        rtbbs(s)->reading.profile_walk.active = 0;
+        session_impl_prompt(s);
         return;
     }
-    if (mode == CI_PROF_FIELD || mode == CI_SEARCH_FIELD) {
-        if (!strcmp(line, "0")) {
-            session_impl_prompt(s);
-            return;
-        }
-        uint32_t field;
-        const char *end;
-        if (!session_impl_number_arg(line, &field, &end) || *end ||
-            !profile_form_select(&rtbbs(s)->reading.profile_form, mode == CI_SEARCH_FIELD, field)) {
-            profile_fields(s, mode == CI_SEARCH_FIELD);
-            return;
-        }
-        rtbbs(s)->presentation.classic_input =
-            mode == CI_SEARCH_FIELD ? CI_SEARCH_VALUE : CI_PROF_VALUE;
-        session_display_menu_or_notice(s, DISPLAY_PROFILE_VALUE_INPUT, NULL);
+    session_impl_profile_continue(s);
+}
+
+static void classic_profile_field(Session *s, int search, const char *line) {
+    if (!strcmp(line, "0")) {
+        session_impl_prompt(s);
         return;
     }
+    uint32_t field;
+    const char *end;
+    if (!session_impl_number_arg(line, &field, &end) || *end ||
+        !profile_form_select(&rtbbs(s)->reading.profile_form, search, field)) {
+        profile_fields(s, search);
+        return;
+    }
+    rtbbs(s)->presentation.classic_input =
+        search ? CI_SEARCH_VALUE : CI_PROF_VALUE;
+    session_display_menu_or_notice(s, DISPLAY_PROFILE_VALUE_INPUT, NULL);
+}
+
+static void classic_profile_value(Session *s, int search, const char *line) {
     char text[INPUT_LINE_MAX + 128];
     ProfileFormRequest request =
-        profile_form_request(&rtbbs(s)->reading.profile_form, mode == CI_SEARCH_VALUE);
+        profile_form_request(&rtbbs(s)->reading.profile_form, search);
     if (request.kind == PROFILE_FORM_SEARCH) {
         rtbbs(s)->reading.profile_walk.active = 1;
     }
@@ -460,12 +460,18 @@ int session_impl_classic_input(Session *s, const char *line) {
     }
     switch (mode) {
     case CI_PROF_TARGET:
+        classic_profile_target(s, line);
+        break;
     case CI_PROF_NEXT:
+        classic_profile_next(s, line);
+        break;
     case CI_PROF_FIELD:
     case CI_SEARCH_FIELD:
+        classic_profile_field(s, mode == CI_SEARCH_FIELD, line);
+        break;
     case CI_PROF_VALUE:
     case CI_SEARCH_VALUE:
-        classic_profile_input(s, mode, line);
+        classic_profile_value(s, mode == CI_SEARCH_VALUE, line);
         break;
     case CI_BATCH:
         classic_batch_choice(s, line);
@@ -525,47 +531,49 @@ static void classic_audit_refresh(Session *s) {
     session_impl_prompt(s);
 }
 
+static void classic_auth_entry(Session *s, int registration) {
+    if (s->core.user) {
+        session_impl_emit(s, "ERR logout first\r\n");
+    } else if (!s->core.member_mode) {
+        session_impl_emit(s, "ERR members disabled\r\n");
+    } else if (registration && (members_auto_ids() || members_registration_closed())) {
+        session_rtbbs_command(s, "REGISTER");
+    } else {
+        rtbbs(s)->presentation.ui.input = registration ? UI_REGISTER : UI_LOGIN;
+    }
+}
+
+static void classic_post_entry(Session *s, int reply) {
+    rtbbs(s)->presentation.classic_area = CM_BOARD;
+    if (reply && !s->core.current) {
+        session_impl_emit(s, "ERR no current article\r\n");
+    } else if (s->core.member_mode && !s->core.user) {
+        BoardRequest q = {0};
+        q.op = 'e';
+        q.action = '?';
+        q.number = reply ? s->core.current : 0;
+        session_impl_submit(s, &q);
+    } else {
+        rtbbs(s)->presentation.ui.input = reply ? UI_REPLY : UI_POST;
+    }
+}
+
 static int classic_direct(Session *s, const char *line) {
     if (!strcmp(line, "REGISTER") || !strcmp(line, "LOGIN")) {
-        if (s->core.user) {
-            session_impl_emit(s, "ERR logout first\r\n");
-        } else if (!s->core.member_mode) {
-            session_impl_emit(s, "ERR members disabled\r\n");
-        } else if (*line == 'R' && (members_auto_ids() || members_registration_closed())) {
-            session_rtbbs_command(s, "REGISTER");
-        } else {
-            rtbbs(s)->presentation.ui.input = *line == 'R' ? UI_REGISTER : UI_LOGIN;
-        }
-        session_impl_prompt(s);
-        return 1;
-    }
-    if (!strcmp(line, "POST") || !strcmp(line, "REPLY")) {
-        rtbbs(s)->presentation.classic_area = CM_BOARD;
-        if (*line == 'R' && !s->core.current) {
-            session_impl_emit(s, "ERR no current article\r\n");
-        } else if (s->core.member_mode && !s->core.user) {
-            BoardRequest q = {0};
-            q.op = 'e';
-            q.action = '?';
-            q.number = *line == 'R' ? s->core.current : 0;
-            session_impl_submit(s, &q);
-        } else {
-            rtbbs(s)->presentation.ui.input = *line == 'R' ? UI_REPLY : UI_POST;
-        }
-        session_impl_prompt(s);
-        return 1;
-    }
-    if (!strcmp(line, "SEARCH")) {
+        classic_auth_entry(s, *line == 'R');
+    } else if (!strcmp(line, "POST") || !strcmp(line, "REPLY")) {
+        classic_post_entry(s, *line == 'R');
+    } else if (!strcmp(line, "SEARCH")) {
         rtbbs(s)->presentation.ui.input = UI_SEARCH_INPUT;
-        session_impl_prompt(s);
-        return 1;
-    }
-    if (!strcmp(line, "SEEN NEXT")) {
+    } else if (!strcmp(line, "SEEN NEXT")) {
         rtbbs(s)->presentation.ui.next_after_seen = 1;
         classic_run(s, "SEEN");
         return 1;
+    } else {
+        return 0;
     }
-    return 0;
+    session_impl_prompt(s);
+    return 1;
 }
 
 static int classic_reader_key(Session *s, const char *line) {
