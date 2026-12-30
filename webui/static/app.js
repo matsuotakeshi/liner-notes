@@ -217,6 +217,9 @@ function formField(text, name, value = '', type = 'text') {
 function formValues(form) {
   return Object.fromEntries(new FormData(form));
 }
+function setControlsDisabled(controls, disabled) {
+  controls.forEach((control) => (control.disabled = disabled));
+}
 function main(...children) {
   $('#main').replaceChildren(...children.flat().filter((x) => x !== null && x !== undefined));
 }
@@ -1246,6 +1249,19 @@ async function composeDialog(initial = {}) {
   translate();
 }
 
+function composePayload(form, initial, values, draft) {
+  return {
+    ...initial,
+    title: values.title,
+    body: values.body,
+    recipient: values.recipient,
+    kind: initial.kind || 'article',
+    board: +(values.board || initial.board || selectedBoard),
+    attachments: form._attachments.map((a) => a.id),
+    draft,
+  };
+}
+
 async function submitCompose(form, initial, draft) {
   if (composing || !form.reportValidity()) return;
   const values = formValues(form),
@@ -1256,7 +1272,7 @@ async function submitCompose(form, initial, draft) {
     return;
   }
   composing = true;
-  controls.forEach((b) => (b.disabled = true));
+  setControlsDisabled(controls, true);
   try {
     for (const file of chosen) {
       const key = file.name + ':' + file.size + ':' + file.lastModified;
@@ -1276,16 +1292,7 @@ async function submitCompose(form, initial, draft) {
       }
     }
     form.elements.attachmentFiles.value = '';
-    const r = await api('compose', {
-      ...initial,
-      title: values.title,
-      body: values.body,
-      recipient: values.recipient,
-      kind: initial.kind || 'article',
-      board: +(values.board || initial.board || selectedBoard),
-      attachments: form._attachments.map((a) => a.id),
-      draft,
-    });
+    const r = await api('compose', composePayload(form, initial, values, draft));
     if (r.mutation ? !r.mutation.ok : state.editing || /^(ERR |MAIL ERROR)/m.test(r.text)) {
       await handleResult(r);
       return;
@@ -1301,7 +1308,7 @@ async function submitCompose(form, initial, draft) {
     toast(error.message, true);
   } finally {
     composing = false;
-    controls.forEach((b) => (b.disabled = false));
+    setControlsDisabled(controls, false);
     if (initial.parent && form.elements.board) form.elements.board.disabled = true;
   }
 }
@@ -1913,7 +1920,7 @@ async function uploadFiles(area) {
     resume,
   };
   const controls = [...area.querySelectorAll('input,button')];
-  controls.forEach((e) => (e.disabled = true));
+  setControlsDisabled(controls, true);
   try {
     for (const file of chosen) {
       try {
@@ -1927,7 +1934,7 @@ async function uploadFiles(area) {
       }
     }
   } finally {
-    controls.forEach((e) => (e.disabled = false));
+    setControlsDisabled(controls, false);
     await refreshResumes(area);
   }
 }
@@ -2248,7 +2255,7 @@ async function conferencePage(topic = false) {
   async function load(mode, cursor = 0) {
     if (loading) return;
     loading = true;
-    tabs.querySelectorAll('button,select').forEach((item) => (item.disabled = true));
+    setControlsDisabled(tabs.querySelectorAll('button,select'), true);
     const room = Number(roomSelector.value);
     unread = mode;
     try {
@@ -2257,7 +2264,7 @@ async function conferencePage(topic = false) {
       renderConference(session, rows, page, { mode, cursor, room, load });
     } finally {
       loading = false;
-      tabs.querySelectorAll('button,select').forEach((item) => (item.disabled = false));
+      setControlsDisabled(tabs.querySelectorAll('button,select'), false);
     }
   }
   roomSelector.onchange = () => load(unread);
@@ -2776,7 +2783,7 @@ async function profileEditor() {
     errors.replaceChildren();
     const changed = profileFields.filter(([key]) => values[key] !== (original[key] || ''));
     const controls = [...form.querySelectorAll('input,textarea,button')];
-    controls.forEach((x) => (x.disabled = true));
+    setControlsDisabled(controls, true);
     composing = true;
     let failed = false;
     try {
@@ -2805,7 +2812,7 @@ async function profileEditor() {
     } catch (error) {
       errors.append(el('p', { class: 'danger' }, error.message));
     } finally {
-      controls.forEach((x) => (x.disabled = false));
+      setControlsDisabled(controls, false);
       composing = false;
     }
   };
