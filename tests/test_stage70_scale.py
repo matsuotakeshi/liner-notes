@@ -115,7 +115,14 @@ def run(binary, generator):
         ]
         baseline = measure_baseline(binary, directory, options)
         subprocess.run(
-            [generator, database, directory / 'notes', str(directory / 'members') + '.mail', '12000'], check=True
+            [
+                generator,
+                database,
+                directory / 'notes',
+                str(directory / 'members') + '.mail',
+                '12000',
+            ],
+            check=True,
         )
         check_loaded_data(binary, directory, options, baseline)
         check_integrity(database)

@@ -64,9 +64,7 @@ def check_recovered_tree(start):
 
 def check_no_pending_deletions(directory):
     with closing(sqlite3.connect(directory / 'notes.features.sqlite')) as db, db:
-        assert db.execute(
-            'SELECT count(*) FROM board_deletions WHERE done=0'
-        ).fetchone() == (0,)
+        assert db.execute('SELECT count(*) FROM board_deletions WHERE done=0').fetchone() == (0,)
 
 
 def run(binary):
