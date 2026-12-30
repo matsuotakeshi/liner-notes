@@ -1390,6 +1390,30 @@ class Doctor:
             'allowlist IDs checked; authentication/account suspension and board ACL require an authorised runtime check',
         )
 
+    @staticmethod
+    def _check_link_assignments(cfg, boards, own, certificate):
+        for section in ('origins', 'peers'):
+            seen = {own}
+            for entry in cfg.get(section, []):
+                remote = hashlib.sha256(certificate(entry['certificate'])).hexdigest()
+                allowed = entry['boards']
+                if (
+                    remote in seen
+                    or not allowed
+                    or len(allowed) != len(set(allowed))
+                    or not set(allowed) <= set(boards)
+                ):
+                    raise ValueError('assignment')
+                seen.add(remote)
+                if section == 'peers' and (
+                    not isinstance(entry['host'], str)
+                    or not entry['host']
+                    or type(entry.get('port', 9044)) is not int
+                    or not 1 <= entry.get('port', 9044) <= 65535
+                ):
+                    raise ValueError('endpoint')
+
+
     def check_link_certificates(self, cfg, boards):
         try:
             from cryptography import x509
@@ -1438,26 +1462,7 @@ class Doctor:
             ):
                 raise ValueError('key mismatch')
             own = hashlib.sha256(public).hexdigest()
-            for section in ('origins', 'peers'):
-                seen = {own}
-                for entry in cfg.get(section, []):
-                    remote = hashlib.sha256(certificate(entry['certificate'])).hexdigest()
-                    allowed = entry['boards']
-                    if (
-                        remote in seen
-                        or not allowed
-                        or len(allowed) != len(set(allowed))
-                        or not set(allowed) <= set(boards)
-                    ):
-                        raise ValueError('assignment')
-                    seen.add(remote)
-                    if section == 'peers' and (
-                        not isinstance(entry['host'], str)
-                        or not entry['host']
-                        or type(entry.get('port', 9044)) is not int
-                        or not 1 <= entry.get('port', 9044) <= 65535
-                    ):
-                        raise ValueError('endpoint')
+            self._check_link_assignments(cfg, boards, own, certificate)
             self.add(
                 'links',
                 'ok',
