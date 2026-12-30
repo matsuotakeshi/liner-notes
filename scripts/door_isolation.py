@@ -225,6 +225,23 @@ def shared_config(config):
     return config
 
 
+# Only launch fields are copied from a dedicated pool to its execution slots.
+# Keep their order stable. Logical capacity belongs to the pool, not an account.
+_LAUNCH_KEYS = ('door', 'exe', 'cwd', 'level', 'seconds', 'drop', 'auth')
+_ACCOUNT_FIELDS = frozenset({'uid', 'gid'})
+_POOL_FIELDS = frozenset(_LAUNCH_KEYS) | {'nodes', 'accounts'}
+_SLOT_FIELDS = frozenset(_LAUNCH_KEYS) | _ACCOUNT_FIELDS | {'node'}
+
+
+def _append_pool_accounts(slots, pool, accounts, nodes):
+    launch = {key: pool[key] for key in _LAUNCH_KEYS}
+    secure_path(launch['cwd'], 0, True)
+    for account in accounts:
+        if set(account) != _ACCOUNT_FIELDS:
+            raise Rejected('pool account fields')
+        slots.append(dict(launch, **account, node=0, _nodes=nodes))
+
+
 def _expand_slot_pools(config):
     pools = config.get('pools', [])
     if not isinstance(config['slots'], list) or not isinstance(pools, list):
@@ -236,17 +253,7 @@ def _expand_slot_pools(config):
     if fixed_slots > maximum or len(pools) > maximum:
         raise Rejected('slot count')
     for pool in pools:
-        if set(pool) != {
-            'door',
-            'nodes',
-            'exe',
-            'cwd',
-            'level',
-            'seconds',
-            'drop',
-            'auth',
-            'accounts',
-        }:
+        if set(pool) != _POOL_FIELDS:
             raise Rejected('pool fields')
         door = positive(pool['door'], 86400)
         nodes = positive(pool['nodes'], maximum)
@@ -258,18 +265,32 @@ def _expand_slot_pools(config):
         if len(config['slots']) + len(accounts) > maximum:
             raise Rejected('slot count')
         pooled_doors.add(door)
-        launch = {
-            key: pool[key] for key in ('door', 'exe', 'cwd', 'level', 'seconds', 'drop', 'auth')
-        }
-        secure_path(launch['cwd'], 0, True)
-        for account in accounts:
-            if set(account) != {'uid', 'gid'}:
-                raise Rejected('pool account fields')
-            config['slots'].append(dict(launch, **account, node=0, _nodes=nodes))
+        _append_pool_accounts(config['slots'], pool, accounts, nodes)
     if 'max_active' in config:
         positive(config['max_active'], len(config['slots']))
     config['_pool_admission'] = bool(pools) or 'max_active' in config
     return maximum, fixed_slots
+
+
+def _validate_slot_fields(slot, pooled, maximum):
+    if set(slot) - ({'_nodes'} if pooled else set()) != _SLOT_FIELDS:
+        raise Rejected('slot fields')
+    positive(slot['door'], 86400)
+    if not pooled:
+        positive(slot['node'], maximum)
+    uid = positive(slot['uid'])
+    positive(slot['gid'])
+    positive(slot['seconds'], 86400)
+    if (
+        type(slot['level']) is not int
+        or not 0 <= slot['level'] <= 5
+        or type(slot['drop']) is not bool
+        or type(slot['auth']) is not bool
+    ):
+        raise Rejected('slot values')
+    if slot['gid'] != uid:
+        raise Rejected('dedicated slot GID must match UID')
+    return uid
 
 
 def _validate_slots(config, maximum, fixed_slots, bbs, broker):
@@ -279,34 +300,7 @@ def _validate_slots(config, maximum, fixed_slots, bbs, broker):
         raise Rejected('slot count')
     for index, slot in enumerate(config['slots']):
         pooled = index >= fixed_slots
-        if set(slot) - ({'_nodes'} if pooled else set()) != {
-            'door',
-            'node',
-            'uid',
-            'gid',
-            'exe',
-            'cwd',
-            'level',
-            'seconds',
-            'drop',
-            'auth',
-        }:
-            raise Rejected('slot fields')
-        positive(slot['door'], 86400)
-        if not pooled:
-            positive(slot['node'], maximum)
-        uid = positive(slot['uid'])
-        positive(slot['gid'])
-        positive(slot['seconds'], 86400)
-        if (
-            type(slot['level']) is not int
-            or not 0 <= slot['level'] <= 5
-            or type(slot['drop']) is not bool
-            or type(slot['auth']) is not bool
-        ):
-            raise Rejected('slot values')
-        if slot['gid'] != uid:
-            raise Rejected('dedicated slot GID must match UID')
+        uid = _validate_slot_fields(slot, pooled, maximum)
         if (
             uid in used
             or uid in (bbs, broker)
