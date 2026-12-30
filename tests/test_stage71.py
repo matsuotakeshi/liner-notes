@@ -1,3 +1,4 @@
+from contextlib import closing
 from pathlib import Path
 import hashlib
 import importlib.util
@@ -201,7 +202,7 @@ def populate_structured_database(binary, base, options, admins):
 
 
 def check_structured_rows(db):
-    with sqlite3.connect(db) as connection:
+    with closing(sqlite3.connect(db)) as connection, connection:
         assert connection.execute('SELECT version FROM storage_meta').fetchone() == (5,)
         assert connection.execute('SELECT count(*) FROM profile_events').fetchone()[0] >= 6
         assert connection.execute('SELECT count(*) FROM content_events').fetchone()[0] >= 1
