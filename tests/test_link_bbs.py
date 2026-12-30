@@ -82,8 +82,7 @@ async def check_replication(users, post, sync):
     await sync(ring)
     for user in users:
         assert (
-            response_data((await user.command('READ 1'))['text'])['article']['title']
-            == 'renamed'
+            response_data((await user.command('READ 1'))['text'])['article']['title'] == 'renamed'
         )
     await users[0].command('WITHDRAW 1 CONFIRM')
     await sync(star)
@@ -95,11 +94,7 @@ async def check_replication(users, post, sync):
     await sync(ring)
     for user in users:
         assert (
-            len(
-                response_data((await user.command('READ 3'))['text'])['article'][
-                    'body'
-                ].encode()
-            )
+            len(response_data((await user.command('READ 3'))['text'])['article']['body'].encode())
             == 262144
         )
 
@@ -217,9 +212,7 @@ async def check_migrated_snapshot(binary, p, dirs, stores, ids):
     try:
         await probe.select(1)
         item = await probe.snapshot(3, True)
-        assert (
-            item['origin'] == ids[0] and item['revision'] == 1 and len(item['body']) == 262144
-        )
+        assert item['origin'] == ids[0] and item['revision'] == 1 and len(item['body']) == 262144
     finally:
         await probe.close()
         restored.close()

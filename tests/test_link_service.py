@@ -43,8 +43,10 @@ def configure_peers(reservations, dirs, configs, board, servers, services):
         cfg = d / 'link.toml'
         configs.append(cfg)
         other = dirs[1 - i]
+
         def q(x):
             return json.dumps(str(x))
+
         cfg.write_text(
             f'''[node]
 identity = {q(d / 'identity')}
