@@ -522,19 +522,8 @@ def restore(
     )
 
 
-def main():
-    import sys
-
-    if len(sys.argv) > 1 and sys.argv[1] == 'upgrade-check':
-        import upgrade_check
-
-        return upgrade_check.main(sys.argv[2:])
-    if len(sys.argv) > 1 and sys.argv[1] == 'transfers':
-        import transfer_spool
-
-        return transfer_spool.main(sys.argv[2:])
-    parser = argparse.ArgumentParser(description=__doc__)
-    sub = parser.add_subparsers(dest='operation', required=True)
+def _archive_commands(sub):
+    """Register commands that operate on the file-based archive format."""
     p = sub.add_parser(
         'backup', help='Back up an entire stopped instance; output must be outside root'
     )
@@ -572,6 +561,10 @@ def main():
                 '--tools-dir',
                 help='Directory containing memberctl and vaultctl (default: installation root)',
             )
+
+
+def _database_commands(sub):
+    """Keep the SQLite migration and restore defaults together."""
     p = sub.add_parser(
         'db-backup', help='Logical backup of a stopped SQLite instance and file payloads'
     )
@@ -615,6 +608,23 @@ def main():
         if operation == 'db-compact':
             p.add_argument('--reclaim-withdrawn', action='store_true')
             p.add_argument('--all-stores', action='store_true')
+
+
+def main():
+    import sys
+
+    if len(sys.argv) > 1 and sys.argv[1] == 'upgrade-check':
+        import upgrade_check
+
+        return upgrade_check.main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == 'transfers':
+        import transfer_spool
+
+        return transfer_spool.main(sys.argv[2:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='operation', required=True)
+    _archive_commands(sub)
+    _database_commands(sub)
     args = parser.parse_args()
     try:
         if args.operation.startswith('db-'):
