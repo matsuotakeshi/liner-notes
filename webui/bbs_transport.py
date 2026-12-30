@@ -99,9 +99,7 @@ def _decode_view_reply(raw, nonce):
 
 def _decode_update_reply(raw, nonce):
     marker = re.search(
-        r'(?:^|(?<=\r\n))CONNECTOR UPDATE '
-        + nonce
-        + r' ([01]) (\d+) (\d+) ([01]) ([0-9a-f]*)\r\n',
+        r'(?:^|(?<=\r\n))CONNECTOR UPDATE ' + nonce + r' ([01]) (\d+) (\d+) ([01]) ([0-9a-f]*)\r\n',
         raw,
     )
     if not marker:
