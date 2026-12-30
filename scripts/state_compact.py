@@ -83,7 +83,9 @@ _PROFILE_BYTE_LIMITS = {_PROFILE_HANDLE: 80, _PROFILE_BIO: 8192, _PROFILE_BUFFER
 def _validate_profile_text(field, text):
     need(
         not any(
-            ord(c) < 32 and not (field in (_PROFILE_BIO, _PROFILE_BUFFER) and c in '\r\n\t') or 127 <= ord(c) <= 159
+            ord(c) < 32
+            and not (field in (_PROFILE_BIO, _PROFILE_BUFFER) and c in '\r\n\t')
+            or 127 <= ord(c) <= 159
             for c in text
         ),
         'Invalid profile text',
