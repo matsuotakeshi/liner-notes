@@ -197,7 +197,7 @@ DISPLAY_HELP_SETTINGS	help/settings.txt	session_output.c	UI	―	―	―	―	―	
 DISPLAY_HELP_SIGOP	help/sigop.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_WANI_TOPIC_HELP	help/topic.txt	session_wani_bbs_display.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_TRAVERSAL_HELP	help/traversal.txt	session_wani_bbs_display.c	―	―	―	―	―	UI	―	―	―	―
-DISPLAY_UI_HELP_DETAILS	help/ui-commands.txt	session_big_model.c, session_erika_k.c, session_ktbbs_display.c, session_vs_display.c	―	―	―	UI	UI	―	―	UI	―	UI
+DISPLAY_UI_HELP_DETAILS	help/ui-commands.txt	session_big_model_display.c, session_erika_k.c, session_ktbbs_display.c, session_vs_display.c	―	―	―	UI	UI	―	―	UI	―	UI
 DISPLAY_RTBBS_HELP_UNKNOWN	help/unknown.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_HELP_UNREAD	help/unread.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_AUDIT_SELECT_TEXT	lists/actions-audit-select.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
@@ -299,7 +299,7 @@ DISPLAY_EDIT_ARTICLE_HEADER	menus/article-edit.txt	session_classic.c	UI	―	―	
 DISPLAY_KT_READ_ID	menus/article-id.txt	session_ktbbs_display.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_ARTICLE_INDEX_PROMPT	menus/article-index-prompt.txt	session_mmm_menu.c	―	―	―	UI	UI	―	―	―	―	UI
 DISPLAY_ARTICLE_INDEX_MENU	menus/article-index.txt	session_erika_k.c, session_mmm_menu.c, session_wani_bbs_display.c, session_wwiv_display.c	―	UI	UI	UI	―	―	―	―	―	UI
-DISPLAY_READER_MORE	menus/article-more.txt	session_big_model.c, session_display.c, session_ktbbs_display.c, session_output.c, session_wwiv_display.c	UI	―	―	UI	UI	―	―	―	UI	―
+DISPLAY_READER_MORE	menus/article-more.txt	session_big_model_display.c, session_display.c, session_ktbbs_display.c, session_output.c, session_wwiv_display.c	UI	―	―	UI	UI	―	―	―	UI	―
 DISPLAY_EDIT_ARTICLE_OWNER	menus/article-owner.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_EDIT_ARTICLE_TITLE	menus/article-title.txt	session_classic.c, session_net_cock_display.c	UI	―	―	―	―	―	UI	―	―	―
 DISPLAY_WITHDRAW_CONFIRM	menus/article-withdraw.txt	session_classic.c, session_ktbbs_display.c	UI	―	―	UI	―	―	―	―	―	―
@@ -308,8 +308,8 @@ DISPLAY_BATCH_CLEAR	menus/batch-clear.txt	session_output.c	UI	―	―	―	―	�
 DISPLAY_BATCH_COPY	menus/batch-copy.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_BATCH_FILE_ID	menus/batch-file-id.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_BATCH_MATCH	menus/batch-match.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_BIG_MAIN_GUIDE	menus/big-main-guide.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
-DISPLAY_BIG_SETTINGS_GUIDE	menus/big-settings-guide.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_BIG_MAIN_GUIDE	menus/big-main-guide.txt	session_big_model_display.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_BIG_SETTINGS_GUIDE	menus/big-settings-guide.txt	session_big_model_display.c	―	―	―	―	UI	―	―	―	―	―
 DISPLAY_BOARD_ENTER_HEADING	menus/board-enter-heading.txt	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_VS_PREFERENCES_PROMPT	menus/board-preferences-prompt.txt	session_vs_display.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_VS_BOARD_PREFS	menus/board-preferences.txt	session_vs_display.c	―	―	―	―	―	―	―	UI	―	―
@@ -354,7 +354,7 @@ DISPLAY_KT_ENTER_PROMPT	menus/enter-prompt.txt	session_mmm_menu.c	―	―	―	UI
 DISPLAY_KT_ENTER_MENU	menus/enter.txt	session_ktbbs_display.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_EXIT_CONFIRM	menus/exit-confirm.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_EXTENSIONS_PROMPT	menus/extensions-prompt.txt	session_mmm_menu.c	―	―	―	UI	UI	―	―	―	―	―
-DISPLAY_EXTENSIONS_MENU	menus/extensions.txt	session_big_model.c, session_ktbbs_display.c	―	―	―	UI	UI	―	UI	―	―	―
+DISPLAY_EXTENSIONS_MENU	menus/extensions.txt	session_big_model_display.c, session_ktbbs_display.c	―	―	―	UI	UI	―	UI	―	―	―
 DISPLAY_NET_EXTENSIONS	menus/extensions.txt	session_net_cock.c	―	―	―	UI	UI	―	UI	―	―	―
 DISPLAY_FILE_ACTION	menus/file-action.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_FILE_BATCH_PROMPT	menus/file-batch-prompt.txt	session_net_cock_display.c, session_vs_display.c, session_wwiv_display.c	―	―	―	―	―	―	UI	UI	UI	―
@@ -378,7 +378,7 @@ DISPLAY_GAMES_MENU	menus/games.txt	session_display_lists.c, session_erika_k.c, s
 DISPLAY_GATHER_MORE	menus/gather-more.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GATHER_PROMPT	menus/gather-prompt.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DIALOG_HANDLE	menus/handle-prompt.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_ID_PROMPT	menus/id-prompt.txt	session_big_model.c, session_erika_k.c, session_ktbbs_display.c, session_net_cock_display.c, session_vs_display.c, session_wani_bbs_display.c, session_wwiv_display.c	―	―	―	UI	UI	UI	UI	UI	UI	UI
+DISPLAY_ID_PROMPT	menus/id-prompt.txt	session_big_model_display.c, session_erika_k.c, session_ktbbs_display.c, session_net_cock_display.c, session_vs_display.c, session_wani_bbs_display.c, session_wwiv_display.c	―	―	―	UI	UI	UI	UI	UI	UI	UI
 DISPLAY_KT_LIST_START	menus/list-start.txt	session_ktbbs_display.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_LN_VAULT	menus/ln-files.txt	session_mmm_extensions.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_LN_HINT	menus/ln-hint.txt	session_mmm_extensions.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -402,7 +402,7 @@ DISPLAY_MEMBER_RETIRE_CONFIRM	menus/member-retire-confirm.txt	session_members.c	
 DISPLAY_DIALOG_MEMO	menus/memo-prompt.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DIALOG_MENU_MODE	menus/menu-mode.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DIALOG_NEWS_CONTINUE	menus/news-continue.txt	session_ktbbs_display.c	―	―	―	UI	―	―	―	―	―	―
-DISPLAY_DIALOG_NEWS_DATE	menus/news-date.txt	session_big_model.c, session_classic.c, session_ktbbs_display.c, session_wwiv_display.c	UI	―	―	UI	UI	―	―	―	UI	―
+DISPLAY_DIALOG_NEWS_DATE	menus/news-date.txt	session_big_model_display.c, session_classic.c, session_ktbbs_display.c, session_wwiv_display.c	UI	―	―	UI	UI	―	―	―	UI	―
 DISPLAY_VS_NEWS_ORDER	menus/news-order.txt	session_vs_display.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_VS_POINTER_DATE_PROMPT	menus/news-pointer-date-prompt.txt	session_vs_display.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_VS_POINTER_DATE	menus/news-pointer-date.txt	session_vs_display.c	―	―	―	―	―	―	―	UI	―	―
@@ -439,16 +439,16 @@ DISPLAY_KT_SEARCH_TEXT	menus/search-text.txt	session_ktbbs_display.c	―	―	―
 DISPLAY_SETTINGS_PROMPT	menus/settings-prompt.txt	session_mmm_menu.c	―	―	―	UI	UI	―	―	―	―	UI
 DISPLAY_RT_SETTINGS_SUMMARY	menus/settings-summary.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_SETTINGS_MENU	menus/settings.txt	session_erika_k.c, session_mmm_menu.c, session_net_cock_display.c, session_output.c, session_vs_display.c, session_wani_bbs_display.c, session_wwiv_display.c	UI	UI	UI	UI	UI	UI	UI	UI	UI	UI
-DISPLAY_SIGN_IN_MENU	menus/sign-in.txt	session_big_model.c, session_erika_k.c, session_ktbbs_display.c, session_net_cock_display.c, session_wani_bbs_display.c, session_wwiv_display.c	―	―	―	UI	UI	UI	UI	―	UI	UI
+DISPLAY_SIGN_IN_MENU	menus/sign-in.txt	session_big_model_display.c, session_erika_k.c, session_ktbbs_display.c, session_net_cock_display.c, session_wani_bbs_display.c, session_wwiv_display.c	―	―	―	UI	UI	UI	UI	―	UI	UI
 DISPLAY_RT_MENU_SIGOP_HINT	menus/sigop-hint.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_SIGOP_MENU	menus/sigop.txt	session_display.c, session_mmm_menu.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_NET_SUBSCRIBE_PROMPT	menus/subscription-prompt.txt	session_net_cock_display.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_CONFERENCE_PROMPT	menus/talk-prompt.txt	session_mmm_menu.c	共通	共通	共通	UI	共通	共通	共通	共通	共通	UI
 DISPLAY_TALK_MENU	menus/talk.txt	session_mmm_conference.c, session_mmm_menu.c	共通	UI	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_BIG_TELEGRAM_RECIPIENT	menus/telegram-destination.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_BIG_TELEGRAM_RECIPIENT	menus/telegram-destination.txt	session_big_model_display.c	―	―	―	―	UI	―	―	―	―	―
 DISPLAY_TELEGRAM_PROMPT	menus/telegram-prompt.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
 DISPLAY_KT_TELEGRAM_TO	menus/telegram-recipient.txt	session_ktbbs_display.c	―	―	―	UI	―	―	―	―	―	―
-DISPLAY_DIALOG_TELEGRAM_TEXT	menus/telegram-text.txt	session_big_model.c, session_erika_k.c, session_ktbbs_display.c	―	―	―	UI	UI	―	―	―	―	UI
+DISPLAY_DIALOG_TELEGRAM_TEXT	menus/telegram-text.txt	session_big_model_display.c, session_erika_k.c, session_ktbbs_display.c	―	―	―	UI	UI	―	―	―	―	UI
 DISPLAY_TELEGRAM_MENU	menus/telegram.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
 DISPLAY_MMM_TERMINAL_SIZE	menus/terminal-summary.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_WANI_TOPIC_NUMBER	menus/topic-number.txt	session_wani_bbs_display.c	―	―	―	―	―	UI	―	―	―	―
@@ -1019,12 +1019,12 @@ DISPLAY_DIALOG_OPERATION_UNAVAILABLE	notices/operation-unavailable.txt	session_m
 DISPLAY_AUTH_BOARD_PASSWORD	notices/password-board.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_AUTH_PASSWORD_CHANGE_FAILED	notices/password-change-failed.txt	session_big_model.c, session_mmm.c, session_mmm_results.c, session_net_cock.c, session_output.c, session_wani_bbs.c	UI	―	―	―	UI	UI	UI	―	―	―
 DISPLAY_AUTH_PASSWORD_CHANGED	notices/password-changed.txt	session_display.c, session_output.c, session_wani_bbs.c	UI	―	―	―	―	UI	―	―	―	―
-DISPLAY_AUTH_PASSWORD_CONFIRM	notices/password-confirm.txt	session_big_model.c, session_erika_k.c, session_net_cock_display.c, session_output.c, session_wani_bbs_display.c, session_wwiv_display.c	UI	―	―	―	UI	UI	UI	―	UI	UI
-DISPLAY_AUTH_PASSWORD_CURRENT	notices/password-current.txt	session_big_model.c, session_erika_k.c, session_net_cock_display.c, session_output.c, session_wani_bbs_display.c, session_wwiv_display.c	UI	―	―	―	UI	UI	UI	―	UI	UI
+DISPLAY_AUTH_PASSWORD_CONFIRM	notices/password-confirm.txt	session_big_model_display.c, session_erika_k.c, session_net_cock_display.c, session_output.c, session_wani_bbs_display.c, session_wwiv_display.c	UI	―	―	―	UI	UI	UI	―	UI	UI
+DISPLAY_AUTH_PASSWORD_CURRENT	notices/password-current.txt	session_big_model_display.c, session_erika_k.c, session_net_cock_display.c, session_output.c, session_wani_bbs_display.c, session_wwiv_display.c	UI	―	―	―	UI	UI	UI	―	UI	UI
 DISPLAY_AUTH_PASSWORD_ENTER	notices/password-enter.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_AUTH_PASSWORD_LENGTH	notices/password-length.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_AUTH_PASSWORD_MISMATCH	notices/password-mismatch.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_AUTH_PASSWORD_NEW	notices/password-new.txt	session_big_model.c, session_erika_k.c, session_net_cock_display.c, session_output.c, session_wani_bbs_display.c, session_wwiv_display.c	UI	―	―	―	UI	UI	UI	―	UI	UI
+DISPLAY_AUTH_PASSWORD_NEW	notices/password-new.txt	session_big_model_display.c, session_erika_k.c, session_net_cock_display.c, session_output.c, session_wani_bbs_display.c, session_wwiv_display.c	UI	―	―	―	UI	UI	UI	―	UI	UI
 DISPLAY_DIALOG_PASSWORD_NOT_CHANGED	notices/password-not-changed.txt	session_display.c, session_erika_k.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_AUTH_PASSWORD_RETRY	notices/password-retry.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_AUTH_PASSWORD_UNCHANGED	notices/password-unchanged.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
@@ -1110,8 +1110,8 @@ DISPLAY_DIALOG_VS_NEWS_COMPLETE	notices/vs-news-complete.txt	session_vs_results.
 DISPLAY_DIALOG_VS_SIGN_IN	notices/vs-sign-in.txt	session_vs_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_WANI_MAIL_HEADING	notices/wani-mail-heading.txt		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_WWIV_NEWS_COMPLETE	notices/wwiv-news-complete.txt	session_display.c, session_wwiv_reader.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_PANEL_BIG_MAIN	panels/big-main.txt	session_big_model.c, session_mmm_menu.c	―	―	―	―	UI	―	―	―	―	―
-DISPLAY_PANEL_BIG_SETTINGS	panels/big-settings.txt	session_big_model.c, session_mmm_menu.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_PANEL_BIG_MAIN	panels/big-main.txt	session_big_model_display.c, session_mmm_menu.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_PANEL_BIG_SETTINGS	panels/big-settings.txt	session_big_model_display.c, session_mmm_menu.c	―	―	―	―	UI	―	―	―	―	―
 DISPLAY_PANEL_BOARD	panels/board.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
 DISPLAY_PANEL_BOARDS	panels/boards.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
 DISPLAY_PANEL_CHAT	panels/chat.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
