@@ -83,3 +83,27 @@ Windows UCRT64 で変更前後に以下の既存 14 本と表示台帳照合が�
 - `test-editor-interface`
 - `test-download-core`
 - `test-session-ui-lifecycle`
+
+## 検索語・一覧の操作案内とプロフィールの本文境界（2026-12-30）
+
+基準 `243b995d`、構造変更 `d778c9bd`、整形 `e55012c9`。
+
+- ファイル、記事、プロフィールなど 7 種類の検索応答で、見出しとページ送りに同じ保存先の検索語を使う。従来の上限はファイル 129、NEWS と FIND 159、PROFILES と SEARCH 80 バイト。保管庫以外の検索ではファイルの表示モードを変えない。
+- 保管庫の履歴・ボード・カテゴリは表で見出しと操作案内を対応付ける。空表示を先に出し、続きがあれば別行に案内する。通常一覧の操作案内と監査専用の追加案内は従来どおり。
+- INFO の終端行と PROFILEBODY のバイト数を別々に扱い、本文が不完全でも認識済みの見出しは保つ。定型応答の完全一致判定を共用し、パスワード変更の 4 行は描画コールバックや改行を加えずに出力する。
+
+Windows UCRT64 で変更前後と整形後に以下の既存 13 本が成功した。対象 C は GCC 16.2.0 の C11 最適化ビルド・静的解析と clang-format 21.1.8 の書式検査を通過した。各段階で表示台帳も照合した。無効な表示定義への警告は既存の拒否試験の期待結果。
+
+- `test-ui-format`
+- `test-display-template`
+- `test-display-catalog`
+- `test-terminal-policy`
+- `test-terminal-codec`
+- `test-bounded-text`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-preference-core`
+- `test-notification-core`
+- `test-message-flow-core`
+- `test-editor-interface`
+- `test-session-ui-lifecycle`
