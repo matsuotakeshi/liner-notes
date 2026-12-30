@@ -616,9 +616,7 @@ def _migrate_instance(args, database):
     destination = Path(args.directory).absolute()
     outside(destination, source)
     # Existing backup validation and locks also guard initial migration.
-    with tempfile.TemporaryDirectory(
-        prefix='liner-migrate-', dir=destination.parent
-    ) as tmp:
+    with tempfile.TemporaryDirectory(prefix='liner-migrate-', dir=destination.parent) as tmp:
         archive = Path(tmp) / 'source.tar.gz'
         backup(source, args.board, args.members, archive)
         return database.restore(
@@ -634,9 +632,7 @@ def _database_operation(args):
     import database_tools as database
 
     if args.operation == 'db-backup':
-        return database.backup(
-            args.root, args.database, args.board, args.members, args.archive
-        )
+        return database.backup(args.root, args.database, args.board, args.members, args.archive)
     if args.operation == 'db-structure':
         return database.structure(
             args.root,
@@ -647,9 +643,7 @@ def _database_operation(args):
             args.tools_dir,
         )
     if args.operation == 'db-export':
-        return database.export_instance(
-            args.root, args.database, args.board, args.directory
-        )
+        return database.export_instance(args.root, args.database, args.board, args.directory)
     if args.operation == 'db-migrate':
         return _migrate_instance(args, database)
     return database.restore(
@@ -670,16 +664,16 @@ def _archive_operation(args):
     if args.operation == 'verify':
         return dict(operation='verify', **inspect_archive(args.archive))
     return restore(
-            args.archive,
-            args.directory,
-            args.operation == 'compact',
-            getattr(args, 'log', ()),
-            getattr(args, 'keep_log_days', None),
-            getattr(args, 'gather_count', 16),
-            getattr(args, 'all_stores', False),
-            getattr(args, 'tools_dir', None),
-            getattr(args, 'reclaim_withdrawn', False),
-        )
+        args.archive,
+        args.directory,
+        args.operation == 'compact',
+        getattr(args, 'log', ()),
+        getattr(args, 'keep_log_days', None),
+        getattr(args, 'gather_count', 16),
+        getattr(args, 'all_stores', False),
+        getattr(args, 'tools_dir', None),
+        getattr(args, 'reclaim_withdrawn', False),
+    )
 
 
 def main():
