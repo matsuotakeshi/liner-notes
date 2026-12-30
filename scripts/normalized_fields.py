@@ -128,8 +128,41 @@ def spec(kind, event):
     raise ValueError('Unsupported normalized event')
 
 
+def _write_fields(out, fields, row):
+    """Pack unsigned fields, respecting SQLite's signed range for 64-bit values."""
+    for (name, at, width), value in zip(fields, row):
+        if (
+            type(value) is not int
+            or not 0 <= value < 1 << (width * 8)
+            or (width == 8 and value > 0x7FFFFFFFFFFFFFFF)
+        ):
+            raise ValueError('Invalid normalized field: ' + name)
+        out[at : at + width] = value.to_bytes(width, 'little')
+
+
+_MEMBER_GROUP_LIMITS = {'L': 32, 'G': 100}
+
+
+def _write_member_groups(out, db, stream, offset, event):
+    """Restore the legacy L mask or the extended G bitmap. Other rows allow no groups."""
+    groups = list(
+        db.execute(
+            'SELECT group_id FROM member_event_groups WHERE stream=? AND offset=? ORDER BY group_id',
+            (stream, offset),
+        )
+    )
+    tag = chr(event)
+    maximum = _MEMBER_GROUP_LIMITS.get(tag, 0)
+    for (group,) in groups:
+        if type(group) is not int or not 1 <= group <= maximum:
+            raise ValueError('Invalid member group relationship')
+        at = 12 if tag == 'L' else 8 + 4 * ((group - 1) // 32)
+        value = int.from_bytes(out[at : at + 4], 'little') | (1 << ((group - 1) % 32))
+        out[at : at + 4] = value.to_bytes(4, 'little')
+
+
 def attributes(db, stream, offset, kind, event):
-    table, parent, events, size, fields = spec(kind, event)
+    table, _, _, size, fields = spec(kind, event)
     row = db.execute(
         'SELECT '
         + ','.join(f[0] for f in fields)
@@ -143,28 +176,9 @@ def attributes(db, stream, offset, kind, event):
     out = bytearray(size)
     if kind != 1:
         out[0] = event
-    for (name, at, width), value in zip(fields, row):
-        if (
-            type(value) is not int
-            or not 0 <= value < 1 << (width * 8)
-            or (width == 8 and value > 0x7FFFFFFFFFFFFFFF)
-        ):
-            raise ValueError('Invalid normalized field: ' + name)
-        out[at : at + width] = value.to_bytes(width, 'little')
+    _write_fields(out, fields, row)
     if kind == 3:
-        groups = list(
-            db.execute(
-                'SELECT group_id FROM member_event_groups WHERE stream=? AND offset=? ORDER BY group_id',
-                (stream, offset),
-            )
-        )
-        maximum = 32 if chr(event) == 'L' else 100 if chr(event) == 'G' else 0
-        for (group,) in groups:
-            if type(group) is not int or not 1 <= group <= maximum:
-                raise ValueError('Invalid member group relationship')
-            at = 12 if chr(event) == 'L' else 8 + 4 * ((group - 1) // 32)
-            value = int.from_bytes(out[at : at + 4], 'little') | (1 << ((group - 1) % 32))
-            out[at : at + 4] = value.to_bytes(4, 'little')
+        _write_member_groups(out, db, stream, offset, event)
     return bytes(out)
 
 
