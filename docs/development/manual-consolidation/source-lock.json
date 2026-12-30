@@ -247,7 +247,7 @@
   "src/connector_core.h": "83538ba1b5735b5311094be0eb117f782959602fdde424a03cc5cf531ee366c0",
   "tests/test_connector_core.c": "431e95d86305becd53f71511e5073ad8bb6854b1395d27e5058cdb982c0752a2",
   "tests/test_web_blocks.py": "41d314b5b5eab0415329926105be6e1987562e9bd19cc8442b647cefecc4113f",
-  "tests/test_binary_transfer.py": "788de3d5c225c978c56cb0e1d0f453407c6f0ca937bc3c6d71171571ce44d963",
+  "tests/test_binary_transfer.py": "9273594dc2ed11ab171e67ba93a20540c6978617072cb0139d17b13348357f95",
   "src/classic_input.c": "a5783fc03610b68ac1e7e3792678a1972b79feef7dda881505e5e634667590fd",
   "src/classic_input.h": "d8402451f3559f4cfa5c6ad4c2b4ed6d2d5f2d8e7c9bb0c0b12269487444241b",
   "src/terminal_pager.c": "ff33d18743b87a966ecefb80de84cbda3cb81a5b58bd09005e5df94654f65cdd",
