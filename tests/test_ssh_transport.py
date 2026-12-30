@@ -238,11 +238,7 @@ def check_rejected_requests(connect):
 
 
 def check_channel_limits(t, screen, server):
-    reject(
-        lambda: t.open_channel(
-            'direct-tcpip', ('127.0.0.1', server.port), ('127.0.0.1', 1234)
-        )
-    )
+    reject(lambda: t.open_channel('direct-tcpip', ('127.0.0.1', server.port), ('127.0.0.1', 1234)))
     reject(lambda: t.request_port_forward('127.0.0.1', 0))
     active_screen = screen(t)
     assert active_screen.channel.active and not active_screen.channel.closed
@@ -287,9 +283,7 @@ def check_openssh_compatibility(root, private, ssh_port, host):
     (root / 'known_hosts').write_text(
         f'[127.0.0.1]:{ssh_port} ' + host.with_suffix('.pub').read_text()
     )
-    result = subprocess.run(
-        common + ['alice@127.0.0.1', 'id'], capture_output=True, timeout=12
-    )
+    result = subprocess.run(common + ['alice@127.0.0.1', 'id'], capture_output=True, timeout=12)
     exec_diagnostics = {
         'returncode': result.returncode,
         'stderr': result.stderr[-4096:],
