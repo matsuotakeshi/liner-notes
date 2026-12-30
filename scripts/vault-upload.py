@@ -128,9 +128,7 @@ def _resume_metadata(saved, source, size, expected, *, name, description, catego
     ):
         raise ValueError('Metadata does not match saved transfer')
     saved_category = saved.get('category', '')
-    if not isinstance(saved_category, str) or (
-        category is not None and category != saved_category
-    ):
+    if not isinstance(saved_category, str) or (category is not None and category != saved_category):
         raise ValueError('Category does not match saved transfer')
     metadata(saved_name, saved_description)
     if saved.get('phase') not in ('prepared', 'starting', 'active', 'committed'):
@@ -215,8 +213,13 @@ def upload(
             state = StateFile(state_path)
             check_endpoint(state.data, host, port, user, connector_factory)
             name, description, category = _resume_metadata(
-                state.data, source, size, expected,
-                name=name, description=description, category=category,
+                state.data,
+                source,
+                size,
+                expected,
+                name=name,
+                description=description,
+                category=category,
             )
         else:
             name = name if name is not None else source.name
