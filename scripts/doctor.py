@@ -1487,9 +1487,7 @@ class Doctor:
             ps = parent.stat()
             if not stat.S_ISDIR(ps.st_mode) or ps.st_uid not in (0, uid):
                 raise ValueError('unsafe ancestor owner')
-            if ps.st_mode & 0o022 and not (
-                ps.st_uid == 0 and ps.st_mode & stat.S_ISVTX
-            ):
+            if ps.st_mode & 0o022 and not (ps.st_uid == 0 and ps.st_mode & stat.S_ISVTX):
                 raise ValueError('unsafe ancestor mode')
             if self.staged and parent == self.root:
                 break
