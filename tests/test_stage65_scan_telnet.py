@@ -68,7 +68,12 @@ def run(binary):
         station = Path(tmp)
         seed_scan_data(binary, station)
         server = Server(
-            binary, station / 'notes', members=station / 'members', menu=True, telnet=True, language='en'
+            binary,
+            station / 'notes',
+            members=station / 'members',
+            menu=True,
+            telnet=True,
+            language='en',
         )
         client = Telnet(server.port)
         try:
