@@ -25,8 +25,7 @@ def screens(c, text):
 
 def seed_lists(binary, board, users, config):
     config.write_text(
-        '1|0|all|member|Main\n'
-        + ''.join(f'{i}|1|all|member|Board-{i:02d}\n' for i in range(2, 13))
+        '1|0|all|member|Main\n' + ''.join(f'{i}|1|all|member|Board-{i:02d}\n' for i in range(2, 13))
     )
     server = Server(binary, board, members=users, catalog=config)
     reader = Client(server.port)
