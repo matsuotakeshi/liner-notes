@@ -129,9 +129,7 @@ def check_blocked(client, count, partial, data):
     assert b'failed or cancelled' in client.until()
     assert count.read_text().splitlines() == ['start']
     assert partial.read_bytes() == data
-    print(
-        'REPRODUCED: second ZUPLOAD rejected before lrz starts; same connection remains usable'
-    )
+    print('REPRODUCED: second ZUPLOAD rejected before lrz starts; same connection remains usable')
 
 
 def publish_fresh(connection, engine, folder):

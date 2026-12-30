@@ -119,7 +119,9 @@ def check_revocation(bob, sysop):
 
 
 def run(binary, ctl, receiver, sender):
-    binary, receiver, sender = [str(pathlib.Path(executable).resolve()) for executable in (binary, receiver, sender)]
+    binary, receiver, sender = [
+        str(pathlib.Path(executable).resolve()) for executable in (binary, receiver, sender)
+    ]
     root = pathlib.Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix='mail-zmodem-') as d:
         directory = pathlib.Path(d)
