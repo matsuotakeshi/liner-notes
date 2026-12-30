@@ -180,6 +180,40 @@ def _restore_local_head(store, board, local_id, key):
     return previous
 
 
+async def _export_candidate(core, item, previous):
+    if previous and previous['kind'] in ('withdraw', 'tombstone'):
+        return None
+    if previous and item['state'] != 'WITHDRAWN' and item['title'] == previous['title']:
+        return None
+    if not previous and item['state'] == 'LIVE':
+        # LINKSNAP is a cursor query. Bind the body to the selected local
+        # article again after the asynchronous metadata read.
+        current = await core.snapshot(item['id'], body=True)
+        if (
+            not current
+            or current['id'] != item['id']
+            or current['origin'] != '-'
+            or current['state'] == 'HIDDEN'
+        ):
+            return None
+        return current
+    return item
+
+
+async def _reply_parent(core, node, board, parent_id):
+    if not parent_id:
+        return None
+    p = await core.snapshot(parent_id)
+    if not p or p['id'] != parent_id:
+        raise ValueError('Shared reply parent is outside the configured board')
+    return {
+        'origin': node if p['origin'] == '-' else p['origin'],
+        'article': article_key(node, board, p['id'])
+        if p['origin'] == '-'
+        else p['article'],
+    }
+
+
 async def export_board(store, core, board, local, budget=128):
     if type(budget) is not int or not 1 <= budget <= 8192:
         raise ValueError('Invalid scan budget')
@@ -205,33 +239,10 @@ async def export_board(store, core, board, local, budget=128):
             continue
         key = article_key(store.node, board, item['id'])
         previous = _restore_local_head(store, board, item['id'], key)
-        if previous and previous['kind'] in ('withdraw', 'tombstone'):
+        item = await _export_candidate(core, item, previous)
+        if item is None:
             continue
-        if previous and item['state'] != 'WITHDRAWN' and item['title'] == previous['title']:
-            continue
-        if not previous and item['state'] == 'LIVE':
-            # LINKSNAP is a cursor query. Bind the body to the selected local
-            # article again after the asynchronous metadata read.
-            current = await core.snapshot(item['id'], body=True)
-            if (
-                not current
-                or current['id'] != item['id']
-                or current['origin'] != '-'
-                or current['state'] == 'HIDDEN'
-            ):
-                continue
-            item = current
-        parent = None
-        if item['parent']:
-            p = await core.snapshot(item['parent'])
-            if not p or p['id'] != item['parent']:
-                raise ValueError('Shared reply parent is outside the configured board')
-            parent = {
-                'origin': store.node if p['origin'] == '-' else p['origin'],
-                'article': article_key(store.node, board, p['id'])
-                if p['origin'] == '-'
-                else p['article'],
-            }
+        parent = await _reply_parent(core, store.node, board, item['parent'])
         tombstone = not previous and item['state'] == 'WITHDRAWN'
         if not previous:
             kind = 'post'
