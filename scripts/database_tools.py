@@ -314,6 +314,59 @@ def _create_import_target(root, target, names, structured, tools_dir):
         os.close(fd)
 
 
+def _prepare_import_schema(db, structured):
+    if not structured:
+        db.executescript(
+            'PRAGMA synchronous=FULL;CREATE TABLE storage_meta(id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL,uuid BLOB NOT NULL);INSERT INTO storage_meta VALUES(1,1,randomblob(16));CREATE TABLE streams(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,length INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL DEFAULT 0);CREATE TABLE blocks(stream INTEGER NOT NULL REFERENCES streams(id) ON DELETE CASCADE,number INTEGER NOT NULL,value BLOB NOT NULL CHECK(length(value)=4096),PRIMARY KEY(stream,number)) WITHOUT ROWID;'
+        )
+    schema = db.execute('SELECT version FROM storage_meta WHERE id=1').fetchone()
+    maintenance.need(
+        schema in ((2,), (3,), (4,), (5,)) if structured else schema == (1,),
+        'Unsupported converter storage schema',
+    )
+    return schema
+
+
+def _import_blocks(db, root, names):
+    for name in names:
+        path = root / name
+        maintenance.need(path.is_file() and not path.is_symlink(), 'Missing stream: ' + name)
+        ident = db.execute(
+            'INSERT INTO streams(name,length,revision) VALUES(?,?,1)',
+            (name, path.stat().st_size),
+        ).lastrowid
+        number = 0
+        with path.open('rb') as f:
+            while data := f.read(BLOCK):
+                db.execute(
+                    'INSERT INTO blocks VALUES(?,?,?)',
+                    (ident, number, data.ljust(BLOCK, b'\0')),
+                )
+                number += 1
+
+
+def _import_features(db, root, board):
+    features = root / (board + '.features.sqlite')
+    with contextlib.ExitStack() as stack:
+        source = (
+            stack.enter_context(
+                contextlib.closing(sqlite3.connect(features.as_uri() + '?mode=ro', uri=True))
+            )
+            if features.exists()
+            else None
+        )
+        for table, columns in TABLES.items():
+            db.execute(f'CREATE TABLE {table}({columns})')
+            if (
+                source
+                and source.execute(
+                    "select 1 from sqlite_master where name=? and type='table'", (table,)
+                ).fetchone()
+            ):
+                for row in source.execute(f'SELECT * FROM {table}'):
+                    db.execute(f'INSERT INTO {table} VALUES({",".join("?" for _ in row)})', row)
+
+
 def _import_copy(
     root, board, members, database='liner.sqlite', structured=False, tools_dir=None, _target=None
 ):
@@ -325,50 +378,11 @@ def _import_copy(
     _create_import_target(root, target, names, structured, tools_dir)
     with contextlib.closing(sqlite3.connect(target)) as db:
         db.execute('PRAGMA foreign_keys=ON')
-        if not structured:
-            db.executescript(
-                'PRAGMA synchronous=FULL;CREATE TABLE storage_meta(id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL,uuid BLOB NOT NULL);INSERT INTO storage_meta VALUES(1,1,randomblob(16));CREATE TABLE streams(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,length INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL DEFAULT 0);CREATE TABLE blocks(stream INTEGER NOT NULL REFERENCES streams(id) ON DELETE CASCADE,number INTEGER NOT NULL,value BLOB NOT NULL CHECK(length(value)=4096),PRIMARY KEY(stream,number)) WITHOUT ROWID;'
-            )
-        schema = db.execute('SELECT version FROM storage_meta WHERE id=1').fetchone()
-        maintenance.need(
-            schema in ((2,), (3,), (4,), (5,)) if structured else schema == (1,),
-            'Unsupported converter storage schema',
-        )
+        schema = _prepare_import_schema(db, structured)
         db.execute('CREATE TABLE storage_imports(name TEXT PRIMARY KEY)')
-        for name in () if structured else names:
-            path = root / name
-            maintenance.need(path.is_file() and not path.is_symlink(), 'Missing stream: ' + name)
-            ident = db.execute(
-                'INSERT INTO streams(name,length,revision) VALUES(?,?,1)',
-                (name, path.stat().st_size),
-            ).lastrowid
-            number = 0
-            with path.open('rb') as f:
-                while data := f.read(BLOCK):
-                    db.execute(
-                        'INSERT INTO blocks VALUES(?,?,?)',
-                        (ident, number, data.ljust(BLOCK, b'\0')),
-                    )
-                    number += 1
-        features = root / (board + '.features.sqlite')
-        with contextlib.ExitStack() as stack:
-            source = (
-                stack.enter_context(
-                    contextlib.closing(sqlite3.connect(features.as_uri() + '?mode=ro', uri=True))
-                )
-                if features.exists()
-                else None
-            )
-            for table, columns in TABLES.items():
-                db.execute(f'CREATE TABLE {table}({columns})')
-                if (
-                    source
-                    and source.execute(
-                        "select 1 from sqlite_master where name=? and type='table'", (table,)
-                    ).fetchone()
-                ):
-                    for row in source.execute(f'SELECT * FROM {table}'):
-                        db.execute(f'INSERT INTO {table} VALUES({",".join("?" for _ in row)})', row)
+        if not structured:
+            _import_blocks(db, root, names)
+        _import_features(db, root, board)
         db.execute("INSERT INTO storage_imports VALUES('features')")
         db.commit()
         maintenance.need(
