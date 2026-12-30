@@ -433,7 +433,9 @@ class BrowserSessions:
     async def terminal(self, request):
         session = self.current(request)
         ident = request.cookies.get(self.identity.cookie, '')
-        return await relay(request, session, self.upstream, lambda: self.sessions.get(ident) is session)
+        return await relay(
+            request, session, self.upstream, lambda: self.sessions.get(ident) is session
+        )
 
     async def expire(self):
         for ident, session in list(self.sessions.items()):
@@ -452,7 +454,9 @@ class BrowserSessions:
             *(s.terminal_ws.close() for s in self.sessions.values() if s.terminal_ws),
             return_exceptions=True,
         )
-        await asyncio.gather(*(s.bridge.close() for s in self.sessions.values()), return_exceptions=True)
+        await asyncio.gather(
+            *(s.bridge.close() for s in self.sessions.values()), return_exceptions=True
+        )
 
 
 def create_app(config):
@@ -904,9 +908,7 @@ def create_app(config):
 
     async def progress(request):
         session = current(request)
-        return web.json_response(
-            {'transfers': uploads.progress(session)}
-        )
+        return web.json_response({'transfers': uploads.progress(session)})
 
     async def upload(request):
         session = current(request, mutate=True)
