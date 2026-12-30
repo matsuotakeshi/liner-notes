@@ -154,3 +154,9 @@ DB 2 本の assert 55 箇所、保管庫 2 本の 66 箇所を含む構文木が
 `tests/test_display_resources.py` に実行順と共通の検証手順を残し、個別の操作は `display_menu_scenarios.py`、`display_reading_scenarios.py`、`display_service_scenarios.py`、`display_admin_scenarios.py`、`display_help_scenarios.py`、`display_locale_scenarios.py` へ移した。局ファイルの作成、起動検査、ソケット操作と UI 別のプロンプトは `display_resource_fixture.py` が提供する。各モジュールは入口を参照せず、同じ一時領域・実行ファイル・条件で動く。
 
 Windows で分割前後の全関数と定数を構文木で照合し、577 箇所の assert、各関数の参照先、標準メニュー 12 条件を含む 44 回の模擬実行順を確認した。日英 533 件の案内 ID、メニュー棚卸しと表示テンプレートの C 試験も成功。実サーバーとの Telnet・RAW 通信は Linux CI で確認する。
+
+## NET-COCK と絵理香K版の接続をまたぐ操作（2026-12-31）
+
+`test_net_cock_ui.py` では会員と保管庫の準備、複数 UI 間での返信の参照、購読の復元、局別表示を分けた。メール 2 通の操作は題名と本文の組で繰り返し、新着通知による再描画後も応答ヘッダーを待つ。`test_erika_k_ui.py` では階層とアペンド、表示中断、退室後の宛先確認、電報の受信設定とチャット復帰を分けた。起動順、同時接続の寿命、0.5 秒の送信間隔、任意の画面採取と Door の指定は維持した。
+
+Windows で抽出した関数とメールの反復を展開し、変更前の構文木と比較した。NET-COCK 59 箇所と絵理香K版 62 箇所の assert を含めて一致。模擬通信ではメール、電報、チャット、日英 4 幅の採取条件を含む 98 件の記録が一致した。両 UI の入力処理の C 試験、関連試験の読み込み、画面採取用 CLI のヘルプを確認。実サーバーの Telnet・RAW と転送は Linux CI で確認する。
