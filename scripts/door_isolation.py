@@ -789,17 +789,74 @@ def _monitor_door(pid, seconds, connection, issuer, parent_watch):
             break
 
 
+class _LaunchDescriptors:
+    """Parent-owned PTY and pipes, including partial setup before a failed fork."""
+
+    def __init__(self):
+        self.master = None
+        self.slave = None
+        self.ticket_read = None
+        self.gate_read = None
+        self.gate_write = None
+
+    def open_gate(self):
+        self.gate_read, self.gate_write = os.pipe()
+
+    def prepare_ticket(self, token):
+        self.ticket_read, ticket_write = os.pipe()
+        os.write(ticket_write, (token + '\n').encode())
+        os.close(ticket_write)
+
+    def open_pty(self, request):
+        self.master, self.slave = pty.openpty()
+        fcntl.ioctl(
+            self.slave,
+            termios_TIOCSWINSZ(),
+            struct.pack('HHHH', request['rows'], request['columns'], 0, 0),
+        )
+
+    def spawn(self, slot, env, scope):
+        pid = os.fork()
+        if pid == 0:
+            try:
+                _exec_door(slot, env, self.slave, self.ticket_read, self.gate_read, self.gate_write)
+            finally:
+                # A failed exec must never fall through to the parent handoff.
+                os._exit(126)
+        if self.gate_read is not None:
+            os.close(self.gate_read)
+            self.gate_read = None
+            scope.attach(pid)
+            os.write(self.gate_write, b'1')
+            os.close(self.gate_write)
+            self.gate_write = None
+        os.close(self.slave)
+        self.slave = None
+        if self.ticket_read is not None:
+            os.close(self.ticket_read)
+            self.ticket_read = None
+        return pid
+
+    def handoff(self, connection):
+        connection.sendmsg(
+            [b'OK\n'], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', [self.master]))]
+        )
+        os.close(self.master)
+        self.master = None
+
+    def close(self):
+        for fd in (self.master, self.slave, self.ticket_read, self.gate_read, self.gate_write):
+            if fd is not None:
+                os.close(fd)
+
+
 def supervise(config, connection, parent_watch=None):
     slot = None
     lock = None
     issuer = None
-    master = None
-    slave = None
-    ticket_read = None
     run = None
     scope = None
-    gate_read = None
-    gate_write = None
+    descriptors = _LaunchDescriptors()
     phase = "request"
     timing = LaunchTiming()
     timing.mark(phase)
@@ -814,7 +871,7 @@ def supervise(config, connection, parent_watch=None):
         phase = timing.mark('scope')
         if '_launch' in slot and sys.platform.startswith('linux'):
             scope = CgroupScope(config['_cgroup'], slot['_launch'])
-            gate_read, gate_write = os.pipe()
+            descriptors.open_gate()
         else:
             scope = Scope(slot['uid'])
         token = None
@@ -823,47 +880,18 @@ def supervise(config, connection, parent_watch=None):
             issuer, token = broker_open(config, request, slot)
         phase = timing.mark('ticket-pipe')
         if token:
-            ticket_read, ticket_write = os.pipe()
-            os.write(ticket_write, (token + '\n').encode())
-            os.close(ticket_write)
+            descriptors.prepare_ticket(token)
         if slot['drop'] or '_nodes' in slot:
             phase = timing.mark('dropfile')
             run = Path(config['state_dir']) / ('run-' + secrets.token_hex(16))
             _prepare_run_directory(run, slot, request)
         phase = timing.mark('pty')
-        master, slave = pty.openpty()
-        fcntl.ioctl(
-            slave,
-            termios_TIOCSWINSZ(),
-            struct.pack('HHHH', request['rows'], request['columns'], 0, 0),
-        )
-        env = _door_environment(slot, request, name, run, has_ticket=ticket_read is not None)
+        descriptors.open_pty(request)
+        env = _door_environment(slot, request, name, run, has_ticket=descriptors.ticket_read is not None)
         phase = timing.mark('launch')
-        pid = os.fork()
-        if pid == 0:
-            try:
-                _exec_door(slot, env, slave, ticket_read, gate_read, gate_write)
-            finally:
-                # A failed exec must never fall through to the parent handoff.
-                os._exit(126)
-        if gate_read is not None:
-            os.close(gate_read)
-            gate_read = None
-            scope.attach(pid)
-            os.write(gate_write, b'1')
-            os.close(gate_write)
-            gate_write = None
-        os.close(slave)
-        slave = None
-        if ticket_read is not None:
-            os.close(ticket_read)
-            ticket_read = None
+        pid = descriptors.spawn(slot, env, scope)
         phase = timing.mark('handoff')
-        connection.sendmsg(
-            [b'OK\n'], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', [master]))]
-        )
-        os.close(master)
-        master = None
+        descriptors.handoff(connection)
         phase = timing.mark('running')
         _monitor_door(pid, slot['seconds'], connection, issuer, parent_watch)
     except (OSError, ValueError, KeyError, TypeError) as error:
@@ -879,9 +907,7 @@ def supervise(config, connection, parent_watch=None):
             if issuer:
                 issuer.close()  # invalidate even consumed leases before cleanup
             cleanup_phase = 'descriptors'
-            for fd in (master, slave, ticket_read, gate_read, gate_write):
-                if fd is not None:
-                    os.close(fd)
+            descriptors.close()
             cleanup_phase = 'scope-stop'
             if scope:
                 scope.stop()
