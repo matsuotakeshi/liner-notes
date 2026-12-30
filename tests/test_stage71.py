@@ -186,7 +186,9 @@ def populate_structured_database(binary, base, options, admins):
         alice.close()
         bob.close()
         server.close()
-        server = Server(binary, base / 'notes', members=base / 'members', options=options, admins=admins)
+        server = Server(
+            binary, base / 'notes', members=base / 'members', options=options, admins=admins
+        )
         alice = Client(server.port)
         bob = Client(server.port)
         auth(alice, 'alice')
@@ -263,7 +265,9 @@ def check_exported_profile(binary, external):
     reader = Client(server.port)
     try:
         auth(reader, 'alice')
-        assert any(b'private-address-71' in line for line in rows(reader, 'PROFILE', b'END PROFILE'))
+        assert any(
+            b'private-address-71' in line for line in rows(reader, 'PROFILE', b'END PROFILE')
+        )
     finally:
         reader.close()
         server.close()

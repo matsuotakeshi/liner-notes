@@ -109,8 +109,7 @@ def check_owner_isolation(stranger, identifiers):
 def check_completion(args, bindings, states, identifiers, owner, work):
     report = reconcile(*args, bindings=bindings, apply=True)
     assert (
-        not report['all_committed']
-        and json.loads(states[0].read_bytes())['id'] == identifiers[0]
+        not report['all_committed'] and json.loads(states[0].read_bytes())['id'] == identifiers[0]
     )
     owner.finish(identifiers[1])
     report = reconcile(*args, apply=True, cleanup=True)
