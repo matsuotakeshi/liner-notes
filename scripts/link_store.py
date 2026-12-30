@@ -353,23 +353,39 @@ class Store:
                 (peer, now if not error else 0, error[:160], now),
             )
 
+    def _local_articles(self):
+        last = ('', '')
+        while True:
+            rows = self.db.execute(
+                'SELECT DISTINCT board,article FROM events WHERE origin=? AND (board,article)>(?,?) ORDER BY board,article LIMIT 128',
+                (self.node, *last),
+            ).fetchall()
+            if not rows:
+                return
+            yield from rows
+            last = rows[-1]
+
+
+    def _checkpoint_body(self, board, article):
+        body = ''
+        for (raw,) in self.db.execute(
+            'SELECT envelope FROM events WHERE board=? AND origin=? AND article=? ORDER BY revision DESC',
+            (board, self.node, article),
+        ):
+            prior = json.loads(raw)['event']
+            if prior['kind'] in ('post', 'checkpoint'):
+                body = prior['body']
+                break
+        if not body:
+            raise ValueError('Missing checkpoint body')
+        return body
+
+
     def make_checkpoints(self):
         """Only an origin can supersede its own immutable history. Offline operation."""
         made = 0
 
-        def articles():
-            last = ('', '')
-            while True:
-                rows = self.db.execute(
-                    'SELECT DISTINCT board,article FROM events WHERE origin=? AND (board,article)>(?,?) ORDER BY board,article LIMIT 128',
-                    (self.node, *last),
-                ).fetchall()
-                if not rows:
-                    return
-                yield from rows
-                last = rows[-1]
-
-        for board, article in articles():
+        for board, article in self._local_articles():
             if board not in self.origins.get(self.node, {}).get('boards', set()):
                 continue
             raw = self.db.execute(
@@ -380,18 +396,7 @@ class Store:
             if latest['version'] == 2:
                 continue
             withdrawn = latest['kind'] == 'withdraw'
-            body = ''
-            if not withdrawn:
-                for (raw,) in self.db.execute(
-                    'SELECT envelope FROM events WHERE board=? AND origin=? AND article=? ORDER BY revision DESC',
-                    (board, self.node, article),
-                ):
-                    prior = json.loads(raw)['event']
-                    if prior['kind'] in ('post', 'checkpoint'):
-                        body = prior['body']
-                        break
-                if not body:
-                    raise ValueError('Missing checkpoint body')
+            body = '' if withdrawn else self._checkpoint_body(board, article)
             event = dict(
                 latest,
                 version=2,
