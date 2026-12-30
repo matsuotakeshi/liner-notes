@@ -864,5 +864,6 @@
   "src/session_classic_internal.h": "856b843a0481ca68f950bc63cde367a0308930e7e71c4968cbf6856b0b0a6964",
   "src/session_mmm_commands.c": "b15a6e87ac6ec089ca07a1e80f86a44706573be0b916d10e92d80ba363e76629",
   "webui/reports.py": "d6d2fbf7bd32d2d8a4571565ad6256301ae0f4dd5c12ba92cc755cffa4c6cba0",
-  "scripts/vault-upload.py": "16986870dbea1e0067639b4c9cdeeaa0b807a55afceba4c355d115e8a6a933a9"
+  "scripts/vault-upload.py": "16986870dbea1e0067639b4c9cdeeaa0b807a55afceba4c355d115e8a6a933a9",
+  "scripts/state_compact.py": "60a6f7d7ef3c2e5a1eb98b1b3d9dfd5d060e4e6054e01114582b347991eb040b"
 }
