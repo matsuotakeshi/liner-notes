@@ -399,6 +399,35 @@ def send_batch(connection, engine, args):
         return len(ids), total
 
 
+def _registration_progress(wire):
+    """Report both endpoints, throttling intermediate updates on the runtime wire."""
+    last_progress = -1.0
+
+    def report(done, total):
+        nonlocal last_progress
+        now = time.monotonic()
+        if done not in (0, total) and now - last_progress < 1:
+            return
+        last_progress = now
+        wire.send(f'PROGRESS {done} {total}')
+
+    return report
+
+
+def _transfer_files(connection, args, protocol):
+    """Return the ID or batch count and byte size for the runtime's DONE response."""
+    engine = transfer_engine(args, protocol)
+    if protocol != 'z':
+        connection.transfer_protocol = protocol
+    if args.action in RECEIVE_ACTIONS:
+        return receive_files(connection, engine, args, protocol)
+    if args.action in BATCH_SEND_ACTIONS:
+        return send_batch(connection, engine, args)
+    name = args.text or download_name(connection, args.ident)
+    size, _ = send(connection, engine, args.ident, args.spool_root, name=name)
+    return args.ident, size
+
+
 def main():
     args, protocol = parse_arguments()
     c = local_connector(args.action)
@@ -408,16 +437,7 @@ def main():
 
     for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         signal.signal(sig, interrupted)
-    last_progress = [-1.0]
-
-    def registration_progress(done, total):
-        now = time.monotonic()
-        if done not in (0, total) and now - last_progress[0] < 1:
-            return
-        last_progress[0] = now
-        c.protocol.send(f'PROGRESS {done} {total}')
-
-    c.registration_progress = registration_progress
+    c.registration_progress = _registration_progress(c.protocol)
     try:
         if not 1 <= args.timeout <= 3600:
             raise TransferFailure('Invalid timeout')
@@ -427,17 +447,7 @@ def main():
                 raise TransferFailure('Unsupported personal receive protocol')
             receive_personal(c, args, protocol)
             return 0
-        engine = transfer_engine(args, protocol)
-        if protocol != 'z':
-            c.transfer_protocol = protocol
-        if args.action in RECEIVE_ACTIONS:
-            ident, size = receive_files(c, engine, args, protocol)
-        elif args.action in BATCH_SEND_ACTIONS:
-            ident, size = send_batch(c, engine, args)
-        else:
-            name = args.text or download_name(c, args.ident)
-            size, _ = send(c, engine, args.ident, args.spool_root, name=name)
-            ident = args.ident
+        ident, size = _transfer_files(c, args, protocol)
         c.release_downloads()
         c.protocol.send(f'DONE OK {ident} {size}')
         return 0
