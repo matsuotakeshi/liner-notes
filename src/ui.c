@@ -352,17 +352,25 @@ typedef struct {
     MessageId message;
 } FixedReply;
 
+static const FixedReply *find_fixed_reply(const char *line, const FixedReply *group, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        if (!strcmp(line, group[i].line)) {
+            return &group[i];
+        }
+    }
+    return NULL;
+}
+
 /* Each group stays at its original dispatch point. A match consumes the
  * reply even if rendering fails. Prompts and state changes stay explicit. */
 static int fixed_reply(const Ui *u, const char *first, UiOutput *t, const FixedReply *group,
                        size_t count) {
-    for (size_t i = 0; i < count; i++) {
-        if (!strcmp(first, group[i].line)) {
-            ui_reply(t, u, group[i].message, 0, 0);
-            return 1;
-        }
+    const FixedReply *match = find_fixed_reply(first, group, count);
+    if (!match) {
+        return 0;
     }
-    return 0;
+    ui_reply(t, u, match->message, 0, 0);
+    return 1;
 }
 
 static int format_notice(const Ui *u, const char *first, UiOutput *t) {
@@ -565,6 +573,41 @@ static void append_profile_fields(const Ui *u, const char *wire, UiOutput *t) {
     }
 }
 
+static const char *profile_field(const char *wire, const char *key) {
+    const char *value = reply_field(wire, key);
+    return value ? value : "";
+}
+
+/* INFO uses a trailing marker. Ignore incomplete bodies but retain the
+ * heading, including an empty description when the field is missing. */
+static void append_info_body(UiOutput *t, const char *description) {
+    static const char end[] = "END INFO\r\n";
+    const char *body = strstr(description, "\r\n");
+    if (!body) {
+        return;
+    }
+    body += 2;
+    size_t length = strlen(body);
+    size_t suffix = sizeof(end) - 1;
+    if (length >= suffix && !strcmp(body + length - suffix, end)) {
+        ui_append(t, "%.*s", (int)(length - suffix), body);
+    }
+}
+
+/* PROFILEBODY instead declares a byte count and can have trailing data. */
+static void append_profile_body(UiOutput *t, const char *wire) {
+    const char *header = strstr(wire, "\r\nPROFILEBODY ");
+    unsigned length;
+    int offset = 0;
+    if (!header || sscanf(header + 2, "PROFILEBODY %u\r\n%n", &length, &offset) != 1 || !offset) {
+        return;
+    }
+    const char *body = header + 2 + offset;
+    if (length <= strlen(body)) {
+        ui_append(t, "%.*s", (int)length, body);
+    }
+}
+
 static int format_profile(const Ui *u, const char *first, const char *wire, UiOutput *t) {
     unsigned id;
     int used = 0;
@@ -573,37 +616,19 @@ static int format_profile(const Ui *u, const char *first, const char *wire, UiOu
         return 1;
     }
     if (sscanf(first, "INFO %u %n", &id, &used) == 1 && used) {
-        const char *desc = reply_field(wire, "DESCRIPTION");
-        if (!desc) {
-            desc = "";
-        }
+        const char *desc = profile_field(wire, "DESCRIPTION");
         ui_append(t, ui_text(u, MSG_INFO), id, first + used, (int)strcspn(desc, "\r\n"), desc);
-        const char *body = strstr(desc, "\r\n");
-        if (body) {
-            body += 2;
-            size_t len = strlen(body);
-            if (len >= 10 && !strcmp(body + len - 10, "END INFO\r\n")) {
-                ui_append(t, "%.*s", (int)(len - 10), body);
-            }
-        }
+        append_info_body(t, desc);
         return 1;
     }
     used = 0;
     if (sscanf(first, "PROFILE %u %n", &id, &used) == 1 && used) {
-        const char *handle = reply_field(wire, "HANDLE");
-        const char *bio = reply_field(wire, "BIO");
-        handle = handle ? handle : "";
-        bio = bio ? bio : "";
+        const char *handle = profile_field(wire, "HANDLE");
+        const char *bio = profile_field(wire, "BIO");
         ui_append(t, ui_text(u, MSG_PROFILE), id, first + used, (int)strcspn(handle, "\r\n"),
                   handle, (int)strcspn(bio, "\r\n"), bio);
         append_profile_fields(u, wire, t);
-        const char *longbio = strstr(wire, "\r\nPROFILEBODY ");
-        unsigned len = 0;
-        int off = 0;
-        if (longbio && sscanf(longbio + 2, "PROFILEBODY %u\r\n%n", &len, &off) == 1 && off &&
-            len <= strlen(longbio + 2 + off)) {
-            ui_append(t, "%.*s", (int)len, longbio + 2 + off);
-        }
+        append_profile_body(t, wire);
         return 1;
     }
     return 0;
@@ -810,6 +835,23 @@ static void return_home(Ui *u) {
     u->view = UI_HOME;
 }
 
+/* These legacy password lines contain their own spacing. They bypass
+ * the line renderer and must not acquire an extra newline. */
+static int password_line(const Ui *u, const char *first, UiOutput *t) {
+    static const FixedReply prompts[] = {
+        {"CURRENT PASSWORD", MSG_CURRENT_PASSWORD},
+        {"NEW PASSWORD", MSG_NEW_PASSWORD},
+        {"CONFIRM PASSWORD", MSG_CONFIRM_PASSWORD},
+        {"PASSWORD CHANGED", MSG_PASSWORD_CHANGED},
+    };
+    const FixedReply *match = find_fixed_reply(first, prompts, sizeof(prompts) / sizeof(*prompts));
+    if (!match) {
+        return 0;
+    }
+    ui_append(t, "%s", ui_text(u, match->message));
+    return 1;
+}
+
 static int format_session(Ui *u, const char *first, UiOutput *t) {
     static const FixedReply pager[] = {
         {"PAGER ON", MSG_PAGER_ON},
@@ -833,15 +875,8 @@ static int format_session(Ui *u, const char *first, UiOutput *t) {
     } else if (!strcmp(first, "LOGGED OUT")) {
         return_home(u);
         ui_reply(t, u, MSG_LOGGED_OUT, 0, 0);
-    } else if (!strcmp(first, "CURRENT PASSWORD")) {
-        ui_append(t, "%s", ui_text(u, MSG_CURRENT_PASSWORD));
-    } else if (!strcmp(first, "NEW PASSWORD")) {
-        ui_append(t, "%s", ui_text(u, MSG_NEW_PASSWORD));
-    } else if (!strcmp(first, "CONFIRM PASSWORD")) {
-        ui_append(t, "%s", ui_text(u, MSG_CONFIRM_PASSWORD));
-    } else if (!strcmp(first, "PASSWORD CHANGED")) {
-        ui_append(t, "%s", ui_text(u, MSG_PASSWORD_CHANGED));
-    } else if (fixed_reply(u, first, t, pager, sizeof(pager) / sizeof(pager[0]))) {
+    } else if (password_line(u, first, t) ||
+               fixed_reply(u, first, t, pager, sizeof(pager) / sizeof(pager[0]))) {
         return 1;
     } else if (!strcmp(first, "PASSWORD")) {
         ui_append(t, ui_text(u, MSG_PASSWORD));

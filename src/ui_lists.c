@@ -13,6 +13,19 @@ static void query_heading(UiOutput *t, const Ui *ui, MessageId message, const ch
     }
 }
 
+/* These vault lists have their own navigation hints. Pagination is a
+ * separate line, unlike the action prompt used for an ordinary file list. */
+static const struct {
+    const char *heading;
+    int view;
+    MessageId title;
+    MessageId hint;
+} vault_lists[] = {
+    {"FILEAUDIT", UI_FILEAUDIT, MSG_VAUDIT, MSG_VAUDIT_HINT},
+    {"FILEBOARDS", UI_FILEBOARDS, MSG_VBOARDS, MSG_VBOARDS_HINT},
+    {"FILECATEGORIES", UI_FILECATEGORIES, MSG_VCATEGORIES, MSG_VCATEGORIES_HINT},
+};
+
 static int file_heading(Ui *u, const char *first, UiOutput *t) {
     if (!strcmp(first, "FILES")) {
         u->view = UI_FILES;
@@ -20,65 +33,46 @@ static int file_heading(Ui *u, const char *first, UiOutput *t) {
         ui_reply(t, u, MSG_FILES, 0, 0);
         return 1;
     }
-    static const struct {
-        const char *prefix;
-        int mode;
-        MessageId message;
-    } queries[] = {{"FILESEARCH ", 1, MSG_FILE_SEARCH},
-                   {"FILESIN ", 2, MSG_FILE_IN},
-                   {"FILENEWS ", 3, MSG_FILE_NEWS}};
-    for (size_t i = 0; i < sizeof(queries) / sizeof(*queries); i++) {
-        size_t length = strlen(queries[i].prefix);
-        if (strncmp(first, queries[i].prefix, length)) {
-            continue;
+    for (size_t i = 0; i < sizeof(vault_lists) / sizeof(*vault_lists); i++) {
+        if (!strcmp(first, vault_lists[i].heading)) {
+            u->view = vault_lists[i].view;
+            ui_reply(t, u, vault_lists[i].title, 0, 0);
+            return 1;
         }
-        u->view = UI_FILES;
-        u->file_mode = queries[i].mode;
-        snprintf(u->file_query, sizeof(u->file_query), "%.129s", first + length);
-        query_heading(t, u, queries[i].message, u->file_query);
-        return 1;
-    }
-    if (!strcmp(first, "FILEAUDIT")) {
-        u->view = UI_FILEAUDIT;
-        ui_reply(t, u, MSG_VAUDIT, 0, 0);
-        return 1;
-    }
-    if (!strcmp(first, "FILEBOARDS")) {
-        u->view = UI_FILEBOARDS;
-        ui_reply(t, u, MSG_VBOARDS, 0, 0);
-        return 1;
-    }
-    if (!strcmp(first, "FILECATEGORIES")) {
-        u->view = UI_FILECATEGORIES;
-        ui_reply(t, u, MSG_VCATEGORIES, 0, 0);
-        return 1;
     }
     return 0;
 }
 
+/* Keep the displayed query and the query retained for paging identical. */
 static int search_heading(Ui *u, const char *first, UiOutput *t) {
-    if (!strncmp(first, "NEWS ", 5)) {
-        u->view = UI_NEWS;
-        snprintf(u->find_query, sizeof(u->find_query), "%.159s", first + 5);
-        query_heading(t, u, MSG_NEWS, u->find_query);
-        return 1;
-    }
-    if (!strncmp(first, "FIND ", 5)) {
-        u->view = UI_FIND;
-        snprintf(u->find_query, sizeof(u->find_query), "%.159s", first + 5);
-        query_heading(t, u, MSG_FIND, u->find_query);
-        return 1;
-    }
-    if (!strncmp(first, "PROFILES ", 9)) {
-        u->view = UI_PROFILES;
-        snprintf(u->profile_query, sizeof(u->profile_query), "%.80s", first + 9);
-        query_heading(t, u, MSG_PROFILES, u->profile_query);
-        return 1;
-    }
-    if (!strncmp(first, "SEARCH ", 7)) {
-        u->view = UI_SEARCH;
-        snprintf(u->search, sizeof(u->search), "%.80s", first + 7);
-        query_heading(t, u, MSG_SEARCH, u->search);
+    const struct {
+        const char *prefix;
+        int view;
+        MessageId message;
+        char *query;
+        size_t capacity;
+        int file_mode;
+    } searches[] = {
+        {"FILESEARCH ", UI_FILES, MSG_FILE_SEARCH, u->file_query, sizeof(u->file_query), 1},
+        {"FILESIN ", UI_FILES, MSG_FILE_IN, u->file_query, sizeof(u->file_query), 2},
+        {"FILENEWS ", UI_FILES, MSG_FILE_NEWS, u->file_query, sizeof(u->file_query), 3},
+        {"NEWS ", UI_NEWS, MSG_NEWS, u->find_query, sizeof(u->find_query), 0},
+        {"FIND ", UI_FIND, MSG_FIND, u->find_query, sizeof(u->find_query), 0},
+        {"PROFILES ", UI_PROFILES, MSG_PROFILES, u->profile_query, sizeof(u->profile_query), 0},
+        {"SEARCH ", UI_SEARCH, MSG_SEARCH, u->search, sizeof(u->search), 0},
+    };
+    for (size_t i = 0; i < sizeof(searches) / sizeof(*searches); i++) {
+        size_t length = strlen(searches[i].prefix);
+        if (strncmp(first, searches[i].prefix, length)) {
+            continue;
+        }
+        u->view = searches[i].view;
+        if (u->view == UI_FILES) {
+            u->file_mode = searches[i].file_mode;
+        }
+        snprintf(searches[i].query, searches[i].capacity, "%.*s",
+                 (int)searches[i].capacity - 1, first + length);
+        query_heading(t, u, searches[i].message, searches[i].query);
         return 1;
     }
     return 0;
@@ -377,30 +371,43 @@ static int list_row(const Ui *u, const char *row, UiOutput *t) {
     return 1;
 }
 
+static MessageId list_action(int view) {
+    switch (view) {
+    case UI_BOARDS:
+        return MSG_SELECT_BOARD;
+    case UI_MEMBERS:
+    case UI_PROFILES:
+        return MSG_MEMBER_SELECT;
+    case UI_AUDIT:
+        return MSG_AUDIT_SELECT;
+    case UI_FILES:
+        return MSG_FILE_SELECT;
+    default:
+        return MSG_READ_ARTICLE;
+    }
+}
+
 static void list_footer(const Ui *u, UiOutput *t, int rows) {
     if (!rows) {
-        ui_reply(t, u,
-                 u->view == UI_AUDIT    ? MSG_AUDIT_EMPTY
-                 : u->view == UI_SEARCH ? MSG_SEARCH_EMPTY
-                                        : MSG_EMPTY,
-                 0, 0);
+        MessageId empty = MSG_EMPTY;
+        if (u->view == UI_AUDIT) {
+            empty = MSG_AUDIT_EMPTY;
+        } else if (u->view == UI_SEARCH) {
+            empty = MSG_SEARCH_EMPTY;
+        }
+        ui_reply(t, u, empty, 0, 0);
     }
-    if (u->view == UI_FILEAUDIT || u->view == UI_FILEBOARDS || u->view == UI_FILECATEGORIES) {
-        ui_reply(t, u,
-                 u->view == UI_FILEAUDIT    ? MSG_VAUDIT_HINT
-                 : u->view == UI_FILEBOARDS ? MSG_VBOARDS_HINT
-                                            : MSG_VCATEGORIES_HINT,
-                 0, 0);
+    for (size_t i = 0; i < sizeof(vault_lists) / sizeof(*vault_lists); i++) {
+        if (u->view != vault_lists[i].view) {
+            continue;
+        }
+        ui_reply(t, u, vault_lists[i].hint, 0, 0);
         if (u->next && !ui_render_reply(t, MSG_NEXT_PAGE, &(UiReplyData){.next = u->next})) {
             ui_append(t, "%s\r\n", ui_text(u, MSG_NEXT_PAGE));
         }
         return;
     }
-    MessageId action = u->view == UI_BOARDS                                ? MSG_SELECT_BOARD
-                       : (u->view == UI_MEMBERS || u->view == UI_PROFILES) ? MSG_MEMBER_SELECT
-                       : u->view == UI_AUDIT                               ? MSG_AUDIT_SELECT
-                       : u->view == UI_FILES                               ? MSG_FILE_SELECT
-                                                                           : MSG_READ_ARTICLE;
+    MessageId action = list_action(u->view);
     if (!ui_render_reply(t, action, &(UiReplyData){.next = u->next})) {
         ui_append(t, ui_text(u, MSG_LIST_HINT), ui_text(u, action),
                   u->next ? ui_text(u, MSG_NEXT_PAGE) : "");
