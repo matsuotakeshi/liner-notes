@@ -471,6 +471,8 @@
         "src/session_vault.c",
         "src/session_transfer.c",
         "src/session_classic.c",
+        "src/session_classic_files.c",
+        "src/session_classic_internal.h",
         "src/session_menu.c",
         "src/session_extended.c",
         "src/session_commands.c",
@@ -558,6 +560,7 @@
         "src/session_ktbbs_display.c",
         "src/ktbbs_input.c",
         "src/session_big_model.c",
+        "src/session_big_model_display.c",
         "src/session_big_model.h",
         "src/big_model_input.c",
         "src/big_model_input.h",
@@ -662,6 +665,7 @@
       "chapter": 3,
       "sources": [
         "src/session_big_model.c",
+        "src/session_big_model_display.c",
         "tests/test_ui_selection.py"
       ]
     },

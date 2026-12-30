@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "1a4f1c4ff543359f31d0c741d4f0439f31e341a11b072ac56438a158c134e01e",
+  "Makefile": "3a019ff53487370c62ca561dfdaeb1b7c1dd7600aa0d4838639d2667490f9e42",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "207b3de274b765753b7572ac0cbff59325628442674c8c37ebce919544145542",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -298,7 +298,7 @@
   "src/session_auth.c": "8b41bf78ccdab7cb61e071bee7ce2a66803e193ee05699c9ab0abe23ecaa9b9a",
   "src/session_board.c": "48c2dcbdb03b5c347e723e31374bde17a0d22648025bbed9664e5ed1fce4181b",
   "src/session_chat.c": "5c63696824edfcf63d600d23f22b78a65efe8b3a3a9b52e9bb04628943d23a61",
-  "src/session_classic.c": "ff36ae1576e56d2865be307fce6417d30f193f4610bea105b57a5b13c2c2abdc",
+  "src/session_classic.c": "28ee4f484ddd1b577f44a79b6aba196e81d70b2141e7caf19ce83d672d214c02",
   "src/session_commands.c": "a38ec6bdf720c1c2e6dfda18e38de043dfd9f48f115e9a3aa703a95ea82f813a",
   "src/session_connector.c": "283c6e8810d73145ef40507c7ad2f371d3ff2661d99c0d6dd2bee3c0692856b6",
   "src/session_editor.c": "a284633cb6ce0832fc57b78a9eab6a36b61e4597b875b0c4298de7acc404a762",
@@ -417,8 +417,8 @@
   ".github/workflows/solaris-package.yml": "d69c66ac69829023039177bdcfc0e5f92158a9518d3148b14caddd5be99d4d66",
   "src/session_ktbbs.c": "a0b696ae15d7b67932cbbcceb09f717b0c0b30d507499e61ed81084921939e34",
   "src/ktbbs_input.c": "46225eaa0161de87dd1b29f6a290290bf87ad7f2d3de90ef60cd4799f93409d3",
-  "src/session_big_model.c": "5cc9447fc875c6f02245934722229aa55b8c43f663061aeae3118386cf1395c8",
-  "src/session_big_model.h": "19a6dde2180d8d4e2e5f976aad862bb0142081737f08ba1e976e4e46e33bb3c3",
+  "src/session_big_model.c": "4ec33b2ea82760d261ab7c4a99c703da7542630f064fa6eb7d9eea069f3768e8",
+  "src/session_big_model.h": "1d7037908c1921818b0c8021ca301fabf86ec962ae3466d39e8592bda0a32233",
   "src/big_model_input.c": "d405b5e595f55044ab60dce0e0ec7e8eb3b43c72d6025218e732cc35e63f332e",
   "src/big_model_input.h": "9af61ae60ee6ba9c9b8d8b9bb77deab418077e6ac90adea0e711b9dfc8d8fe70",
   "tests/test_big_model_ui.py": "d62329db4b71f8e760b25f6beb7344b47c085106afd77f4de3f9fa05ef7915d0",
@@ -858,5 +858,8 @@
   "src/session_mail_request.h": "b6e49e29ece5dcb286283852895c346929337f529fc181a0530bc203d4139013",
   "src/member_startup.c": "03b6bd3449ab7a84237a844c5c235bd21669f9e9f74e01243d35b1b3f6c3e977",
   "src/member_id_format.h": "d43167d7209424492022e667087a3ecada6280a6f98e637ca9bf213ceca2101e",
-  "src/session_menu_layout.c": "47fc272d4ac40cd62af142d00dc79c62037244963116176cd80615c845b9ae18"
+  "src/session_menu_layout.c": "47fc272d4ac40cd62af142d00dc79c62037244963116176cd80615c845b9ae18",
+  "src/session_big_model_display.c": "441b99ac4349e77a3449bcdd22a90f037920101e08b76f4235d54945646d4eeb",
+  "src/session_classic_files.c": "7f564158924586d37c2fd9c042f2b155b6850b0f892642a8998a682d5a94c9bb",
+  "src/session_classic_internal.h": "856b843a0481ca68f950bc63cde367a0308930e7e71c4968cbf6856b0b0a6964"
 }
