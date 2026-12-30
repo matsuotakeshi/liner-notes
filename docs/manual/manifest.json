@@ -755,6 +755,9 @@
         "WEBUI.md",
         "webui/commands.py",
         "webui/app.py",
+        "webui/dialogue.py",
+        "webui/downloads.py",
+        "webui/http_boundary.py",
         "webui/identity.py",
         "webui/operations.py",
         "webui/composition.py",
@@ -1025,6 +1028,7 @@
         "INSTALL.md",
         "WEBUI.md",
         "webui/example.toml",
+        "webui/http_boundary.py",
         "webui/identity.py",
         "webui/deployment/apache.conf"
       ]
@@ -1123,6 +1127,7 @@
         "BBS_LINK_OPERATIONS.md",
         "scripts/link_service.py",
         "webui/app.py",
+        "webui/link_control.py",
         "webui/operations.py",
         "scripts/posix_locks.py",
         "scripts/link_maintenance.py",
