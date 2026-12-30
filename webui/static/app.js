@@ -1031,9 +1031,7 @@ function articleControls(a) {
     }),
     button(lang === 'ja' ? '返信ツリー' : 'Reply tree', () => articleTree(a.id)),
     ...['parent', 'prev', 'next', 'child'].map((k) =>
-      button(label(actionById('board.' + k)?.label || k), () =>
-        execute('board.' + k),
-      ),
+      button(label(actionById('board.' + k)?.label || k), () => execute('board.' + k)),
     ),
     button(t('operations'), () => actionDialog('board')),
   ];
@@ -1096,11 +1094,7 @@ async function mailPage(cursor = 0) {
       'div',
       { class: 'tabs' },
       ...['inbox', 'sent', 'unread', 'draft'].map((k) =>
-        button(
-          label(actionById('mail.' + k)?.label || k),
-          () => execute('mail.' + k),
-          'tab',
-        ),
+        button(label(actionById('mail.' + k)?.label || k), () => execute('mail.' + k), 'tab'),
       ),
     ),
     card(el('div', { class: 'list' }, mail.length ? mail.map((m) => mailListRow(m)) : empty())),
@@ -1394,10 +1388,9 @@ function actionDialog(group) {
   const list = el('div', { class: 'action-grid' });
   function fill() {
     list.replaceChildren(
-      ...matchingActions(
-        actionsInGroup(group),
-        search,
-      ).map((a) => button(label(a.label) + ' ›', () => runAction(a.id), 'card action-card')),
+      ...matchingActions(actionsInGroup(group), search).map((a) =>
+        button(label(a.label) + ' ›', () => runAction(a.id), 'card action-card'),
+      ),
     );
   }
   search.oninput = fill;
@@ -1546,7 +1539,9 @@ function checkResult(r) {
               execute('check.done'),
             )
           : null,
-        !check.finished && !r.data.next && actionAvailable('check.next') ? button(t('more'), more) : null,
+        !check.finished && !r.data.next && actionAvailable('check.next')
+          ? button(t('more'), more)
+          : null,
         actionAvailable('check.cancel') ? button(t('cancel'), () => execute('check.cancel')) : null,
       ),
     );
