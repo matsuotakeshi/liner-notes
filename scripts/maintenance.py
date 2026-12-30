@@ -229,6 +229,24 @@ def _archive_source(archive, root, name, before, locked, manifest):
         )
 
 
+def _write_backup(fd, root, files, locked, manifest):
+    with os.fdopen(fd, 'w+b') as raw:
+        with tarfile.open(fileobj=raw, mode='w:gz', format=tarfile.PAX_FORMAT) as archive:
+            for name, before in files.items():
+                _archive_source(archive, root, name, before, locked, manifest)
+            need(
+                inventory(root) == (files, manifest['directories']),
+                'Source changed during backup; no backup published',
+            )
+            encoded = dump(manifest)
+            need(len(encoded) <= MAX_MANIFEST, 'Backup inventory is too large')
+            info = tarfile.TarInfo(MANIFEST)
+            info.size, info.mode = len(encoded), 0o600
+            archive.addfile(info, io.BytesIO(encoded))
+        raw.flush()
+        os.fsync(raw.fileno())
+
+
 def backup(root, board, members, destination):
     root = Path(root).absolute()
     need(not root.is_symlink(), 'Root must not be a symlink')
@@ -257,21 +275,7 @@ def backup(root, board, members, destination):
                 directories=directories,
                 files={},
             )
-            with os.fdopen(fd, 'w+b') as raw:
-                with tarfile.open(fileobj=raw, mode='w:gz', format=tarfile.PAX_FORMAT) as archive:
-                    for name, before in files.items():
-                        _archive_source(archive, root, name, before, locked, manifest)
-                    need(
-                        inventory(root) == (files, directories),
-                        'Source changed during backup; no backup published',
-                    )
-                    encoded = dump(manifest)
-                    need(len(encoded) <= MAX_MANIFEST, 'Backup inventory is too large')
-                    info = tarfile.TarInfo(MANIFEST)
-                    info.size, info.mode = len(encoded), 0o600
-                    archive.addfile(info, io.BytesIO(encoded))
-                raw.flush()
-                os.fsync(raw.fileno())
+            _write_backup(fd, root, files, locked, manifest)
             # Verify the actual compressed file before publishing it, exclusively.
             report = inspect_archive(temporary)
             os.link(temporary, destination)
