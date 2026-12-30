@@ -80,7 +80,8 @@ def check_restored_runtime(binary):
             'probes': {
                 'login': {'exchanges': login('alice')},
                 'article': {
-                    'exchanges': login('bob') + [{'send': 'READ 1\n', 'expect': 'restore article body'}]
+                    'exchanges': login('bob')
+                    + [{'send': 'READ 1\n', 'expect': 'restore article body'}]
                 },
                 'mail': {
                     'exchanges': login('carol')
@@ -100,7 +101,12 @@ def check_telnet_login(binary):
     with tempfile.TemporaryDirectory(prefix='liner-cd-telnet-ci-', dir='/var/tmp') as temporary:
         data = Path(temporary)
         server = Server(
-            str(binary), data / 'notes', members=data / 'members', telnet=True, menu=True, language='en'
+            str(binary),
+            data / 'notes',
+            members=data / 'members',
+            telnet=True,
+            menu=True,
+            language='en',
         )
         try:
             client = TelnetClient(server.port)
