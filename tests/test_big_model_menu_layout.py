@@ -41,13 +41,10 @@ def toggle_expert(client):
 
 def prepare_storage(binary, catalog, vault):
     catalog.write_text(
-        "1|0|all|member|Lobby / ロビー\n2|1|all|member|Workshop / 工作室\n"
-        "3|1|g1|g1|Hidden SIG\n",
+        "1|0|all|member|Lobby / ロビー\n2|1|all|member|Workshop / 工作室\n3|1|g1|g1|Hidden SIG\n",
         encoding="utf8",
     )
-    subprocess.run(
-        [binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True
-    )
+    subprocess.run([binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True)
 
 
 def seed_article(server, admins):
@@ -74,18 +71,11 @@ def seed_article(server, admins):
 
 def check_main_layout(screen, width, widths):
     lines = screen.splitlines()
-    borders = [
-        i for i, line in enumerate(lines) if re.fullmatch(r"=+", line)
-    ]
+    borders = [i for i, line in enumerate(lines) if re.fullmatch(r"=+", line)]
     assert len(borders) == 2, screen
     top, bottom = borders
-    assert all(
-        w == min(74, width - 1) for w in widths[top : bottom + 1]
-    ), screen
-    keys = [
-        re.findall(r"\[([A-Z])\]", row)
-        for row in lines[top + 1 : bottom]
-    ]
+    assert all(w == min(74, width - 1) for w in widths[top : bottom + 1]), screen
+    keys = [re.findall(r"\[([A-Z])\]", row) for row in lines[top + 1 : bottom]]
     if width >= 80:
         assert keys == [
             list("BMT"),
@@ -151,8 +141,7 @@ def capture_pair(server, language, width, rows, baseline, output, records):
         bbs = stack.enter_context(closing(server(language)))
         # Both accounts remain online throughout the pair of captures.
         peers = {
-            name: login(stack, bbs, name, width, rows, language)
-            for name in ("moderator", "writer")
+            name: login(stack, bbs, name, width, rows, language) for name in ("moderator", "writer")
         }
         for name, client in peers.items():
             other = "writer" if name == "moderator" else "moderator"
@@ -179,9 +168,7 @@ def capture_pair(server, language, width, rows, baseline, output, records):
                 if output:
                     path = f"{scene}-{language}-{width}x{rows}-{name}.raw"
                     (output / path).write_bytes(payload)
-                    records.append(
-                        {"screen": path, "max_width": max(widths), "lines": len(widths)}
-                    )
+                    records.append({"screen": path, "max_width": max(widths), "lines": len(widths)})
                 return payload
 
             capture_board(client, capture)
