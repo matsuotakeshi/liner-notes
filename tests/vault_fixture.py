@@ -11,7 +11,11 @@ from test_runtime import Client
 def vault_cli(ctl, *, timeout):
     def cli(*args, ok=True):
         r = subprocess.run(
-            [ctl, *map(str, args)], capture_output=True, text=True, encoding='utf-8', timeout=timeout
+            [ctl, *map(str, args)],
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+            timeout=timeout,
         )
         assert (r.returncode == 0) == ok, (args, r.stdout, r.stderr)
         return r.stdout

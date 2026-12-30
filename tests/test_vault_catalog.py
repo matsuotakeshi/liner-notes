@@ -71,8 +71,7 @@ def check_category_audit(admin):
     expect(admin, 'FILECATEGORY 2 Tools', 'FILE CATEGORY 2')
     audit = read_audit_events(admin)
     assert (
-        len(audit) == 25
-        and b'\tlegacy-member:1\t' + '資料 Docs'.encode() + b'\tTools' in audit[-1]
+        len(audit) == 25 and b'\tlegacy-member:1\t' + '資料 Docs'.encode() + b'\tTools' in audit[-1]
     )
 
 

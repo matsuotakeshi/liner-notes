@@ -115,9 +115,7 @@ def check_upload_resume(bbs, cli, root, vault_dir, src):
         raise AssertionError('denied category was published')
     assert json.loads(state.read_text())['category'] == 'private2'
     cli('board-set', vault_dir, 'private2', 'member', 'member')
-    restored, _, _ = upload.upload(
-        '127.0.0.1', bbs.port, 'bob', PASSWORD, src, state, resume=True
-    )
+    restored, _, _ = upload.upload('127.0.0.1', bbs.port, 'bob', PASSWORD, src, state, resume=True)
     assert 'CATEGORY private2' in cli('info', vault_dir, restored)
     cli('board-set', vault_dir, 'private2', 'none', 'member')
 
