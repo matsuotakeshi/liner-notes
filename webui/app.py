@@ -146,6 +146,28 @@ class StagedUpload:
             'description': self.metadata.description,
         }
 
+    def receipt(self, ident, total, *, already_committed):
+        """A recovered receipt has no new transfer token."""
+        result = {'id': ident, 'size': total, 'sha256': self.digest}
+        if already_committed:
+            result['already_committed'] = True
+        else:
+            result['transfer'] = self.token
+        return result
+
+    def interruption(self, error, total):
+        """Snapshot the last confirmed offset before releasing the spool."""
+        status = self.progress.status
+        return {
+            'error': str(error) or 'Transfer interrupted',
+            'resume_id': status['id'],
+            'name': self.metadata.name,
+            'kind': status['kind'],
+            'sent': status['sent'],
+            'expected': total,
+            'phase': status['phase'],
+        }
+
     def complete(self):
         self.progress.status['done'] = True
         self.path.unlink(missing_ok=True)
@@ -242,14 +264,7 @@ class UploadManager:
                 ident = position.ident
                 if position.committed:
                     self.resumes.remove(bridge.state, status['kind'], ident)
-                    return web.json_response(
-                        {
-                            'id': ident,
-                            'size': total,
-                            'sha256': staged.digest,
-                            'already_committed': True,
-                        }
-                    )
+                    return web.json_response(staged.receipt(ident, total, already_committed=True))
                 status['sent'] = position.received
                 status['id'] = ident
                 status['phase'] = 'sending'
@@ -264,22 +279,9 @@ class UploadManager:
                 )
             status['done'] = True
             self.resumes.remove(bridge.state, status['kind'], ident)
-            return web.json_response(
-                {'id': ident, 'size': total, 'sha256': staged.digest, 'transfer': staged.token}
-            )
+            return web.json_response(staged.receipt(ident, total, already_committed=False))
         except (BridgeError, OSError, asyncio.TimeoutError) as error:
-            return web.json_response(
-                {
-                    'error': str(error) or 'Transfer interrupted',
-                    'resume_id': status['id'],
-                    'name': staged.metadata.name,
-                    'kind': status['kind'],
-                    'sent': status['sent'],
-                    'expected': total,
-                    'phase': status['phase'],
-                },
-                status=409,
-            )
+            return web.json_response(staged.interruption(error, total), status=409)
         finally:
             staged.complete()
 
