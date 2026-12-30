@@ -59,6 +59,31 @@ void ui_guide(UiOutput *t, const Ui *ui, MessageId message) {
     }
 }
 
+typedef struct {
+    int admin_block;
+    int legacy;
+} MenuVisibility;
+
+/* Explicit admin blocks depend on the caller's role. Old administrator
+ * sections are replaced by role hints, even for an administrator. */
+static int menu_line_visible(MenuVisibility *visibility, const char *p, int admin) {
+    if (!strncmp(p, "[ADMIN]\r\n", 9) || !strncmp(p, "[ADMIN]\n", 8)) {
+        visibility->admin_block = 1;
+        return 0;
+    }
+    if (!strncmp(p, "[/ADMIN]", 8)) {
+        visibility->admin_block = 0;
+        return 0;
+    }
+    if (!strncmp(p, " [管理者用]", strlen(" [管理者用]")) ||
+        !strncmp(p, " [Administrators]", 17)) {
+        visibility->legacy = 1;
+    } else if (visibility->legacy && !strncmp(p, " [", 2)) {
+        visibility->legacy = 0;
+    }
+    return !visibility->legacy && (!visibility->admin_block || admin);
+}
+
 /* A role hint must fit completely, including the final menu terminator. */
 static int append_role_hints(char *text, size_t capacity, size_t *used, const char *hints) {
     size_t length = strlen(hints);
@@ -77,7 +102,8 @@ const char *ui_menu(const Ui *u, int admin, const char *role_hints) {
     }
     static char text[16384];
     size_t used = 0;
-    int admin_block = 0, legacy = 0, placed = 0;
+    MenuVisibility visibility = {0};
+    int placed = 0;
     for (const char *p = source; *p;) {
         const char *end = strchr(p, '\n');
         size_t n = end ? (size_t)(end + 1 - p) : strlen(p);
@@ -86,21 +112,9 @@ const char *ui_menu(const Ui *u, int admin, const char *role_hints) {
                 return NULL;
             }
             placed = 1;
-        } else if (!strncmp(p, "[ADMIN]\r\n", 9) || !strncmp(p, "[ADMIN]\n", 8)) {
-            admin_block = 1;
-        } else if (!strncmp(p, "[/ADMIN]", 8)) {
-            admin_block = 0;
-        } else {
-            if (!strncmp(p, " [管理者用]", strlen(" [管理者用]")) ||
-                !strncmp(p, " [Administrators]", 17)) {
-                legacy = 1;
-            } else if (legacy && !strncmp(p, " [", 2)) {
-                legacy = 0;
-            }
-            if (!legacy && (!admin_block || admin) && used + n < sizeof(text)) {
-                memcpy(text + used, p, n);
-                used += n;
-            }
+        } else if (menu_line_visible(&visibility, p, admin) && used + n < sizeof(text)) {
+            memcpy(text + used, p, n);
+            used += n;
         }
         p += n;
     }
