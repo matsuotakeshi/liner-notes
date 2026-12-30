@@ -112,11 +112,7 @@ def check_board_guide(sigop, owner):
     sigop.send(b'First guide line\nSecond guide line\n')
     expect(sigop, '/save', b'FILEBOARD UPDATED')
     info = b'\n'.join(rows(owner, 'FILEBOARDINFO parent/child', b'END FILEBOARD'))
-    assert (
-        b'Child title' in info
-        and b'First guide line' in info
-        and b'Second guide line' in info
-    )
+    assert b'Child title' in info and b'First guide line' in info and b'Second guide line' in info
 
 
 def check_retained_history(client):
@@ -169,7 +165,12 @@ def check_management(start, vault, payload):
         admin, sigop, owner, reader, guest = [
             stack.enter_context(closing(Client(server.port))) for _ in range(5)
         ]
-        for client, name in ((admin, 'admin'), (sigop, 'sigop'), (owner, 'owner'), (reader, 'reader')):
+        for client, name in (
+            (admin, 'admin'),
+            (sigop, 'sigop'),
+            (owner, 'owner'),
+            (reader, 'reader'),
+        ):
             auth(client, name)
         expect(guest, 'FILEDESC 1 forbidden', b'ERR login required')
         configure_access(admin)
