@@ -26,6 +26,35 @@ def gather_lines(text: str | None) -> list[str] | None:
     return lines
 
 
+def _conference_target(payload):
+    topic = payload.get('topic', False)
+    if type(topic) is not bool:
+        raise ValueError('Invalid conference type')
+    room, cursor = payload.get('room', 0), payload.get('cursor', 0)
+    if (
+        type(room) is not int
+        or not 0 <= room <= 1500
+        or type(cursor) is not int
+        or not 0 <= cursor <= 2147483646
+    ):
+        raise ValueError('Invalid conference room or position')
+    if topic and room:
+        raise ValueError('Invalid topic room')
+    return topic, room, cursor
+
+
+def _conference_text(payload, action):
+    body = payload.get('body', '')
+    maximum = 80 if action == 'create' else 512
+    if (
+        not isinstance(body, str)
+        or len(body.encode()) > maximum
+        or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in body)
+    ):
+        raise ValueError('Invalid conference text')
+    return body
+
+
 class ConversationRoutes:
     """Handle conference, TOPIC, chat, composition and Gather for one Web app."""
 
@@ -36,19 +65,7 @@ class ConversationRoutes:
         session = self.browser.current(request, mutate=True)
         payload = await object_body(request)
         action = payload.get('action')
-        topic = payload.get('topic', False)
-        if type(topic) is not bool:
-            raise ValueError('Invalid conference type')
-        room, cursor = payload.get('room', 0), payload.get('cursor', 0)
-        if (
-            type(room) is not int
-            or not 0 <= room <= 1500
-            or type(cursor) is not int
-            or not 0 <= cursor <= 2147483646
-        ):
-            raise ValueError('Invalid conference room or position')
-        if topic and room:
-            raise ValueError('Invalid topic room')
+        topic, room, cursor = _conference_target(payload)
         async with session.bridge.lock:
             state = session.bridge.state
             if not state.get('user'):
@@ -70,14 +87,7 @@ class ConversationRoutes:
                 )
             if not topic and action not in ('post', 'seen', 'create'):
                 raise ValueError('Invalid conference action')
-            body = payload.get('body', '')
-            maximum = 80 if action == 'create' else 512
-            if (
-                not isinstance(body, str)
-                or len(body.encode()) > maximum
-                or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in body)
-            ):
-                raise ValueError('Invalid conference text')
+            body = _conference_text(payload, action)
             return self.browser.response(
                 session,
                 await session.bridge.update(
