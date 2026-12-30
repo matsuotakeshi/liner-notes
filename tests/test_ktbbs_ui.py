@@ -85,9 +85,7 @@ def prepare_transfer_helper(path):
 
 
 def register_members(binary, notes, members, catalog, database):
-    with closing(
-        Server(binary, notes, members=members, catalog=catalog, options=database)
-    ) as seed:
+    with closing(Server(binary, notes, members=members, catalog=catalog, options=database)) as seed:
         for name in ("alice", "bob"):
             with closing(Raw(seed.port)) as raw:
                 auth(raw, name, True)
@@ -306,18 +304,13 @@ def run(binary, vaultctl, dbconvert):
         alice, bob = login("alice"), login("bob")
         check_telegrams(alice, bob)
         post_id = post_and_read(alice)
-
         check_board_access(bob)
         check_rtbbs_and_post_from_mmm(bob, post_id)
-
         search_and_reply(alice)
 
         check_shared_mail(alice, bob)
-
         check_transfers(alice)
-
         check_shared_chat(alice, bob)
-
         check_game(alice)
 
         check_news(alice)
