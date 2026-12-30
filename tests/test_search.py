@@ -198,7 +198,9 @@ def run(binary):
         seed_search_index(binary, data, users, config)
         admins.write_text('1\n')
         check_raw_search(binary, data, users, config, admins)
-        snapshot = {path: path.read_bytes() for path in [data, users, directory / 'data.moderation']}
+        snapshot = {
+            path: path.read_bytes() for path in [data, users, directory / 'data.moderation']
+        }
         print(
             'PASS: title/body UTF-8 literal matching, replies, guest search, case sensitivity, board isolation, hidden exclusion and restore'
         )
