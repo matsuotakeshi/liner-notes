@@ -48,6 +48,35 @@ def valid_checksum(row):
     need(checksum(row[:-4]) == u32(row, len(row) - 4), 'Checksum mismatch')
 
 
+def _in_subtree(parents, root, i):
+    while i >= root:
+        if i == root:
+            return True
+        i = parents[i]
+    return False
+
+
+def _apply_board_move(move, ident, boards, parents, roots):
+    """Replay one checkpoint for validation. The original row and sidecar stay separate."""
+    root, origin, destination, through, kind = move
+    need(
+        through == ident
+        and (kind == 'S' or roots[root] == root)
+        and boards[root] == origin,
+        'Invalid move checkpoint',
+    )
+
+    for i in range(root, through + 1):
+        selected = _in_subtree(parents, root, i) if kind == 'S' else roots[i] == root
+        if selected:
+            need(boards[i] == origin, 'Mixed-board moved thread')
+            boards[i] = destination
+    if kind == 'S':
+        parents[root] = 0
+        for i in range(1, through + 1):
+            roots[i] = roots[parents[i]] if parents[i] else i
+
+
 def board_records(stream, stats, moves=(), withdrawn=frozenset()):
     magic = exact(stream, 8)
     need(
@@ -98,29 +127,7 @@ def board_records(stream, stats, moves=(), withdrawn=frozenset()):
         roots.append(roots[parent] if parent else ident)
         parents.append(parent)
         while moved < len(moves) and moves[moved][3] <= ident:
-            root, origin, destination, through, kind = moves[moved]
-            need(
-                through == ident
-                and (kind == 'S' or roots[root] == root)
-                and boards[root] == origin,
-                'Invalid move checkpoint',
-            )
-
-            def belongs(i):
-                while i >= root:
-                    if i == root:
-                        return True
-                    i = parents[i]
-                return False
-
-            for i in range(root, through + 1):
-                if belongs(i) if kind == 'S' else roots[i] == root:
-                    need(boards[i] == origin, 'Mixed-board moved thread')
-                    boards[i] = destination
-            if kind == 'S':
-                parents[root] = 0
-                for i in range(1, through + 1):
-                    roots[i] = roots[parents[i]] if parents[i] else i
+            _apply_board_move(moves[moved], ident, boards, parents, roots)
             moved += 1
         if ident in withdrawn:
             stats['reclaimed_articles'] = stats.get('reclaimed_articles', 0) + 1
