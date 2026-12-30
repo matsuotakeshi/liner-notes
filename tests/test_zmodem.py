@@ -69,9 +69,7 @@ def check_round_trips(client, engine, bbs, spool, sender, receiver, origin, targ
             sender,
             ['--', filename],
             origin,
-            lambda fd: gateway.receive(
-                client, engine, '127.0.0.1', bbs.port, 'bob', spool, fd, fd
-            ),
+            lambda fd: gateway.receive(client, engine, '127.0.0.1', bbs.port, 'bob', spool, fd, fd),
         )
         ident, size, digest = receipt
         assert (size, digest) == (len(payload), hashlib.sha256(payload).hexdigest())
@@ -130,7 +128,14 @@ def check_cancellation(client, engine, bbs, spool, vault, journal):
         peer_sock.shutdown(socket.SHUT_WR)
         fails(
             lambda: gateway.receive(
-                client, engine, '127.0.0.1', bbs.port, 'bob', spool, local_sock.fileno(), local_sock.fileno()
+                client,
+                engine,
+                '127.0.0.1',
+                bbs.port,
+                'bob',
+                spool,
+                local_sock.fileno(),
+                local_sock.fileno(),
             )
         )
     finally:
@@ -283,7 +288,9 @@ def run(binary, ctl, receiver, sender):
         target.mkdir()
         try:
             check_round_trips(client, engine, bbs, spool, sender, receiver, origin, target)
-            journal = check_rejected_uploads(client, engine, bbs, spool, sender, origin, vault, workdir)
+            journal = check_rejected_uploads(
+                client, engine, bbs, spool, sender, origin, vault, workdir
+            )
             check_cancellation(client, engine, bbs, spool, vault, journal)
             check_cli_publication(bbs, receiver, sender, spool, origin)
             journal = (vault / 'index.dat').read_bytes()

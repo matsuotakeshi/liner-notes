@@ -597,9 +597,7 @@ def check_mmm_transfers(bbs, sender, receiver, source, target, spool, downloaded
         mmm.cmd('put MMM transfer', b'1 GiB.\r\n')
         code, out, err = transfer(mmm, sender, ['--', name], source, prompt=b'FILER>> ')
         assert code == 0 and b'Transfer complete' in out, (code, out, err)
-        row = next(
-            row for row in mmm.cmd('list', b'FILER>> ').splitlines() if name.encode() in row
-        )
+        row = next(row for row in mmm.cmd('list', b'FILER>> ').splitlines() if name.encode() in row)
         ident = int(row.split()[0].lstrip(b'#'))
         mmm.cmd(f'get {ident}', b'1 GiB.\r\n')
         code, out, err = transfer(
@@ -691,7 +689,9 @@ def run(binary, ctl, receiver, sender, rights=False):
             terminal.cmd('LOGIN bob', b'> ')
             terminal.cmd(PASSWORD)
             assert b'Vault (' in terminal.cmd('VAULT')
-            check_file_round_trips(terminal, sender, receiver, source, target, api, downloaded, spool)
+            check_file_round_trips(
+                terminal, sender, receiver, source, target, api, downloaded, spool
+            )
             check_batch_receipts(terminal, receiver, source, workdir, downloaded, failed, spool)
             check_failed_transfers(terminal, receiver, sender, source, target, failed, spool)
             check_talk_during_transfer(terminal, api, bbs)
