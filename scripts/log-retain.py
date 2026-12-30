@@ -138,6 +138,31 @@ def user_retention(rows, cutoff):
     return summaries + [r for r in rows if r['seq'] in keep]
 
 
+def _validate_receipt(row):
+    parts = row['text'].split(' ')
+    if (
+        len(parts) != (4 if row['kind'] == 'd' else 3)
+        or not parts[0]
+        or len(parts[0].encode()) > 79
+        or any(c.isspace() for c in parts[0])
+        or not re.fullmatch('[0-9a-f]{32}', parts[1])
+    ):
+        raise ValueError('bad receipt')
+    if row['kind'] == 'd' and parts[3] not in (
+        'LINE',
+        'ZMODEM',
+        'XMODEM',
+        'YMODEM',
+        'YMODEM-G',
+        'MLINK',
+        'TEXT',
+    ):
+        raise ValueError('bad protocol')
+    (size,) = numbers(parts[2], 1)
+    if size > 1024 * 1024 * 1024:
+        raise ValueError('bad download size')
+
+
 def download_retention(rows, cutoff):
     base, keep = {}, []
     started = False
@@ -154,28 +179,7 @@ def download_retention(rows, cutoff):
             base[target] = value
         elif row['kind'] in ('D', 'd'):
             started = True
-            parts = row['text'].split(' ')
-            if (
-                len(parts) != (4 if row['kind'] == 'd' else 3)
-                or not parts[0]
-                or len(parts[0].encode()) > 79
-                or any(c.isspace() for c in parts[0])
-                or not re.fullmatch('[0-9a-f]{32}', parts[1])
-            ):
-                raise ValueError('bad receipt')
-            if row['kind'] == 'd' and parts[3] not in (
-                'LINE',
-                'ZMODEM',
-                'XMODEM',
-                'YMODEM',
-                'YMODEM-G',
-                'MLINK',
-                'TEXT',
-            ):
-                raise ValueError('bad protocol')
-            (size,) = numbers(parts[2], 1)
-            if size > 1024 * 1024 * 1024:
-                raise ValueError('bad download size')
+            _validate_receipt(row)
             if row['time'] and row['time'] < cutoff:
                 base[target] = base.get(target, 0) + 1
                 if base[target] > MAX64:
@@ -185,7 +189,7 @@ def download_retention(rows, cutoff):
         else:
             raise ValueError('bad download event')
     return [
-        dict(kind='S', actor=f, target=0, time=0, text=str(n)) | dict(actor=0, target=f)
+        dict(kind='S', actor=0, target=f, time=0, text=str(n))
         for f, n in sorted(base.items())
     ] + keep
 
