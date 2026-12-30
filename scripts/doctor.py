@@ -1110,6 +1110,19 @@ class Doctor:
         return result
 
     @staticmethod
+    def _copy_snapshot_bytes(inp, out, remaining, deadline):
+        """Return the diagnostic code for a deadline or a short source, if any."""
+        while remaining:
+            if time.monotonic() > deadline:
+                return 'limit'
+            block = inp.read(min(remaining, 1048576))
+            if not block:
+                return 'busy'
+            out.write(block)
+            remaining -= len(block)
+        return None
+
+    @staticmethod
     def _inspect_snapshot(copy, kind, deadline):
         """Open only the private copy and apply a common deadline to SQLite checks."""
         with closing(sqlite3.connect(copy.as_uri() + '?mode=ro', uri=True, timeout=0)) as db:
@@ -1179,17 +1192,10 @@ class Doctor:
                         dst.open('xb') as out,
                     ):
                         os.chmod(dst, 0o600)
-                        remaining = before[src][2]
-                        while remaining:
-                            if time.monotonic() > deadline:
-                                self.add(group, 'limit', 'warning', value)
-                                return
-                            block = inp.read(min(remaining, 1048576))
-                            if not block:
-                                self.add(group, 'busy', 'warning', value)
-                                return
-                            out.write(block)
-                            remaining -= len(block)
+                        warning = self._copy_snapshot_bytes(inp, out, before[src][2], deadline)
+                        if warning is not None:
+                            self.add(group, warning, 'warning', value)
+                            return
                 if self._snapshot_metadata(sources) != before:
                     self.add(group, 'busy', 'warning', value)
                     return
