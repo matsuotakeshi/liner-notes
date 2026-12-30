@@ -262,6 +262,35 @@ def has_valid_partial(data, batch):
         return False
 
 
+def publish_staged(connection, work, saved, sources, *, endpoint, category, authorize):
+    """Reauthorize each file. Keep its receipt if the server's final reply is lost."""
+    host, port, user = endpoint
+    factory = BorrowedConnector(connection)
+    verify_staged_sources(saved, sources)
+    receipts = []
+    for source in sources:
+        authorize()
+        state = work / (hashlib.sha256(source.name.encode()).hexdigest() + '.json')
+        try:
+            receipt = _upload.upload(
+                host,
+                port,
+                user,
+                '',
+                source,
+                state,
+                resume=state.exists(),
+                description=saved['description'],
+                category=category,
+                connector_factory=factory,
+                progress=getattr(connection, 'registration_progress', None),
+            )
+            receipts.append(receipt)
+        except (OSError, ValueError) as error:
+            raise PublicationFailure(work) from error
+    return receipts
+
+
 def runtime_receive(
     connection,
     engine,
@@ -301,7 +330,6 @@ def runtime_receive(
             keep = False
             raise TransferFailure('No interrupted transfer', 'NO_PENDING')
         saved = prepare_transfer(data, meta, identity, description, batch, fresh=fresh)
-        description = saved['description']
         batch = saved['batch']
         if not saved['received']:
             engine = staging_engine(engine, work)
@@ -319,29 +347,10 @@ def runtime_receive(
             record_received(work, meta, saved, sources)
         sources = staged_files(data, required=True) if batch else [staged_file(data, required=True)]
 
-        factory = BorrowedConnector(connection)
-        verify_staged_sources(saved, sources)
-        receipts = []
-        for source in sources:
-            authorize()
-            state = work / (hashlib.sha256(source.name.encode()).hexdigest() + '.json')
-            try:
-                receipt = _upload.upload(
-                    host,
-                    port,
-                    user,
-                    '',
-                    source,
-                    state,
-                    resume=state.exists(),
-                    description=description,
-                    category=category,
-                    connector_factory=factory,
-                    progress=getattr(connection, 'registration_progress', None),
-                )
-                receipts.append(receipt)
-            except (OSError, ValueError) as error:
-                raise PublicationFailure(work) from error
+        receipts = publish_staged(
+            connection, work, saved, sources,
+            endpoint=(host, port, user), category=category, authorize=authorize,
+        )
         keep = False
         return (len(receipts), sum(r[1] for r in receipts), '') if batch else receipts[0]
     finally:
