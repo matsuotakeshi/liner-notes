@@ -112,7 +112,7 @@ static inline int article_find_on_board(uint32_t board, uint32_t id, ArticleMeta
  *       individual articles before returning them.
  */
 static inline ArticleOutcome article_thread_root(uint32_t board, uint32_t target, uint32_t count,
-                                                uint32_t *root) {
+                                                 uint32_t *root) {
     ArticleMetadata article;
     if (!article_find_on_board(board, target, &article)) {
         return ARTICLE_NOT_FOUND;
