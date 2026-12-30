@@ -179,3 +179,24 @@ Windows UCRT64、GCC 16.2、C11 で既存の `web_request_test` を共有ライ�
 C 4 本の最適化ビルドと静的解析、新規ヘッダを含む整形検査に合格した。
 テストコードの変更はない。Web の要求試験は HTTP での送受信や実局の巡回を
 含まない。統合動作は Hosted CI で別途確認する。
+
+## 返信元と SYSOP 宛先の確認（2026-12-30）
+
+基準 `efbb686c`、構造変更 `6f185aa0`。
+
+- 返信の開始と下書きの再開で、本人の受信したメールかを同じ関数で確かめる。取得した参照は次のメール検索までに使い終える。再開時は元の差出人と下書きの宛先も照合する。親のない下書きは従来どおり返信元を検索しない。
+- 通常送信・下書き・SYSOP 宛で局の本文長制限を共有した。ゲストの SYSOP 宛送信は専用の認可を通し、空件名・空本文は引き続き拒否する。
+- SYSOP 宛先は入力の検査後に会員番号の小さい順で探し、配送可能な最初の管理者を選ぶ。会員数異常と宛先なしを区別し、送信記録の確定後にだけ宛先と番号を返す。通常メールの添付整理や下書きの削除をこの経路には追加していない。
+
+Windows UCRT64 で変更前後に以下の既存 10 本が成功した。GCC 16.2.0 の C11 最適化ビルドと静的解析を通過し、clang-format 21.1.8 の整形差分はなかった。
+
+- `test-mail-core`
+- `test-board-mail-pages`
+- `test-mail-navigation-core`
+- `test-list-navigation-core`
+- `test-authentication-core`
+- `test-session-core`
+- `test-session-policy-core`
+- `test-message-flow-core`
+- `test-form-flow-core`
+- `test-bounded-text`
