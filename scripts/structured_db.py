@@ -168,7 +168,79 @@ def _validate_record_length(kind, length, attr, event, body_size):
         raise ValueError('Invalid record body length')
 
 
+def _put_word(record, offset, value):
+    """Write one little-endian word, including the low half of a wide timestamp."""
+    struct.pack_into('<I', record, offset, value & 0xFFFFFFFF)
+
+
+def _write_article(record, attr, *, ident, parent, created, title, body, login, board):
+    """The article trailer moves with the body in a compact record."""
+    if len(attr) != 64 or len(record) < 144 + len(body):
+        raise ValueError('Invalid article attributes')
+    base = len(record) - 44
+    record[:16] = attr[:16]
+    record[base - 4 :] = attr[16:]
+    _put_word(record, 0, ident | (struct.unpack_from('<I', record)[0] & 0x80000000))
+    _put_word(record, 4, parent)
+    _put_word(record, 8, len(title))
+    _put_word(record, 12, len(body))
+    record[16 : 16 + len(title)] = title
+    record[96 : 96 + len(body)] = body
+    _put_word(record, base - 4, created)
+    _put_word(record, base, created >> 32)
+    record[base + 4 : base + 4 + len(login)] = login
+    _put_word(record, base + 36, board)
+
+
+def _write_mail(record, attr, *, ident, actor, sender, recipient, parent, created, title, body):
+    """Keep the ordered attachment IDs and checksum at the end of the frame."""
+    if not 48 <= len(attr) <= 112 or len(record) < 128 + len(body):
+        raise ValueError('Invalid mail attributes')
+    record[:44] = attr[:44]
+    record[len(record) - (len(attr) - 44) :] = attr[44:]
+    for at, num in (
+        (8, ident),
+        (12, actor),
+        (16, sender),
+        (20, recipient),
+        (24, parent),
+        (28, len(title)),
+        (32, len(body)),
+        (36, created),
+        (40, created >> 32),
+    ):
+        _put_word(record, at, num)
+    record[44 : 44 + len(title)] = title
+    record[124 : 124 + len(body)] = body
+
+
+def _write_member(record, attr, *, ident, event, title, body, login, salt, password):
+    """Restore the event layout before overlaying any applicable credential fields."""
+    if chr(event) in 'Dd':
+        if len(attr) != 36 or len(record) < 116 + len(body):
+            raise ValueError('Invalid draft attributes')
+        record[:32] = attr[:32]
+        record[-4:] = attr[32:]
+        _put_word(record, 20, len(title))
+        _put_word(record, 24, len(body))
+        record[32 : 32 + len(title)] = title
+        record[112 : 112 + len(body)] = body
+    else:
+        if len(attr) != 128:
+            raise ValueError('Invalid member attributes')
+        record[:128] = attr
+    _put_word(record, 4, ident)
+    if chr(event) in 'AJ':
+        record[8 : 8 + len(login)] = login
+    if chr(event) in 'AJPQ':
+        if len(salt) != 16 or len(password) != 32:
+            raise ValueError('Invalid credentials')
+        record[40:56] = salt
+        record[56:88] = password
+
+
 def encode(kind, row):
+    """Rebuild one structured row. The shared recipient column holds the board for articles."""
     (
         stream,
         offset,
@@ -195,69 +267,23 @@ def encode(kind, row):
     if len(title) > 80 or len(body) > 262144 or len(login) > 32:
         raise ValueError('Invalid row fields')
     _validate_record_length(kind, n, attr, event, len(body))
-    r = bytearray(n)
-
-    def put(at, num):
-        struct.pack_into('<I', r, at, num & 0xFFFFFFFF)
-
+    record = bytearray(n)
     if kind == 1:
-        if len(attr) != 64 or n < 144 + len(body):
-            raise ValueError('Invalid article attributes')
-        base = n - 44
-        r[:16] = attr[:16]
-        r[base - 4 :] = attr[16:]
-        put(0, ident | (struct.unpack_from('<I', r)[0] & 0x80000000))
-        put(4, parent)
-        put(8, len(title))
-        put(12, len(body))
-        r[16 : 16 + len(title)] = title
-        r[96 : 96 + len(body)] = body
-        put(base - 4, created)
-        put(base, created >> 32)
-        r[base + 4 : base + 4 + len(login)] = login
-        put(base + 36, to)
+        _write_article(
+            record, attr, ident=ident, parent=parent, created=created, title=title,
+            body=body, login=login, board=to,
+        )
     elif kind == 2:
-        if not 48 <= len(attr) <= 112 or n < 128 + len(body):
-            raise ValueError('Invalid mail attributes')
-        r[:44] = attr[:44]
-        r[n - (len(attr) - 44) :] = attr[44:]
-        for at, num in (
-            (8, ident),
-            (12, actor),
-            (16, sender),
-            (20, to),
-            (24, parent),
-            (28, len(title)),
-            (32, len(body)),
-            (36, created),
-            (40, created >> 32),
-        ):
-            put(at, num)
-        r[44 : 44 + len(title)] = title
-        r[124 : 124 + len(body)] = body
+        _write_mail(
+            record, attr, ident=ident, actor=actor, sender=sender, recipient=to,
+            parent=parent, created=created, title=title, body=body,
+        )
     else:
-        if chr(event) in 'Dd':
-            if len(attr) != 36 or n < 116 + len(body):
-                raise ValueError('Invalid draft attributes')
-            r[:32] = attr[:32]
-            r[-4:] = attr[32:]
-            put(20, len(title))
-            put(24, len(body))
-            r[32 : 32 + len(title)] = title
-            r[112 : 112 + len(body)] = body
-        else:
-            if len(attr) != 128:
-                raise ValueError('Invalid member attributes')
-            r[:128] = attr
-        put(4, ident)
-        if chr(event) in 'AJ':
-            r[8 : 8 + len(login)] = login
-        if chr(event) in 'AJPQ':
-            if len(salt) != 16 or len(password) != 32:
-                raise ValueError('Invalid credentials')
-            r[40:56] = salt
-            r[56:88] = password
-    return bytes(r)
+        _write_member(
+            record, attr, ident=ident, event=event, title=title, body=body,
+            login=login, salt=salt, password=password,
+        )
+    return bytes(record)
 
 
 def _normalized_row(db, stream, offset, kind, row):
