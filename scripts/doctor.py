@@ -935,6 +935,39 @@ class Doctor:
             ids.add(int(line))
         return ids
 
+    def _linux_listener(self, pid, port):
+        descriptors = Path('/proc') / str(pid) / 'fd'
+        inodes = set()
+        for fd in descriptors.iterdir():
+            try:
+                target = os.readlink(fd)
+            except OSError:
+                continue
+            match = re.fullmatch(r'socket:\[(\d+)\]', target)
+            if match:
+                inodes.add(match[1])
+        rows = (
+            self.read('/proc/' + str(pid) + '/net/tcp', 4 * 1048576)
+            .decode('ascii')
+            .splitlines()[1:]
+        )
+        return any(
+            len(fields := line.split()) > 9
+            and fields[3] == '0A'
+            and fields[9] in inodes
+            and int(fields[1].split(':')[1], 16) == port
+            for line in rows
+        )
+
+    def _freebsd_listener(self, pid, port):
+        query = self.command('sockstat', ['-4', '-l', '-P', 'tcp', '-p', str(port)])
+        if not query or query[0] != 0:
+            raise OSError('kernel query unavailable')
+        return any(
+            len(fields := line.split()) > 2 and fields[2] == str(pid)
+            for line in query[1].splitlines()[1:]
+        )
+
     def listener(self, group, feature, port):
         """Inspect kernel socket listings only. No connect(), DNS or health request."""
         pid = self.pid.get(feature)
@@ -942,36 +975,9 @@ class Doctor:
             return
         try:
             if self.system == 'Linux':
-                descriptors = Path('/proc') / str(pid) / 'fd'
-                inodes = set()
-                for fd in descriptors.iterdir():
-                    try:
-                        target = os.readlink(fd)
-                    except OSError:
-                        continue
-                    match = re.fullmatch(r'socket:\[(\d+)\]', target)
-                    if match:
-                        inodes.add(match[1])
-                rows = (
-                    self.read('/proc/' + str(pid) + '/net/tcp', 4 * 1048576)
-                    .decode('ascii')
-                    .splitlines()[1:]
-                )
-                found = any(
-                    len(fields := line.split()) > 9
-                    and fields[3] == '0A'
-                    and fields[9] in inodes
-                    and int(fields[1].split(':')[1], 16) == port
-                    for line in rows
-                )
+                found = self._linux_listener(pid, port)
             elif self.system == 'FreeBSD':
-                query = self.command('sockstat', ['-4', '-l', '-P', 'tcp', '-p', str(port)])
-                if not query or query[0] != 0:
-                    raise OSError('kernel query unavailable')
-                found = any(
-                    len(fields := line.split()) > 2 and fields[2] == str(pid)
-                    for line in query[1].splitlines()[1:]
-                )
+                found = self._freebsd_listener(pid, port)
             else:
                 self.add(
                     group,
