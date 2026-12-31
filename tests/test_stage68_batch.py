@@ -29,7 +29,15 @@ def run(binary, ctl, receiver, sender):
         notes = p / 'notes'
         helper = p / 'helper'
         subprocess.run([ctl, 'init', str(v)], check=True, capture_output=True)
-        install_zmodem_host(helper, root / 'scripts/zmodem_host.py', receiver, sender, spool, encoding=None, timeout=10)
+        install_zmodem_host(
+            helper,
+            root / 'scripts/zmodem_host.py',
+            receiver,
+            sender,
+            spool,
+            encoding=None,
+            timeout=10,
+        )
         s = Server(binary, notes, members=users, vault=v)
         c = Client(s.port)
         auth(c, 'alice', True)
