@@ -1,6 +1,6 @@
 """Language and encoding, authentication, welcome notices and greetings."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager
 import os
 import sqlite3
 import subprocess
@@ -338,6 +338,36 @@ def _seed_birthday_profiles(runtime, board, members):
                 client.expect(b"PROFILE SAVED")
 
 
+@contextmanager
+def _station_terminal(runtime, board, members, language, options):
+    with (
+        closing(
+            Server(
+                runtime,
+                board,
+                members=members,
+                menu=True,
+                telnet=True,
+                language=language,
+                options=options,
+            )
+        ) as server,
+        closing(Client(server.port)) as client,
+    ):
+        yield client
+
+
+def _station_defaults(lang, names):
+    return {
+        name: (defaults / "common" / lang / (name + ".txt"))
+        .read_text(encoding="utf-8")
+        .strip()
+        .replace("${BBS_NAME}", "Liner Notes BBS")
+        .encode()
+        for name in names
+    }
+
+
 def check_station_text(runtime, root):
     names = ("banner", "welcome", "systemnews", "birthday", "sysinfo", "goodbye")
     board, members, legacy = (root / name for name in ("board", "members", "legacy"))
@@ -354,31 +384,8 @@ def check_station_text(runtime, root):
     ]
     _seed_birthday_profiles(runtime, board, members)
 
-    def stock(lang):
-        return {
-            name: (defaults / "common" / lang / (name + ".txt"))
-            .read_text(encoding="utf-8")
-            .strip()
-            .replace("${BBS_NAME}", "Liner Notes BBS")
-            .encode()
-            for name in names
-        }
-
     def visit(lang, expected, extra=()):
-        with (
-            closing(
-                Server(
-                    runtime,
-                    board,
-                    members=members,
-                    menu=True,
-                    telnet=True,
-                    language=lang,
-                    options=[*options, *extra],
-                )
-            ) as server,
-            closing(Client(server.port)) as client,
-        ):
+        with _station_terminal(runtime, board, members, lang, [*options, *extra]) as client:
             first = client.until()
             client.cmd("LOGIN reader" + lang, b"> ")
             logged_in = client.cmd(PASSWORD)
@@ -389,11 +396,11 @@ def check_station_text(runtime, root):
                 if expected[name]:
                     assert expected[name] + b"\r\n" in packet, (lang, name, packet)
                 else:
-                    assert stock(lang)[name] not in packet, (lang, name, packet)
+                    assert _station_defaults(lang, names)[name] not in packet, (lang, name, packet)
             assert expected["birthday"] not in first, first
 
     for lang in ("en", "ja"):
-        visit(lang, stock(lang))
+        visit(lang, _station_defaults(lang, names))
     literal = {name: (name + " @UNKNOWN@ ${BBS_NAME}").encode() for name in names}
     for name, value in literal.items():
         put(legacy, name + ".txt", value + b"\n")
@@ -410,8 +417,19 @@ def check_station_text(runtime, root):
         put(legacy, name + ".txt", b"")
     visit(
         "en",
-        {name: stock("en")[name] if name in ("birthday", "sysinfo") else b"" for name in names},
+        {name: _station_defaults("en", names)[name] if name in ("birthday", "sysinfo") else b"" for name in names},
     )
+
+
+def _stock_greeting(language, hour):
+    if 6 <= hour < 12:
+        start = 6
+    elif 12 <= hour < 18:
+        start = 12
+    else:
+        start = 18
+    path = defaults / "common" / language / f"greeting-{start:02}.txt"
+    return path.read_text(encoding="utf-8").strip().encode() + b"\r\n"
 
 
 def check_hourly_greetings(runtime, root):
@@ -426,20 +444,7 @@ def check_hourly_greetings(runtime, root):
 
     def visit(language, *extra):
         options = ["--login-text-dir", str(legacy), "--timezone", "UTC", *extra]
-        with (
-            closing(
-                Server(
-                    runtime,
-                    board,
-                    members=members,
-                    menu=True,
-                    telnet=True,
-                    language=language,
-                    options=options,
-                )
-            ) as server,
-            closing(Client(server.port)) as client,
-        ):
+        with _station_terminal(runtime, board, members, language, options) as client:
             before = client.until() + client.cmd("LOGIN morning", b"> ")
             assert b"Hour fixture" not in before and b"Legacy hour" not in before, before
             return client.cmd(PASSWORD)
@@ -460,16 +465,11 @@ def check_hourly_greetings(runtime, root):
         packet
     )
 
-    def expected(language, hour):
-        start = 6 if 6 <= hour < 12 else 12 if 12 <= hour < 18 else 18
-        path = defaults / "common" / language / f"greeting-{start:02}.txt"
-        return path.read_text(encoding="utf-8").strip().encode() + b"\r\n"
-
     for language in ("ja", "en"):
         before = time.gmtime().tm_hour
         packet = visit(language, "--display-dir", str(defaults))
         after = time.gmtime().tm_hour
-        assert expected(language, before) in packet or expected(language, after) in packet, packet
+        assert _stock_greeting(language, before) in packet or _stock_greeting(language, after) in packet, packet
         assert literal not in packet, packet
     put(legacy, "greeting-23.txt", b"")
     quiet = visit("en")
