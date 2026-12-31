@@ -557,7 +557,9 @@ def _check_persistent_game(clients, game_socket):
     assert query(game_socket, {})['players'] == [[1, 1], [2, 2]]
 
 
-def _check_broker_recovery(clients, endpoint, services, released, game_socket, start_service, lobby):
+def _check_broker_recovery(
+    clients, endpoint, services, released, game_socket, start_service, lobby
+):
     # Losing the Broker must revoke a live Door, reclaim its descendants,
     # and deny new launches. Recovery cannot resurrect cached leases.
     clients[1].send(b'f')
@@ -623,7 +625,9 @@ def _check_unavailable_slot(state, slots, slot_acquire, Rejected, clients):
         lock.truncate(0)
 
 
-def _check_policy_timeout(slots, launch_conf, start_launcher, lobby, clients, released, game_socket):
+def _check_policy_timeout(
+    slots, launch_conf, start_launcher, lobby, clients, released, game_socket
+):
     # A short policy deadline must revoke a live lease and stop detached
     # descendants even when the BBS listing advertises a longer duration.
     for slot in slots:
@@ -675,9 +679,7 @@ def _check_worker_loss(start_launcher, lobby, clients, game_socket):
     worker = lobby()
     clients[1].send(b'f')
     clients[1].until(b'KEY> ')
-    parent = subprocess.check_output(
-        ['ps', '-p', str(worker), '-o', 'ppid='], text=True
-    ).strip()
+    parent = subprocess.check_output(['ps', '-p', str(worker), '-o', 'ppid='], text=True).strip()
     assert parent == str(launcher.pid), 'fixture worker parent changed'
     os.kill(worker, signal.SIGKILL)
     clients[1].until(b'0:main] > ')
@@ -685,9 +687,7 @@ def _check_worker_loss(start_launcher, lobby, clients, game_socket):
 
 
 def _check_crash_reservation(crash_marker, processes, slot_acquire, slots, state, Rejected):
-    assert crash_marker.read_bytes() == b'BUSY\n', (
-        'worker crash silently released reservation'
-    )
+    assert crash_marker.read_bytes() == b'BUSY\n', 'worker crash silently released reservation'
     assert processes(SLOT1), 'detached fixture did not survive worker loss'
     with crash_marker.open('rb') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -836,15 +836,21 @@ def run(binary, backend=None, *, dedicated=False):
             game = _new_game(backend, game_socket, endpoint, scripts, door_id, slot_uids)
             _start_and_wait_for_game(game, game_socket, backend)
             _check_persistent_game(clients, game_socket)
-            _check_broker_recovery(clients, endpoint, services, released, game_socket, start_service, lobby)
+            _check_broker_recovery(
+                clients, endpoint, services, released, game_socket, start_service, lobby
+            )
             _check_supervisor_shutdown(clients, services, processes, game_socket, state)
             from door_isolation import slot_acquire, Rejected
 
             _check_unavailable_slot(state, slots, slot_acquire, Rejected, clients)
 
-            _check_policy_timeout(slots, launch_conf, start_launcher, lobby, clients, released, game_socket)
+            _check_policy_timeout(
+                slots, launch_conf, start_launcher, lobby, clients, released, game_socket
+            )
 
-            _check_supervisor_crashes(start_launcher, isolation, lobby, clients, released, game_socket)
+            _check_supervisor_crashes(
+                start_launcher, isolation, lobby, clients, released, game_socket
+            )
 
             _check_worker_loss(start_launcher, lobby, clients, game_socket)
             crash_marker = state / ('slot-' + str(SLOT1))
