@@ -331,6 +331,36 @@ def saved(path, data):
         os.fsync(stream.fileno())
 
 
+def _retention_limits(magic, source, policy_path):
+    if magic != b'LNBACC01':
+        return None
+    if policy_path is None:
+        if not str(source).endswith('.boardaccess'):
+            raise ValueError('--board-policy is required for renamed access logs')
+        policy_path = str(source)[: -len('.boardaccess')] + '.boardpolicy'
+    return access_limits(policy_path)
+
+
+def _save_retention(destination, original, result, report):
+    """Publish the outputs while the caller still holds the source lock."""
+    output = Path(destination)
+    output.mkdir(mode=0o700, parents=False, exist_ok=False)
+    # The archive is complete and synced before publishing the retained log.
+    saved(output / 'archive.dat', original)
+    saved(output / 'retained.dat', result)
+    saved(
+        output / 'report.json',
+        (json.dumps(report, ensure_ascii=False, indent=2) + '\n').encode(),
+    )
+    if os.name != 'nt':
+        for directory in (output, output.parent):
+            fd = os.open(directory, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+
+
 def run(source, destination, keep_days, gather_count=16, now=None, check=False, policy_path=None):
     if keep_days < 0 or keep_days > 36500 or not 0 <= gather_count <= 1000:
         raise ValueError('keep-days must be 0..36500; gather-count must be 0..1000')
@@ -340,13 +370,7 @@ def run(source, destination, keep_days, gather_count=16, now=None, check=False, 
     with locked(Path(source)) as stream:
         original = stream.read()
         magic, rows = read_rows(original)
-        board_keep = None
-        if magic == b'LNBACC01':
-            if policy_path is None:
-                if not str(source).endswith('.boardaccess'):
-                    raise ValueError('--board-policy is required for renamed access logs')
-                policy_path = str(source)[: -len('.boardaccess')] + '.boardpolicy'
-            board_keep = access_limits(policy_path)
+        board_keep = _retention_limits(magic, source, policy_path)
         selected = retain(magic, rows, cutoff, gather_count, board_keep)
         result = encode(magic, selected)
         # Validate the generated graph/summary as well as binary checksums.
@@ -366,22 +390,7 @@ def run(source, destination, keep_days, gather_count=16, now=None, check=False, 
         )
         if check:
             return report
-        output = Path(destination)
-        output.mkdir(mode=0o700, parents=False, exist_ok=False)
-        # The archive is complete and synced before publishing the retained log.
-        saved(output / 'archive.dat', original)
-        saved(output / 'retained.dat', result)
-        saved(
-            output / 'report.json',
-            (json.dumps(report, ensure_ascii=False, indent=2) + '\n').encode(),
-        )
-        if os.name != 'nt':
-            for directory in (output, output.parent):
-                fd = os.open(directory, os.O_RDONLY)
-                try:
-                    os.fsync(fd)
-                finally:
-                    os.close(fd)
+        _save_retention(destination, original, result, report)
         return report
 
 
