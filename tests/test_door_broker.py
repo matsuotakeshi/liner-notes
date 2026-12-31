@@ -752,14 +752,11 @@ for raw in sys.stdin:
             os.close(slave)
 
     async def _issue_pty_ticket(self, operator, operator_reader):
-        operator.write(
-            b'{"op":"open","member":7,"door":1,"session":"pty-test","generation":0}\n'
-        )
+        operator.write(b'{"op":"open","member":7,"door":1,"session":"pty-test","generation":0}\n')
         await operator.drain()
         issued = json.loads(await asyncio.wait_for(operator_reader.readline(), 3))
         self.assertIs(issued.get('ok'), True)
         return issued['result']['ticket']
-
 
     async def _assert_ticket_consumed(self, endpoint, ticket, uid):
         with self.assertRaises(AuthorizationError):
@@ -803,7 +800,9 @@ for raw in sys.stdin:
                     with contextlib.ExitStack() as cleanup:
                         master, slave = pty.openpty()
                         cleanup.callback(os.close, master)
-                        process = self._start_ticket_worker(slave, self.TICKET_WORKER, root, endpoint, encoded)
+                        process = self._start_ticket_worker(
+                            slave, self.TICKET_WORKER, root, endpoint, encoded
+                        )
                         try:
                             await asyncio.to_thread(
                                 self._expect_lease_line, master, b'LEASE LIVE', encoded
