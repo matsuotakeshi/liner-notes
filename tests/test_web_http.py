@@ -6,12 +6,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import socket
 import subprocess
 import sys
 import tempfile
 import aiohttp
-from aiohttp import web
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 if os.environ.get('LINER_TEST_WEB_ROOT'):
@@ -19,6 +17,7 @@ if os.environ.get('LINER_TEST_WEB_ROOT'):
 from webui.app import create_app
 from webui.bridge import Bridge
 from test_board import Server
+from web_http_fixture import start_web_app, web_endpoint
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -850,12 +849,7 @@ async def _check_terminal_flow(a, b, post, base, payload, digest, enc):
 
 
 async def exercise(bbs, tmp):
-    sock = socket.socket()
-    sock.bind(('127.0.0.1', 0))
-    port = sock.getsockname()[1]
-    sock.close()
-    origin = f'http://127.0.0.1:{port}'
-    base = origin + '/notes/api/'
+    port, origin, base = web_endpoint()
     config = {
         'web': {
             'listen': '127.0.0.1',
@@ -870,9 +864,7 @@ async def exercise(bbs, tmp):
 
     controller = await _start_link_controller(controls, config, tmp)
     app = create_app(config)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    await web.TCPSite(runner, '127.0.0.1', port).start()
+    runner = await start_web_app(app, port)
     clients = []
 
     async def client(name):
