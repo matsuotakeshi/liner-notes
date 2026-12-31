@@ -49,7 +49,7 @@
   "scripts/install-linux.py": "692b890d3a526f02b28f900cc9eddcacc77a139e42dae5afca16400cf71e9733",
   "scripts/liner-notes-ssh": "f73b5ebd8e24bff366c93fdf3f518a87feefb226e0b809df67eed04f190a8969",
   "scripts/link_service.py": "c7d38cff1dce83094aa0f6f268b1ed25ecad34c85d38401c789b6da78a40fb3b",
-  "scripts/maintenance.py": "9497b95db15e7bf56ba7381859164d2ebdfc77fd2d8b5efcf2461f9e247434af",
+  "scripts/maintenance.py": "b4862d9d631841a8454526608abc4eb6b510dedd322713e5072bf928387d5df1",
   "scripts/serial_connector.py": "d9de724cf590f628eb9947c8bf85ef7c3120ea0385b13ae573c963bceb813749",
   "scripts/transfer_spool.py": "723555668d216bb9c66884ac4908ce7745d5e990c0c2dabcbd4145e71da6165b",
   "scripts/vault_zmodem.py": "b72c135fbefd0a15957fe2e32e43c67e9178edf31be2ca563863d4fd671c7c91",
