@@ -1,6 +1,8 @@
 import pathlib
 import sys
 import tempfile
+from contextlib import closing
+from connection_fixture import connected_clients, station_client
 from test_board import Server, post, read
 from test_runtime import Client
 from member_fixture import login_member
@@ -42,13 +44,9 @@ def screen(c, text):
 
 def seed_parent(binary, board, users, admins):
     server = Server(binary, board, members=users)
-    author = Client(server.port)
-    try:
+    with station_client(server, Client) as author:
         auth(author, 'alice', True)
         assert post(author, 'parent', 'body') == 1
-    finally:
-        author.close()
-        server.close()
     admins.write_text('1\n')
 
 
@@ -72,15 +70,10 @@ def check_cancel_and_disconnect(author, observer):
 def check_unchanged_files(binary, directory, board, users, admins):
     snapshot = {f: f.read_bytes() for f in [board, users, directory / 'board.moderation']}
     server = Server(binary, board, members=users, admins=admins)
-    author, observer = Client(server.port), Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 2) as (author, observer):
         auth(author, 'alice')
         auth(observer, 'alice')
         check_cancel_and_disconnect(author, observer)
-    finally:
-        author.close()
-        observer.close()
-        server.close()
     for f, raw in snapshot.items():
         assert f.read_bytes() == raw
 
@@ -107,16 +100,11 @@ def check_hidden_parent(author, observer):
 
 def check_reply_commit(binary, board, users, admins):
     server = Server(binary, board, members=users, admins=admins)
-    author, observer = Client(server.port), Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 2) as (author, observer):
         auth(author, 'alice')
         auth(observer, 'alice')
         check_append_after_preview(author, observer)
         check_hidden_parent(author, observer)
-    finally:
-        author.close()
-        observer.close()
-        server.close()
 
 
 def check_paged_preview(author):
@@ -161,15 +149,11 @@ def check_telnet_preview(binary, board, users, admins):
     server = Server(
         binary, board, members=users, admins=admins, menu=True, telnet=True, language='en'
     )
-    author = TelnetClient(server.port)
-    try:
+    with station_client(server, TelnetClient) as author:
         login_member(author, 'alice', PASSWORD)
         check_paged_preview(author)
         check_pager_controls(author)
         check_japanese_preview(author)
-    finally:
-        author.close()
-        server.close()
 
 
 def run(binary):
