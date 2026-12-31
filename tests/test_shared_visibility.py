@@ -271,6 +271,45 @@ async def _check_concealed_commands(client, numbers, command):
         assert 'needle-' not in text, (query, text)
 
 
+async def check_snapshot_replay(
+    binary, directory, *, source_dir, source_store, cores, board, origins, ids, old_events
+):
+    key = Ed25519PrivateKey.generate()
+    node = identity(key.public_key())
+    new_origins = dict(
+        origins, **{node: dict(public=public_bytes(key.public_key()), boards={board})}
+    )
+    fresh = Store(directory / 'link.sqlite', key, new_origins, origins)
+    new_server = start_joining_station(binary, directory, source_dir)
+    probe = await open_link_core(new_server, directory)
+    try:
+        envelopes = [
+            json.loads(row[0])
+            for row in source_store.db.execute('SELECT envelope FROM events ORDER BY seq')
+        ]
+        for envelope in reversed(envelopes):
+            fresh.accept(envelope, ids[0])
+        # Exercise the actual portable snapshot importer, retaining the
+        # reversed arrival order and resetting application receipts.
+        assert snapshot(fresh, directory / 'snapshot') == 6
+        fresh.close()
+        assert bootstrap(directory / 'snapshot', directory / 'boot.sqlite', key, new_origins, origins) == 6
+        fresh = Store(directory / 'boot.sqlite', key, new_origins, origins)
+        await apply_pending(fresh, probe, {board: 2})
+        await probe.close()
+        new_server.close()
+        fresh.close()
+        fresh = Store(directory / 'boot.sqlite', key, new_origins, origins)
+        new_server = start_joining_station(binary, directory, source_dir)
+        probe = await open_link_core(new_server, directory)
+        items = await _check_replayed_state(fresh, probe, board, old_events, ids)
+        await check_parent_mapping(cores, items, ids, board)
+    finally:
+        await probe.close()
+        new_server.close()
+        fresh.close()
+
+
 async def exercise(binary, root):
     names = ('link', 'admin', 'sigop', 'alice', 'other')
     password = 'visibility-test-password'
@@ -366,40 +405,17 @@ async def exercise(binary, root):
         await seed_accounts(binary, d, ('link',), command, password)
         (d / 'accounts').write_text('2 1\n')
         (d / 'secret').write_text(password + '\n')
-        key = Ed25519PrivateKey.generate()
-        node = identity(key.public_key())
-        new_origins = dict(
-            origins, **{node: dict(public=public_bytes(key.public_key()), boards={board})}
+        await check_snapshot_replay(
+            binary,
+            d,
+            source_dir=directories[0],
+            source_store=stores[0],
+            cores=cores,
+            board=board,
+            origins=origins,
+            ids=ids,
+            old_events=old_events,
         )
-        fresh = Store(d / 'link.sqlite', key, new_origins, origins)
-        new_server = start_joining_station(binary, d, directories[0])
-        probe = await open_link_core(new_server, d)
-        try:
-            envelopes = [
-                json.loads(row[0])
-                for row in stores[0].db.execute('SELECT envelope FROM events ORDER BY seq')
-            ]
-            for envelope in reversed(envelopes):
-                fresh.accept(envelope, ids[0])
-            # Exercise the actual portable snapshot importer, retaining the
-            # reversed arrival order and resetting application receipts.
-            assert snapshot(fresh, d / 'snapshot') == 6
-            fresh.close()
-            assert bootstrap(d / 'snapshot', d / 'boot.sqlite', key, new_origins, origins) == 6
-            fresh = Store(d / 'boot.sqlite', key, new_origins, origins)
-            await apply_pending(fresh, probe, {board: 2})
-            await probe.close()
-            new_server.close()
-            fresh.close()
-            fresh = Store(d / 'boot.sqlite', key, new_origins, origins)
-            new_server = start_joining_station(binary, d, directories[0])
-            probe = await open_link_core(new_server, d)
-            items = await _check_replayed_state(fresh, probe, board, old_events, ids)
-            await check_parent_mapping(cores, items, ids, board)
-        finally:
-            await probe.close()
-            new_server.close()
-            fresh.close()
         print(
             'PASS mixed-origin 4-level star/ring; origin author/admin/inherited SIGOP; receiver local hide; HTTP redaction; delayed reply; reversed checkpoints; replay and restart'
         )
