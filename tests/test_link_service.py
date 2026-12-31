@@ -239,7 +239,7 @@ async def _check_reply_acknowledged(users, control, wait_for):
     await wait_for(acknowledged)
 
 
-async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=None):
+def _station_commands(binary, peer_binary, link_cli, peer_script):
     service = (
         [str(link_cli)]
         if link_cli is not None
@@ -253,6 +253,29 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
         service if peer_script is None else [sys.executable, '-E', str(peer_script)],
     ]
     binaries = (binary, binary if peer_binary is None else peer_binary)
+    return binaries, services
+
+
+async def _reconnect_station(runtime, d, old_port, servers, users):
+    servers.append(
+        Server(
+            runtime,
+            d / 'notes',
+            members=d / 'members',
+            telnet=True,
+            port=old_port,
+            options=['--link-accounts', str(d / 'accounts')],
+        )
+    )
+    user = await Bridge('127.0.0.1', old_port).open()
+    users.append(user)
+    await user.command('LOGIN alice')
+    await user.command('user-test-password')
+    assert user.state['user'] > 0
+    return user
+
+async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=None):
+    binaries, services = _station_commands(binary, peer_binary, link_cli, peer_script)
     servers = []
     users = []
     processes = [None, None]
@@ -338,25 +361,7 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
         await wait_for(queued)
         d = dirs[1]
 
-        async def reconnect(runtime):
-            servers.append(
-                Server(
-                    runtime,
-                    d / 'notes',
-                    members=d / 'members',
-                    telnet=True,
-                    port=old_port,
-                    options=['--link-accounts', str(d / 'accounts')],
-                )
-            )
-            user = await Bridge('127.0.0.1', old_port).open()
-            users.append(user)
-            await user.command('LOGIN alice')
-            await user.command('user-test-password')
-            assert user.state['user'] > 0
-            return user
-
-        user = await reconnect(binaries[1])
+        user = await _reconnect_station(binaries[1], d, old_port, servers, users)
 
         await _check_sink_recovery(user, control, wait_for, processes, connector_pid, node_before)
 
@@ -380,8 +385,8 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
             await users.pop().close()
             servers.pop().close()
             await post(users[0], 'during upgrade', 'offline payload')
-            services[1] = service
-            upgraded = await reconnect(binary)
+            services[1] = services[0]
+            upgraded = await _reconnect_station(binary, d, old_port, servers, users)
             start(1)
 
             await _check_peer_upgrade(upgraded, wait_for, control, node_before)
