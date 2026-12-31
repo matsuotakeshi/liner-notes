@@ -1,5 +1,10 @@
 from contextlib import closing
-from connection_fixture import connected_clients, crash_with_clients, reconnect_client, station_client
+from connection_fixture import (
+    connected_clients,
+    crash_with_clients,
+    reconnect_client,
+    station_client,
+)
 import pathlib
 import tempfile
 import sys
