@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 from test_board import Server
 from webui.app import create_app
 from webui.bridge import Bridge
-from web_http_fixture import encode_file_field, start_web_app
+from web_http_fixture import close_clients_in_order, encode_file_field, start_web_app
 
 
 def port():
@@ -315,6 +315,7 @@ async def exercise(a):
             cleanup.callback(_stop_proxy, apache)
 
         clients = []
+        cleanup.push_async_callback(close_clients_in_order, clients)
         probe = None
         monitor = None
         latencies = []
@@ -337,8 +338,6 @@ async def exercise(a):
                 await asyncio.gather(monitor, return_exceptions=True)
             if probe:
                 await probe.close()
-            for client in clients:
-                await client.close()
 
 
 if __name__ == '__main__':

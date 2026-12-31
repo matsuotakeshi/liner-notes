@@ -2,6 +2,7 @@
 
 import base64
 import socket
+from contextlib import AsyncExitStack
 
 from aiohttp import web
 
@@ -49,6 +50,14 @@ def web_endpoint():
     origin = f'http://127.0.0.1:{port}'
     base = origin + '/notes/api/'
     return port, origin, base
+
+
+async def close_clients_in_order(clients):
+    """Keep registration order and attempt every close even if one raises."""
+    async with AsyncExitStack() as cleanup:
+        # Callbacks run last-in first-out.
+        for client in reversed(clients):
+            cleanup.push_async_callback(client.close)
 
 
 async def start_web_app(app, port):

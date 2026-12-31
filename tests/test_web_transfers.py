@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import AsyncExitStack
 from pathlib import Path
 import aiohttp
 
@@ -16,6 +17,7 @@ from webui.app import create_app
 from webui.bridge import BridgeError
 from test_board import Server
 from web_http_fixture import (
+    close_clients_in_order,
     encode_file_field,
     loopback_config,
     resume_upload,
@@ -241,11 +243,13 @@ async def exercise(server, root, fixture):
             assert r.status == 200, await r.text()
             return await r.json()
 
-    headers = {
-        'X-File-Name': encode_file_field('resume.bin'),
-        'X-File-Description': encode_file_field('HTTP transfer regression'),
-    }
-    try:
+    async with AsyncExitStack() as cleanup:
+        cleanup.push_async_callback(runner.cleanup)
+        cleanup.push_async_callback(close_clients_in_order, clients)
+        headers = {
+            'X-File-Name': encode_file_field('resume.bin'),
+            'X-File-Description': encode_file_field('HTTP transfer regression'),
+        }
         a = await client('alice')
         b = await client('bob')
         outsider = await client('carol')
@@ -263,10 +267,6 @@ async def exercise(server, root, fixture):
             await benchmark_transfer_modes(a, b, base, app, session, original, headers, payload)
         if fixture:
             await check_large_roundtrip(a, b, outsider, base, fixture, headers)
-    finally:
-        for c in clients:
-            await c.close()
-        await runner.cleanup()
 
 
 def main():
