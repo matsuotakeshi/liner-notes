@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 
 from connection_fixture import (
     connected_clients,
+    crash_with_clients,
     reconnect_client,
     station_client,
     tracked_connections,
@@ -98,6 +99,35 @@ class ConnectionFixtureTests(unittest.TestCase):
                             raise OSError(stage)
                 factory.assert_called_once_with(server.port)
                 self.assertEqual(closed, ['server'] if stage == 'connect' else ['client', 'server'])
+
+    def test_writer_crashes_before_partial_connections_close(self):
+        events = []
+        server = SimpleNamespace(port=1234, close=lambda **kw: events.append(kw))
+        first = SimpleNamespace(close=lambda: events.append('first'))
+        factory = Mock(side_effect=[first, ConnectionError('second')])
+        with self.assertRaisesRegex(ConnectionError, 'second'):
+            with crash_with_clients(server, factory, 2):
+                self.fail('partial client group was exposed')
+        self.assertEqual(events, [{'crash': True}, 'first'])
+
+    def test_crash_failure_still_releases_reconnected_group(self):
+        events = []
+
+        def stop(*, crash):
+            events.append(crash)
+            raise OSError('stop')
+
+        def client(name):
+            return SimpleNamespace(close=lambda: events.append(name))
+
+        server = SimpleNamespace(port=1234, close=stop)
+        factory = Mock(side_effect=[client(name) for name in ('old', 'peer', 'new')])
+        with self.assertRaisesRegex(OSError, 'stop') as error:
+            with crash_with_clients(server, factory, 2) as clients:
+                reconnect_client(clients, clients[0], factory, server.port)
+                raise RuntimeError('operation')
+        self.assertIsInstance(error.exception.__context__, RuntimeError)
+        self.assertEqual(events, ['old', True, 'new', 'peer'])
 
     def test_new_session_is_owned_before_authentication(self):
         original, replacement, guest = Mock(), Mock(), Mock()
