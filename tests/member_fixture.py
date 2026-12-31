@@ -1,0 +1,27 @@
+"""Member setup for integration tests that supply their own server factory."""
+
+from contextlib import closing
+
+from test_members import auth
+from test_runtime import Client
+
+
+def register_with_admin(start, admins, names, *, encoding='ascii'):
+    """Register in order, one connection at a time. Member 1 becomes the administrator."""
+    with closing(start()) as server:
+        for name in names:
+            with closing(Client(server.port)) as client:
+                auth(client, name, True)
+    admins.write_text('1\n', encoding=encoding)
+
+
+def register_vault_pair(start, admins):
+    """Open both sessions before registering Alice as member 1 and Bob as member 2."""
+    with (
+        closing(start()) as server,
+        closing(Client(server.port)) as alice,
+        closing(Client(server.port)) as bob,
+    ):
+        auth(alice, 'alice', True)
+        auth(bob, 'bob', True)
+    admins.write_text('1\n', encoding='ascii')

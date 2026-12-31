@@ -5,6 +5,7 @@ from pathlib import Path
 import sqlite3
 import sys
 import tempfile
+from member_fixture import register_with_admin
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth
@@ -26,14 +27,6 @@ def rights(c, user, group):
     assert got.startswith(f'RIGHTS {user} LEVEL '.encode()), got
     groups = got.split(b' GROUPS ')[1].split(b' STATUS ')[0].decode().split(',')
     assert groups == [str(group)], got
-
-
-def register_members(start, admins):
-    with closing(start()) as server:
-        for name in ('admin', 'sigop', 'alice', 'bob'):
-            with closing(Client(server.port)) as session:
-                auth(session, name, True)
-    admins.write_text('1\n', encoding='ascii')
 
 
 def configure_groups(admin):
@@ -214,7 +207,7 @@ def run(binary, sqlite):
             with inspect_features() as db:
                 return db.execute('SELECT board,gid FROM delegated ORDER BY board,gid').fetchall()
 
-        register_members(start, admins)
+        register_with_admin(start, admins, ('admin', 'sigop', 'alice', 'bob'))
         article = exercise_group_move(start, delegation)
         check_persisted_move(start, article, delegation)
         stage_unfinished_move(features)

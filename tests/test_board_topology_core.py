@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from member_fixture import register_with_admin
 from test_board import Server, post, read
 from test_log_retention import data, record
 from test_runtime import Client
@@ -71,14 +72,6 @@ def reject_early_location(binary, store, members, branch, nested, late):
             assert path.read_bytes() == invalid
     finally:
         path.write_bytes(saved)
-
-
-def register_members(start, admins):
-    with closing(start()) as server:
-        for name in ('admin', 'sigop', 'member'):
-            with closing(Client(server.port)) as c:
-                auth(c, name, True)
-    admins.write_text('1\n', encoding='ascii')
 
 
 def configure_boards(admin):
@@ -268,7 +261,7 @@ def run(binary, sqlite):
                 options=['--database', str(root / 'database.sqlite')] if sqlite else [],
             )
 
-        register_members(start, admins)
+        register_with_admin(start, admins, ('admin', 'sigop', 'member'))
         with closing(start()) as server, ExitStack() as stack:
 
             def login(name):

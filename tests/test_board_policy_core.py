@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import time
+from member_fixture import register_with_admin
 from test_board import Server, post, read
 from test_catalog import boards
 from test_runtime import Client
@@ -118,14 +119,6 @@ def check_board_order(admin, member):
     assert board_ids(member) == [1, 4, 2, 3, 6]
     expect(admin, 'BOARDDELETE 5 CONFIRM', b'BOARD DELETED')
     assert board_ids(admin) == [1, 4, 2, 3, 6]
-
-
-def register_members(start, admins):
-    with closing(start()) as server:
-        for name in ('admin', 'manager', 'member'):
-            with closing(Client(server.port)) as session:
-                auth(session, name, True)
-    admins.write_text('1\n', encoding='ascii')
 
 
 def delegate_board_tree(administrator):
@@ -324,7 +317,7 @@ def run(binary, sqlite):
                 options=['--database', str(root / 'database.sqlite')] if sqlite else [],
             )
 
-        register_members(start, admins)
+        register_with_admin(start, admins, ('admin', 'manager', 'member'))
         article = setup_managed_board(start, store, sqlite)
         outside, other = check_policy_restart(start, article, store, sqlite)
         saved = check_retention_after_reset(start, other, outside, article, store, sqlite)

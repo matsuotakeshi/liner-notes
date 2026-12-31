@@ -7,6 +7,7 @@ import hashlib
 import subprocess
 import sys
 import tempfile
+from member_fixture import register_vault_pair
 from test_board import Server
 from test_runtime import Client
 from test_members import auth
@@ -59,17 +60,6 @@ def import_payload(ctl, vault, root):
         capture_output=True,
     )
     return payload
-
-
-def register_members(start, admins):
-    with (
-        closing(start()) as server,
-        closing(Client(server.port)) as alice,
-        closing(Client(server.port)) as bob,
-    ):
-        auth(alice, 'alice', True)
-        auth(bob, 'bob', True)
-    admins.write_text('1\n', encoding='ascii')
 
 
 def check_aborted_download(alice, bob, payload):
@@ -173,7 +163,7 @@ def run(binary, ctl, sqlite):
                 options=['--database', str(root / 'authoritative.sqlite')] if sqlite else [],
             )
 
-        register_members(start, admins)
+        register_vault_pair(start, admins)
         token, digest = check_ticket_lifetime(start, payload)
         check_history_after_restart(start, payload, token, digest)
         check_retention_after_restart(start)

@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from member_fixture import register_with_admin
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth
@@ -22,14 +23,6 @@ def check(client, command):
         if line.startswith(b"CHECK NEXT /"):
             return response
     raise AssertionError(response)
-
-
-def register_readers(start, admins):
-    with closing(start()) as server:
-        for name in ("admin", "alice", "bob"):
-            with closing(Client(server.port)) as client:
-                auth(client, name, True)
-    admins.write_text("1\n", encoding="utf-8")
 
 
 def check_member_modes(guest, alice, bob, sql):
@@ -175,7 +168,7 @@ def run(binary, vaultctl):
                 db.commit()
                 return result
 
-        register_readers(start, admins)
+        register_with_admin(start, admins, ('admin', 'alice', 'bob'), encoding='utf-8')
         snapshots, scoped = check_reading_preferences(start, sql)
         check_reading_restart(start, sql, snapshots, scoped)
     print(

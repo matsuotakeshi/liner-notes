@@ -5,6 +5,7 @@ from pathlib import Path
 import sqlite3
 import sys
 import tempfile
+from member_fixture import register_with_admin
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth
@@ -42,14 +43,6 @@ def check_restored_edits(start, root, first):
                 full(reader)
                 if name == "writer":
                     expect(reader, f"RETITLE {first} denied", b"ERR article owner")
-
-
-def register_board_members(start, admins):
-    with closing(start()) as server:
-        for name in ("admin", "parent", "child", "writer"):
-            with closing(Client(server.port)) as client:
-                auth(client, name, True)
-    admins.write_text("1\n", encoding="ascii")
 
 
 def delegate_boards(login):
@@ -205,7 +198,7 @@ def run(binary):
                 options=["--max-user-posts", "1"],
             )
 
-        register_board_members(start, admins)
+        register_with_admin(start, admins, ('admin', 'parent', 'child', 'writer'))
         first, second = check_delegated_ownership(start, root)
         third = check_transfer_after_restart(start, first, second)
         check_replayed_quota_and_retitle(start, first, third)

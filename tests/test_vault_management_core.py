@@ -6,6 +6,7 @@ import hashlib
 import subprocess
 import sys
 import tempfile
+from member_fixture import register_with_admin
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -34,14 +35,6 @@ def seed_vault(ctl, root, vault):
             capture_output=True,
         )
     return payload
-
-
-def register_members(start, admins):
-    with closing(start()) as server:
-        for name in ('admin', 'sigop', 'owner', 'reader'):
-            with closing(Client(server.port)) as member:
-                auth(member, name, True)
-    admins.write_text('1\n', encoding='ascii')
 
 
 def configure_access(admin):
@@ -210,7 +203,7 @@ def run(binary, ctl, sqlite):
                 options=['--database', str(root / 'store.sqlite')] if sqlite else [],
             )
 
-        register_members(start, admins)
+        register_with_admin(start, admins, ('admin', 'sigop', 'owner', 'reader'))
         check_management(start, vault, payload)
         with (
             closing(start()) as server,

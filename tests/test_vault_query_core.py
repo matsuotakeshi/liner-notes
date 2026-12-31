@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from member_fixture import register_vault_pair
 from test_board import Server
 from test_runtime import Client
 from test_members import auth
@@ -61,17 +62,6 @@ def import_files(root, ctl, vault):
             check=True,
             capture_output=True,
         )
-
-
-def register_members(start, admins):
-    with (
-        closing(start()) as server,
-        closing(Client(server.port)) as alice,
-        closing(Client(server.port)) as bob,
-    ):
-        auth(alice, 'alice', True)
-        auth(bob, 'bob', True)
-    admins.write_text('1\n', encoding='ascii')
 
 
 def configure_boards(alice):
@@ -180,7 +170,7 @@ def run(binary, ctl, sqlite):
                 options=['--database', str(root / 'store.sqlite')] if sqlite else [],
             )
 
-        register_members(start, admins)
+        register_vault_pair(start, admins)
         check_vault_queries(start)
         check_restarted_access(start)
     print(
