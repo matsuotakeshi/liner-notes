@@ -228,6 +228,45 @@ class ServiceExercises(unittest.TestCase):
         for check in checks.values():
             check.assert_called_once_with()
 
+    def test_door_preparation_failure_is_recorded_without_registering_a_probe(self):
+        for area, name in ((None, 'door'), ('fixture', 'area-broker')):
+            fixture = SimpleNamespace(area=area, results=[])
+            with (
+                self.subTest(name=name),
+                patch.object(self.services, 'door_setup', side_effect=ValueError('setup failed')),
+            ):
+                args, checks = self.services._door_exercises(fixture, 2323, ['--telnet'])
+                self.assertEqual(args, ['--telnet'])
+                self.assertEqual(checks, {})
+                self.assertEqual(
+                    fixture.results,
+                    [{'service': name, 'success': False, 'error': 'setup failed'}],
+                )
+
+    def test_only_selected_door_runs_after_preparation(self):
+        for area, name in ((None, 'door'), ('fixture', 'area-broker')):
+            fixture = SimpleNamespace(area=area, results=[])
+            with (
+                self.subTest(name=name),
+                patch.object(self.services, 'door_setup', return_value=('ipc', 'catalog', 'slot')),
+                patch.object(self.services, 'exercise_door') as door,
+                patch.object(self.services, 'area_probe') as broker,
+            ):
+                args, checks = self.services._door_exercises(fixture, 2323, ['--telnet'])
+                self.assertEqual(
+                    args, ['--doors', 'catalog', '--door-isolation-socket', 'ipc', '--telnet']
+                )
+                door.assert_not_called()
+                broker.assert_not_called()
+                self.services._run_exercises(fixture, checks)
+                self.assertEqual(fixture.results, [{'service': name, 'success': True}])
+                if area:
+                    broker.assert_called_once_with(fixture, 2323, self.services.copy)
+                    door.assert_not_called()
+                else:
+                    door.assert_called_once_with(fixture, 2323, 'slot')
+                    broker.assert_not_called()
+
     def test_restore_uses_fresh_paths_and_checks_web_article(self):
         core = PurePosixPath('/private/data')
         restored = core / 'restored'
