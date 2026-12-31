@@ -648,6 +648,36 @@ class PolicyTests(unittest.TestCase):
         self.assertIn("refs/heads/main", workflow["jobs"]["package"]["if"])
         self.assertEqual(workflow["concurrency"]["group"], "liner-notes-native-solaris")
 
+    def test_solaris_receipt_must_match_source_and_archive(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder)
+            payload = b"fixture archive"
+            archive = output / native_ci.SOLARIS_ARCHIVE
+            receipt = output / native_ci.SOLARIS_RECEIPT
+            archive.write_bytes(payload)
+            valid = {
+                "source_sha": SHA,
+                "acceptance": "passed",
+                "archive": archive.name,
+                "sha256": hashlib.sha256(payload).hexdigest(),
+            }
+            receipt.write_text(json.dumps(valid), encoding="ascii")
+            native_ci._verify_solaris_package(output, SHA)
+            for field, value in (
+                ("source_sha", "b" * 40),
+                ("acceptance", "failed"),
+                ("archive", "other.p5p"),
+                ("sha256", "0" * 64),
+            ):
+                with self.subTest(field=field):
+                    receipt.write_text(json.dumps({**valid, field: value}), encoding="ascii")
+                    with self.assertRaisesRegex(ValueError, "Invalid Solaris package"):
+                        native_ci._verify_solaris_package(output, SHA)
+            receipt.write_text(json.dumps(valid), encoding="ascii")
+            archive.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "Invalid Solaris package"):
+                native_ci._verify_solaris_package(output, SHA)
+
     @unittest.skipUnless(os.name == "posix", "IPS file modes require POSIX permissions")
     def test_solaris_package_manifest(self):
         with tempfile.TemporaryDirectory() as folder:
