@@ -51,9 +51,7 @@ def _check_download_padding(c, receiver, p, ident, protocol, variant, payload):
     code, out, err = transfer(
         c,
         receiver,
-        ['--xmodem']
-        + ([] if variant == 's' else ['--with-crc'])
-        + ['--', 'payload.bin'],
+        ['--xmodem'] + ([] if variant == 's' else ['--with-crc']) + ['--', 'payload.bin'],
         target,
     )
     assert code == 0 and b'transfer completed' in out, (protocol, code, out, err)
@@ -103,9 +101,7 @@ def _check_restarted_receipts(binary, notes, users, v):
     try:
         auth(c, 'alice')
         for ident, protocol in enumerate(('XMODEM-SUM', 'XMODEM', 'XMODEM-1K'), 1):
-            assert ('PROTOCOL ' + protocol).encode() in rows(
-                c, 'FILE ' + str(ident), b'END FILE'
-            )
+            assert ('PROTOCOL ' + protocol).encode() in rows(c, 'FILE ' + str(ident), b'END FILE')
             assert counts(c, ident) == 1
     finally:
         c.close()

@@ -68,15 +68,9 @@ def _check_wildcard_batch(c, receiver, p):
 
 
 def _check_legacy_peers(c, api, origin, root, p):
-    for ident, (mode, code) in enumerate(
-        (('YMODEM-G', 'g'), ('MLINK', 'm'), ('TEXT', 't')), 3
-    ):
+    for ident, (mode, code) in enumerate((('YMODEM-G', 'g'), ('MLINK', 'm'), ('TEXT', 't')), 3):
         name = 'legacy' + str(ident) + '.txt'
-        payload = (
-            b'Mixed text\r\nAll lines\r\n'
-            if code == 't'
-            else bytes(range(256)) * 9 + b'end'
-        )
+        payload = b'Mixed text\r\nAll lines\r\n' if code == 't' else bytes(range(256)) * 9 + b'end'
         (origin / name).write_bytes(payload)
         c.cmd('PROTOCOL ' + mode)
         args = '-|' + name + '|0|description' if code == 't' else '-|description'
