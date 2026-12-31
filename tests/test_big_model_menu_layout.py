@@ -133,6 +133,37 @@ def capture_expert_mode(client, capture):
     toggle_expert(client)
 
 
+def screen_recorder(output, records, language, width, rows, role, *, baseline):
+    """Bind the menu checks and capture destinations to one connected member."""
+
+    def capture(scene, payload):
+        screen = payload.decode("utf-8")
+        assert PASSWORD not in screen and "Hidden SIG" not in screen, (
+            scene,
+            screen,
+        )
+        widths = [cell_count(row) for row in screen.splitlines()]
+        if not baseline and scene in (
+            "main",
+            "list",
+            "article",
+            "news",
+            "telegram",
+        ):
+            assert max(widths) <= width, (scene, width, screen)
+        if not baseline and scene == "main":
+            check_main_layout(screen, width, widths)
+        if not baseline and scene == "extensions":
+            assert ("MANAGE" in screen) == (role == "moderator"), screen
+        if output:
+            path = f"{scene}-{language}-{width}x{rows}-{role}.raw"
+            (output / path).write_bytes(payload)
+            records.append({"screen": path, "max_width": max(widths), "lines": len(widths)})
+        return payload
+
+    return capture
+
+
 def capture_pair(server, language, width, rows, baseline, output, records):
     with ExitStack() as stack:
         bbs = stack.enter_context(closing(server(language)))
@@ -143,30 +174,7 @@ def capture_pair(server, language, width, rows, baseline, output, records):
         for name, client in peers.items():
             other = "writer" if name == "moderator" else "moderator"
 
-            def capture(scene, payload):
-                screen = payload.decode("utf-8")
-                assert PASSWORD not in screen and "Hidden SIG" not in screen, (
-                    scene,
-                    screen,
-                )
-                widths = [cell_count(row) for row in screen.splitlines()]
-                if not baseline and scene in (
-                    "main",
-                    "list",
-                    "article",
-                    "news",
-                    "telegram",
-                ):
-                    assert max(widths) <= width, (scene, width, screen)
-                if not baseline and scene == "main":
-                    check_main_layout(screen, width, widths)
-                if not baseline and scene == "extensions":
-                    assert ("MANAGE" in screen) == (name == "moderator"), screen
-                if output:
-                    path = f"{scene}-{language}-{width}x{rows}-{name}.raw"
-                    (output / path).write_bytes(payload)
-                    records.append({"screen": path, "max_width": max(widths), "lines": len(widths)})
-                return payload
+            capture = screen_recorder(output, records, language, width, rows, name, baseline=baseline)
 
             capture_board(client, capture)
             capture_mail_and_files(client, capture)

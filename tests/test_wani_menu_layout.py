@@ -90,6 +90,27 @@ def capture_topic_and_settings(client, save):
     client.cmd("y", MAIN)
 
 
+def screen_recorder(output, reports, language, width, rows, role, *, baseline):
+    """Bind the menu checks and capture destinations to one connected member."""
+
+    def save(name, result):
+        screen = result.decode("utf8")
+        assert PASSWORD not in screen and "Hidden Board" not in screen
+        lines = screen.splitlines()
+        max_width = max(map(cell_count, lines), default=0)
+        if not baseline and name != "login":
+            assert max_width <= width, (name, width, screen)
+        if not baseline and name == "settings":
+            assert ("manage" in screen) == (role == "moderator"), screen
+        if output:
+            path = f"{name}-{language}-{width}x{rows}-{role}.raw"
+            (output / path).write_bytes(result)
+            reports[path] = {"columns": max_width, "lines": len(lines)}
+        return result
+
+    return save
+
+
 def capture(binary, output, baseline):
     reports = {}
     with tempfile.TemporaryDirectory(prefix="ln-wani-menus-") as temporary:
@@ -127,20 +148,7 @@ def capture(binary, output, baseline):
                     for role in ("moderator", "writer"):
                         client, response = login(stack, active, role, lang, width, rows)
 
-                        def save(name, result):
-                            screen = result.decode("utf8")
-                            assert PASSWORD not in screen and "Hidden Board" not in screen
-                            lines = screen.splitlines()
-                            max_width = max(map(cell_count, lines), default=0)
-                            if not baseline and name != "login":
-                                assert max_width <= width, (name, width, screen)
-                            if not baseline and name == "settings":
-                                assert ("manage" in screen) == (role == "moderator"), screen
-                            if output:
-                                path = f"{name}-{lang}-{width}x{rows}-{role}.raw"
-                                (output / path).write_bytes(result)
-                                reports[path] = {"columns": max_width, "lines": len(lines)}
-                            return result
+                        save = screen_recorder(output, reports, lang, width, rows, role, baseline=baseline)
 
                         capture_notebook(client, response, save, baseline, lang)
                         capture_flat_board(client, save, baseline, lang)
