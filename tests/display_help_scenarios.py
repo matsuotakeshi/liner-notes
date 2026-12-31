@@ -15,6 +15,61 @@ from test_runtime import Client as Raw
 from test_telnet import Client
 
 
+def _write_rtbbs_notice_overrides(local, lang):
+    directory = f"ui/rtbbs/{lang}"
+    put(local, directory + "/menus/login-admin.txt", f"Operator commands {lang}\n")
+    put(
+        local,
+        directory + "/messages.txt",
+        f"GUIDE_RT_HELP_CLOSED=Closed {lang}\n"
+        f"GUIDE_RT_SIGOP_HELP_LINK=Delegated help {lang}\n"
+        f"GUIDE_RT_SYSOP_MAIL_NO_DRAFT=Cannot save {lang}\n"
+        f"GUIDE_RT_LOGIN_UNREAD=Boards ${{UNREAD_BOARDS}} articles ${{NOTICE_COUNT}} {lang}\n"
+        f"GUIDE_RT_MAIL_NOTICE=Mailbox ${{NOTICE_COUNT}} {lang}\n"
+        f"GUIDE_RT_SYSOP_MAIL_EDIT=Writing {lang}\n"
+        f"GUIDE_RT_SYSOP_MAIL_SENT=Sent {lang}\n"
+        f"GUIDE_RT_SYSOP_MAIL_RATE=Please wait {lang}\n",
+    )
+    put(local, directory + "/menus/editor-body-prompt.txt", "Body fixture> ")
+    put(local, directory + "/menus/article-more.txt", "Continue fixture> ")
+    put(local, directory + "/help/read.txt", "Read fixture\n" * 24)
+
+
+def _check_login_and_delegated_help(client, name, lang):
+    marker = f"Operator commands {lang}".encode()
+    assert marker not in client.until()
+    client.cmd("LOGIN " + name, b"> ")
+    login = client.cmd(PASSWORD)
+    assert name.encode() in login and ((marker in login) == (name == "operator")), (
+        login
+    )
+    assert f"Boards 0 articles 0 {lang}".encode() in login, login
+    assert f"Mailbox 0 {lang}".encode() in login, login
+    client.cmd("PAGER OFF")
+    help_index = client.cmd("HELP")
+    assert (f"Delegated help {lang}".encode() in help_index) == (
+        name in ("operator", "delegate")
+    ), help_index
+
+
+def _check_reader_help_and_sysop_mail(client, lang):
+    client.cmd("PAGER SIZE 80 7")
+    client.cmd("PAGER ON")
+    for cancel in ("Q", "/CANCEL"):
+        client.cmd("HELP READ", b"Continue fixture> ")
+        reply = client.cmd(cancel)
+        assert f"Closed {lang}".encode() in reply, (lang, cancel, reply)
+    reply = client.cmd("SYSOPMAIL notice", b"Body fixture> ")
+    assert f"Writing {lang}".encode() in reply, reply
+    reply = client.cmd("/SAVE", b"Body fixture> ")
+    assert f"Cannot save {lang}".encode() in reply
+    client.cmd("test body", b"Body fixture> ")
+    client.cmd(".", f"Sent {lang}".encode())
+    client.until()
+    reply = client.cmd("SYSOPMAIL second")
+    assert f"Please wait {lang}".encode() in reply, reply
+
+
 def check_rtbbs_three_notices(runtime, root):
     local, admins = root / "local", root / "admins"
     put(root, "admins", "1\n")
@@ -33,23 +88,7 @@ def check_rtbbs_three_notices(runtime, root):
             auth(admin, "operator")
             admin.send(b"SIGOP 1 3\n")
             admin.expect(b"SIGOP SET 1 3")
-        directory = f"ui/rtbbs/{lang}"
-        put(local, directory + "/menus/login-admin.txt", f"Operator commands {lang}\n")
-        put(
-            local,
-            directory + "/messages.txt",
-            f"GUIDE_RT_HELP_CLOSED=Closed {lang}\n"
-            f"GUIDE_RT_SIGOP_HELP_LINK=Delegated help {lang}\n"
-            f"GUIDE_RT_SYSOP_MAIL_NO_DRAFT=Cannot save {lang}\n"
-            f"GUIDE_RT_LOGIN_UNREAD=Boards ${{UNREAD_BOARDS}} articles ${{NOTICE_COUNT}} {lang}\n"
-            f"GUIDE_RT_MAIL_NOTICE=Mailbox ${{NOTICE_COUNT}} {lang}\n"
-            f"GUIDE_RT_SYSOP_MAIL_EDIT=Writing {lang}\n"
-            f"GUIDE_RT_SYSOP_MAIL_SENT=Sent {lang}\n"
-            f"GUIDE_RT_SYSOP_MAIL_RATE=Please wait {lang}\n",
-        )
-        put(local, directory + "/menus/editor-body-prompt.txt", "Body fixture> ")
-        put(local, directory + "/menus/article-more.txt", "Continue fixture> ")
-        put(local, directory + "/help/read.txt", "Read fixture\n" * 24)
+        _write_rtbbs_notice_overrides(local, lang)
         with closing(
             Server(
                 runtime,
@@ -64,37 +103,10 @@ def check_rtbbs_three_notices(runtime, root):
         ) as server:
             for name in ("operator", "reader", "delegate"):
                 with closing(Client(server.port)) as client:
-                    marker = f"Operator commands {lang}".encode()
-                    assert marker not in client.until()
-                    client.cmd("LOGIN " + name, b"> ")
-                    login = client.cmd(PASSWORD)
-                    assert name.encode() in login and ((marker in login) == (name == "operator")), (
-                        login
-                    )
-                    assert f"Boards 0 articles 0 {lang}".encode() in login, login
-                    assert f"Mailbox 0 {lang}".encode() in login, login
-                    client.cmd("PAGER OFF")
-                    help_index = client.cmd("HELP")
-                    assert (f"Delegated help {lang}".encode() in help_index) == (
-                        name in ("operator", "delegate")
-                    ), help_index
+                    _check_login_and_delegated_help(client, name, lang)
                     if name != "reader":
                         continue
-                    client.cmd("PAGER SIZE 80 7")
-                    client.cmd("PAGER ON")
-                    for cancel in ("Q", "/CANCEL"):
-                        client.cmd("HELP READ", b"Continue fixture> ")
-                        reply = client.cmd(cancel)
-                        assert f"Closed {lang}".encode() in reply, (lang, cancel, reply)
-                    reply = client.cmd("SYSOPMAIL notice", b"Body fixture> ")
-                    assert f"Writing {lang}".encode() in reply, reply
-                    reply = client.cmd("/SAVE", b"Body fixture> ")
-                    assert f"Cannot save {lang}".encode() in reply
-                    client.cmd("test body", b"Body fixture> ")
-                    client.cmd(".", f"Sent {lang}".encode())
-                    client.until()
-                    reply = client.cmd("SYSOPMAIL second")
-                    assert f"Please wait {lang}".encode() in reply, reply
+                    _check_reader_help_and_sysop_mail(client, lang)
     print(
         "PASS: RTBBS administrator login, HELP dismissal and SYSOPMAIL draft refusal in both languages"
     )
@@ -265,8 +277,7 @@ def check_door_menus(runtime, root):
         assert b"Private Door" not in listing and b"\x1b" not in listing, listing
 
 
-def check_help_and_conference(runtime, root):
-    standard, local, legacy = (root / name for name in ("standard", "local", "help"))
+def _write_help_and_conference_overrides(standard, legacy, local):
     shutil.copytree(defaults, standard)
     shutil.copytree(defaults.parents[1] / "help", legacy)
     put(standard, "ui/rtbbs/en/help/read.txt", "Standard read reference\n")
@@ -293,6 +304,9 @@ def check_help_and_conference(runtime, root):
     put(local, "ui/vs/en/menus/direct-write.txt", "Local direct writing\n")
     put(local, "ui/vs/en/help/direct-write.txt", "Local direct writing syntax\n")
     put(local, "ui/net-cock/en/help/command-mode.txt", "Local command reference\n")
+
+
+def _write_editor_overrides(local):
     editor_views = {
         "notices/editor-mode-line.txt": "Fixture line editor\n",
         "notices/editor-mode-beta.txt": "Fixture beta editor\n",
@@ -310,6 +324,9 @@ def check_help_and_conference(runtime, root):
     }
     for path, data in editor_views.items():
         put(local, "ui/rtbbs/en/" + path, data)
+
+
+def _write_conference_and_adapter_prompts(local):
     put(
         local,
         "common/en/menus/talk-prompt.txt",
@@ -322,6 +339,117 @@ def check_help_and_conference(runtime, root):
     put(local, "ui/mash/en/notices/runtime-version.txt", "MASH build ${ITEM_TITLE}\n")
     put(local, "ui/mash/en/menus/online.txt", "Local online menu\n")
     put(local, "ui/mash/en/menus/online-prompt.txt", "Local online> ")
+
+
+def _check_help_precedence_and_access(client):
+    assert b"No such visible topic." in client.cmd("TOPIC -D 123456")
+    assert b"Local read for reader" in client.cmd("HELP READ")
+    unread = client.cmd("HELP UNREAD")
+    assert b"Legacy unread @UNKNOWN@ ${USER_NAME}" in unread, unread
+    assert b"Local chat reference" in client.cmd("HELP TALK")
+    assert b"Local chat reference" in client.cmd("HELP tAlK")
+    assert b"Staff help fixture" not in client.cmd("HELP aDmIn")
+    hidden = client.cmd("HELP ADMIN")
+    assert (
+        b"Administrator privileges are required." in hidden
+        and b"Staff help fixture" not in hidden
+    ), hidden
+    client.cmd("CHAT", b"Chat> ")
+    assert b"Local chat reference" in client.cmd("/HELP", b"Chat> ")
+    client.cmd("//")
+
+
+def _check_editor_help_and_buffer(client):
+    client.cmd("POST editor fixture", b"Body > ")
+    assert b"Local editor reference" in client.cmd("/?", b"Body > ")
+    editor_prompt = b"Local lines> "
+    assert b"Fixture line editor" in client.cmd("/EDITOR LINE", editor_prompt)
+    initial = client.cmd("/M", editor_prompt)
+    toggled = client.cmd("/M", editor_prompt)
+    assert {re.search(rb"Fixture numbers (on|off)", out)[1] for out in (initial, toggled)} == {
+        b"on",
+        b"off",
+    }
+    client.cmd("\\", b"Fixture memo> ")
+    client.cmd("/CANCEL", editor_prompt)
+    client.cmd("0", b"cancel > ")
+    client.cmd("wrong", b"Fixture retry> ")
+    client.cmd("E", editor_prompt)
+    assert b"Fixture beta editor" in client.cmd("/EDITOR BETA", b"Body > ")
+    assert b"Fixture line editor" in client.cmd("/EDITOR LINE", editor_prompt)
+    client.cmd("A", b"Body > ")
+    client.cmd("original fixture ${USER_NAME} @RED@", b"Body > ")
+    client.cmd("//", editor_prompt)
+    before = client.cmd("E1", b"Body > ")
+    assert b"Original 1 | original fixture ${USER_NAME} @RED@" in before, before
+    client.cmd("original fixture revised", editor_prompt)
+    client.cmd("U", b"Keep or replace> ")
+    client.cmd("wrong", b"Choose Y or N> ")
+    assert b"Receiving fixture lines" in client.cmd("N", b"Body > ")
+    client.cmd("append fixture", b"Body > ")
+    assert b"Fixture lines received" in client.until(editor_prompt)
+    client.cmd("S", b"Find test text> ")
+    matches = client.cmd("append", editor_prompt)
+    plain = re.sub(rb"\x1b\[[0-9;]*m", b"", matches)
+    assert b"Fixture matches 1" in plain and b"append fixture" in plain, matches
+    listing = client.cmd("L", editor_prompt)
+    assert b"original fixture revised" in listing and b"append fixture" in listing, listing
+    client.cmd("/CANCEL")
+    client.cmd("0")  # Leave the board before changing adapters.
+
+
+def _check_mmm_conference_help(client):
+    client.cmd("UI mmm", b"UI preference saved.")
+    client.until(b"MAIN>> ")
+    assert b"No such visible topic." in client.cmd("TOPIC -D 123456", b"MAIN>> ")
+    rooms = client.cmd("talk", b"Rooms> ")
+    assert b"Choose conference" in rooms and b"Room 1: General" in rooms, rooms
+    assert b"Unknown room fixture" in client.cmd("999", b"Rooms> ")
+    discussion = b"Discussion 1> "
+    client.cmd("1", discussion)
+    assert b"Inside conference 1" in client.cmd("/?", discussion)
+    assert b"Line too long fixture" in client.cmd("x" * 513, discussion)
+    assert b"Posted #1" in client.cmd("Literal @BOLD@ ${USER_NAME}", discussion)
+    history = client.cmd("/r", discussion)
+    assert b"Room 1 #1: Literal @BOLD@ ${USER_NAME}" in history, history
+    client.cmd("/q", b"MAIN>> ")
+
+
+def _check_vs_direct_help(client):
+    client.cmd("UI vs", b"UI preference saved.")
+    client.until(b"VS> ")
+    assert b"Local direct writing" in client.cmd("D", b"Direct> ")
+    assert b"Local direct writing syntax" in client.cmd("H", b"Direct> ")
+    client.cmd("R", b"Choose target board> ")
+    client.cmd("#1", b"Choose reply parent> ")
+    client.cmd("Q", b"Direct> ")
+    client.cmd("Q", b"VS> ")
+
+
+def _check_mash_online_help(client):
+    # MASH can emit a prompt on entry and another after saving the preference.
+    client.cmd("UI mash", b"UI preference saved.")
+    client.until(b"MAIN>> ")
+    for alias in ("v", "version"):
+        reply = client.cmd(alias, b"MAIN>> ")
+        assert b"MASH build Liner notes " in reply, (alias, reply)
+    assert b"Local online menu" in client.cmd("6", b"Local online> ")
+    client.cmd("3", b"Rooms> ")
+    client.cmd("q", b"MAIN>> ")
+
+
+def _check_net_cock_command_help(client):
+    client.cmd("UI net-cock", b"UI preference saved.")
+    client.until(b"Menu> ")
+    client.cmd("MODE COMMAND", b"> ")
+    assert b"Local command reference" in client.cmd("?", b"> ")
+
+
+def check_help_and_conference(runtime, root):
+    standard, local, legacy = (root / name for name in ("standard", "local", "help"))
+    _write_help_and_conference_overrides(standard, legacy, local)
+    _write_editor_overrides(local)
+    _write_conference_and_adapter_prompts(local)
     assert (
         validate(
             runtime, ["--display-dir", str(standard), "--display-local-dir", str(local)]
@@ -368,105 +496,22 @@ def check_help_and_conference(runtime, root):
         client.until()
         client.cmd("LOGIN reader", b"> ")
         client.cmd(PASSWORD)
-        assert b"No such visible topic." in client.cmd("TOPIC -D 123456")
-        assert b"Local read for reader" in client.cmd("HELP READ")
-        unread = client.cmd("HELP UNREAD")
-        assert b"Legacy unread @UNKNOWN@ ${USER_NAME}" in unread, unread
-        assert b"Local chat reference" in client.cmd("HELP TALK")
-        assert b"Local chat reference" in client.cmd("HELP tAlK")
-        assert b"Staff help fixture" not in client.cmd("HELP aDmIn")
-        hidden = client.cmd("HELP ADMIN")
-        assert (
-            b"Administrator privileges are required." in hidden
-            and b"Staff help fixture" not in hidden
-        ), hidden
-        client.cmd("CHAT", b"Chat> ")
-        assert b"Local chat reference" in client.cmd("/HELP", b"Chat> ")
-        client.cmd("//")
-        client.cmd("POST editor fixture", b"Body > ")
-        assert b"Local editor reference" in client.cmd("/?", b"Body > ")
-        editor_prompt = b"Local lines> "
-        assert b"Fixture line editor" in client.cmd("/EDITOR LINE", editor_prompt)
-        initial = client.cmd("/M", editor_prompt)
-        toggled = client.cmd("/M", editor_prompt)
-        assert {re.search(rb"Fixture numbers (on|off)", out)[1] for out in (initial, toggled)} == {
-            b"on",
-            b"off",
-        }
-        client.cmd("\\", b"Fixture memo> ")
-        client.cmd("/CANCEL", editor_prompt)
-        client.cmd("0", b"cancel > ")
-        client.cmd("wrong", b"Fixture retry> ")
-        client.cmd("E", editor_prompt)
-        assert b"Fixture beta editor" in client.cmd("/EDITOR BETA", b"Body > ")
-        assert b"Fixture line editor" in client.cmd("/EDITOR LINE", editor_prompt)
-        client.cmd("A", b"Body > ")
-        client.cmd("original fixture ${USER_NAME} @RED@", b"Body > ")
-        client.cmd("//", editor_prompt)
-        before = client.cmd("E1", b"Body > ")
-        assert b"Original 1 | original fixture ${USER_NAME} @RED@" in before, before
-        client.cmd("original fixture revised", editor_prompt)
-        client.cmd("U", b"Keep or replace> ")
-        client.cmd("wrong", b"Choose Y or N> ")
-        assert b"Receiving fixture lines" in client.cmd("N", b"Body > ")
-        client.cmd("append fixture", b"Body > ")
-        assert b"Fixture lines received" in client.until(editor_prompt)
-        client.cmd("S", b"Find test text> ")
-        matches = client.cmd("append", editor_prompt)
-        plain = re.sub(rb"\x1b\[[0-9;]*m", b"", matches)
-        assert b"Fixture matches 1" in plain and b"append fixture" in plain, matches
-        listing = client.cmd("L", editor_prompt)
-        assert b"original fixture revised" in listing and b"append fixture" in listing, listing
-        client.cmd("/CANCEL")
-        client.cmd("0")  # Leave the board before changing adapters.
+        _check_help_precedence_and_access(client)
+        _check_editor_help_and_buffer(client)
 
-        client.cmd("UI mmm", b"UI preference saved.")
-        client.until(b"MAIN>> ")
-        assert b"No such visible topic." in client.cmd("TOPIC -D 123456", b"MAIN>> ")
-        rooms = client.cmd("talk", b"Rooms> ")
-        assert b"Choose conference" in rooms and b"Room 1: General" in rooms, rooms
-        assert b"Unknown room fixture" in client.cmd("999", b"Rooms> ")
-        discussion = b"Discussion 1> "
-        client.cmd("1", discussion)
-        assert b"Inside conference 1" in client.cmd("/?", discussion)
-        assert b"Line too long fixture" in client.cmd("x" * 513, discussion)
-        assert b"Posted #1" in client.cmd("Literal @BOLD@ ${USER_NAME}", discussion)
-        history = client.cmd("/r", discussion)
-        assert b"Room 1 #1: Literal @BOLD@ ${USER_NAME}" in history, history
-        client.cmd("/q", b"MAIN>> ")
+        _check_mmm_conference_help(client)
 
-        client.cmd("UI vs", b"UI preference saved.")
-        client.until(b"VS> ")
-        assert b"Local direct writing" in client.cmd("D", b"Direct> ")
-        assert b"Local direct writing syntax" in client.cmd("H", b"Direct> ")
-        client.cmd("R", b"Choose target board> ")
-        client.cmd("#1", b"Choose reply parent> ")
-        client.cmd("Q", b"Direct> ")
-        client.cmd("Q", b"VS> ")
+        _check_vs_direct_help(client)
 
-        # MASH can emit a prompt on entry and another after saving the preference.
-        client.cmd("UI mash", b"UI preference saved.")
-        client.until(b"MAIN>> ")
-        for alias in ("v", "version"):
-            reply = client.cmd(alias, b"MAIN>> ")
-            assert b"MASH build Liner notes " in reply, (alias, reply)
-        assert b"Local online menu" in client.cmd("6", b"Local online> ")
-        client.cmd("3", b"Rooms> ")
-        client.cmd("q", b"MAIN>> ")
+        _check_mash_online_help(client)
 
-        client.cmd("UI net-cock", b"UI preference saved.")
-        client.until(b"Menu> ")
-        client.cmd("MODE COMMAND", b"> ")
-        assert b"Local command reference" in client.cmd("?", b"> ")
+        _check_net_cock_command_help(client)
     print(
         "PASS: HELP and RAW compatibility, editor dialogs, conference, VS, MASH and NET-COCK overrides"
     )
 
 
-def check_mail_admin_and_stock(runtime, root):
-    board, members, admins, local = (
-        root / name for name in ("board", "members", "admins", "local")
-    )
+def _seed_mail_attachments(runtime, board, members):
     with closing(Server(runtime, board, members=members)) as server:
         for name in ("operator", "recipient", "viewer"):
             with closing(Raw(server.port)) as client:
@@ -485,7 +530,10 @@ def check_mail_admin_and_stock(runtime, root):
                 transfer.finish(ident)
                 uploads.append(ident)
         owned, discard, foreign = uploads
-    put(root, "admins", "1\n")
+    return owned, discard, foreign
+
+
+def _register_pending_applicant(runtime, board, members, admins):
     with closing(
         Server(
             runtime, board, members=members, admins=admins, options=["--registration", "approval"]
@@ -498,6 +546,8 @@ def check_mail_admin_and_stock(runtime, root):
             pending.send((PASSWORD + "\n").encode())
             pending.expect(b"APPLICATION SAVED")
 
+
+def _write_mail_admin_overrides(local):
     assets = {
         "menus/mail-prompt.txt": "Local mailbox> ",
         "menus/mail-recipient.txt": "Local recipient> ",
@@ -529,108 +579,90 @@ def check_mail_admin_and_stock(runtime, root):
     }
     for path, data in assets.items():
         put(local, "ui/rtbbs/en/" + path, data)
-    options = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
-    with (
-        closing(
-            Server(
-                runtime,
-                board,
-                members=members,
-                admins=admins,
-                menu=True,
-                telnet=True,
-                language="en",
-                options=options,
-            )
-        ) as server,
-        ExitStack() as clients,
-    ):
 
-        def login(name):
-            client = clients.enter_context(closing(Client(server.port)))
-            client.until()
-            client.cmd("LOGIN " + name, b"> ")
-            client.cmd(PASSWORD)
-            return client
 
-        admin, viewer = login("operator"), login("viewer")
-        applicants = admin.cmd("APPLICATIONS")
-        assert b"Applications fixture" in applicants and b"Applicant 4: waiting" in applicants, (
-            applicants
-        )
-        denied = viewer.cmd("APPLICATIONS")
-        assert b"Administrator privileges are required." in denied and b"waiting" not in denied, (
-            denied
-        )
-        denied = viewer.cmd("LEVEL 2 5")
-        assert (
-            b"Administrator privileges are required." in denied and b"Rights fixture" not in denied
-        ), denied
-        assert b"Rights fixture 2 level 4 group -" in admin.cmd("LEVEL 2 4")
-        assert b"Rights fixture 2 level 4 group 7" in admin.cmd("GROUP 2 7")
-        assert b"Suspended fixture 2" in admin.cmd("SUSPEND 2")
-        assert b"Resumed fixture 2" in admin.cmd("RESUME 2")
-        assert b"Updated review 4" in admin.cmd(
-            "APPLICATIONSET 4 SYSOPNOTE Private @BOLD@ ${ITEM_ID}"
-        )
-        assert b"Updated profile 4" in admin.cmd("APPLICATIONSET 4 MACHINE Fixture")
-        detail = admin.cmd("APPLICATION 4")
-        assert (
-            b"Review 4: waiting" in detail
-            and b"Field SYSOPNOTE= Private @BOLD@ ${ITEM_ID}" in detail
-        ), detail
-        denied = viewer.cmd("APPLICATION 4")
-        assert b"Administrator privileges are required." in denied and b"Private" not in denied, (
-            denied
-        )
-        assert b"Updated catalog 2" in admin.cmd("BOARDSET 2|1|all|member|Review board|Fixture")
-        assert b"Catalog 2/1 Review board all member" in admin.cmd("BOARDINFO 2")
-        assert b"Updated SIGOP 2/2" in admin.cmd("SIGOP 2 2")
-        assert b"Updated SIGOP 2/0" in admin.cmd("SIGOP 2 NONE")
-        assert b"Rejected fixture 4" not in admin.cmd("REJECT 4")
-        assert b"Rejected fixture 4" in admin.cmd("REJECT 4 CONFIRM")
+def _check_application_and_board_permissions(admin, viewer):
+    applicants = admin.cmd("APPLICATIONS")
+    assert b"Applications fixture" in applicants and b"Applicant 4: waiting" in applicants, (
+        applicants
+    )
+    denied = viewer.cmd("APPLICATIONS")
+    assert b"Administrator privileges are required." in denied and b"waiting" not in denied, (
+        denied
+    )
+    denied = viewer.cmd("LEVEL 2 5")
+    assert (
+        b"Administrator privileges are required." in denied and b"Rights fixture" not in denied
+    ), denied
+    assert b"Rights fixture 2 level 4 group -" in admin.cmd("LEVEL 2 4")
+    assert b"Rights fixture 2 level 4 group 7" in admin.cmd("GROUP 2 7")
+    assert b"Suspended fixture 2" in admin.cmd("SUSPEND 2")
+    assert b"Resumed fixture 2" in admin.cmd("RESUME 2")
+    assert b"Updated review 4" in admin.cmd(
+        "APPLICATIONSET 4 SYSOPNOTE Private @BOLD@ ${ITEM_ID}"
+    )
+    assert b"Updated profile 4" in admin.cmd("APPLICATIONSET 4 MACHINE Fixture")
+    detail = admin.cmd("APPLICATION 4")
+    assert (
+        b"Review 4: waiting" in detail
+        and b"Field SYSOPNOTE= Private @BOLD@ ${ITEM_ID}" in detail
+    ), detail
+    denied = viewer.cmd("APPLICATION 4")
+    assert b"Administrator privileges are required." in denied and b"Private" not in denied, (
+        denied
+    )
+    assert b"Updated catalog 2" in admin.cmd("BOARDSET 2|1|all|member|Review board|Fixture")
+    assert b"Catalog 2/1 Review board all member" in admin.cmd("BOARDINFO 2")
+    assert b"Updated SIGOP 2/2" in admin.cmd("SIGOP 2 2")
+    assert b"Updated SIGOP 2/0" in admin.cmd("SIGOP 2 NONE")
+    assert b"Rejected fixture 4" not in admin.cmd("REJECT 4")
+    assert b"Rejected fixture 4" in admin.cmd("REJECT 4 CONFIRM")
 
-        mailbox = b"Local mailbox> "
-        admin.cmd("MAIL", mailbox)
-        admin.cmd("N", b"Local mail date> ")
-        admin.cmd("/CANCEL", mailbox)
-        admin.cmd("E", b"Local recipient> ")
-        admin.cmd("recipient", b"Local subject> ")
-        assert b"Compose fixture" in admin.cmd("Private fixture", b"Body > ")
-        assert b"Mail unavailable fixture" in admin.cmd(f"/ATTACH {foreign}", b"Body > ")
-        assert f"Attached fixture {owned}".encode() in admin.cmd(f"/ATTACH {owned}", b"Body > ")
-        assert f"Detached fixture {owned}".encode() in admin.cmd(f"/DETACH {owned}", b"Body > ")
-        admin.cmd(f"/ATTACH {owned}", b"Body > ")
-        admin.cmd("Message body fixture", b"Body > ")
-        preview = admin.cmd("/PREVIEW", b"Body > ")
-        assert (
-            f"Attached fixture {owned}".encode() in preview and b"Message body fixture" in preview
-        ), preview
-        assert b"Mail draft saved" in admin.cmd("/SAVE", mailbox)
-        draft = admin.cmd("DRAFT", mailbox)
-        assert (
-            b"recipient Private fixture" in draft
-            and f"Draft file {owned}: draft-owned.bin".encode() in draft
-        ), draft
-        denied = viewer.cmd("MAIL DRAFT", mailbox)
-        assert b"Mail unavailable fixture" in denied and b"draft-owned.bin" not in denied, denied
-        assert f"Dropped fixture {discard}".encode() in admin.cmd(
-            f"DROP {discard} CONFIRM", mailbox
-        )
-        resume = admin.cmd("RESUME", b"Body > ")
-        assert f"Draft file {owned}: draft-owned.bin".encode() in resume, resume
-        assert b"Sent fixture #1" in admin.cmd(".", mailbox)
-        denied = viewer.cmd("MAIL READ 1", mailbox)
-        assert b"Mail unavailable fixture" in denied and b"Message body fixture" not in denied, (
-            denied
-        )
-        admin.cmd("DELETE 1", b"Delete fixture #1> ")
-        no = admin.cmd("N", mailbox)
-        assert b"Removed mail fixture" not in no, no
-        assert b"Message body fixture" in admin.cmd("READ 1", mailbox)
-        admin.cmd("DELETE 1", b"Delete fixture #1> ")
-        assert b"Removed mail fixture #1" in admin.cmd("Y", mailbox)
 
+def _check_draft_and_mail_privacy(admin, viewer, owned, discard, foreign):
+    mailbox = b"Local mailbox> "
+    admin.cmd("MAIL", mailbox)
+    admin.cmd("N", b"Local mail date> ")
+    admin.cmd("/CANCEL", mailbox)
+    admin.cmd("E", b"Local recipient> ")
+    admin.cmd("recipient", b"Local subject> ")
+    assert b"Compose fixture" in admin.cmd("Private fixture", b"Body > ")
+    assert b"Mail unavailable fixture" in admin.cmd(f"/ATTACH {foreign}", b"Body > ")
+    assert f"Attached fixture {owned}".encode() in admin.cmd(f"/ATTACH {owned}", b"Body > ")
+    assert f"Detached fixture {owned}".encode() in admin.cmd(f"/DETACH {owned}", b"Body > ")
+    admin.cmd(f"/ATTACH {owned}", b"Body > ")
+    admin.cmd("Message body fixture", b"Body > ")
+    preview = admin.cmd("/PREVIEW", b"Body > ")
+    assert (
+        f"Attached fixture {owned}".encode() in preview and b"Message body fixture" in preview
+    ), preview
+    assert b"Mail draft saved" in admin.cmd("/SAVE", mailbox)
+    draft = admin.cmd("DRAFT", mailbox)
+    assert (
+        b"recipient Private fixture" in draft
+        and f"Draft file {owned}: draft-owned.bin".encode() in draft
+    ), draft
+    denied = viewer.cmd("MAIL DRAFT", mailbox)
+    assert b"Mail unavailable fixture" in denied and b"draft-owned.bin" not in denied, denied
+    assert f"Dropped fixture {discard}".encode() in admin.cmd(
+        f"DROP {discard} CONFIRM", mailbox
+    )
+    resume = admin.cmd("RESUME", b"Body > ")
+    assert f"Draft file {owned}: draft-owned.bin".encode() in resume, resume
+    assert b"Sent fixture #1" in admin.cmd(".", mailbox)
+    denied = viewer.cmd("MAIL READ 1", mailbox)
+    assert b"Mail unavailable fixture" in denied and b"Message body fixture" not in denied, (
+        denied
+    )
+    admin.cmd("DELETE 1", b"Delete fixture #1> ")
+    no = admin.cmd("N", mailbox)
+    assert b"Removed mail fixture" not in no, no
+    assert b"Message body fixture" in admin.cmd("READ 1", mailbox)
+    admin.cmd("DELETE 1", b"Delete fixture #1> ")
+    assert b"Removed mail fixture #1" in admin.cmd("Y", mailbox)
+
+
+def _check_raw_admin_and_mail_state(runtime, board, members, admins, options):
     with closing(Server(runtime, board, members=members, admins=admins, options=options)) as server:
         with closing(Raw(server.port)) as raw:
             auth(raw, "operator")
@@ -641,6 +673,8 @@ def check_mail_admin_and_stock(runtime, root):
             raw.send(b"MAIL READ 1\n")
             raw.expect(b"MAIL ERROR unavailable")
 
+
+def _stage_stock_installation(runtime, root):
     # Run the executable from an installed-style tree, with the old service
     # options and a sparse site override to test the shipped menu lookup.
     prefix = root / "stage"
@@ -649,40 +683,10 @@ def check_mail_admin_and_stock(runtime, root):
     shutil.copy2(runtime, installed)
     stock = prefix / "share/liner-notes/display"
     shutil.copytree(defaults, stock)
-    online = "ui/mash/en/menus/online.txt"
-    put(stock, online, "Installed online menu\n")
-    install_options = [
-        "--ui-policy",
-        "FIXED",
-        "--ui-default",
-        "mash",
-        "--ui-allow",
-        "mash",
-        "--display-local-dir",
-        str(local),
-    ]
+    return installed, stock
 
-    def mash_menu():
-        server = Server(
-            str(installed),
-            board,
-            members=members,
-            menu=True,
-            telnet=True,
-            language="en",
-            options=install_options,
-        )
-        try:
-            with closing(Client(server.port)) as client:
-                client.until(b"LOGIN>> ")
-                client.cmd("LOGIN operator", b"Password> ")
-                client.cmd(PASSWORD, b"MAIN>> ")
-                rendered = client.cmd("6", b"OTHERS>> ")
-                assert b"MAIN>> " in client.cmd(".", b"MAIN>> ")
-                return rendered
-        finally:
-            server.close()
 
+def _check_classic_stock_dialogs(stock, root, installed, board, members):
     # Without --display-dir the classic dialogs must also come from the staged
     # package. Give the two date prompts different labels to catch a mix-up.
     menus = "ui/rtbbs/en/menus"
@@ -751,9 +755,91 @@ def check_mail_admin_and_stock(runtime, root):
         # A missing confirmation must leave the next command at the main menu.
         assert b"Liner notes " in client.cmd("V")
 
+
+def _check_staged_dialogs_and_menu_recovery(runtime, root, local, board, members):
+    installed, stock = _stage_stock_installation(runtime, root)
+    online = "ui/mash/en/menus/online.txt"
+    put(stock, online, "Installed online menu\n")
+    install_options = [
+        "--ui-policy",
+        "FIXED",
+        "--ui-default",
+        "mash",
+        "--ui-allow",
+        "mash",
+        "--display-local-dir",
+        str(local),
+    ]
+
+    def mash_menu():
+        server = Server(
+            str(installed),
+            board,
+            members=members,
+            menu=True,
+            telnet=True,
+            language="en",
+            options=install_options,
+        )
+        try:
+            with closing(Client(server.port)) as client:
+                client.until(b"LOGIN>> ")
+                client.cmd("LOGIN operator", b"Password> ")
+                client.cmd(PASSWORD, b"MAIN>> ")
+                rendered = client.cmd("6", b"OTHERS>> ")
+                assert b"MAIN>> " in client.cmd(".", b"MAIN>> ")
+                return rendered
+        finally:
+            server.close()
+
+    _check_classic_stock_dialogs(stock, root, installed, board, members)
+
     assert b"Installed online menu" in mash_menu()
     (stock / online).unlink()
     assert b"menu file unavailable" in mash_menu()
+
+
+def check_mail_admin_and_stock(runtime, root):
+    board, members, admins, local = (
+        root / name for name in ("board", "members", "admins", "local")
+    )
+    owned, discard, foreign = _seed_mail_attachments(runtime, board, members)
+    put(root, "admins", "1\n")
+    _register_pending_applicant(runtime, board, members, admins)
+
+    _write_mail_admin_overrides(local)
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
+    with (
+        closing(
+            Server(
+                runtime,
+                board,
+                members=members,
+                admins=admins,
+                menu=True,
+                telnet=True,
+                language="en",
+                options=options,
+            )
+        ) as server,
+        ExitStack() as clients,
+    ):
+
+        def login(name):
+            client = clients.enter_context(closing(Client(server.port)))
+            client.until()
+            client.cmd("LOGIN " + name, b"> ")
+            client.cmd(PASSWORD)
+            return client
+
+        admin, viewer = login("operator"), login("viewer")
+        _check_application_and_board_permissions(admin, viewer)
+
+        _check_draft_and_mail_privacy(admin, viewer, owned, discard, foreign)
+
+    _check_raw_admin_and_mail_state(runtime, board, members, admins, options)
+
+    _check_staged_dialogs_and_menu_recovery(runtime, root, local, board, members)
     print(
         "PASS: RTBBS mail and member dialogs, RAW parity, installed stock menu and missing menu recovery"
     )
