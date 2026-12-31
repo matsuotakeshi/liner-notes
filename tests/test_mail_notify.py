@@ -51,10 +51,11 @@ def _login_with_gap(alice, bob, gap, second_bob):
     disconnected(gap)
 
 
-
 def _check_notifications_across_sessions(binary, data, members):
     with (
-        closing(Server(binary, data, members=members, menu=True, telnet=True, language='en')) as server,
+        closing(
+            Server(binary, data, members=members, menu=True, telnet=True, language='en')
+        ) as server,
         connected_clients(Telnet, server.port, 4) as (alice, bob, gap, second_bob),
     ):
         _login_with_gap(alice, bob, gap, second_bob)
@@ -79,7 +80,9 @@ def _check_notifications_across_sessions(binary, data, members):
         bob.cmd('/CANCEL')
         quiet(bob)
         second_bob.cmd('LANG ja')
-        assert '新着メール通知: ON'.encode() in second_bob.cmd('MAIL NOTIFY ON', '0終了)> '.encode())
+        assert '新着メール通知: ON'.encode() in second_bob.cmd(
+            'MAIL NOTIFY ON', '0終了)> '.encode()
+        )
         second_bob.cmd('0')
         quiet(bob)
         quiet(second_bob)
