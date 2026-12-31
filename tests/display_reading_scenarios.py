@@ -102,12 +102,8 @@ def _check_raw_board_and_tree(client, article, reply):
     client.send(b"BOARDS\r\n")
     client.expect(b"BOARDS")
     general, child = client.line(), client.line()
-    assert general.startswith(b"#1 parent=0 depth=0 ") and general.endswith(b" General"), (
-        general
-    )
-    assert child.startswith(b"  #2 parent=1 depth=1 ") and child.endswith(b" Public child"), (
-        child
-    )
+    assert general.startswith(b"#1 parent=0 depth=0 ") and general.endswith(b" General"), general
+    assert child.startswith(b"  #2 parent=1 depth=1 ") and child.endswith(b" Public child"), child
     client.expect(b"END NEXT 0")
     client.send(f"TREE {article}\r\n".encode())
     client.expect(f"TREE {article}".encode())
@@ -172,9 +168,7 @@ def _check_big_model_news_targets(client, main, article):
     client.cmd("B", b"SIG> ")
     client.cmd("1", b"BOARD> ")
     page = client.cmd("R", b"LIST> ")
-    assert re.search(rb"Entry %05d \d{2}:\d{2}:\d{2} List fixture" % article, page), (
-        page
-    )
+    assert re.search(rb"Entry %05d \d{2}:\d{2}:\d{2} List fixture" % article, page), page
     assert b"Visible article body" in client.cmd(f"R {article}", b"ARTICLE> ")
     client.cmd("/", main)
     client.cmd("U", b"SETUP> ")
@@ -341,9 +335,9 @@ def _login_audit_peers(reader, admin, password):
 def _check_private_mail_scan(reader, first_id, last_id):
     mail = b"Mail (L list/N date/T newest/E send/R reply/K delete/number/+/0 exit)> "
     first = reader.cmd("MAIL SCAN ASC", mail)
-    assert (
-        f"Scan mail {first_id} first visible".encode() in first and b"scan body one" in first
-    ), first
+    assert f"Scan mail {first_id} first visible".encode() in first and b"scan body one" in first, (
+        first
+    )
     assert b"Custom scan stop" in reader.cmd("STOP", mail)
     reader.cmd("MAIL SCAN ASC", mail)
     repeat = reader.cmd("L", mail)
@@ -354,23 +348,20 @@ def _check_private_mail_scan(reader, first_id, last_id):
     ), second
     end = reader.cmd("CONTINUE", mail)
     assert (
-        b"Scan finished by template" in end
-        and b"private body" not in first + repeat + second + end
+        b"Scan finished by template" in end and b"private body" not in first + repeat + second + end
     ), end
     reader.cmd("MAIL SCAN DESC", mail)
     automatic = reader.cmd("F", mail)
     assert f"Scan mail {first_id} first visible".encode() in automatic, automatic
-    assert b"Scan finished by template" in automatic and b"private body" not in automatic, (
-        automatic
-    )
+    assert b"Scan finished by template" in automatic and b"private body" not in automatic, automatic
     reader.cmd("0")
 
 
 def _check_reader_vault_visibility(reader):
     boards = reader.cmd("FILEBOARDS") + reader.cmd("+")
-    assert (
-        b"Board BOX0" in boards and b"Board BOX9" in boards and b"Board BOX10" not in boards
-    ), boards
+    assert b"Board BOX0" in boards and b"Board BOX9" in boards and b"Board BOX10" not in boards, (
+        boards
+    )
     assert b"Custom final page" in reader.cmd("+")
     categories = reader.cmd("FILECATEGORIES") + reader.cmd("+")
     assert b"Category BOX1: 2" in categories and b"Category BOX9: 1" in categories, categories
