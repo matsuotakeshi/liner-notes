@@ -335,6 +335,12 @@ def _verify_x86_receipt(folder, platform, source_sha, metadata):
     }
 
 
+def matches_x86_build(build, platform, architecture, version):
+    """Check the package identity after check_build_info has verified the source SHA."""
+    actual = build.get("platform"), build.get("architecture"), build.get("version")
+    return actual == (platform, architecture, version)
+
+
 def verify_x86(folder, platform, source_sha, version, evidence=None, notes=None):
     if folder.is_symlink() or not folder.is_dir():
         raise ValueError("Missing or unsafe 32-bit candidate: " + platform)
@@ -344,11 +350,7 @@ def verify_x86(folder, platform, source_sha, version, evidence=None, notes=None)
     check_sha256sums(folder, metadata)
     architecture, _ = X86_IDENTITY[platform]
     build = check_build_info(folder, source_sha)
-    if (build.get("platform"), build.get("architecture"), build.get("version")) != (
-        platform,
-        architecture,
-        metadata["version"],
-    ):
+    if not matches_x86_build(build, platform, architecture, metadata["version"]):
         raise ValueError("32-bit build provenance differs from candidate: " + platform)
     if version in NOTE_PINS:
         return _verify_x86_service(folder, platform, source_sha, metadata, evidence, notes)

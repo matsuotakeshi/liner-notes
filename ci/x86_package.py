@@ -16,11 +16,11 @@ import tarfile
 import tempfile
 from types import SimpleNamespace
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from release_manifest import PLATFORMS, sha256, verify
-from verify_release_set import check_build_info, check_sha256sums
+from verify_release_set import check_build_info, check_sha256sums, matches_x86_build
 
+ROOT = Path(__file__).resolve().parents[1]
 GUESTS = {
     'freebsd14-i386': ('freebsd14-i386', 'i386'),
     'debian12-i386': ('debian12-i386', 'i386'),
@@ -33,6 +33,8 @@ TOOLS = (
     'liner-notes-dbconvert',
     'liner-notes-door-lock',
 )
+# Native package checks only. Service acceptance needs separate evidence.
+CANDIDATE_CHECKS = ('elf32', 'dependencies', 'make-check', 'ssh')
 LINUX_FLAGS = '-D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64'
 
 
@@ -50,11 +52,7 @@ def verify_candidate(directory, target, source):
     )
     check_sha256sums(directory, manifest)
     build_info = check_build_info(directory, source)
-    if (build_info.get('platform'), build_info.get('architecture'), build_info.get('version')) != (
-        name,
-        architecture,
-        manifest['version'],
-    ):
+    if not matches_x86_build(build_info, name, architecture, manifest['version']):
         raise ValueError('32-bit package provenance and manifest differ')
     report = directory / 'X86-CANDIDATE.json'
     if report.is_symlink() or not report.is_file():
@@ -67,9 +65,7 @@ def verify_candidate(directory, target, source):
         record.get('version'),
     ) != (source, name, architecture, manifest['version']):
         raise ValueError('Native candidate report differs from the manifest')
-    if record.get('checks') != dict.fromkeys(
-        ('elf32', 'dependencies', 'make-check', 'ssh'), 'passed'
-    ):
+    if record.get('checks') != dict.fromkeys(CANDIDATE_CHECKS, 'passed'):
         raise ValueError('Native candidate is missing build or regression evidence')
 
 
@@ -436,12 +432,7 @@ def write_candidate(dest, info, source, version, links):
         source_sha=source,
         version=version,
         dependencies=links,
-        checks={
-            'elf32': 'passed',
-            'dependencies': 'passed',
-            'make-check': 'passed',
-            'ssh': 'passed',
-        },
+        checks=dict.fromkeys(CANDIDATE_CHECKS, 'passed'),
         pending=[
             'service-lifecycle',
             'upgrade',
