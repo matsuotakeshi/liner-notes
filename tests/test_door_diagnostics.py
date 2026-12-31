@@ -93,7 +93,6 @@ int main(int argc,char **argv) {
 """
         return self.compile(name, extensions + source.lstrip("\n"), ('-lcrypto',))
 
-
     def execute(self, binary, enabled, *args):
         env = os.environ.copy()
         env.pop('LINER_DOOR_DIAGNOSTICS', None)
