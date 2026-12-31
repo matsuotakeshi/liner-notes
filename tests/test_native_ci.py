@@ -53,19 +53,32 @@ from solaris_package import write_manifest
 SHA = "a" * 40
 
 
+def _passing_rows(suites):
+    """Build a fresh set of per-target results for aggregation and missing-target tests."""
+    return {
+        target: dict(target=target, suite=suite, source_sha=SHA, status="passed")
+        for target, suite in suites.items()
+    }
+
+
+def _write_release_artifacts(root):
+    """Stage independent worker outputs for the CLI collection test."""
+    for target, suite in suites_for("release").items():
+        folder = root / ("native-ci-os-" + target)
+        folder.mkdir()
+        row = dict(target=target, source_sha=SHA, suite=suite, status="passed")
+        evidence = dict(
+            ok=True, targets=[target], source_sha=SHA, suite=suite, results=[row]
+        )
+        (folder / "results.json").write_text(json.dumps(evidence), encoding="utf8")
+
+
 class PolicyTests(unittest.TestCase):
     def test_release_gate_cli_collects_all_targets_and_rejects_stale_attempt(self):
         tool = [sys.executable, str(ROOT / "ci/native_receipts.py")]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for target, suite in suites_for("release").items():
-                folder = root / ("native-ci-os-" + target)
-                folder.mkdir()
-                row = dict(target=target, source_sha=SHA, suite=suite, status="passed")
-                evidence = dict(
-                    ok=True, targets=[target], source_sha=SHA, suite=suite, results=[row]
-                )
-                (folder / "results.json").write_text(json.dumps(evidence), encoding="utf8")
+            _write_release_artifacts(root)
             env = dict(
                 os.environ,
                 GITHUB_EVENT_NAME="push",
@@ -87,10 +100,7 @@ class PolicyTests(unittest.TestCase):
             self.assertIn(b"does not match the selected run", rejected.stderr)
 
     def test_release_fleet_is_bound_to_the_selected_aggregation(self):
-        rows = {
-            target: dict(target=target, suite=suite, source_sha=SHA, status="passed")
-            for target, suite in suites_for("release").items()
-        }
+        rows = _passing_rows(suites_for("release"))
         self.assertEqual(len(rows), 17)
         gate = release_gate("push", "true", 301, 2)
         receipt = dict(profile="release", source_sha=SHA, results=rows, gate=gate)
@@ -341,10 +351,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(release["openbsd8-i386"], "compiler-smoke")
         self.assertNotIn("openbsd8-i386", suites_for("merge"))
         self.assertEqual((set(release) - {"opensuse-i586"}) | {"opensuse-i386"}, registered)
-        rows = {
-            target: dict(target=target, suite=suite, source_sha=SHA, status="passed")
-            for target, suite in release.items()
-        }
+        rows = _passing_rows(release)
         evidence = dict(profile="release", source_sha=SHA, results=rows)
         verify_release(evidence, SHA)
         summary = coverage_summary(rows)
