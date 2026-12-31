@@ -1,3 +1,4 @@
+from contextlib import closing, contextmanager
 import pathlib
 import sys
 import tempfile
@@ -5,6 +6,7 @@ import os
 import struct
 from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
+from connection_fixture import close_in_order, connected_clients, station_client
 from test_board import Server, post, read
 from test_runtime import Client
 from member_fixture import login_member
@@ -24,21 +26,31 @@ def records(raw):
 
 
 def register_members(binary, board, users):
-    server = Server(binary, board, members=users)
-    alice, other_session = Client(server.port), Client(server.port)
-    try:
+    with (
+        closing(Server(binary, board, members=users)) as server,
+        connected_clients(Client, server.port, 2) as (alice, other_session),
+    ):
         auth(alice, 'alice', True)
         auth(other_session, 'bob', True)
+
+
+@contextmanager
+def draft_crash_session(server):
+    """Crash the writer while both editors and the guest are still connected."""
+    clients = []
+    try:
+        for _ in range(3):
+            clients.append(Client(server.port))
+        yield clients
     finally:
-        alice.close()
-        other_session.close()
-        server.close()
+        try:
+            server.close(crash=True)
+        finally:
+            close_in_order(clients)
 
 
 def check_revision_conflict(binary, board, args):
-    server = Server(binary, board, **args)
-    alice, other_session, guest = Client(server.port), Client(server.port), Client(server.port)
-    try:
+    with draft_crash_session(Server(binary, board, **args)) as (alice, other_session, guest):
         expect(guest, 'RESUME', 'ERR login required')
         auth(alice, 'alice')
         auth(other_session, 'alice')
@@ -70,17 +82,13 @@ def check_revision_conflict(binary, board, args):
         expect(guest, 'DRAFT DELETE 2', 'ERR draft conflict')
         expect(alice, '/CANCEL', 'CANCELLED')
         assert unread(alice) == before
-    finally:
-        server.close(crash=True)
-        alice.close()
-        other_session.close()
-        guest.close()
 
 
 def check_hidden_parent_after_restart(binary, board, args):
-    server = Server(binary, board, **args)
-    alice, other_session = Client(server.port), Client(server.port)
-    try:
+    with (
+        closing(Server(binary, board, **args)) as server,
+        connected_clients(Client, server.port, 2) as (alice, other_session),
+    ):
         auth(alice, 'alice')
         auth(other_session, 'alice')
         expect(alice, 'DRAFT', 'DRAFT STORED 2')
@@ -96,33 +104,22 @@ def check_hidden_parent_after_restart(binary, board, args):
         expect(alice, '.', 'SAVED 2')
         expect(alice, 'DRAFT', 'DRAFT STORED 2')
         assert read(other_session, 2)[1:] == ('日本語', '本文\r\n/SAVE\r\nnewer\r\n')
-    finally:
-        alice.close()
-        other_session.close()
-        server.close()
 
 
 def check_removal_after_acl_loss(binary, board, args, config):
     config.write_text('1|0|all|member|Main\n2|1|u2|u2|Private\n')
-    server = Server(binary, board, **args)
-    alice = Client(server.port)
-    try:
+    with station_client(Server(binary, board, **args), Client) as alice:
         auth(alice, 'alice')
         expect(alice, 'RESUME', 'ERR board unavailable')
         expect(alice, 'DRAFT', 'DRAFT STORED 2')
         expect(alice, 'DRAFT DELETE 0', 'ERR draft revision')
         expect(alice, 'DRAFT DELETE 2', 'DRAFT REMOVED')
         expect(alice, 'RESUME', 'DRAFT NONE')
-    finally:
-        alice.close()
-        server.close()
     config.write_text('1|0|all|member|Main\n2|1|u1|u1|Private\n')
 
 
 def check_telnet_drafts(binary, board, args):
-    server = Server(binary, board, **args, menu=True, telnet=True, language='en')
-    alice = TelnetClient(server.port)
-    try:
+    with station_client(Server(binary, board, **args, menu=True, telnet=True, language='en'), TelnetClient) as alice:
         login_member(alice, 'alice', PASSWORD)
         alice.cmd('POST empty', b'Body > ')
         assert b'revision 4' in alice.cmd('/SAVE', b'Body > ')
@@ -135,9 +132,6 @@ def check_telnet_drafts(binary, board, args):
         assert '再開しました'.encode() in alice.cmd('RESUME', '本文 > '.encode())
         assert '保存下書き'.encode() in alice.cmd('/SAVE', '本文 > '.encode())
         alice.cmd('/CANCEL')
-    finally:
-        alice.close()
-        server.close()
 
 
 def check_damaged_records(binary, board, users, raw):
@@ -169,9 +163,10 @@ def check_partial_write(binary, board, users, args, raw, snapshot):
 
     size_limit = journal_write_limit(limit)
 
-    server = Server(binary, board, **args, preexec_fn=size_limit, options=["--user-log", "-"])
-    alice, guest = Client(server.port), Client(server.port)
-    try:
+    with (
+        closing(Server(binary, board, **args, preexec_fn=size_limit, options=["--user-log", "-"])) as server,
+        connected_clients(Client, server.port, 2) as (alice, guest),
+    ):
         auth(alice, 'alice')
         expect(alice, 'RESUME', 'DRAFT RESUMED')
         expect(alice, '/SAVE', 'ERR member storage unavailable')
@@ -181,10 +176,6 @@ def check_partial_write(binary, board, users, args, raw, snapshot):
         guest.expect(b'PASSWORD')
         guest.expect(b'ERR member storage unavailable')
         expect(alice, 'PING', 'PONG')
-    finally:
-        alice.close()
-        guest.close()
-        server.close()
     assert users.stat().st_size == limit and board.read_bytes() == snapshot
     result = probe_startup(binary, board, users)
     assert result.returncode and users.stat().st_size == limit
