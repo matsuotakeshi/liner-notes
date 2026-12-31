@@ -7,9 +7,8 @@ from pathlib import Path
 import time
 
 from terminal_screen_fixture import cell_count
+from member_fixture import register_raw_members
 from test_board import Server
-from test_members import auth
-from test_runtime import Client as Raw
 
 
 def capture_arguments(description, *, allow_menu_dir=False):
@@ -43,9 +42,7 @@ def write_screen_index(output, records):
 
 def _register_users(server, names, admins):
     with closing(server) as seed:
-        for name in names:
-            with closing(Raw(seed.port)) as raw:
-                auth(raw, name, True)
+        register_raw_members(seed, names)
     admins.write_text("1\n", encoding="ascii")
 
 

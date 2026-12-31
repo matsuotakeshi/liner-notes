@@ -8,6 +8,7 @@ import re
 import shutil
 
 from display_resource_fixture import login_member, defaults, put, stage_stock_display, validate
+from member_fixture import register_raw_members
 from test_board import Server
 from test_mail_resources import MailConnector
 from test_members import PASSWORD, auth
@@ -76,9 +77,7 @@ def check_rtbbs_three_notices(runtime, root):
         # Saved member preferences take precedence over the station default.
         board, members = root / ("board-" + lang), root / ("members-" + lang)
         with closing(Server(runtime, board, members=members, language=lang)) as server:
-            for name in ("operator", "reader", "delegate"):
-                with closing(Raw(server.port)) as member:
-                    auth(member, name, create=True)
+            register_raw_members(server, ("operator", "reader", "delegate"))
         with (
             closing(Server(runtime, board, members=members, admins=admins)) as seed,
             closing(Raw(seed.port)) as admin,
@@ -502,9 +501,7 @@ def check_help_and_conference(runtime, root):
 
 def _seed_mail_attachments(runtime, board, members):
     with closing(Server(runtime, board, members=members)) as server:
-        for name in ("operator", "recipient", "viewer"):
-            with closing(Raw(server.port)) as client:
-                auth(client, name, create=True)
+        register_raw_members(server, ("operator", "recipient", "viewer"))
         payload = b"private draft attachment"
         digest = hashlib.sha256(payload).hexdigest()
         uploads = []

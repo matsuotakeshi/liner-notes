@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 
+from member_fixture import register_raw_members
 from test_board import Server
 from test_runtime import Client
 from test_members import auth
@@ -16,9 +17,7 @@ from test_mail_draft import info
 def register_members(binary, board, members, admins):
     server = Server(binary, board, members=members)
     try:
-        for name in ("alice", "bob", "admin"):
-            with closing(Client(server.port)) as client:
-                auth(client, name, True)
+        register_raw_members(server, ("alice", "bob", "admin"))
     finally:
         server.close()
     admins.write_text("3\n", encoding="utf-8")

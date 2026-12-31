@@ -9,8 +9,9 @@ import subprocess
 import sys
 import tempfile
 
+from member_fixture import register_raw_members
 from test_board import Server
-from test_members import PASSWORD, auth
+from test_members import PASSWORD
 from test_runtime import Client as Raw
 from test_telnet import Client, disconnected
 
@@ -29,9 +30,7 @@ def login(client, name, mmm=False):
 
 def register_members(binary, store, members, options, root):
     with closing(Server(binary, store, members=members, options=options)) as server:
-        for name in ("alice", "bob", "guest"):
-            with closing(Raw(server.port)) as client:
-                auth(client, name, True)
+        register_raw_members(server, ("alice", "bob", "guest"))
         with closing(Raw(server.port)) as anonymous:
             anonymous.send(b"LINECONF\n")
             anonymous.expect(b"ERR conference login required")

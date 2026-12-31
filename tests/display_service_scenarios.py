@@ -8,6 +8,7 @@ import subprocess
 import time
 
 from display_resource_fixture import login_member, defaults, put
+from member_fixture import register_raw_members
 from test_board import Server, post
 from test_mail import listing as raw_mail, send as send_mail
 from test_mail_resources import MailConnector, files as raw_mail_files
@@ -527,9 +528,7 @@ def check_incoming_telegram(runtime, root):
 
     board, members, local = (root / name for name in ("board", "members", "local"))
     with closing(Server(runtime, board, members=members)) as server:
-        for name in ("alice", "bob"):
-            with closing(Raw(server.port)) as client:
-                auth(client, name, create=True)
+        register_raw_members(server, ("alice", "bob"))
     put(
         local,
         "ui/erika-k/en/notices/incoming-telegram.txt",
@@ -816,9 +815,7 @@ def _prepare_call_and_vault(runtime, root):
     ):
         subprocess.run([vaultctl, *args], check=True, capture_output=True)
     with closing(Server(runtime, board, members=members)) as server:
-        for name in ("operator", "caller"):
-            with closing(Raw(server.port)) as member:
-                auth(member, name, create=True)
+        register_raw_members(server, ("operator", "caller"))
     return board, members, local, vault
 
 

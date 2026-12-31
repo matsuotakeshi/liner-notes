@@ -6,7 +6,7 @@ import sqlite3
 import sys
 import tempfile
 
-from member_fixture import send_application_fields
+from member_fixture import register_raw_members, send_application_fields
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -29,9 +29,7 @@ def apply(client, ident):
 def register_reviewers(binary, board, members, admins):
     server = Server(binary, board, members=members, language="en")
     try:
-        for name in ("admin", "viewer"):
-            with closing(Client(server.port)) as client:
-                auth(client, name, True)
+        register_raw_members(server, ("admin", "viewer"))
     finally:
         server.close()
     admins.write_text("1\n", encoding="utf-8")

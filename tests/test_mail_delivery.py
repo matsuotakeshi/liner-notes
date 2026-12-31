@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 
+from member_fixture import register_raw_members
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -47,9 +48,7 @@ def denied(action):
 
 def register_members(start, admins):
     with closing(start()) as server:
-        for name in ("alice", "bob", "carol"):
-            with closing(Client(server.port)) as client:
-                auth(client, name, True)
+        register_raw_members(server, ("alice", "bob", "carol"))
     # Deliberately reversed: routing uses the lowest ID, not file order.
     admins.write_text("3\n2\n", encoding="utf-8")
 

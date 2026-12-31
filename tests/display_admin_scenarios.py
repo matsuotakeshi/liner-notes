@@ -13,6 +13,7 @@ from display_resource_fixture import (
     put,
     stage_stock_display,
 )
+from member_fixture import register_raw_members
 from test_board import Server, post
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
@@ -360,9 +361,7 @@ def check_admin_broadcasts(runtime, root):
         "GUIDE_SHUTDOWN_CANCELLED=Schedule cleared ${UI_NAME}\n",
     )
     with closing(Server(runtime, board, members=members)) as server:
-        for name in ("operator", "reader"):
-            with closing(Raw(server.port)) as client:
-                auth(client, name, create=True)
+        register_raw_members(server, ("operator", "reader"))
     options = [
         "--display-dir",
         str(defaults),
@@ -484,9 +483,7 @@ def check_stock_settings_and_role_guides(runtime, root):
     board, members, admins = root / "roles", root / "accounts", root / "admins"
     put(root, "admins", "1\n")
     with closing(Server(runtime, board, members=members, language="en")) as seed:
-        for name in ("operator", "delegate", "reader"):
-            with closing(Raw(seed.port)) as client:
-                auth(client, name, create=True)
+        register_raw_members(seed, ("operator", "delegate", "reader"))
     with closing(Server(runtime, board, members=members, admins=admins, language="en")) as seed:
         with closing(Raw(seed.port)) as client:
             auth(client, "operator")
@@ -569,9 +566,7 @@ def check_legacy_admin_reports(runtime, root):
     exe, stock = stage_stock_display(runtime, root)
     board, members, admins = root / "board", root / "members", root / "admins"
     with closing(Server(runtime, board, members=members)) as server:
-        for name in ("operator", "reader"):
-            with closing(Raw(server.port)) as client:
-                auth(client, name, create=True)
+        register_raw_members(server, ("operator", "reader"))
     put(root, "admins", "1\n")
     notice = b"Liner notes BBS: menu file unavailable"
     directory = "ui/rtbbs/en"
@@ -691,9 +686,7 @@ def check_numbered_categories_and_reports(runtime, root):
         root / name for name in ("board", "members", "admins", "local")
     )
     with closing(Server(runtime, board, members=members)) as server:
-        for name in ("operator", "viewer"):
-            with closing(Raw(server.port)) as client:
-                auth(client, name, create=True)
+        register_raw_members(server, ("operator", "viewer"))
     put(root, "admins", "1\n")
     _write_category_and_history_overrides(local)
     options = [

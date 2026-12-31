@@ -7,6 +7,7 @@ import re
 import sys
 import tempfile
 
+from member_fixture import register_raw_members
 from test_board import Server, post
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
@@ -275,9 +276,7 @@ def run(binary, display=False):
         _write_catalog(catalog)
         db = ["--database-structured", str(root / "state.sqlite")]
         with closing(Server(binary, notes, members=members, catalog=catalog, options=db)) as server:
-            for user in ("admin", "reader", "link", "delegate", "japanese"):
-                with closing(Raw(server.port)) as client:
-                    auth(client, user, True)
+            register_raw_members(server, ("admin", "reader", "link", "delegate", "japanese"))
         admins.write_text("1\n", encoding="ascii")
         accounts.write_text("3 2\n", encoding="ascii")
         options = db + [
