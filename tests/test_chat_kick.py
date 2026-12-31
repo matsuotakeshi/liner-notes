@@ -8,6 +8,8 @@ import tempfile
 from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
 from member_fixture import login_member, register_in_order
+from contextlib import closing
+from connection_fixture import connected_clients, station_client
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -85,30 +87,21 @@ def check_audit_filters(alice):
 
 def check_chat_removal(binary, data, args, journal):
     server = Server(binary, data, **args)
-    clients = [Client(server.port) for _ in range(5)]
-    alice, bob, other_bob, bbs, peer = clients
-    try:
+    with closing(server), connected_clients(Client, server.port, 5) as clients:
+        alice, bob, other_bob, bbs, peer = clients
         join_and_list(alice, bob, other_bob, bbs, peer)
         check_denials(alice, bob, journal)
         check_removal_scope(alice, bob, other_bob, bbs, peer, journal)
         check_reentry(server, clients)
         check_audit_filters(alice)
-    finally:
-        for client in clients:
-            client.close()
-        server.close()
 
 
 def check_audit_restart(binary, data, args):
     server = Server(binary, data, **args)
-    alice = Client(server.port)
-    try:
+    with station_client(server, Client) as alice:
         auth(alice, 'alice')
         entries, _ = history(alice)
         assert entries[0][4] == 'CHAT_KICK'
-    finally:
-        alice.close()
-        server.close()
 
 
 def check_invalid_journal(binary, admins, data, users, journal, raw):
@@ -131,15 +124,11 @@ def check_invalid_journal(binary, admins, data, users, journal, raw):
 def grow_journal(binary, data, args):
     # Grow moderation journal beyond the other files before limiting writes.
     server = Server(binary, data, **args)
-    alice = Client(server.port)
-    auth(alice, 'alice')
-    join(alice)
-    try:
+    with station_client(server, Client) as alice:
+        auth(alice, 'alice')
+        join(alice)
         for _ in range(40):
             command(alice, '/KICK bob', b'CHAT KICK bob 0')
-    finally:
-        alice.close()
-        server.close()
 
 
 def check_partial_write(binary, admins, data, users, args, journal, raw):
@@ -151,8 +140,7 @@ def check_partial_write(binary, admins, data, users, args, journal, raw):
     size_limit = journal_write_limit(limit)
 
     server = Server(binary, data, preexec_fn=size_limit, options=["--user-log", "-"], **args)
-    alice, bob = Client(server.port), Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 2) as (alice, bob):
         auth(alice, 'alice')
         auth(bob, 'bob')
         join(alice)
@@ -161,10 +149,6 @@ def check_partial_write(binary, admins, data, users, args, journal, raw):
         bob.send(b'/LEAVE\n')
         until(bob, b'CHAT CLOSED')
         command(bob, 'PING', b'PONG')
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
     assert journal.stat().st_size == limit
     result = probe_startup(binary, data, users, admins=admins)
     assert result.returncode and journal.stat().st_size == limit
@@ -173,8 +157,7 @@ def check_partial_write(binary, admins, data, users, args, journal, raw):
 
 def check_telnet_removal(binary, data, args):
     server = Server(binary, data, menu=True, telnet=True, language='en', **args)
-    alice, bob = Telnet(server.port), Telnet(server.port)
-    try:
+    with closing(server), connected_clients(Telnet, server.port, 2) as (alice, bob):
         for client, name in [(alice, 'alice'), (bob, 'bob')]:
             login_member(client, name, PASSWORD)
             client.cmd('CHAT', b'Chat> ')
@@ -186,10 +169,6 @@ def check_telnet_removal(binary, data, args):
         assert '管理者の操作'.encode() in bob.until('接続を終了します。'.encode())
         alice.cmd('/LEAVE')
         assert b'Chat removal order' in alice.cmd('AUDIT')
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
 
 
 def run(binary):
