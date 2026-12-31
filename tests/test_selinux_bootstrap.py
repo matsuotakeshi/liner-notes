@@ -132,19 +132,7 @@ def source_snapshot(root):
     }
 
 
-def verify_transfer(binary, directory, receiver, sender):
-    fixture = UnconfinedLinkFixture(directory)
-    core = fixture.directory('core', 'liner_notes_data_t')
-    spool, vault = directory / 'spool', core / 'vault'
-    spool.mkdir()
-    copy_public_code(ROOT / 'scripts', directory / 'transfer-scripts')
-    marker = spool / 'mac-probe'
-    subprocess.run(
-        [str(Path(binary).parent / 'vaultctl'), 'init', str(vault)],
-        check=True,
-        capture_output=True,
-        timeout=15,
-    )
+def _write_transfer_helper(directory, spool, marker, receiver, sender):
     helper = directory / 'helper'
     script = ROOT / 'scripts/zmodem_host.py'
     options = [
@@ -170,6 +158,63 @@ def verify_transfer(binary, directory, receiver, sender):
         encoding='utf8',
     )
     helper.chmod(0o700)
+    return helper
+
+
+def _inspect_and_restore_vault(binary, vault, core, fixture):
+    # Reproduce the failed native fixture: an ordinary vaultctl cannot see the
+    # authoritative SQL stream and successfully lists the original empty index.
+    legacy = subprocess.run(
+        [str(Path(binary).parent / 'vaultctl'), 'list', str(vault)], capture_output=True, timeout=15
+    )
+    assert legacy.returncode == 0 and legacy.stdout == b'', legacy
+    before = source_snapshot(core)
+    restored = maintenance_probe(
+        fixture, core, observe=live_hosted_transfer, launch=unconfined_hosted_admin
+    )
+    after = source_snapshot(core)
+    assert after == before, (
+        'Offline inspection changed original data',
+        {
+            name: (before.get(name), after.get(name))
+            for name in before.keys() | after.keys()
+            if before.get(name) != after.get(name)
+        },
+    )
+    return before, restored
+
+
+def _check_recovered_bbs(binary, recovered):
+    server = Server(
+        binary,
+        recovered / 'notes',
+        members=recovered / 'members',
+        telnet=True,
+        menu=True,
+        language='en',
+        vault=recovered / 'vault',
+        options=['--database-structured', str(recovered / 'notes.sqlite')],
+    )
+    try:
+        asyncio.run(bbs_probe(server.port, create=False))
+    finally:
+        server.close()
+
+
+def verify_transfer(binary, directory, receiver, sender):
+    fixture = UnconfinedLinkFixture(directory)
+    core = fixture.directory('core', 'liner_notes_data_t')
+    spool, vault = directory / 'spool', core / 'vault'
+    spool.mkdir()
+    copy_public_code(ROOT / 'scripts', directory / 'transfer-scripts')
+    marker = spool / 'mac-probe'
+    subprocess.run(
+        [str(Path(binary).parent / 'vaultctl'), 'init', str(vault)],
+        check=True,
+        capture_output=True,
+        timeout=15,
+    )
+    helper = _write_transfer_helper(directory, spool, marker, receiver, sender)
     server = Server(
         binary,
         core / 'notes',
@@ -193,41 +238,10 @@ def verify_transfer(binary, directory, receiver, sender):
     finally:
         server.close()
     print('PASS: native acceptance ZMODEM wire sequence with real lrzsz; no MAC/domain claim')
-    # Reproduce the failed native fixture: an ordinary vaultctl cannot see the
-    # authoritative SQL stream and successfully lists the original empty index.
-    legacy = subprocess.run(
-        [str(Path(binary).parent / 'vaultctl'), 'list', str(vault)], capture_output=True, timeout=15
-    )
-    assert legacy.returncode == 0 and legacy.stdout == b'', legacy
-    before = source_snapshot(core)
-    restored = maintenance_probe(
-        fixture, core, observe=live_hosted_transfer, launch=unconfined_hosted_admin
-    )
-    after = source_snapshot(core)
-    assert after == before, (
-        'Offline inspection changed original data',
-        {
-            name: (before.get(name), after.get(name))
-            for name in before.keys() | after.keys()
-            if before.get(name) != after.get(name)
-        },
-    )
+    before, restored = _inspect_and_restore_vault(binary, vault, core, fixture)
     recovered = directory / 'recovered'
     restored.rename(recovered)
-    server = Server(
-        binary,
-        recovered / 'notes',
-        members=recovered / 'members',
-        telnet=True,
-        menu=True,
-        language='en',
-        vault=recovered / 'vault',
-        options=['--database-structured', str(recovered / 'notes.sqlite')],
-    )
-    try:
-        asyncio.run(bbs_probe(server.port, create=False))
-    finally:
-        server.close()
+    _check_recovered_bbs(binary, recovered)
     assert source_snapshot(core) == before, 'Restored runtime changed original data'
     assert len(fixture.results) == 3, fixture.results
     print(

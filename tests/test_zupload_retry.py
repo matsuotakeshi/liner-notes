@@ -1,5 +1,6 @@
 """Same Telnet connection: interrupted reception then a fresh ZUPLOAD."""
 
+from contextlib import closing
 from pathlib import Path
 import sys
 import tempfile
@@ -7,11 +8,10 @@ import subprocess
 import shlex
 import hashlib
 import socket
-import select
 import time
 from member_fixture import login_member
 from test_members import PASSWORD
-from zmodem_fixture import UploadStation
+from zmodem_fixture import UploadStation, relay_until_cut, start_upload_sender
 from test_telnet import Client as Telnet
 from test_zmodem_menu import transfer
 from zmodem_host_fixture import write_transfer_helper
@@ -20,47 +20,24 @@ from transfer_connectors import LineConnector
 
 def cut_sender(c, sender, source, name):
     left, right = socket.socketpair()
-    proc = subprocess.Popen(
-        [sender, '--binary', '--quiet', '--escape', '--syslog=off', '--', name],
-        cwd=source,
-        stdin=right,
-        stdout=right,
-        stderr=subprocess.DEVNULL,
-    )
-    right.close()
-    left.setblocking(False)
-    pending = bytearray(c.buf)
-    c.buf = b''
-    sent = 0
-    deadline = time.monotonic() + 15
-    try:
-        while sent < 700000:
-            assert time.monotonic() < deadline
-            reads, writes, _ = select.select([left, c.sock], [left] if pending else [], [], 0.02)
-            if left in writes:
-                try:
-                    n = left.send(pending)
-                    del pending[:n]
-                except BlockingIOError:
-                    pass
-            if left in reads:
-                data = left.recv(min(8192, 700000 - sent))
-                assert data
-                c.send(data.replace(b'\xff', b'\xff\xff'))
-                sent += len(data)
-            if c.sock in reads:
-                c.receive()
-                pending.extend(c.buf)
-                c.buf = b''
-        # Kill only the client transfer engine; retain this BBS/Telnet connection.
-        proc.kill()
-        proc.wait(timeout=5)
-        c.buf = bytes(pending) + c.buf
-    finally:
-        if proc.poll() is None:
+    with closing(left):
+        proc = None
+        try:
+            with closing(right):
+                proc = start_upload_sender(right, sender, source, [name])
+            left.setblocking(False)
+            pending = bytearray(c.buf)
+            c.buf = b''
+            deadline = time.monotonic() + 15
+            relay_until_cut(c, left, pending, 700000, deadline, poll_interval=0.02)
+            # Kill only the client transfer engine; retain this BBS/Telnet connection.
             proc.kill()
-            proc.wait()
-        left.close()
+            proc.wait(timeout=5)
+            c.buf = bytes(pending) + c.buf
+        finally:
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+                proc.wait()
 
 
 def write_transfer_helpers(directory, receiver, sender, root, spool):

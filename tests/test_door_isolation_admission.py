@@ -1,5 +1,6 @@
 """Bounded Door admission; fault injection never exhausts the host itself."""
 
+from contextlib import contextmanager
 import errno
 import json
 import os
@@ -13,6 +14,31 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 if os.name == 'posix':
     import door_isolation as isolation
+
+
+def _root_owned_markers():
+    fstat = os.fstat
+
+    def root_owned(fd):
+        info = fstat(fd)
+        return SimpleNamespace(
+            st_mode=info.st_mode, st_uid=0, st_nlink=info.st_nlink, st_size=info.st_size
+        )
+
+    return patch.object(isolation.os, 'fstat', side_effect=root_owned)
+
+
+@contextmanager
+def _active_slot(config, door):
+    """Clear the reservation on release. Crash tests intentionally keep it."""
+    slot, fd = isolation.slot_acquire(config, door, 0)
+    try:
+        yield slot
+    finally:
+        try:
+            os.ftruncate(fd, 0)
+        finally:
+            os.close(fd)
 
 
 @unittest.skipUnless(os.name == 'posix', 'Unix isolation supervisor')
@@ -177,13 +203,6 @@ class Admission(unittest.TestCase):
             config = dict(slots=[slot], state_dir=directory)
             timing = Mock()
             timing.mark.side_effect = phases.append
-            stat_fd = os.fstat
-
-            def root_owned(fd):
-                info = stat_fd(fd)
-                return SimpleNamespace(
-                    st_mode=info.st_mode, st_uid=0, st_nlink=info.st_nlink, st_size=info.st_size
-                )
 
             def unused(uid):
                 self.assertEqual(phases, ['slot-uid-scan'])
@@ -193,7 +212,7 @@ class Admission(unittest.TestCase):
 
             with (
                 patch.object(isolation, 'processes', side_effect=unused),
-                patch.object(isolation.os, 'fstat', side_effect=root_owned),
+                _root_owned_markers(),
             ):
                 selected, fd = isolation.slot_acquire(config, 1, 0, timing=timing)
                 try:
@@ -256,41 +275,21 @@ class Admission(unittest.TestCase):
             pool = [dict(door=7, level=0, uid=uid, _nodes=32, node=0) for uid in (7001, 7002)]
             pool += [dict(door=8, level=0, uid=8001, _nodes=32, node=0)]
             config = dict(slots=pool, state_dir=directory, _pool_admission=True, max_active=2)
-            fstat = os.fstat
-
-            def root_owned(fd):
-                info = fstat(fd)
-                return SimpleNamespace(
-                    st_mode=info.st_mode, st_uid=0, st_nlink=info.st_nlink, st_size=info.st_size
-                )
-
             with (
                 patch.object(isolation, 'processes', return_value=False),
-                patch.object(isolation.os, 'fstat', side_effect=root_owned),
+                _root_owned_markers(),
             ):
-                first, fd = isolation.slot_acquire(config, 7, 0)
-                try:
-                    second, other_fd = isolation.slot_acquire(config, 7, 0)
-                    try:
+                with _active_slot(config, 7) as first:
+                    with _active_slot(config, 7) as second:
                         self.assertEqual((first['node'], second['node']), (1, 2))
                         self.assertNotEqual(first['uid'], second['uid'])
                         with self.assertRaisesRegex(isolation.Rejected, 'global Door capacity'):
                             isolation.slot_acquire(config, 8, 0)
                         # A restarted worker must count the durable reservation.
                         self.assertEqual(isolation.occupied_slots(config), (2, {7: {1, 2}}))
-                    finally:
-                        os.ftruncate(other_fd, 0)
-                        os.close(other_fd)
-                    unrelated, other_fd = isolation.slot_acquire(config, 8, 0)
-                    try:
+                    with _active_slot(config, 8) as unrelated:
                         self.assertEqual(unrelated['node'], 1)
                         self.assertEqual(unrelated['uid'], 8001)
-                    finally:
-                        os.ftruncate(other_fd, 0)
-                        os.close(other_fd)
-                finally:
-                    os.ftruncate(fd, 0)
-                    os.close(fd)
                 self.assertEqual((p / 'pool-uid-7001').read_text(), '7\n')
                 with self.assertRaisesRegex(isolation.Rejected, 'already bound'):
                     isolation.verify_uid_binding(config, dict(first, door=8))
@@ -301,17 +300,9 @@ class Admission(unittest.TestCase):
         with TemporaryDirectory() as directory:
             pool = [dict(door=7, level=0, uid=uid, _nodes=32, node=0) for uid in (7001, 7002)]
             config = dict(slots=pool, state_dir=directory, _pool_admission=True)
-            fstat = os.fstat
-
-            def root_owned(fd):
-                info = fstat(fd)
-                return SimpleNamespace(
-                    st_mode=info.st_mode, st_uid=0, st_nlink=info.st_nlink, st_size=info.st_size
-                )
-
             with (
                 patch.object(isolation, 'processes', return_value=False),
-                patch.object(isolation.os, 'fstat', side_effect=root_owned),
+                _root_owned_markers(),
             ):
                 first, fd = isolation.slot_acquire(config, 7, 0)
                 os.close(fd)  # job exits before clearing the durable reservation

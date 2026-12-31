@@ -1,10 +1,11 @@
 """File board hierarchy, live ACL enforcement and private upload publication."""
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import hashlib
 import pathlib
 import sys
 import tempfile
+from connection_fixture import close_in_order
 from test_board import Server
 from test_runtime import Client
 from member_fixture import login_member
@@ -125,15 +126,10 @@ def check_upload_resume(bbs, cli, root, vault_dir, src):
 
 @contextmanager
 def _vault_menu(server, lang):
-    bbs = server(menu=True, language=lang)
-    terminal = Menu(bbs.port)
-    try:
+    with closing(server(menu=True, language=lang)) as bbs, closing(Menu(bbs.port)) as terminal:
         login_member(terminal, 'bob', PASSWORD, prompt='> ')
         terminal.cmd('PAGER OFF')
         yield terminal
-    finally:
-        terminal.close()
-        bbs.close()
 
 
 def check_bilingual_menus(server):
@@ -150,9 +146,7 @@ def check_empty_board_pages(server, cli, vault_dir):
     # Empty boards are paginated in both the wire API and the vault menu.
     for i in range(12):
         cli('board-set', vault_dir, f'empty{i:02}', 'member', 'member')
-    bbs = server()
-    reader = Client(bbs.port)
-    try:
+    with closing(server()) as bbs, closing(Client(bbs.port)) as reader:
         auth(reader, 'bob')
         cursor = 0
         rows = []
@@ -162,9 +156,6 @@ def check_empty_board_pages(server, cli, vault_dir):
             if not cursor:
                 break
         assert len(rows) == 16 and len(set(rows)) == 16, rows
-    finally:
-        reader.close()
-        bbs.close()
     with _vault_menu(server, 'en') as terminal:
         terminal.cmd('VAULT')
         text = terminal.cmd('FILEBOARDS')
@@ -181,6 +172,46 @@ def check_damaged_policy(cli, vault_dir):
     (vault_dir / 'index.dat').write_bytes(damaged)
     cli('boards', vault_dir, ok=False)
     (vault_dir / 'index.dat').write_bytes(saved)
+
+
+def check_role_transitions(bbs, cli, root, vault_dir, src, digest):
+    """Keep one admin session across the reader's level and group changes."""
+    participants = []
+
+    def track(client):
+        participants.append(client)
+        return client
+
+    def reconnect_reader():
+        # Close the reader before its transfer connector, keeping the admin online.
+        while participants:
+            participants.pop(0).close()
+        reader = track(Client(bbs.port))
+        auth(reader, 'bob')
+        return reader
+
+    admin = Client(bbs.port)
+    try:
+        reader = track(Client(bbs.port))
+        connector = track(LineConnector('127.0.0.1', bbs.port, 'bob', PASSWORD))
+        auth(admin, 'alice')
+        auth(reader, 'bob')
+        check_denied_transfers(bbs, reader, connector, digest)
+        expect(admin, 'LEVEL 2 5', 'RIGHTS 2 LEVEL 5 GROUPS - STATUS active')
+
+        reader = reconnect_reader()
+        assert not page(reader, 'FILESIN private')[1]  # level 5 is not SYSOP
+        expect(admin, 'GROUP 2 2', 'RIGHTS 2 LEVEL 5 GROUPS 2 STATUS active')
+
+        reader = reconnect_reader()
+        connector = track(LineConnector('127.0.0.1', bbs.port, 'bob', PASSWORD))
+        check_live_revocation(admin, reader, connector, cli, vault_dir, digest)
+        check_upload_resume(bbs, cli, root, vault_dir, src)
+        cli('board-set', vault_dir, 'legacy', 'member', 'member')
+        assert len(page(reader, 'FILESEARCH legacy')[1]) == 1
+        assert 'private/docs|member|l4+g2' in cli('boards', vault_dir)
+    finally:
+        close_in_order([admin, *participants])
 
 
 def run(binary, ctl):
@@ -207,34 +238,8 @@ def run(binary, ctl):
         def server(**kw):
             return Server(binary, data, members=members, admins=admins, vault=vault_dir, **kw)
 
-        bbs = server()
-        admin, reader = Client(bbs.port), Client(bbs.port)
-        connector = LineConnector('127.0.0.1', bbs.port, 'bob', PASSWORD)
-        try:
-            auth(admin, 'alice')
-            auth(reader, 'bob')
-            check_denied_transfers(bbs, reader, connector, digest)
-            expect(admin, 'LEVEL 2 5', 'RIGHTS 2 LEVEL 5 GROUPS - STATUS active')
-            reader.close()
-            connector.close()
-            reader = Client(bbs.port)
-            auth(reader, 'bob')
-            assert not page(reader, 'FILESIN private')[1]  # level 5 is not SYSOP
-            expect(admin, 'GROUP 2 2', 'RIGHTS 2 LEVEL 5 GROUPS 2 STATUS active')
-            reader.close()
-            reader = Client(bbs.port)
-            auth(reader, 'bob')
-            connector = LineConnector('127.0.0.1', bbs.port, 'bob', PASSWORD)
-            check_live_revocation(admin, reader, connector, cli, vault_dir, digest)
-            check_upload_resume(bbs, cli, root, vault_dir, src)
-            cli('board-set', vault_dir, 'legacy', 'member', 'member')
-            assert len(page(reader, 'FILESEARCH legacy')[1]) == 1
-            assert 'private/docs|member|l4+g2' in cli('boards', vault_dir)
-        finally:
-            admin.close()
-            reader.close()
-            connector.close()
-            bbs.close()
+        with closing(server()) as bbs:
+            check_role_transitions(bbs, cli, root, vault_dir, src, digest)
         check_bilingual_menus(server)
         check_empty_board_pages(server, cli, vault_dir)
         check_damaged_policy(cli, vault_dir)

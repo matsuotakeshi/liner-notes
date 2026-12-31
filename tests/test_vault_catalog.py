@@ -1,10 +1,12 @@
 """Vault-owned categories/search/audit, legacy records, access and durability."""
 
+from contextlib import closing
 import hashlib
 import pathlib
 import struct
 import sys
 import tempfile
+from connection_fixture import connected_clients
 from test_board import Server
 from test_runtime import Client
 from member_fixture import login_member
@@ -93,9 +95,10 @@ def check_hidden_category(admin, reader, journal, cli, vault):
 
 
 def check_telnet_catalog(binary, data, args):
-    bbs = Server(binary, data, **args, menu=True, telnet=True, language='en')
-    admin, reader = Telnet(bbs.port), Telnet(bbs.port)
-    try:
+    with (
+        closing(Server(binary, data, **args, menu=True, telnet=True, language='en')) as bbs,
+        connected_clients(Telnet, bbs.port, 2) as (admin, reader),
+    ):
         for client, user in [(admin, 'alice'), (reader, 'bob')]:
             login_member(client, user, PASSWORD)
         admin.cmd('PAGER OFF')
@@ -123,10 +126,6 @@ def check_telnet_catalog(binary, data, args):
         assert b'[Enter/Q/OFF]> ' in response
         admin.cmd('q')
         admin.cmd('PAGER OFF')
-    finally:
-        admin.close()
-        reader.close()
-        bbs.close()
 
 
 def check_damaged_and_full_journal(cli, journal, vault):
@@ -191,19 +190,15 @@ def run(binary, ctl):
             and '-index.sqlite' not in f.name
             and (f.name.startswith('bbs') or f.name == 'users')
         }
-        bbs = Server(binary, data, **args)
-        admin, reader, guest = Client(bbs.port), Client(bbs.port), Client(bbs.port)
-        try:
+        with (
+            closing(Server(binary, data, **args)) as bbs,
+            connected_clients(Client, bbs.port, 3) as (admin, reader, guest),
+        ):
             auth(admin, 'alice')
             auth(reader, 'bob')
             check_member_search(reader, guest)
             check_category_audit(admin)
             check_hidden_category(admin, reader, journal, cli, vault)
-        finally:
-            admin.close()
-            reader.close()
-            guest.close()
-            bbs.close()
         check_bbs_stores(stores, root)
         assert 'actor=legacy-member:1' in cli('audit', vault) and 'actor=local-operator' in cli(
             'audit', vault

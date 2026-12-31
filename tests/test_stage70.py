@@ -1,6 +1,6 @@
 """Schema 2, persisted editor options, hourly fallback and transfer-spool safety."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 import sys
 import tempfile
@@ -25,8 +25,7 @@ import transfer_spool
 
 def seed_records_and_options(binary, station, db_options):
     server = Server(binary, station / 'notes', members=station / 'members', options=db_options)
-    client = Client(server.port)
-    try:
+    with closing(server), closing(Client(server.port)) as client:
         auth(client, 'alice', True)
         assert post(client, 'first', 'small body') == 1
         assert post(client, 'large', 'A' * 3000) == 2
@@ -39,9 +38,6 @@ def seed_records_and_options(binary, station, db_options):
         cmd(client, 'BUFFER')
         cmd(client, '/M')
         cmd(client, '/CANCEL')
-    finally:
-        client.close()
-        server.close()
     return maximum
 
 
@@ -69,12 +65,11 @@ def check_restarts(binary, station, db_options, maximum):
     # A clean restart and a crash both reconstruct bodies from authoritative rows.
     for crash in (True, False):
         server = Server(binary, station / 'notes', members=station / 'members', options=db_options)
-        client = Client(server.port)
         try:
-            check_restored_content(client, maximum)
-            assert cmd(client, 'MAIL GET 1') == b'MAIL IMPORTED TO BUFFER'
+            with closing(Client(server.port)) as client:
+                check_restored_content(client, maximum)
+                assert cmd(client, 'MAIL GET 1') == b'MAIL IMPORTED TO BUFFER'
         finally:
-            client.close()
             server.close(crash=crash)
 
 
@@ -114,7 +109,11 @@ def check_rejected_write(station, db):
     assert notes_revision(db) == before
 
 
-def check_logical_restore(binary, station, db, maximum):
+@contextmanager
+def logical_export(station, db):
+    """Keep the restored files until the reader and its BBS have stopped."""
+    import shutil
+
     backup = station.parent / (station.name + '-backup.tar.gz')
     export = station.parent / (station.name + '-export')
     try:
@@ -140,20 +139,19 @@ def check_logical_restore(binary, station, db, maximum):
         subprocess.run(
             [sys.executable, tool, 'restore', backup, export], check=True, capture_output=True
         )
-        server = Server(binary, export / 'notes', members=export / 'members')
-        client = Client(server.port)
-        try:
-            check_restored_content(client, maximum)
-        finally:
-            client.close()
-            server.close()
+        yield export
     finally:
-        import shutil
-
         if backup.exists():
             backup.unlink()
         if export.exists():
             shutil.rmtree(export)
+
+
+def check_logical_restore(binary, station, db, maximum):
+    with logical_export(station, db) as export:
+        server = Server(binary, export / 'notes', members=export / 'members')
+        with closing(server), closing(Client(server.port)) as client:
+            check_restored_content(client, maximum)
 
 
 def storage_version(database):
@@ -222,15 +220,11 @@ def check_saved_editor_settings(binary, station, db_options):
         telnet=True,
         language='en',
     )
-    terminal = Telnet(server.port)
-    try:
+    with closing(server), closing(Telnet(server.port)) as terminal:
         login_member(terminal, 'alice', PASSWORD)
         terminal.cmd('I')
         settings = terminal.cmd('D')
         assert b'LINE NUMBERS ON' in settings and b'PROTOCOL YMODEM' in settings, settings
-    finally:
-        terminal.close()
-        server.close()
 
 
 def restore_interrupted_transfer(root):
@@ -251,11 +245,8 @@ def restore_interrupted_transfer(root):
 
 
 def check_active_transfer(root, work):
-    lock = file_lock(work / 'lock', create=False)
-    try:
+    with closing(file_lock(work / 'lock', create=False)):
         assert transfer_spool.manage(root, 'list')[0]['phase'] == 'active'
-    finally:
-        lock.close()
 
 
 def check_removal_refusals(root, name, work, identity):

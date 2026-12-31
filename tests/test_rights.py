@@ -4,6 +4,7 @@ import sys
 import os
 import struct
 from contextlib import closing
+from connection_fixture import connected_clients, reconnect_client
 from journal_fixture import journal_checksum
 from test_board import Server, post
 from test_notes import page
@@ -62,19 +63,15 @@ def application_pages(binary, root):
 
 
 def check_initial_rights(binary, data, users):
-    bbs = Server(binary, data, members=users)
-    alice = Client(bbs.port)
-    bob = Client(bbs.port)
-    try:
+    with (
+        closing(Server(binary, data, members=users)) as bbs,
+        connected_clients(Client, bbs.port, 2) as (alice, bob),
+    ):
         auth(alice, 'alice', True)
         auth(bob, 'bob', True)
         cmd(bob, 'RIGHTS', b'RIGHTS 2 LEVEL 2 GROUPS - STATUS active')
         cmd(bob, 'LEVEL 2 5', b'ERR admin required')
         cmd(bob, 'RIGHTS 1', b'ERR admin required')
-    finally:
-        alice.close()
-        bob.close()
-        bbs.close()
 
 
 def check_group_boundaries(alice, users):
@@ -113,26 +110,23 @@ def check_invalid_rights(alice):
 
 
 def check_live_rights(server, users):
-    bbs = server()
-    alice = Client(bbs.port)
-    bob = Client(bbs.port)
+    with closing(server()) as bbs, connected_clients(Client, bbs.port, 2) as clients:
+        alice, bob = clients
 
-    def reconnect_bob():
-        nonlocal bob
-        bob.close()
-        bob = Client(bbs.port)
-        auth(bob, 'bob')
+        def reconnect_bob():
+            connection = reconnect_client(clients, bob, Client, bbs.port)
+            auth(connection, 'bob')
+            return connection
 
-    try:
         auth(alice, 'alice')
         auth(bob, 'bob')
         cmd(bob, 'BOARD 2', b'ERR board unavailable')
         cmd(bob, 'BOARD 5', b'BOARD 5')
         cmd(alice, 'LEVEL 2 3', b'RIGHTS 2 LEVEL 3')
-        reconnect_bob()
+        bob = reconnect_bob()
         cmd(bob, 'BOARD 2', b'ERR board unavailable')
         cmd(alice, 'GROUP 2 1', b'RIGHTS 2 LEVEL 3 GROUPS 1')
-        reconnect_bob()
+        bob = reconnect_bob()
         cmd(bob, 'BOARD 2', b'BOARD 2')
         cmd(bob, 'POST denied', b'ERR posting denied')
         same_level_size = users.stat().st_size
@@ -141,68 +135,70 @@ def check_live_rights(server, users):
         cmd(bob, 'RIGHTS', b'RIGHTS 2 LEVEL 3 GROUPS 1')  # no-op keeps the live session
 
         cmd(alice, 'LEVEL 2 4', b'RIGHTS 2 LEVEL 4')
-        reconnect_bob()
+        bob = reconnect_bob()
         cmd(bob, 'BOARD 2', b'BOARD 2')
         article = post(bob, 'private', 'private text')
         cmd(alice, 'GROUP 2 32', b'RIGHTS 2 LEVEL 4 GROUPS 1,32')
-        reconnect_bob()
+        bob = reconnect_bob()
         cmd(bob, 'BOARD 4', b'BOARD 4')
         check_group_boundaries(alice, users)
-        reconnect_bob()
+        bob = reconnect_bob()
 
         cmd(alice, 'UNGROUP 2 1', b'RIGHTS 2 LEVEL 4 GROUPS 32')
         assert b'ERR session revoked' in bob.line()
-        reconnect_bob()
+        bob = reconnect_bob()
         cmd(bob, 'BOARD 2', b'ERR board unavailable')
         cmd(bob, 'BOARD 3', b'ERR board unavailable')
         cmd(bob, f'READ {article}', b'ERR no article')
         cmd(alice, 'LEVEL 2 0', b'RIGHTS 2 LEVEL 0')
-        reconnect_bob()
+        bob = reconnect_bob()
         cmd(bob, 'BOARD 5', b'BOARD 5')
         check_invalid_rights(alice)
         cmd(alice, 'LEVEL 2 5', b'RIGHTS 2 LEVEL 5')
-        reconnect_bob()
+        bob = reconnect_bob()
         cmd(bob, 'LEVEL 2 1', b'ERR admin required')
-    finally:
-        alice.close()
-        bob.close()
-        bbs.close()
+
+
+def check_pending_access(alice, applicant, port):
+    cmd(applicant, 'LOGIN charlie', b'PASSWORD')
+    cmd(applicant, PASSWORD, b'ERR authentication')
+    cmd(alice, 'APPLICATIONS', b'APPLICATIONS')
+    alice.expect(b'APPLICATION 3 charlie')
+    alice.expect(b'END NEXT 0')
+    cmd(applicant, 'APPLICATIONS', b'ERR login required')
+    cmd(applicant, 'APPROVE 3', b'ERR login required')
+    with closing(Client(port)) as member:
+        auth(member, 'bob')
+        cmd(member, 'APPLICATIONS', b'ERR admin required')
+        cmd(member, 'APPROVE 3', b'ERR admin required')
+
+
+def approve_after_invalid_requests(alice):
+    for invalid in ('APPROVE 3 1', 'APPLICATIONS 0', 'APPLICATIONS 3 4'):
+        cmd(alice, invalid, b'ERR rights syntax')
+    cmd(alice, 'REJECT 3 EXTRA', b'ERR command')
+    cmd(alice, 'DELETEAPPLICATION 3 EXTRA', b'ERR command')
+    expected = b'RIGHTS 3 LEVEL 2 GROUPS - STATUS active'
+    check_rights(alice, 'APPROVE 3', expected)
+    check_rights(alice, 'RIGHTS 3', expected)
 
 
 def check_approval(server, users):
-    bbs = server(['--registration', 'approval'])
-    alice = Client(bbs.port)
-    applicant = Client(bbs.port)
-    try:
+    with (
+        closing(server(['--registration', 'approval'])) as bbs,
+        connected_clients(Client, bbs.port, 2) as clients,
+    ):
+        alice, applicant = clients
         auth(alice, 'alice')
         cmd(applicant, 'REGISTER charlie', b'PASSWORD')
         cmd(applicant, PASSWORD, b'APPLICATION SAVED')
         cmd(applicant, 'ACCOUNT', b'ERR login required')
-        applicant.close()
-        applicant = Client(bbs.port)
-        cmd(applicant, 'LOGIN charlie', b'PASSWORD')
-        cmd(applicant, PASSWORD, b'ERR authentication')
-        cmd(alice, 'APPLICATIONS', b'APPLICATIONS')
-        alice.expect(b'APPLICATION 3 charlie')
-        alice.expect(b'END NEXT 0')
-        cmd(applicant, 'APPLICATIONS', b'ERR login required')
-        cmd(applicant, 'APPROVE 3', b'ERR login required')
-        member = Client(bbs.port)
-        try:
-            auth(member, 'bob')
-            cmd(member, 'APPLICATIONS', b'ERR admin required')
-            cmd(member, 'APPROVE 3', b'ERR admin required')
-        finally:
-            member.close()
-        for invalid in ('APPROVE 3 1', 'APPLICATIONS 0', 'APPLICATIONS 3 4'):
-            cmd(alice, invalid, b'ERR rights syntax')
-        cmd(alice, 'REJECT 3 EXTRA', b'ERR command')
-        cmd(alice, 'DELETEAPPLICATION 3 EXTRA', b'ERR command')
-        expected = b'RIGHTS 3 LEVEL 2 GROUPS - STATUS active'
-        check_rights(alice, 'APPROVE 3', expected)
-        check_rights(alice, 'RIGHTS 3', expected)
-        applicant.close()
-        applicant = Client(bbs.port)
+
+        applicant = reconnect_client(clients, applicant, Client, bbs.port)
+        check_pending_access(alice, applicant, bbs.port)
+        approve_after_invalid_requests(alice)
+
+        applicant = reconnect_client(clients, applicant, Client, bbs.port)
         auth(applicant, 'charlie')
         approved_size = users.stat().st_size
         cmd(alice, 'APPROVE 3', b'ERR rights syntax')
@@ -211,10 +207,6 @@ def check_approval(server, users):
         alice.expect(b'END NEXT 0')
         cmd(applicant, 'RIGHTS', b'RIGHTS 3 LEVEL 2 GROUPS - STATUS active')
         cmd(alice, 'RIGHTS 2', b'RIGHTS 2 LEVEL 5 GROUPS 32')
-    finally:
-        alice.close()
-        applicant.close()
-        bbs.close()
 
 
 def check_disabled_services(server):
@@ -230,9 +222,7 @@ def check_disabled_services(server):
             'vault',
         ]
     )
-    alice = Client(bbs.port)
-    applicant = Client(bbs.port)
-    try:
+    with closing(bbs), connected_clients(Client, bbs.port, 2) as (alice, applicant):
         auth(alice, 'alice')
         cmd(applicant, 'REGISTER david', b'PASSWORD')
         cmd(applicant, PASSWORD, b'ERR registration closed')
@@ -247,21 +237,12 @@ def check_disabled_services(server):
         ]:
             cmd(alice, command, b'ERR feature disabled')
         post(alice, 'normal', 'board stays usable')
-    finally:
-        alice.close()
-        applicant.close()
-        bbs.close()
 
 
 def check_approved_login_after_restart(server):
-    bbs = server()
-    applicant = Client(bbs.port)
-    try:
+    with closing(server()) as bbs, closing(Client(bbs.port)) as applicant:
         auth(applicant, 'charlie')
         cmd(applicant, 'RIGHTS', b'RIGHTS 3 LEVEL 2 GROUPS - STATUS active')
-    finally:
-        applicant.close()
-        bbs.close()
 
 
 def check_rights_menus(binary, data, users, admins, catalog):
@@ -278,9 +259,7 @@ def check_rights_menus(binary, data, users, admins, catalog):
             language=language,
             options=['--registration', 'approval', '--disable', 'chat', '--disable', 'mail'],
         )
-        alice = Menu(bbs.port)
-        applicant = Menu(bbs.port)
-        try:
+        with closing(bbs), connected_clients(Menu, bbs.port, 2) as (alice, applicant):
             alice.until()
             applicant.until()
             alice.cmd('LOGIN alice', '> ')
@@ -294,10 +273,6 @@ def check_rights_menus(binary, data, users, admins, catalog):
                 'APPLICATIONS'
             )
             assert 'LEVEL' in alice.cmd('HELP ADMINMEMBERS')
-        finally:
-            alice.close()
-            applicant.close()
-            bbs.close()
 
 
 def check_invalid_records(binary, data, users, catalog):
@@ -335,13 +310,9 @@ def check_short_write(binary, data, users, admins, catalog, original):
         preexec_fn=size_limit,
         options=["--user-log", "-"],
     )
-    alice = Client(bbs.port)
-    try:
+    with closing(bbs), closing(Client(bbs.port)) as alice:
         auth(alice, 'alice')
         cmd(alice, 'LEVEL 2 1', b'ERR member storage unavailable')
-    finally:
-        alice.close()
-        bbs.close()
     assert users.stat().st_size == limit
     result = probe_startup(binary, data, users, catalog)
     assert result.returncode != 0

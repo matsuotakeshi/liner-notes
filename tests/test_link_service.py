@@ -1,6 +1,7 @@
 """Two real BBSes and two separate mutually authenticated link daemons."""
 
 import argparse
+from contextlib import asynccontextmanager
 import asyncio
 import hashlib
 import json
@@ -374,8 +375,9 @@ async def _upgrade_peer_in_place(binary, servers, users, daemons, old_port, node
     await _check_reply_acknowledged(users, daemons)
 
 
-async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=None):
-    binaries, services = _station_commands(binary, peer_binary, link_cli, peer_script)
+@asynccontextmanager
+async def _station_pair(p, binaries, services):
+    """Own both stations through partial startup, restarts and peer replacement."""
     servers = []
     users = []
     logs = []
@@ -401,6 +403,27 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
             reservation.close()
             daemons.start(i)
 
+        yield servers, users, dirs, daemons
+    finally:
+        for reservation in reservations:
+            reservation.close()
+        for i in range(2):
+            daemons.stop(i)
+        for log in logs:
+            log.close()
+        if sys.exc_info()[0]:
+            for d in dirs:
+                if (d / 'service.log').exists():
+                    print((d / 'service.log').read_text())
+        for b in users:
+            await b.close()
+        for server in servers:
+            server.close()
+
+
+async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=None):
+    binaries, services = _station_commands(binary, peer_binary, link_cli, peer_script)
+    async with _station_pair(p, binaries, services) as (servers, users, dirs, daemons):
         await check_withdrawal_visibility(users, dirs, daemons.wait_for)
 
         await check_persistent_pause(daemons)
@@ -428,21 +451,6 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
             )
             print('PASS peer upgrade: persistent node, withdrawal, catch-up and return reply')
         return checks
-    finally:
-        for reservation in reservations:
-            reservation.close()
-        for i in range(2):
-            daemons.stop(i)
-        for log in logs:
-            log.close()
-        if sys.exc_info()[0]:
-            for d in dirs:
-                if (d / 'service.log').exists():
-                    print((d / 'service.log').read_text())
-        for b in users:
-            await b.close()
-        for server in servers:
-            server.close()
 
 
 if __name__ == '__main__':

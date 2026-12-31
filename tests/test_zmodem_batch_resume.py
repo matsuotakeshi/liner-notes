@@ -4,7 +4,7 @@ from test_zmodem_workflows import spool_contents
 import errno
 import hashlib
 import pathlib
-import select
+from contextlib import closing
 import socket
 import subprocess
 import sys
@@ -20,30 +20,8 @@ from test_telnet import Client as Telnet
 from test_zmodem_menu import transfer
 from zmodem_host_fixture import write_transfer_helper
 from transfer_connectors import LineConnector
-from zmodem_fixture import prepare_transfer_dirs
+from zmodem_fixture import prepare_transfer_dirs, relay_until_cut, start_upload_sender
 from posix_locks import file_lock
-
-
-def _relay_until_cut(c, left, pending, cut, deadline):
-    sent = 0
-    while sent < cut:
-        assert time.monotonic() < deadline
-        reads, writes, _ = select.select([left, c.sock], [left] if pending else [], [], 0.01)
-        if left in writes:
-            try:
-                n = left.send(pending)
-                del pending[:n]
-            except BlockingIOError:
-                pass
-        if left in reads:
-            data = left.recv(min(8192, cut - sent))
-            assert data
-            c.send(data.replace(b'\xff', b'\xff\xff'))
-            sent += len(data)
-        if c.sock in reads:
-            c.receive()
-            pending.extend(c.buf)
-            c.buf = b''
 
 
 def _wait_for_staged_receiver(spool, name, deadline):
@@ -67,28 +45,26 @@ def _wait_for_staged_receiver(spool, name, deadline):
 
 
 def interrupt(c, sender, source, name, *, spool, cut=1400000):
+    names = [name] if isinstance(name, str) else name
     left, right = socket.socketpair()
-    proc = subprocess.Popen(
-        [sender, '--binary', '--quiet', '--escape', '--syslog=off', '--']
-        + ([name] if isinstance(name, str) else name),
-        cwd=source,
-        stdin=right,
-        stdout=right,
-        stderr=subprocess.DEVNULL,
-    )
-    right.close()
-    pending = bytearray(c.buf)
-    c.buf = b''
-    deadline = time.monotonic() + 20
-    left.setblocking(False)
+    proc = None
     try:
-        _relay_until_cut(c, left, pending, cut, deadline)
+        with closing(right):
+            proc = start_upload_sender(right, sender, source, names)
+        pending = bytearray(c.buf)
+        c.buf = b''
+        deadline = time.monotonic() + 20
+        left.setblocking(False)
+        relay_until_cut(c, left, pending, cut, deadline, poll_interval=0.01)
         _wait_for_staged_receiver(spool, name, deadline)
         c.close()  # Actual TCP interruption while the runtime helper owns the wire.
     finally:
-        left.close()
-        proc.terminate()
-        proc.wait(timeout=5)
+        try:
+            left.close()
+        finally:
+            if proc is not None:
+                proc.terminate()
+                proc.wait(timeout=5)
 
 
 def wait_for_partials(spool, names, timeout=30):

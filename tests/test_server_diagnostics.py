@@ -8,8 +8,10 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from connection_fixture import connected_clients, reconnect_client
 import test_board
 import test_members
+import test_runtime
 from test_runtime import test_wait_timeout
 
 
@@ -48,6 +50,53 @@ def exited_server(stderr):
     server.proc = process(stderr=stderr, code=0)
     server.expected_errors = []
     return server
+
+
+class ConnectionFixtureTests(unittest.TestCase):
+    def test_partial_group_closes_every_open_client(self):
+        first, second = Mock(), Mock()
+        factory = Mock(side_effect=[first, second, OSError('connect')])
+        with self.assertRaisesRegex(OSError, 'connect'):
+            with connected_clients(factory, 1234, 3):
+                self.fail('partial client group was exposed')
+        first.close.assert_called_once_with()
+        second.close.assert_called_once_with()
+
+    def test_replacement_keeps_shutdown_position(self):
+        closed = []
+
+        def client(name):
+            return SimpleNamespace(close=lambda: closed.append(name))
+
+        factory = Mock(side_effect=[client(name) for name in ('admin', 'reader', 'guest', 'new')])
+        with connected_clients(factory, 1234, 3) as clients:
+            replacement = reconnect_client(clients, clients[1], factory, 1234)
+            self.assertIs(clients[1], replacement)
+            self.assertEqual(closed, ['reader'])
+        self.assertEqual(closed, ['reader', 'admin', 'new', 'guest'])
+
+    def test_failed_reconnect_does_not_close_twice(self):
+        for stage in ('close', 'connect'):
+            with self.subTest(stage=stage):
+                original, peer = Mock(), Mock()
+                if stage == 'close':
+                    original.close.side_effect = OSError('close')
+                factory = Mock(side_effect=[original, peer, OSError('connect')])
+                with self.assertRaisesRegex(OSError, stage):
+                    with connected_clients(factory, 1234, 2) as clients:
+                        reconnect_client(clients, original, factory, 1234)
+                original.close.assert_called_once_with()
+                peer.close.assert_called_once_with()
+                self.assertEqual(factory.call_count, 2 if stage == 'close' else 3)
+
+    def test_cleanup_continues_after_one_close_fails(self):
+        first, second = Mock(), Mock()
+        first.close.side_effect = OSError('close')
+        with self.assertRaisesRegex(OSError, 'close'):
+            with connected_clients(Mock(side_effect=[first, second]), 1234, 2):
+                pass
+        first.close.assert_called_once_with()
+        second.close.assert_called_once_with()
 
 
 class DiagnosticsTests(unittest.TestCase):
@@ -159,6 +208,61 @@ class DiagnosticsTests(unittest.TestCase):
         lines, _ = self.start_failure(child)
         self.assertEqual(lines, ['not a listener\n'])
         child.kill.assert_called_once_with()
+
+    def test_invalid_port_reaps_live_child(self):
+        child = process(stdout='LISTEN 127.0.0.1 invalid\n')
+        with (
+            patch.object(test_board.subprocess, 'Popen', return_value=child),
+            patch.object(test_board.threading, 'Thread', ImmediateThread),
+            self.assertRaises(ValueError),
+        ):
+            test_board.Server('unused-runtime', Path('unused-store'))
+        child.kill.assert_called_once_with()
+        child.wait.assert_called_once_with()
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    def test_reader_failure_preserves_exited_child_status(self):
+        child = process(code=17)
+        with (
+            patch.object(test_board.subprocess, 'Popen', return_value=child),
+            patch.object(test_board.threading, 'Thread', side_effect=RuntimeError('reader')),
+            self.assertRaisesRegex(RuntimeError, 'reader'),
+        ):
+            test_board.Server('unused-runtime', Path('unused-store'))
+        child.kill.assert_not_called()
+        child.wait.assert_called_once_with()
+        self.assertEqual(child.returncode, 17)
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    def test_failed_greeting_closes_unclaimed_socket(self):
+        for packets, error in (
+            ([b'RTBBS-', b''], AssertionError),
+            ([b'unexpected\r\n'], AssertionError),
+            ([TimeoutError('greeting')], TimeoutError),
+        ):
+            sock = Mock()
+            sock.recv.side_effect = packets
+            with self.subTest(error=error, packets=packets):
+                with (
+                    patch('test_runtime.socket.create_connection', return_value=sock),
+                    self.assertRaises(error),
+                ):
+                    test_runtime.Client(1234)
+                sock.close.assert_called_once_with()
+
+    def test_greeting_leaves_following_line_for_the_caller(self):
+        sock = Mock()
+        sock.recv.side_effect = [b'RTBBS-', b'PROBE 1\r\nPONG\r\n']
+        with patch('test_runtime.socket.create_connection', return_value=sock) as connect:
+            client = test_runtime.Client(1234)
+        try:
+            connect.assert_called_once_with(('127.0.0.1', 1234), timeout=2)
+            sock.close.assert_not_called()
+            self.assertEqual(client.greeting, b'RTBBS-PROBE 1')
+            self.assertEqual(client.line(), b'PONG')
+        finally:
+            client.close()
+        sock.close.assert_called_once_with()
 
     def shutdown_failure(self, ps_result=None, ps_error=None, wait=5):
         child = process(stderr='synthetic shutdown failure\n')

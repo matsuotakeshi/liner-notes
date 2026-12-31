@@ -86,7 +86,7 @@ def pty_expect(fd, word):
     return data
 
 
-def fixture(base):
+def _fixture_directories(base):
     base.chmod(0o755)
     for name in ("state", "run", "one", "two", "timed", "private"):
         (base / name).mkdir()
@@ -102,6 +102,9 @@ def fixture(base):
         os.chown(path, BBS.pw_uid, BBS.pw_gid)
         path.chmod(0o600)
     os.chown(base / "private", BBS.pw_uid, BBS.pw_gid)
+
+
+def _fixture_game(base):
     payload = base / "game"
     payload.write_text(
         f"#!{sys.executable}\n"
@@ -164,6 +167,12 @@ for line in __import__("sys").stdin:
         encoding="utf8",
     )
     payload.chmod(0o755)
+    return payload
+
+
+def fixture(base):
+    _fixture_directories(base)
+    payload = _fixture_game(base)
     catalog = base / "doors"
     catalog.write_text(
         f"1|0|60|{payload}|{base / 'one'}|One|dorinfo1:2\n"

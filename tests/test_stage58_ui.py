@@ -4,9 +4,11 @@ import pathlib
 import sys
 import tempfile
 import subprocess
+from connection_fixture import connected_clients
 from member_fixture import login_member, seed_admin_station
 from test_board import Server
 from test_members import PASSWORD
+from test_telnet import Client as Telnet
 from contextlib import closing
 from test_stage58 import LineConnector, receive
 
@@ -117,56 +119,44 @@ def run(binary, ctl):
         seed_admin_station(Server(binary, data, members=users), admins, ('alice', 'bob'))
         seed_receipts(binary, data, users, admins, vault, ctl, directory)
         defaults = customize_history(directory)
-        for lang in ('ja', 'en'):
-            station = Server(
+
+        def start(language, **extra):
+            return Server(
                 binary,
                 data,
                 members=users,
                 admins=admins,
                 vault=vault,
                 menu=True,
-                language=lang,
+                language=language,
                 telnet=True,
+                **extra,
             )
-            alice = bob = None
-            try:
-                # Native menu client handles the Telnet negotiation used by runtime.
-                from test_telnet import Client as Telnet
 
-                alice = Telnet(station.port)
-                bob = Telnet(station.port)
+        for lang in ('ja', 'en'):
+            with (
+                closing(start(lang)) as station,
+                connected_clients(Telnet, station.port, 2) as (alice, bob),
+            ):
                 alice.until()
                 bob.until()
                 login_readers(alice, bob, lang)
                 check_private_reports(alice, bob, lang)
                 check_catalog_settings(alice, lang)
                 check_history_paging(alice)
-            finally:
-                if alice:
-                    alice.close()
-                if bob:
-                    bob.close()
-                station.close()
-        with closing(
-            Server(
-                binary,
-                data,
-                members=users,
-                admins=admins,
-                vault=vault,
-                menu=True,
-                language='en',
-                telnet=True,
-                options=[
-                    "--display-dir",
-                    str(defaults),
-                    "--display-local-dir",
-                    str(directory / "local"),
-                ],
-            )
-        ) as server:
-            with closing(Telnet(server.port)) as alice, closing(Telnet(server.port)) as bob:
-                check_custom_receipts(alice, bob)
+
+        options = [
+            "--display-dir",
+            str(defaults),
+            "--display-local-dir",
+            str(directory / "local"),
+        ]
+        with (
+            closing(start('en', options=options)) as server,
+            closing(Telnet(server.port)) as alice,
+            closing(Telnet(server.port)) as bob,
+        ):
+            check_custom_receipts(alice, bob)
     print('PASS: Japanese/English reports and HELP/menu roles; Telnet and report paging ON/OFF')
 
 

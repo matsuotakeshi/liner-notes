@@ -1,5 +1,6 @@
 """Retention preserves totals, whole connections, Gather state, backups and locks."""
 
+from contextlib import closing, contextmanager
 import importlib.util
 import pathlib
 import tempfile
@@ -213,6 +214,15 @@ def check_rejected_inputs(chat, root, old):
     refuses(lambda: m.run(invalid, root / 'bad-user', 30))
 
 
+@contextmanager
+def admin_session(binary, board, members, admins, vault):
+    """Release both log locks before installing the next retention fixture."""
+    with closing(Server(binary, board, members=members, admins=admins, vault=vault)) as server:
+        with closing(Client(server.port)) as admin:
+            auth(admin, 'admin')
+            yield admin
+
+
 def run(binary, ctl):
     binary = str(pathlib.Path(binary).resolve())
     ctl = str(pathlib.Path(ctl).resolve())
@@ -235,27 +245,15 @@ def run(binary, ctl):
         # Safe explicit test-copy installation; real source remains in its archive.
         user.write_bytes(retained)
         downloads.write_bytes(retained_downloads)
-        server = Server(binary, board, members=members, admins=admins, vault=vault)
-        admin = Client(server.port)
-        try:
-            auth(admin, 'admin')
+        with admin_session(binary, board, members, admins, vault) as admin:
             check_preserved_totals(admin)
             check_locked_logs(user, downloads, root)
-        finally:
-            admin.close()
-            server.close()
         install_overlapping_sessions(user, root, old, now)
-        server = Server(binary, board, members=members, admins=admins, vault=vault)
-        admin = Client(server.port)
-        try:
-            auth(admin, 'admin')
+        with admin_session(binary, board, members, admins, vault) as admin:
             assert (
                 f'LOGINS 2 SECONDS 5 LAST {old + 1}'.encode()
                 in rows(admin, 'USERSTATS 2', b'END USERSTATS')[0]
             )
-        finally:
-            admin.close()
-            server.close()
         chat = retain_chat(root, old, now)
         check_gather_window(root, old, now)
         check_rejected_inputs(chat, root, old)

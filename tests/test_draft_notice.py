@@ -1,10 +1,11 @@
 """Saved-draft reminders after authentication, without changing editor/store state."""
 
+from contextlib import closing
 import pathlib
 import sys
 import tempfile
-import time
-from member_fixture import login_with_hidden_notice, retry_telnet_login
+from member_fixture import check_other_member_notices, login_with_hidden_notice, retry_telnet_login
+from connection_fixture import connected_clients, station_client
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -17,22 +18,16 @@ EN = 'You have a saved draft'
 
 
 def register_members(binary, board, users):
-    server = Server(binary, board, members=users)
-    client = Client(server.port)
-    bob = Client(server.port)
-    try:
+    with (
+        closing(Server(binary, board, members=users)) as server,
+        connected_clients(Client, server.port, 2) as (client, bob),
+    ):
         auth(client, 'alice', True)
         auth(bob, 'bob', True)
-    finally:
-        client.close()
-        bob.close()
-        server.close()
 
 
 def save_private_draft(binary, board, args):
-    server = Server(binary, board, **args)
-    client = Client(server.port)
-    try:
+    with station_client(Server(binary, board, **args), Client) as client:
         auth(client, 'alice')
         client.send(b'LANG en\n')
         assert b'en' in client.line()
@@ -42,88 +37,58 @@ def save_private_draft(binary, board, args):
         client.send(b'private-body\n')
         expect(client, '/SAVE', 'DRAFT STORED 1')
         expect(client, '/CANCEL', 'CANCELLED')
-    finally:
-        client.close()
-        server.close()
 
 
 def check_owner_after_acl_change(binary, board, users, args, config):
     before = (users.read_bytes(), board.read_bytes())
     # ACL loss must not suppress the owner's reminder; no title/body is disclosed.
     config.write_text('1|0|all|member|Main\n2|1|u2|u2|Private\n')
-    server = Server(binary, board, **args, menu=True, language='ja')
-    client = Menu(server.port)
-    try:
+    with station_client(Server(binary, board, **args, menu=True, language='ja'), Menu) as client:
         out = login_with_hidden_notice(client, 'alice', PASSWORD, EN)
         assert out.count(EN) == 1 and 'revision 1' in out and JA not in out
         assert 'private-title' not in out and 'private-body' not in out
         assert out.index('Logged in as alice') < out.index(EN) < out.index('] > ')
         assert EN not in client.cmd('ACCOUNT')  # reminder is not repeated on ordinary commands
         assert 'unavailable' in client.cmd('RESUME')  # login did not resume or switch boards
-    finally:
-        client.close()
-        server.close()
     assert before == (users.read_bytes(), board.read_bytes())
 
 
 def check_raw_login(binary, board, args):
     # Raw authentication retains one response and no unsolicited reminder.
-    server = Server(binary, board, **args)
-    client = Client(server.port)
-    try:
+    with station_client(Server(binary, board, **args), Client) as client:
         auth(client, 'alice')
         expect(client, 'PING', 'PONG')
         expect(client, 'DRAFT', 'DRAFT STORED 1')
         client.send(b'LANG ja\n')
         assert b'ja' in client.line()
         expect(client, 'PREFS SAVE', 'PREFS SAVED ja OFF')
-    finally:
-        client.close()
-        server.close()
 
 
 def check_telnet_reminders(binary, board, users, args):
     before = (users.read_bytes(), board.read_bytes())
-    server = Server(binary, board, **args, menu=True, telnet=True, language='en')
-    client = TelnetClient(server.port)
-    try:
+    with station_client(
+        Server(binary, board, **args, menu=True, telnet=True, language='en'), TelnetClient
+    ) as client:
         out = retry_telnet_login(client, 'alice', PASSWORD, hidden_notices=(EN, JA))
         assert out.count(JA.encode()) == 1 and EN.encode() not in out and '版 1'.encode() in out
-        client.cmd('LOGOUT')
-        time.sleep(1.05)
-        client.cmd('LOGIN bob', b'> ')
-        out = client.cmd(PASSWORD)
-        assert JA.encode() not in out and EN.encode() not in out
-    finally:
-        client.close()
-        server.close()
+        check_other_member_notices(client, 'bob', PASSWORD, (JA, EN))
     assert before == (users.read_bytes(), board.read_bytes())
 
 
 def delete_draft(binary, board, args):
     # Deletion tombstones retain a revision, but must never trigger a reminder.
-    server = Server(binary, board, **args)
-    client = Client(server.port)
-    try:
+    with station_client(Server(binary, board, **args), Client) as client:
         auth(client, 'alice')
         expect(client, 'DRAFT DELETE 1', 'DRAFT REMOVED')
-    finally:
-        client.close()
-        server.close()
 
 
 def check_deleted_draft(binary, board, args):
-    server = Server(binary, board, **args, menu=True)
-    client = Menu(server.port)
-    try:
+    with station_client(Server(binary, board, **args, menu=True), Menu) as client:
         client.until()
         client.cmd('LOGIN alice', '> ')
         out = client.cmd(PASSWORD)
         assert JA not in out and EN not in out
         assert 'ありません' in client.cmd('DRAFT')
-    finally:
-        client.close()
-        server.close()
 
 
 def run(binary):

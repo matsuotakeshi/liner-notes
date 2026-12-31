@@ -2,10 +2,12 @@
 
 import os
 import pathlib
+from contextlib import closing, contextmanager
 import struct
 import sys
 import tempfile
 import time
+from connection_fixture import close_in_order, connected_clients
 from test_board import Server, post
 from test_runtime import Client
 from member_fixture import login_member
@@ -38,35 +40,42 @@ def history(c, command='AUDIT'):
 
 
 def prepare_article_audit(binary, data, users, admins, config, title, body):
-    server = Server(binary, data, members=users)
-    alice, bob, carol = [Client(server.port) for _ in range(3)]
-    try:
+    with (
+        closing(Server(binary, data, members=users)) as server,
+        connected_clients(Client, server.port, 3) as (alice, bob, carol),
+    ):
         for client, name in [(alice, 'alice'), (bob, 'bob'), (carol, 'carol')]:
             auth(client, name, True)
         assert post(bob, title, body) == 1
-    finally:
-        alice.close()
-        bob.close()
-        carol.close()
-        server.close()
     admins.write_text('1\n3\n')
     config.write_text('1|0|all|member|Public\n2|0|u3|u3|Private\n')
     return dict(members=users, admins=admins, catalog=config)
 
 
+@contextmanager
+def moderation_clients(server, *, include_guest=False):
+    """Connect in account order but disconnect Bob before Carol, as in the audit scenario."""
+    with closing(server):
+        alice = carol = bob = guest = None
+        try:
+            alice = Client(server.port)
+            carol = Client(server.port)
+            bob = Client(server.port)
+            if include_guest:
+                guest = Client(server.port)
+                yield alice, carol, bob, guest
+            else:
+                yield alice, carol, bob
+        finally:
+            close_in_order([c for c in (alice, bob, carol, guest) if c is not None])
+
+
 def create_audit_accounts(binary, data, users):
-    server = Server(binary, data, members=users)
-    alice, carol, bob = Client(server.port), Client(server.port), Client(server.port)
-    try:
+    with moderation_clients(Server(binary, data, members=users)) as (alice, carol, bob):
         auth(alice, 'alice', True)
         auth(carol, 'carol', True)
         auth(bob, 'bob', True)
         assert post(bob, 'Hidden secret title', 'Hidden secret body') == 1
-    finally:
-        alice.close()
-        bob.close()
-        carol.close()
-        server.close()
 
 
 def login_audit_participants(alice, carol, bob):
@@ -76,9 +85,7 @@ def login_audit_participants(alice, carol, bob):
 
 
 def record_moderation_events(binary, data, args):
-    server = Server(binary, data, **args)
-    alice, carol, bob = Client(server.port), Client(server.port), Client(server.port)
-    try:
+    with moderation_clients(Server(binary, data, **args)) as (alice, carol, bob):
         login_audit_participants(alice, carol, bob)
         assert history(alice) == ([], 0)
         expect(carol, 'BOARD 2', 'BOARD 2 Private')
@@ -90,11 +97,6 @@ def record_moderation_events(binary, data, args):
         expect(alice, 'RESUME 3', 'RESUMED 3')
         expect(carol, 'HIDE 2', 'HIDDEN SAVED 2')
         expect(carol, 'RESTORE 2', 'RESTORED 2')
-    finally:
-        alice.close()
-        bob.close()
-        carol.close()
-        server.close()
 
 
 def check_history_visibility(alice, carol, bob, guest):
@@ -133,26 +135,18 @@ def check_read_only_history(binary, data, users, args, journal):
     source = data.read_bytes()
     account = users.read_bytes()
     assert len(original) == 8 + 16 * 32
-    server = Server(binary, data, **args)
-    alice, carol, bob, guest = (
-        Client(server.port),
-        Client(server.port),
-        Client(server.port),
-        Client(server.port),
-    )
-    try:
+    with moderation_clients(Server(binary, data, **args), include_guest=True) as (
+        alice,
+        carol,
+        bob,
+        guest,
+    ):
         login_audit_participants(alice, carol, bob)
         first = check_history_visibility(alice, carol, bob, guest)
         check_invalid_cursors(alice, first)
         print(
             'PASS: admin-only history, per-board read ACLs, four actions, actor ID/name, UTC and newest-first pagination'
         )
-    finally:
-        alice.close()
-        bob.close()
-        carol.close()
-        guest.close()
-        server.close()
     assert (
         journal.read_bytes() == original
         and data.read_bytes() == source
@@ -165,9 +159,7 @@ def check_read_only_history(binary, data, users, args, journal):
 
 
 def check_appends_after_read(binary, data, args, journal, original):
-    server = Server(binary, data, **args)
-    alice = Client(server.port)
-    try:
+    with closing(Server(binary, data, **args)) as server, closing(Client(server.port)) as alice:
         auth(alice, 'alice')
         _, cursor = history(alice)
         history(alice, 'AUDIT 3')  # Leave the journal's read offset away from EOF.
@@ -178,18 +170,16 @@ def check_appends_after_read(binary, data, args, journal, original):
         history(alice, 'AUDIT 2')
         expect(alice, 'RESUME 3', 'RESUMED 3')
         expect(alice, 'RESTORE 1', 'RESTORED 1')
-    finally:
-        alice.close()
-        server.close()
     complete = journal.read_bytes()
     assert complete.startswith(original) and len(complete) == 8 + 20 * 32
     return complete
 
 
 def check_localized_history(binary, data, args):
-    server = Server(binary, data, **args, menu=True)
-    alice = Menu(server.port)
-    try:
+    with (
+        closing(Server(binary, data, **args, menu=True)) as server,
+        closing(Menu(server.port)) as alice,
+    ):
         login_member(alice, 'alice', PASSWORD, prompt='> ')
         view = alice.cmd('AUDIT')
         assert '管理操作履歴' in view and '操作者 1:alice' in view and '会員の停止解除' in view
@@ -198,20 +188,15 @@ def check_localized_history(binary, data, args):
         alice.cmd('LANG en')
         assert 'Moderation history' in alice.cmd('AUDIT')
         assert 'Actor' in alice.cmd('+')
-    finally:
-        alice.close()
-        server.close()
 
 
 def check_telnet_history(binary, data, args):
-    server = Server(binary, data, **args, menu=True, telnet=True, language='en')
-    alice = TelnetClient(server.port)
-    try:
+    with (
+        closing(Server(binary, data, **args, menu=True, telnet=True, language='en')) as server,
+        closing(TelnetClient(server.port)) as alice,
+    ):
         login_member(alice, 'alice', PASSWORD)
         assert b'Moderation history' in alice.cmd('AUDIT') and b'Actor' in alice.cmd('+')
-    finally:
-        alice.close()
-        server.close()
 
 
 def write_private_history(journal):
@@ -238,9 +223,10 @@ def write_private_history(journal):
 
 
 def check_bounded_pagination(binary, data, args, journal, fixture):
-    server = Server(binary, data, **args, menu=True)
-    alice, carol = Menu(server.port), Menu(server.port)
-    try:
+    with (
+        closing(Server(binary, data, **args, menu=True)) as server,
+        connected_clients(Menu, server.port, 2) as (alice, carol),
+    ):
         for client, name in [(alice, 'alice'), (carol, 'carol')]:
             login_member(client, name, PASSWORD, prompt='> ')
             client.cmd('RAW', 'RAW\r\n')
@@ -262,10 +248,6 @@ def check_bounded_pagination(binary, data, args, journal, fixture):
         carol.cmd('MENU')
         carol.cmd('AUDIT')
         assert '#10001 ' in carol.cmd('10001')
-    finally:
-        alice.close()
-        carol.close()
-        server.close()
     assert journal.read_bytes() == fixture
     print(
         'PASS: history above 10000 entries, uint32 cursors, bounded 256-record scans and isolated connections'
@@ -278,9 +260,7 @@ def check_damaged_history(binary, data, args, journal, fixture):
     invalid = next(malformed_actions(fixture[-32:]))
     for damaged in (fixture[:-32] + invalid, b'RTMOD001'):
         journal.write_bytes(fixture)
-        server = Server(binary, data, **args)
-        alice = Client(server.port)
-        try:
+        with closing(Server(binary, data, **args)) as server, closing(Client(server.port)) as alice:
             auth(alice, 'alice')
             with journal.open('r+b') as f:
                 f.seek(8)
@@ -290,9 +270,6 @@ def check_damaged_history(binary, data, args, journal, fixture):
             expect(alice, 'HIDE 1', 'ERR moderation storage unavailable')
             expect(alice, 'READ 1', 'ERR moderation storage unavailable')
             expect(alice, 'PING', 'PONG')
-        finally:
-            alice.close()
-            server.close()
         assert journal.read_bytes() == damaged
 
 

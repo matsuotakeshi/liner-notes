@@ -1,10 +1,12 @@
 """Durable private mail drafts, conflict handling and atomic send consumption."""
 
+from contextlib import closing
 import pathlib
 import sys
 import tempfile
 import os
 from runtime_startup_fixture import probe_startup
+from connection_fixture import connected_clients, station_client
 from test_board import Server
 from test_runtime import Client
 from member_fixture import login_member
@@ -22,9 +24,10 @@ def info(c):
 
 
 def save_private_drafts(binary, data, members):
-    server = Server(binary, data, members=members)
-    alice, bob, peer = Client(server.port), Client(server.port), Client(server.port)
-    try:
+    with (
+        closing(Server(binary, data, members=members)) as server,
+        connected_clients(Client, server.port, 3) as (alice, bob, peer),
+    ):
         auth(alice, 'alice', True)
         auth(bob, 'bob', True)
         auth(peer, 'alice')
@@ -42,11 +45,6 @@ def save_private_drafts(binary, data, members):
         alice.send(b'private body\n')
         command(alice, '/SAVE', b'MAIL DRAFT SAVED')
         assert info(alice) > revision
-    finally:
-        alice.close()
-        bob.close()
-        peer.close()
-        server.close()
 
 
 def check_stale_editor(alice, peer):
@@ -83,42 +81,35 @@ def check_deleted_reply_target(alice, bob):
 
 
 def check_concurrent_drafts(binary, data, members):
-    server = Server(binary, data, members=members)
-    alice, bob, peer = Client(server.port), Client(server.port), Client(server.port)
-    try:
+    with (
+        closing(Server(binary, data, members=members)) as server,
+        connected_clients(Client, server.port, 3) as (alice, bob, peer),
+    ):
         auth(alice, 'alice')
         auth(bob, 'bob')
         auth(peer, 'alice')
         check_stale_editor(alice, peer)
         check_send_consumes_mail_only(alice, bob)
         check_deleted_reply_target(alice, bob)
-    finally:
-        alice.close()
-        bob.close()
-        peer.close()
-        server.close()
 
 
 def check_no_drafts_after_restart(binary, data, members):
-    server = Server(binary, data, members=members)
-    alice, bob = Client(server.port), Client(server.port)
-    try:
+    with (
+        closing(Server(binary, data, members=members)) as server,
+        connected_clients(Client, server.port, 2) as (alice, bob),
+    ):
         auth(alice, 'alice')
         auth(bob, 'bob')
         command(alice, 'MAIL RESUME', b'MAIL ERROR unavailable')
         command(bob, 'MAIL RESUME', b'MAIL ERROR unavailable')
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
 
 
 def check_telnet_editor(binary, data, members, lang):
-    server = Server(binary, data, members=members, menu=True, telnet=True, language=lang)
-    alice = Telnet(server.port)
     prompt = b'0 exit)> ' if lang == 'en' else '0終了)> '.encode()
     body_prompt = b'Body > ' if lang == 'en' else '本文 > '.encode()
-    try:
+    with station_client(
+        Server(binary, data, members=members, menu=True, telnet=True, language=lang), Telnet
+    ) as alice:
         login_member(alice, 'alice', PASSWORD)
         alice.cmd('MAIL SEND bob subject', body_prompt)
         alice.cmd('hello', body_prompt)
@@ -130,9 +121,6 @@ def check_telnet_editor(binary, data, members, lang):
         preview = alice.cmd('/PREVIEW', body_prompt)
         assert b'hello' in preview
         alice.cmd('.', prompt)
-    finally:
-        alice.close()
-        server.close()
 
 
 def check_partial_save(binary, data, members, directory, raw):
@@ -140,18 +128,13 @@ def check_partial_save(binary, data, members, directory, raw):
 
     limit = len(raw) + 100
 
-    server = limited_journal_server(binary, data, members, limit)
-    alice = Client(server.port)
-    try:
+    with station_client(limited_journal_server(binary, data, members, limit), Client) as alice:
         auth(alice, 'alice')
         command(alice, 'MAIL SEND bob failure', b'MAIL EDIT ')
         alice.send(b'kept body\n')
         command(alice, '/SAVE', b'MAIL ERROR storage')
         command(alice, '/TITLE retained', b'DRAFT TITLE CHANGED')
         command(alice, '/CANCEL', b'CANCELLED')
-    finally:
-        alice.close()
-        server.close()
     assert (directory / 'members.mail').stat().st_size == limit
     result = probe_startup(binary, data, members)
     assert result.returncode and (directory / 'members.mail').stat().st_size == limit

@@ -445,6 +445,72 @@ class Diagnostics(unittest.TestCase):
         self.assertIn('unavailable', output.call_args.args[0])
 
 
+def _prepare_capture_probe(base, entry, log):
+    entry.write_bytes((ROOT / 'ci/selinux_isolation_entry.py').read_bytes())
+    (base / 'door_processes.py').write_text(
+        "def processes():\n    raise PermissionError(13,'synthetic secret')\n"
+    )
+    (base / 'door_isolation.py').write_text(
+        "import json,os,sys\nfrom door_processes import processes\ndef slot_acquire():\n    processes()\n"
+        "try:slot_acquire()\nexcept PermissionError:pass\n"
+        "print(json.dumps({'pid':os.getpid(),'args':sys.argv[1:],"
+        "'flags':[sys.flags.ignore_environment,sys.flags.no_user_site,sys.flags.dont_write_bytecode]}))\n"
+        "os.write(2,b'captured\\n')\n"
+    )
+    log.write_bytes(b'preserved\n')
+    log.chmod(0o600)
+    args = [
+        sys.executable,
+        '-E',
+        '-s',
+        '-B',
+        str(entry),
+        '--diagnostic',
+        str(log),
+        '--trace-permissions',
+        '--',
+        '--config',
+        'fixture',
+        '--check-config',
+    ]
+    return args
+
+
+def _verify_capture_output(args, log):
+    child = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out, err = child.communicate(timeout=5)
+    assert child.returncode == 0 and not err
+    assert json.loads(out) == {
+        'pid': child.pid,
+        'args': ['--config', 'fixture', '--check-config'],
+        'flags': [1, 1, 1],
+    }
+    saved = log.read_bytes()
+    lines = saved.splitlines()
+    assert (
+        lines[0] == b'preserved' and lines[-1] == b'captured' and b'synthetic secret' not in saved
+    )
+    assert [json.loads(line) for line in lines[1:-1]] == [
+        {'event': 'slot-permission-error', 'function': 'processes', 'line': 2, 'errno': 13},
+        {'event': 'slot-permission-error', 'function': 'slot_acquire', 'line': 4, 'errno': 13},
+    ]
+    return saved
+
+
+def _verify_capture_refusals(args, base, log, saved):
+    log.chmod(0o644)
+    rejected = subprocess.run(args, capture_output=True, timeout=5)
+    assert rejected.returncode != 0 and not rejected.stdout
+    log.chmod(0o600)
+    alias = base / 'alias'
+    alias.symlink_to(log)
+    link_args = args.copy()
+    link_args[link_args.index('--diagnostic') + 1] = str(alias)
+    rejected = subprocess.run(link_args, capture_output=True, timeout=5)
+    assert rejected.returncode != 0 and not rejected.stdout
+    assert log.read_bytes() == saved
+
+
 def real_accounts():
     """Only inside the disposable hosted Rocky container, never a host setup."""
     import os
@@ -511,63 +577,9 @@ def real_accounts():
         base = Path(directory)
         entry = base / 'selinux_isolation_entry.py'
         log = base / 'private.jsonl'
-        entry.write_bytes((ROOT / 'ci/selinux_isolation_entry.py').read_bytes())
-        (base / 'door_processes.py').write_text(
-            "def processes():\n    raise PermissionError(13,'synthetic secret')\n"
-        )
-        (base / 'door_isolation.py').write_text(
-            "import json,os,sys\nfrom door_processes import processes\ndef slot_acquire():\n    processes()\n"
-            "try:slot_acquire()\nexcept PermissionError:pass\n"
-            "print(json.dumps({'pid':os.getpid(),'args':sys.argv[1:],"
-            "'flags':[sys.flags.ignore_environment,sys.flags.no_user_site,sys.flags.dont_write_bytecode]}))\n"
-            "os.write(2,b'captured\\n')\n"
-        )
-        log.write_bytes(b'preserved\n')
-        log.chmod(0o600)
-        args = [
-            sys.executable,
-            '-E',
-            '-s',
-            '-B',
-            str(entry),
-            '--diagnostic',
-            str(log),
-            '--trace-permissions',
-            '--',
-            '--config',
-            'fixture',
-            '--check-config',
-        ]
-        child = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        out, err = child.communicate(timeout=5)
-        assert child.returncode == 0 and not err
-        assert json.loads(out) == {
-            'pid': child.pid,
-            'args': ['--config', 'fixture', '--check-config'],
-            'flags': [1, 1, 1],
-        }
-        saved = log.read_bytes()
-        lines = saved.splitlines()
-        assert (
-            lines[0] == b'preserved'
-            and lines[-1] == b'captured'
-            and b'synthetic secret' not in saved
-        )
-        assert [json.loads(line) for line in lines[1:-1]] == [
-            {'event': 'slot-permission-error', 'function': 'processes', 'line': 2, 'errno': 13},
-            {'event': 'slot-permission-error', 'function': 'slot_acquire', 'line': 4, 'errno': 13},
-        ]
-        log.chmod(0o644)
-        rejected = subprocess.run(args, capture_output=True, timeout=5)
-        assert rejected.returncode != 0 and not rejected.stdout
-        log.chmod(0o600)
-        alias = base / 'alias'
-        alias.symlink_to(log)
-        link_args = args.copy()
-        link_args[link_args.index('--diagnostic') + 1] = str(alias)
-        rejected = subprocess.run(link_args, capture_output=True, timeout=5)
-        assert rejected.returncode != 0 and not rejected.stdout
-        assert log.read_bytes() == saved
+        args = _prepare_capture_probe(base, entry, log)
+        saved = _verify_capture_output(args, log)
+        _verify_capture_refusals(args, base, log, saved)
     print(
         'PASS disposable Rocky capture: unchanged PID/flags/argv, permission locations, append and unsafe-file refusal'
     )

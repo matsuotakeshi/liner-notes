@@ -5,6 +5,7 @@ import sys
 import tempfile
 import subprocess
 from contextlib import closing
+from connection_fixture import connected_clients
 from test_runtime import Client
 from reader_fixture import register_readers
 from test_board import Server
@@ -188,9 +189,12 @@ def publish_chat_message(alice):
 
 
 def check_chat_restart_and_shutdown(binary, board, users, admins, opts):
-    server = Server(binary, board, members=users, admins=admins, language='en', options=opts)
-    alice = Client(server.port)
-    try:
+    with (
+        closing(
+            Server(binary, board, members=users, admins=admins, language='en', options=opts)
+        ) as server,
+        closing(Client(server.port)) as alice,
+    ):
         auth(alice, 'alice')
         alice.send(b'CHAT\n')
         out = through(alice, b'CHAT JOIN')
@@ -200,17 +204,16 @@ def check_chat_restart_and_shutdown(binary, board, users, admins, opts):
         assert cmd(alice, 'SHUTDOWN 1 integration-stop') == b'SHUTDOWN SCHEDULED 1'
         server.proc.wait(timeout=8)
         assert server.proc.returncode == 0
-    finally:
-        alice.close()
-        server.close()
 
 
 def check_menu_notifications(binary, board, users, admins):
     # Real menu notification preserves the draft and never crosses into password input.
-    server = Server(binary, board, members=users, admins=admins, language='en', menu=True)
-    alice = Menu(server.port)
-    bob = Menu(server.port)
-    try:
+    with (
+        closing(
+            Server(binary, board, members=users, admins=admins, language='en', menu=True)
+        ) as server,
+        connected_clients(Menu, server.port, 2) as (alice, bob),
+    ):
         alice.until()
         bob.until()
         alice.cmd('LOGIN alice', '> ')
@@ -230,10 +233,6 @@ def check_menu_notifications(binary, board, users, admins):
         alice.cmd('SHUTDOWN CANCEL')
         assert 'cancelled' in bob.cmd('PING')
         assert 'maintenance' not in new_guest_output(server.port)
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
 
 
 def start_vault_server(binary, board, users, admins, vault, opts):
@@ -255,9 +254,10 @@ def run(binary, ctl):
         admins.write_text('1\n')
         prepare_file(ctl, vault, work_dir)
         opts = ['--gather-count', '2']
-        server = start_vault_server(binary, board, users, admins, vault, opts)
-        alice, bob, visitor = Client(server.port), Client(server.port), Client(server.port)
-        try:
+        with (
+            closing(start_vault_server(binary, board, users, admins, vault, opts)) as server,
+            connected_clients(Client, server.port, 3) as (alice, bob, visitor),
+        ):
             auth(alice, 'alice')
             auth(bob, 'bob')
             check_member_and_guest_limits(bob, visitor)
@@ -270,22 +270,13 @@ def run(binary, ctl):
             check_connections_and_disconnect(alice, visitor)
             assert cmd(alice, 'SHUTDOWN 30 test-stop') == b'SHUTDOWN SCHEDULED 30'
             assert cmd(alice, 'SHUTDOWN CANCEL') == b'SHUTDOWN CANCELLED'
-        finally:
-            alice.close()
-            bob.close()
-            visitor.close()
-            server.close()
         compact_guest_mail(work_dir, users)
-        server = start_vault_server(binary, board, users, admins, vault, opts)
-        alice = Client(server.port)
-        bob = Client(server.port)
-        try:
+        with (
+            closing(start_vault_server(binary, board, users, admins, vault, opts)) as server,
+            connected_clients(Client, server.port, 2) as (alice, bob),
+        ):
             check_reloaded_records(alice, bob)
             publish_chat_message(alice)
-        finally:
-            alice.close()
-            bob.close()
-            server.close()
         check_chat_restart_and_shutdown(binary, board, users, admins, opts)
         check_menu_notifications(binary, board, users, admins)
     print(

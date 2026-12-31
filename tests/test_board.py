@@ -1,6 +1,7 @@
 """Stage 2 real-socket and on-disk acceptance tests; no third-party modules."""
 
 import concurrent.futures
+from contextlib import ExitStack
 import pathlib
 import subprocess
 import sys
@@ -51,18 +52,34 @@ class Server:
         self.port = self._wait_for_listener()
         self.expected_errors = []
 
+    def _reap_failed_start(self):
+        # EOF can mean a child crash. Retain its exit status before any kill.
+        status = self.proc.poll()
+        if status is None:
+            self.proc.kill()
+        self.proc.wait()
+        return status
+
     def _wait_for_listener(self):
         result = []
-        t = threading.Thread(target=lambda: result.append(self.proc.stdout.readline()), daemon=True)
-        t.start()
-        t.join(float(os.environ.get("LINER_TEST_START_TIMEOUT", "5")))
-        if not result or not result[0].startswith('LISTEN '):
-            # An empty readline() is often EOF from a crashed child, not a
-            # startup timeout. Preserve the original exit status for CI.
-            exit_before_cleanup = self.proc.poll()
-            if exit_before_cleanup is None:
-                self.proc.kill()
-            self.proc.wait()
+        with ExitStack() as failed:
+            failed.callback(self.proc.stderr.close)
+            failed.callback(self.proc.stdout.close)
+            try:
+                reader = threading.Thread(
+                    target=lambda: result.append(self.proc.stdout.readline()), daemon=True
+                )
+                reader.start()
+                reader.join(float(os.environ.get("LINER_TEST_START_TIMEOUT", "5")))
+                if result and result[0].startswith('LISTEN '):
+                    port = int(result[0].split()[-1])
+                    failed.pop_all()
+                    return port
+            except BaseException:
+                self._reap_failed_start()
+                raise
+
+            exit_before_cleanup = self._reap_failed_start()
             raise AssertionError(
                 (
                     'startup',
@@ -75,7 +92,6 @@ class Server:
                     self.proc.stderr.read(),
                 )
             )
-        return int(result[0].split()[-1])
 
     def close(self, crash=False, *, error_check=None):
         timeout = test_wait_timeout("LINER_TEST_STOP_TIMEOUT", 5)

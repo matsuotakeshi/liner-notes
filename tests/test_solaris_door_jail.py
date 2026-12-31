@@ -463,16 +463,7 @@ class JailFixture(unittest.TestCase):
             self.assertFalse(result.stderr, result.stderr)
             print(result.stdout.strip(), flush=True)
 
-    @unittest.skipUnless(sys.platform.startswith('sunos'), 'Solaris system contract and PTY only')
-    def test_native_pty_inside_system_contract(self):
-        import fcntl
-        import pty
-        import select
-        import signal
-        import termios
-
-        self.assertNotEqual(os.getuid(), 0)
-        worker = r'''
+    PTY_WORKER = r'''
 import os, signal, sys
 
 os.login_tty(0)
@@ -503,46 +494,96 @@ for line in sys.stdin:
         break
 '''
 
-        # The marker reader is bounded and accepts only complete records from
-        # the synthetic PTY worker. Solaris or the terminal may echo input.
-        def terminal_lines(fd, *prefixes):
-            deadline = time.monotonic() + 3
-            buffer = b''
-            while len(buffer) < 4096:
-                remaining = deadline - time.monotonic()
-                self.assertTrue(
-                    remaining > 0 and select.select([fd], [], [], remaining)[0], (prefixes, buffer)
-                )
-                data = os.read(fd, 512)
-                self.assertTrue(data, buffer)
-                buffer += data
-                lines = buffer.split(b'\n')[:-1]
-                matches = [
-                    next((line.rstrip(b'\r') for line in lines if line.startswith(prefix)), None)
-                    for prefix in prefixes
-                ]
-                if all(match is not None for match in matches):
-                    return matches
-            self.fail('Too much synthetic terminal output')
+    # The marker reader is bounded and accepts only complete records from
+    # the synthetic PTY worker. Solaris or the terminal may echo input.
+    def _terminal_lines(self, fd, *prefixes):
+        import select
 
-        def terminal_eof(fd, local_echo=b''):
-            deadline = time.monotonic() + 3
-            observed = b''
-            while True:
-                remaining = deadline - time.monotonic()
-                self.assertTrue(
-                    remaining > 0 and select.select([fd], [], [], remaining)[0], 'PTY did not close'
-                )
-                try:
-                    chunk = os.read(fd, 512)
-                except OSError as error:
-                    self.assertEqual(error.errno, errno.EIO)
-                    chunk = b''
-                if not chunk:
-                    self.assertIn(observed, (b'', local_echo))
-                    return
-                observed += chunk
-                self.assertTrue(local_echo.startswith(observed), observed)
+        deadline = time.monotonic() + 3
+        buffer = b''
+        while len(buffer) < 4096:
+            remaining = deadline - time.monotonic()
+            self.assertTrue(
+                remaining > 0 and select.select([fd], [], [], remaining)[0], (prefixes, buffer)
+            )
+            data = os.read(fd, 512)
+            self.assertTrue(data, buffer)
+            buffer += data
+            lines = buffer.split(b'\n')[:-1]
+            matches = [
+                next((line.rstrip(b'\r') for line in lines if line.startswith(prefix)), None)
+                for prefix in prefixes
+            ]
+            if all(match is not None for match in matches):
+                return matches
+        self.fail('Too much synthetic terminal output')
+
+    def _terminal_eof(self, fd, local_echo=b''):
+        import select
+
+        deadline = time.monotonic() + 3
+        observed = b''
+        while True:
+            remaining = deadline - time.monotonic()
+            self.assertTrue(
+                remaining > 0 and select.select([fd], [], [], remaining)[0], 'PTY did not close'
+            )
+            try:
+                chunk = os.read(fd, 512)
+            except OSError as error:
+                self.assertEqual(error.errno, errno.EIO)
+                chunk = b''
+            if not chunk:
+                self.assertIn(observed, (b'', local_echo))
+                return
+            observed += chunk
+            self.assertTrue(local_echo.startswith(observed), observed)
+
+    def _check_pty_resize(self, master, holder):
+        import fcntl
+        import termios
+
+        (ready,) = self._terminal_lines(master, b'READY ')
+        _, leader, detached, columns, rows = ready.split()
+        self.assertEqual((columns, rows), (b'80', b'24'))
+        leader, detached = int(leader), int(detached)
+        self.assertNotEqual(leader, holder.pid)
+        fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 100, 0, 0))
+        # Wake the worker's terminal read so Python can run the
+        # pending signal handler even if Solaris restarts I/O.
+        # Require both real replies, even when read together.
+        os.write(master, b'size\n')
+        winch, size = self._terminal_lines(master, b'WINCH', b'SIZE ')
+        self.assertEqual(winch, b'WINCH')
+        self.assertEqual(size, b'SIZE 100 30')
+        return leader, detached
+
+    def _check_holder_death(self, master, holder, control, leader, detached, started):
+        import signal
+
+        self.assertEqual(len({holder.pid, leader, detached, control.pid}), 4)
+        before = fixture.contract_rows('/usr/bin/ps', (holder.pid, leader, detached, control.pid))
+        contract = fixture.verify_membership(before, holder.pid, leader, detached, control.pid)
+        self.assertEqual(before[leader]['session'], leader)
+        self.assertLess(time.monotonic() - started, 8)
+        holder.kill()
+        self.assertEqual(holder.wait(timeout=3), -signal.SIGKILL)
+        self._terminal_eof(master)
+        self.assertLess(
+            time.monotonic() - started,
+            11,
+            'PTY closed too late to attribute to the holder',
+        )
+        after = fixture.contract_rows('/usr/bin/ps', (leader, detached, control.pid))
+        fixture.verify_cleanup(after, leader, detached, control.pid, contract)
+
+    @unittest.skipUnless(sys.platform.startswith('sunos'), 'Solaris system contract and PTY only')
+    def test_native_pty_inside_system_contract(self):
+        import fcntl
+        import pty
+        import termios
+
+        self.assertNotEqual(os.getuid(), 0)
 
         for mode in ('quit', 'kill'):
             with (
@@ -567,7 +608,7 @@ for line in sys.stdin:
                         sys.executable,
                         '-I',
                         '-c',
-                        worker,
+                        self.PTY_WORKER,
                         mode,
                     ]
                     with subprocess.Popen(
@@ -581,51 +622,15 @@ for line in sys.stdin:
                         os.close(slave)
                         slave = None
                         try:
-                            (ready,) = terminal_lines(master, b'READY ')
-                            _, leader, detached, columns, rows = ready.split()
-                            self.assertEqual((columns, rows), (b'80', b'24'))
-                            leader, detached = int(leader), int(detached)
-                            self.assertNotEqual(leader, holder.pid)
-                            fcntl.ioctl(
-                                master, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 100, 0, 0)
-                            )
-                            # Wake the worker's terminal read so Python can run the
-                            # pending signal handler even if Solaris restarts I/O.
-                            # Require both real replies, even when read together.
-                            os.write(master, b'size\n')
-                            winch, size = terminal_lines(master, b'WINCH', b'SIZE ')
-                            self.assertEqual(winch, b'WINCH')
-                            self.assertEqual(size, b'SIZE 100 30')
+                            leader, detached = self._check_pty_resize(master, holder)
                             if mode == 'quit':
                                 self.assertEqual(detached, 0)
                                 os.write(master, b'quit\n')
                                 self.assertEqual(holder.wait(timeout=3), 0)
-                                terminal_eof(master, local_echo=b'quit\r\n')
+                                self._terminal_eof(master, local_echo=b'quit\r\n')
                             else:
-                                self.assertEqual(
-                                    len({holder.pid, leader, detached, control.pid}), 4
-                                )
-                                before = fixture.contract_rows(
-                                    '/usr/bin/ps', (holder.pid, leader, detached, control.pid)
-                                )
-                                contract = fixture.verify_membership(
-                                    before, holder.pid, leader, detached, control.pid
-                                )
-                                self.assertEqual(before[leader]['session'], leader)
-                                self.assertLess(time.monotonic() - started, 8)
-                                holder.kill()
-                                self.assertEqual(holder.wait(timeout=3), -signal.SIGKILL)
-                                terminal_eof(master)
-                                self.assertLess(
-                                    time.monotonic() - started,
-                                    11,
-                                    'PTY closed too late to attribute to the holder',
-                                )
-                                after = fixture.contract_rows(
-                                    '/usr/bin/ps', (leader, detached, control.pid)
-                                )
-                                fixture.verify_cleanup(
-                                    after, leader, detached, control.pid, contract
+                                self._check_holder_death(
+                                    master, holder, control, leader, detached, started
                                 )
                             self.assertIsNone(control.poll())
                             print(
@@ -643,6 +648,79 @@ for line in sys.stdin:
                     if control.poll() is None:
                         control.terminate()
                         control.wait(timeout=3)
+
+    def _check_unprivileged_report(self, binary):
+        # The reporter protocol and diagnostic channel are independent even
+        # without root. Namespace flags must NOT claim isolation on the host.
+        # / is a Solaris no-op and is not a privilege-denial test. Require
+        # an existing distinct /lib target; the expected denial stays true.
+        current, target = os.stat('/'), os.stat('/lib')
+        self.assertNotEqual((current.st_dev, current.st_ino), (target.st_dev, target.st_ino))
+        with subprocess.Popen(
+            [str(binary), '--inside'],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as child:
+            self.assertEqual(child.stdout.read(1), b'R')
+            value = struct.unpack('=iiii', child.stdout.read(16))
+            self.assertEqual(value[1:], (0, 1, 1))
+            output, errors = child.communicate(b'A', timeout=5)
+            self.assertEqual((child.returncode, output), (0, b''))
+            expected = [
+                'payload-entry',
+                'priv-allocate',
+                'priv-basicset',
+                'priv-query',
+                'priv-done',
+                'payload-namespace',
+                'payload-descriptors',
+                'payload-chroot-target',
+                'payload-chroot',
+                'payload-ready',
+                'payload-ack-wait',
+                'payload-ack-done',
+            ]
+            self.assertEqual(
+                errors.decode().splitlines(),
+                ['JAIL_PROGRESS stage=' + stage for stage in expected],
+            )
+
+    def _check_rejected_ack(self, binary):
+        # Diagnostics cannot turn a bad acknowledgement into success or
+        # contaminate the binary observation protocol on stdout.
+        result = subprocess.run(
+            [str(binary), '--inside'], input=b'X', capture_output=True, timeout=5
+        )
+        self.assertEqual(result.returncode, 72)
+        self.assertEqual(result.stdout[:1], b'R')
+        self.assertEqual(len(result.stdout), 17)
+        self.assertIn(b'JAIL_PROGRESS stage=payload-ack-done\n', result.stderr)
+
+    def _check_saturated_diagnostics(self, binary):
+        # A saturated diagnostic pipe must not stall the payload. The root
+        # observer also uses O_NONBLOCK on this pipe; no root/mount needed.
+        read_fd, write_fd = os.pipe()
+        try:
+            os.set_blocking(write_fd, False)
+            while True:
+                try:
+                    os.write(write_fd, b'x' * 4096)
+                except BlockingIOError:
+                    break
+            result = subprocess.run(
+                [str(binary), '--inside'],
+                input=b'A',
+                stdout=subprocess.PIPE,
+                stderr=write_fd,
+                timeout=5,
+            )
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(result.stdout[:1], b'R')
+            self.assertEqual(struct.unpack('=iiii', result.stdout[1:])[1:], (0, 1, 1))
+        finally:
+            os.close(write_fd)
+            os.close(read_fd)
 
     @unittest.skipUnless(
         sys.platform.startswith('sunos'), 'Solaris native compilation only, no root/mount'
@@ -685,75 +763,9 @@ for line in sys.stdin:
             self.assertIn(interpreter, fixture.library_paths(libraries, interpreter))
             print('SOLARIS_JAIL_INTERPRETER ' + str(interpreter), flush=True)
 
-            # The reporter protocol and diagnostic channel are independent even
-            # without root. Namespace flags must NOT claim isolation on the host.
-            # / is a Solaris no-op and is not a privilege-denial test. Require
-            # an existing distinct /lib target; the expected denial stays true.
-            current, target = os.stat('/'), os.stat('/lib')
-            self.assertNotEqual((current.st_dev, current.st_ino), (target.st_dev, target.st_ino))
-            with subprocess.Popen(
-                [str(binary), '--inside'],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            ) as child:
-                self.assertEqual(child.stdout.read(1), b'R')
-                value = struct.unpack('=iiii', child.stdout.read(16))
-                self.assertEqual(value[1:], (0, 1, 1))
-                output, errors = child.communicate(b'A', timeout=5)
-                self.assertEqual((child.returncode, output), (0, b''))
-                expected = [
-                    'payload-entry',
-                    'priv-allocate',
-                    'priv-basicset',
-                    'priv-query',
-                    'priv-done',
-                    'payload-namespace',
-                    'payload-descriptors',
-                    'payload-chroot-target',
-                    'payload-chroot',
-                    'payload-ready',
-                    'payload-ack-wait',
-                    'payload-ack-done',
-                ]
-                self.assertEqual(
-                    errors.decode().splitlines(),
-                    ['JAIL_PROGRESS stage=' + stage for stage in expected],
-                )
-
-            # Diagnostics cannot turn a bad acknowledgement into success or
-            # contaminate the binary observation protocol on stdout.
-            result = subprocess.run(
-                [str(binary), '--inside'], input=b'X', capture_output=True, timeout=5
-            )
-            self.assertEqual(result.returncode, 72)
-            self.assertEqual(result.stdout[:1], b'R')
-            self.assertEqual(len(result.stdout), 17)
-            self.assertIn(b'JAIL_PROGRESS stage=payload-ack-done\n', result.stderr)
-
-            # A saturated diagnostic pipe must not stall the payload. The root
-            # observer also uses O_NONBLOCK on this pipe; no root/mount needed.
-            read_fd, write_fd = os.pipe()
-            try:
-                os.set_blocking(write_fd, False)
-                while True:
-                    try:
-                        os.write(write_fd, b'x' * 4096)
-                    except BlockingIOError:
-                        break
-                result = subprocess.run(
-                    [str(binary), '--inside'],
-                    input=b'A',
-                    stdout=subprocess.PIPE,
-                    stderr=write_fd,
-                    timeout=5,
-                )
-                self.assertEqual(result.returncode, 0)
-                self.assertEqual(result.stdout[:1], b'R')
-                self.assertEqual(struct.unpack('=iiii', result.stdout[1:])[1:], (0, 1, 1))
-            finally:
-                os.close(write_fd)
-                os.close(read_fd)
+            self._check_unprivileged_report(binary)
+            self._check_rejected_ack(binary)
+            self._check_saturated_diagnostics(binary)
 
     @unittest.skipUnless(sys.platform.startswith('sunos'), 'Solaris UNIX peer credentials')
     def test_native_door_client_rejects_nonroot_launcher(self):

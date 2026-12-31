@@ -1,6 +1,7 @@
 """Real mutual TLS: pinned keys, pull/replay, unregistered and wrong server."""
 
 import asyncio
+from contextlib import contextmanager
 import hashlib
 import struct
 import sys
@@ -10,10 +11,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import link_transport as tls
+from connection_fixture import close_in_order
+from link_fixture import other_stations
 from link_store import Store
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
 
+@contextmanager
 def open_peer_stores(root, ids, board, prefix):
     origins = {
         node: {
@@ -22,15 +26,35 @@ def open_peer_stores(root, ids, board, prefix):
         }
         for i, node in enumerate(ids)
     }
-    return [
-        Store(
-            root / f'{prefix}{i}',
-            load_pem_private_key((root / str(i) / 'identity.key').read_bytes(), None),
-            origins,
-            {peer: info for peer, info in origins.items() if peer != node},
-        )
-        for i, node in enumerate(ids)
-    ]
+    stores = []
+    try:
+        for i, node in enumerate(ids):
+            key = load_pem_private_key((root / str(i) / 'identity.key').read_bytes(), None)
+            peers = other_stations(origins, node)
+            stores.append(Store(root / f'{prefix}{i}', key, origins, peers))
+        yield stores
+    finally:
+        close_in_order(stores)
+
+
+@contextmanager
+def peer_stations(count, board, prefix):
+    """Close the stores before deleting the temporary station identities."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        ids = [tls.generate(root / str(i), 'BBS ' + str(i)) for i in range(count)]
+        with open_peer_stores(root, ids, board, prefix) as stores:
+            yield root, ids, stores
+
+
+@contextmanager
+def unregistered_peer(store, node):
+    """Keep the certificate trusted while dropping the direct peer for one pull."""
+    saved = store.peers.pop(node)
+    try:
+        yield
+    finally:
+        store.peers[node] = saved
 
 
 def seed_post(store, node, board, *, title, body):
@@ -59,11 +83,8 @@ def frame_reader(raw):
 
 class Transport(unittest.IsolatedAsyncioTestCase):
     async def test_rotation_keeps_pinned_identity(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            p = Path(tmp)
-            ids = [tls.generate(p / str(i), 'BBS ' + str(i)) for i in range(2)]
-            board = 'a' * 64
-            stores = open_peer_stores(p, ids, board, 'db')
+        board = 'a' * 64
+        with peer_stations(2, board, 'db') as (p, ids, stores):
             first, changed = tls.rotate_tls(p / '0')
             self.assertTrue(changed)
             same, changed = tls.rotate_tls(p / '0')
@@ -81,7 +102,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
                 0,
                 ssl=tls.rotated_context(p / '0', [p / '1/identity.crt'], True),
             )
-            try:
+            async with server:
                 self.assertEqual(
                     await tls.pull(
                         stores[1],
@@ -92,11 +113,6 @@ class Transport(unittest.IsolatedAsyncioTestCase):
                     ),
                     1,
                 )
-            finally:
-                server.close()
-                await server.wait_closed()
-                for s in stores:
-                    s.close()
 
     async def test_json_node_budget_includes_pending_siblings(self):
         async def array(width):
@@ -120,11 +136,8 @@ class Transport(unittest.IsolatedAsyncioTestCase):
             await tls.receive(reader)
 
     async def test_exchange(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            p = Path(tmp)
-            ids = [tls.generate(p / str(i), 'BBS ' + str(i)) for i in range(3)]
-            board = hashlib.sha256(b'shared').hexdigest()
-            stores = open_peer_stores(p, ids, board, 'store')
+        board = hashlib.sha256(b'shared').hexdigest()
+        with peer_stations(3, board, 'store') as (p, ids, stores):
             seed_post(stores[0], ids[0], board, title='hello', body='body\r\n')
             errors = []
 
@@ -140,30 +153,24 @@ class Transport(unittest.IsolatedAsyncioTestCase):
                 0,
                 ssl=tls.context(p / '0', [p / '1/identity.crt', p / '2/identity.crt'], True),
             )
-            port = server.sockets[0].getsockname()[1]
-            try:
+            async with server:
+                port = server.sockets[0].getsockname()[1]
                 ctx = tls.context(p / '1', [p / '0/identity.crt'])
                 self.assertEqual(await tls.pull(stores[1], ids[0], '127.0.0.1', port, ctx), 1)
                 self.assertEqual(await tls.pull(stores[1], ids[0], '127.0.0.1', port, ctx), 0)
                 with self.assertRaises(ValueError):
                     await tls.pull(stores[1], ids[2], '127.0.0.1', port, ctx)
                 # A certificate can be TLS-valid but not an allowed direct peer.
-                saved = stores[0].peers.pop(ids[2])
-                with self.assertRaises((ConnectionError, asyncio.IncompleteReadError)):
-                    await tls.pull(
-                        stores[2],
-                        ids[0],
-                        '127.0.0.1',
-                        port,
-                        tls.context(p / '2', [p / '0/identity.crt']),
-                    )
-                stores[0].peers[ids[2]] = saved
+                with unregistered_peer(stores[0], ids[2]):
+                    with self.assertRaises((ConnectionError, asyncio.IncompleteReadError)):
+                        await tls.pull(
+                            stores[2],
+                            ids[0],
+                            '127.0.0.1',
+                            port,
+                            tls.context(p / '2', [p / '0/identity.crt']),
+                        )
                 self.assertEqual(len(stores[1].pending()), 1)
-            finally:
-                server.close()
-                await server.wait_closed()
-                for s in stores:
-                    s.close()
 
 
 if __name__ == '__main__':

@@ -1,10 +1,12 @@
 """Actual selected-protocol mail payloads, with public vault disabled."""
 
+from contextlib import closing, contextmanager
 import pathlib
 import sys
 import tempfile
 import hashlib
-from member_fixture import login_member, register_in_order
+from connection_fixture import close_in_order
+from member_fixture import login_member, register_station_members
 from test_board import Server
 from test_telnet import Client as Telnet
 from test_members import PASSWORD
@@ -61,6 +63,46 @@ def _check_attachment_download(a, receiver, target, mode, code, name, payload):
     assert (target / name).read_bytes()[: len(payload)] == payload
 
 
+def _private_mail_server(binary, p, helper):
+    register_station_members(binary, p / 'notes', p / 'members', ('alice', 'bob', 'admin'))
+    admins = p / 'admins'
+    admins.write_text('3\n')
+    return Server(
+        binary,
+        p / 'notes',
+        members=p / 'members',
+        admins=admins,
+        zhelper=helper,
+        menu=True,
+        telnet=True,
+        language='en',
+        options=['--disable', 'vault', '--database', str(p / 'liner.sqlite')],
+    )
+
+
+@contextmanager
+def _attachment_clients(port):
+    clients = []
+
+    def track(client):
+        clients.append(client)
+        return client
+
+    try:
+        sender = track(Telnet(port))
+        recipient = track(Telnet(port))
+        api = track(MailConnector('127.0.0.1', port, 'alice', PASSWORD))
+        raw = MailCommands(api)
+        admin = track(MailConnector('127.0.0.1', port, 'admin', PASSWORD))
+        for client, name in ((sender, 'alice'), (recipient, 'bob')):
+            login_member(client, name, PASSWORD)
+            client.cmd('PAGER OFF')
+        yield sender, recipient, api, raw, admin
+    finally:
+        # Close the terminals before the connectors, also on partial setup.
+        close_in_order(clients)
+
+
 def run(binary, receiver, sender):
     binary, receiver, sender = map(
         lambda x: str(pathlib.Path(x).resolve()), (binary, receiver, sender)
@@ -72,31 +114,10 @@ def run(binary, receiver, sender):
         source = p / 'source'
         source.mkdir()
         helper = write_transfer_helper(p, ROOT, receiver, sender, spool, timeout=15)
-        s = Server(binary, p / 'notes', members=p / 'members')
-        register_in_order(s, ('alice', 'bob', 'admin'))
-        s.close()
-        admins = p / 'admins'
-        admins.write_text('3\n')
-        s = Server(
-            binary,
-            p / 'notes',
-            members=p / 'members',
-            admins=admins,
-            zhelper=helper,
-            menu=True,
-            telnet=True,
-            language='en',
-            options=['--disable', 'vault', '--database', str(p / 'liner.sqlite')],
-        )
-        c = Telnet(s.port)
-        a = Telnet(s.port)
-        api = MailConnector('127.0.0.1', s.port, 'alice', PASSWORD)
-        raw = MailCommands(api)
-        other = MailConnector('127.0.0.1', s.port, 'admin', PASSWORD)
-        try:
-            for client, name in ((c, 'alice'), (a, 'bob')):
-                login_member(client, name, PASSWORD)
-                client.cmd('PAGER OFF')
+        with (
+            closing(_private_mail_server(binary, p, helper)) as server,
+            _attachment_clients(server.port) as (alice, bob, api, raw, admin),
+        ):
             for ident, (mode, code) in enumerate(
                 (
                     ('XMODEM', 'x'),
@@ -108,22 +129,16 @@ def run(binary, receiver, sender):
                 1,
             ):
                 name, payload = _write_mail_payload(source, ident, code)
-                c.cmd('PROTOCOL ' + mode)
-                a.cmd('PROTOCOL ' + mode)
-                _upload_attachment(c, source, sender, mode, code, name, payload)
-                _send_private_attachment(api, raw, other, ident, payload)
+                alice.cmd('PROTOCOL ' + mode)
+                bob.cmd('PROTOCOL ' + mode)
+                _upload_attachment(alice, source, sender, mode, code, name, payload)
+                _send_private_attachment(api, raw, admin, ident, payload)
                 target = p / f'target{ident}'
                 target.mkdir()
-                a.cmd(f'MAILDOWNLOAD {ident}', b'selected protocol.\r\n')
-                _check_attachment_download(a, receiver, target, mode, code, name, payload)
-            assert b'one file' in c.cmd('MAILUPLOADBATCH description')
-            assert b'PONG' in c.cmd('PING')
-        finally:
-            c.close()
-            a.close()
-            api.close()
-            other.close()
-            s.close()
+                bob.cmd(f'MAILDOWNLOAD {ident}', b'selected protocol.\r\n')
+                _check_attachment_download(bob, receiver, target, mode, code, name, payload)
+            assert b'one file' in alice.cmd('MAILUPLOADBATCH description')
+            assert b'PONG' in alice.cmd('PING')
     print('PASS stage67 SQLite private mail X/Y/Y-g/M-LINK/TEXT payloads and SYSOP denial')
 
 

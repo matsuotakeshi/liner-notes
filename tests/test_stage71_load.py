@@ -1,5 +1,6 @@
 """Bounded mixed workload; duration is explicit and results include the actual scope."""
 
+from contextlib import closing
 from pathlib import Path
 import concurrent.futures
 import hashlib
@@ -9,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+from connection_fixture import close_in_order
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -51,8 +53,8 @@ def check_admission(clients, server):
 def open_mixed_clients(server, clients, idle):
     for i in range(32):
         client = Client(server.port)
-        auth(client, 'load' + str(i), True)
         clients.append(client)
+        auth(client, 'load' + str(i), True)
     for _ in range(32):
         idle.append(Client(server.port))
 
@@ -71,12 +73,6 @@ def post_and_search(client, i, last, count):
     assert cmd(client, 'SEEN ' + str(ident)) == ('SEEN ' + str(ident)).encode()
     time.sleep(0.1)
     return last
-
-
-def record_failure(error, lock, failures, stop):
-    with lock:
-        failures.append(repr(error))
-    stop.set()
 
 
 def upload_payload(client, i, payload, digest, count):
@@ -145,14 +141,69 @@ def start_load_server(binary, directory, vault, options):
 
 
 def check_restart(binary, directory, vault, options):
-    server = start_load_server(binary, directory, vault, options)
-    client = Client(server.port)
-    try:
+    with (
+        closing(start_load_server(binary, directory, vault, options)) as server,
+        closing(Client(server.port)) as client,
+    ):
         auth(client, 'load0')
         assert rows(client, 'FIND ALL * load71')
-    finally:
-        client.close()
-        server.close()
+
+
+class _MixedWorkers:
+    """One deadline and synchronized progress for the writers and file transfers."""
+
+    def __init__(self, server, clients):
+        self.server = server
+        self.clients = clients
+        self.failures = []
+        self.stop = threading.Event()
+        self.counts = dict(posts=0, mails=0, searches=0, uploads=0, downloads=0)
+        self.lock = threading.Lock()
+
+    def _count(self, key):
+        with self.lock:
+            self.counts[key] += 1
+
+    def _fail(self, error):
+        with self.lock:
+            self.failures.append(repr(error))
+        self.stop.set()
+
+    def _running(self):
+        return time.monotonic() < self.deadline and not self.stop.is_set()
+
+    def _writer(self, i):
+        client = self.clients[i]
+        last = 0
+        try:
+            while self._running():
+                last = post_and_search(client, i, last, self._count)
+        except BaseException as error:
+            self._fail(error)
+
+    def _transfer(self, i):
+        # Release the registration socket before opening this owner's transfer socket.
+        self.clients[i].close()
+        client = None
+        try:
+            client = LineConnector('127.0.0.1', self.server.port, 'load' + str(i), PASSWORD)
+            payload = bytes(range(256)) * 256
+            digest = hashlib.sha256(payload).hexdigest()
+            while self._running():
+                ident = upload_payload(client, i, payload, digest, self._count)
+                verify_download(client, ident, digest, self._count)
+                time.sleep(0.5)
+        except BaseException as error:
+            self._fail(error)
+        finally:
+            if client:
+                client.close()
+
+    def measure(self, seconds, mode):
+        baseline = rss(self.server.proc)
+        self.deadline = time.monotonic() + seconds
+        peak, elapsed = measure_mixed_load(self.server, self._writer, self._transfer, baseline)
+        report_load(self.failures, self.counts, peak, baseline, mode, elapsed)
 
 
 def run(binary, ctl, seconds, mode):
@@ -160,58 +211,18 @@ def run(binary, ctl, seconds, mode):
     with tempfile.TemporaryDirectory(prefix='mixed71-') as tmp:
         directory = Path(tmp)
         vault, options = prepare_vault(directory, ctl, mode)
-        server = start_load_server(binary, directory, vault, options)
-        clients = []
-        idle = []
-        failures = []
-        stop = threading.Event()
-        counts = dict(posts=0, mails=0, searches=0, uploads=0, downloads=0)
-        lock = threading.Lock()
-        try:
-            check_admission(clients, server)
+        with closing(start_load_server(binary, directory, vault, options)) as server:
             clients = []
-            open_mixed_clients(server, clients, idle)
-            baseline = rss(server.proc)
-            deadline = time.monotonic() + seconds
-
-            def count(key):
-                with lock:
-                    counts[key] += 1
-
-            def writer(i):
-                client = clients[i]
-                last = 0
-                try:
-                    while time.monotonic() < deadline and not stop.is_set():
-                        last = post_and_search(client, i, last, count)
-                except BaseException as error:
-                    record_failure(error, lock, failures, stop)
-
-            def transfer(i):
-                # Release the registration socket before opening this owner's transfer socket.
-                clients[i].close()
-                client = None
-                try:
-                    client = LineConnector('127.0.0.1', server.port, 'load' + str(i), PASSWORD)
-                    payload = bytes(range(256)) * 256
-                    digest = hashlib.sha256(payload).hexdigest()
-                    while time.monotonic() < deadline and not stop.is_set():
-                        ident = upload_payload(client, i, payload, digest, count)
-                        verify_download(client, ident, digest, count)
-                        time.sleep(0.5)
-                except BaseException as error:
-                    record_failure(error, lock, failures, stop)
-                finally:
-                    if client:
-                        client.close()
-
-            peak, elapsed = measure_mixed_load(server, writer, transfer, baseline)
-            report_load(failures, counts, peak, baseline, mode, elapsed)
-        finally:
-            stop.set()
-            for client in clients + idle:
-                client.close()
-            server.close()
+            idle = []
+            workers = _MixedWorkers(server, clients)
+            try:
+                check_admission(clients, server)
+                clients.clear()
+                open_mixed_clients(server, clients, idle)
+                workers.measure(seconds, mode)
+            finally:
+                workers.stop.set()
+                close_in_order(clients + idle)
         check_restart(binary, directory, vault, options)
     print(
         'PASS mixed post/read/search/mail/upload/download, 128 connection admission, bounded memory and clean restart'

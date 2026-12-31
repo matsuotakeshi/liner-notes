@@ -3,9 +3,11 @@
 from preference_assertions import assert_preferences_only
 
 import pathlib
+from contextlib import closing
 import struct
 import sys
 import tempfile
+from connection_fixture import connected_clients
 from test_board import Server, post
 from test_runtime import Client
 from member_fixture import login_member
@@ -68,9 +70,10 @@ def check_invalid_filters(alice):
 
 
 def check_raw_filters(binary, data, server_options):
-    server = Server(binary, data, **server_options)
-    alice, bob, carol, guest = [Client(server.port) for _ in range(4)]
-    try:
+    with (
+        closing(Server(binary, data, **server_options)) as server,
+        connected_clients(Client, server.port, 4) as (alice, bob, carol, guest),
+    ):
         for client, name in [(alice, 'alice'), (bob, 'bob'), (carol, 'carol')]:
             auth(client, name)
         record_filtered_events(alice, bob, carol, guest)
@@ -78,19 +81,14 @@ def check_raw_filters(binary, data, server_options):
         check_invalid_filters(alice)
         assert history(alice, 'AUDIT ALL') == history(alice)
         saved = history(alice, 'AUDIT ARTICLE 1 ACTOR bob')
-    finally:
-        alice.close()
-        bob.close()
-        carol.close()
-        guest.close()
-        server.close()
     return saved
 
 
 def check_menu_filters(binary, data, server_options, saved):
-    server = Server(binary, data, **server_options, menu=True)
-    filtered, independent = Menu(server.port), Menu(server.port)
-    try:
+    with (
+        closing(Server(binary, data, **server_options, menu=True)) as server,
+        connected_clients(Menu, server.port, 2) as (filtered, independent),
+    ):
         for client in (filtered, independent):
             login_member(client, 'alice', PASSWORD, prompt='> ')
         view = filtered.cmd('AUDIT ARTICLE 1 ACTOR bob')
@@ -114,22 +112,18 @@ def check_menu_filters(binary, data, server_options, saved):
         assert '#18 ' in filtered.cmd('AUDIT ALL')
         filtered.cmd('RAW', 'RAW\r\n')
         assert history(filtered, 'AUDIT ARTICLE 1 ACTOR bob') == saved
-    finally:
-        filtered.close()
-        independent.close()
-        server.close()
 
 
 def check_telnet_filters(binary, data, server_options):
-    server = Server(binary, data, **server_options, menu=True, telnet=True, language='en')
-    alice = TelnetClient(server.port)
-    try:
+    with (
+        closing(
+            Server(binary, data, **server_options, menu=True, telnet=True, language='en')
+        ) as server,
+        closing(TelnetClient(server.port)) as alice,
+    ):
         login_member(alice, 'alice', PASSWORD)
         assert b'Filter: Actor ID 2' in alice.cmd('AUDIT ACTOR bob')
         assert b'#4 ' in alice.cmd('+') and b'#12 ' in alice.cmd('audit refresh')
-    finally:
-        alice.close()
-        server.close()
 
 
 def write_sparse_history(directory):
@@ -146,9 +140,10 @@ def write_sparse_history(directory):
 
 
 def check_filtered_continuation(binary, data, server_options):
-    server = Server(binary, data, **server_options)
-    alice = Client(server.port)
-    try:
+    with (
+        closing(Server(binary, data, **server_options)) as server,
+        closing(Client(server.port)) as alice,
+    ):
         auth(alice, 'alice')
         rows, cursor = history(alice, 'AUDIT ACTOR bob')
         assert rows == [] and cursor == 58
@@ -159,9 +154,6 @@ def check_filtered_continuation(binary, data, server_options):
             collected += rows
             cursor = next_id
         assert len(collected) == 13 and all(event[2] == 2 for event in collected)
-    finally:
-        alice.close()
-        server.close()
 
 
 def run(binary):

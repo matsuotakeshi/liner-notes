@@ -1,8 +1,10 @@
 import pathlib
+from contextlib import closing
 import sys
 import tempfile
 import re
 from reader_fixture import prepare_reader_boards, store_snapshot
+from connection_fixture import connected_clients
 from test_board import Server, post, read
 from test_runtime import Client
 from member_fixture import login_member
@@ -75,48 +77,40 @@ def acknowledge_thread(bob, parent, reply):
 
 
 def check_raw_counts(binary, data, settings):
-    server = Server(binary, data, **settings)
-    alice, bob, guest = Client(server.port), Client(server.port), Client(server.port)
-    try:
+    with (
+        closing(Server(binary, data, **settings)) as server,
+        connected_clients(Client, server.port, 3) as (alice, bob, guest),
+    ):
         auth(alice, 'alice')
         auth(bob, 'bob')
         parent, reply = check_reply_counts(alice, bob)
         check_board_visibility(alice, bob, guest)
         acknowledge_thread(bob, parent, reply)
-    finally:
-        alice.close()
-        bob.close()
-        guest.close()
-        server.close()
 
 
 def check_japanese_counts(binary, data, settings):
-    server = Server(binary, data, **settings, menu=True)
-    terminal = Menu(server.port)
-    try:
+    with (
+        closing(Server(binary, data, **settings, menu=True)) as server,
+        closing(Menu(server.port)) as terminal,
+    ):
         login_member(terminal, 'bob', PASSWORD, prompt='> ')
         out = terminal.cmd('BOARDS')
         assert '未読: 0' in out and 'unread=' not in out and 'Private' not in out
         out = terminal.cmd('+')
         assert 'Board-11' in out and '未読: 1' in out
-    finally:
-        terminal.close()
-        server.close()
 
 
 def check_telnet_counts(binary, data, settings):
-    server = Server(binary, data, **settings, menu=True, telnet=True, language='en')
-    terminal = TelnetClient(server.port)
-    try:
+    with (
+        closing(Server(binary, data, **settings, menu=True, telnet=True, language='en')) as server,
+        closing(TelnetClient(server.port)) as terminal,
+    ):
         terminal.until()
         assert b'Unread: -' in terminal.cmd('BOARDS')
         terminal.cmd('LOGIN alice', b'> ')
         terminal.cmd(PASSWORD)
         out = terminal.cmd('BOARDS')
         assert b'Unread: 2' in out and b'Unread: 1' in out and b'unread=' not in out
-    finally:
-        terminal.close()
-        server.close()
 
 
 def run(binary):

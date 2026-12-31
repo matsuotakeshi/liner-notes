@@ -1,9 +1,11 @@
 """Shared-room real sockets, legacy controls, auth revocation and Telnet editing."""
 
+from contextlib import closing
 import pathlib
 import sys
 import tempfile
 import time
+from connection_fixture import connected_clients
 from chat_fixture import join, register_members, until
 from test_board import Server, post
 from test_runtime import Client
@@ -29,19 +31,16 @@ def enter_room(alice, bob, observer, admin):
 
 
 def check_broadcast_and_throttle(server, alice, bob):
-    transfer = BinaryConnector('127.0.0.1', server.port, 'carol', PASSWORD)
-    alice.send('こんにちは\n'.encode())
-    assert until(alice, b'CHAT SAY ').endswith('こんにちは'.encode())
-    assert until(bob, b'CHAT SAY ').endswith('こんにちは'.encode())
-    try:
+    with closing(BinaryConnector('127.0.0.1', server.port, 'carol', PASSWORD)) as transfer:
+        alice.send('こんにちは\n'.encode())
+        assert until(alice, b'CHAT SAY ').endswith('こんにちは'.encode())
+        assert until(bob, b'CHAT SAY ').endswith('こんにちは'.encode())
         try:
             transfer.info(1)
         except RemoteError as error:
             assert str(error) == 'ERR vault disabled'
         else:
             raise AssertionError('unexpected file')
-    finally:
-        transfer.close()
     alice.send(b'too fast\n')
     alice.expect(b'CHAT ERROR rate')
 
@@ -124,35 +123,31 @@ def check_empty_room_history(alice, bob):
 
 def check_replacement(server, alice):
     # Slot reuse cannot retain the previous member's room membership.
-    replacement = Client(server.port)
-    try:
+    with closing(Client(server.port)) as replacement:
         replacement.send(b'PING\n')
         replacement.expect(b'PONG')
-    finally:
-        replacement.close()
     alice.send(b'/QUIT\n')
     alice.expect(b'CHAT CLOSED')
 
 
 def check_raw_chat(binary, data, members, admins):
-    server = Server(binary, data, members=members, admins=admins)
-    alice, bob, observer, admin = [Client(server.port) for _ in range(4)]
-    try:
+    with (
+        closing(Server(binary, data, members=members, admins=admins)) as server,
+        connected_clients(Client, server.port, 4) as clients,
+    ):
+        alice, bob, observer, admin = clients
         enter_room(alice, bob, observer, admin)
         check_broadcast_and_throttle(server, alice, bob)
         check_who(alice, bob, observer, admin)
         check_board_isolation(data, alice, bob, observer)
         check_input_and_exit(alice, bob)
         check_history_and_revocation(alice, bob, admin)
+        # Revocation closed Bob's original connection. Keep the new session
+        # in the same shutdown slot if the empty-room check fails.
         bob = Client(server.port)
+        clients[1] = bob
         check_empty_room_history(alice, bob)
         check_replacement(server, alice)
-    finally:
-        alice.close()
-        bob.close()
-        observer.close()
-        admin.close()
-        server.close()
 
 
 def login_and_join(alice, bob):
@@ -192,8 +187,7 @@ def check_telnet_chat(binary, data, members, admins):
     server = Server(
         binary, data, members=members, admins=admins, menu=True, telnet=True, language='en'
     )
-    alice, bob = Telnet(server.port), Telnet(server.port)
-    try:
+    with closing(server), connected_clients(Telnet, server.port, 2) as (alice, bob):
         login_and_join(alice, bob)
         check_utf8_redraw(alice, bob)
         bob.cmd('/LANG ja', 'チャット> '.encode())
@@ -201,10 +195,6 @@ def check_telnet_chat(binary, data, members, admins):
         bob.cmd('//')
         alice.until(b'Chat> ')
         alice.cmd('//')
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
 
 
 def run(binary):

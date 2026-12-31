@@ -9,11 +9,15 @@ from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT))
-from test_board import Server
-from webui.bridge import Bridge
-from link_store import Store
-from link_fixture import board_origins, register_link_member, station_keys
-from link_bbs import Core, apply_pending
+from link_fixture import (
+    board_origins,
+    link_reader,
+    link_station,
+    register_link_member,
+    station_keys,
+    station_stores,
+)
+from link_bbs import apply_pending
 
 
 async def register_connector(binary, p):
@@ -85,23 +89,13 @@ async def check_idempotent_replay(p, replica, core, board):
     assert (p / 'notes').stat().st_size == before
 
 
-async def run(binary, p):
-    await register_connector(binary, p)
-    server = Server(
-        binary,
-        p / 'notes',
-        members=p / 'members',
-        telnet=True,
-        options=['--link-accounts', str(p / 'accounts')],
-    )
-    core = await Core(dict(port=server.port, login='link', password_file=str(p / 'secret'))).open()
-    reader = await Bridge('127.0.0.1', server.port).open()
+async def _check_checkpoint_sync(p, reader, core):
     keys, ids = station_keys(2)
     board = 'a' * 64
     origins = board_origins(keys, ids, board)
-    source = Store(p / 'a', keys[0], origins, {ids[1]: origins[ids[1]]})
-    replica = Store(p / 'b', keys[1], origins, {ids[0]: origins[ids[0]]})
-    try:
+    with station_stores(p, keys, ids, origins) as open_store:
+        source = open_store('a', 0)
+        replica = open_store('b', 1)
         reply = publish_withdrawal_and_reply(source, ids, board)
 
         async def sync():
@@ -118,12 +112,15 @@ async def run(binary, p):
         print(
             'PASS real BBS checkpoint bootstrap, withdrawn parent, title after bootstrap, replay and paged metadata'
         )
-    finally:
-        source.close()
-        replica.close()
-        await reader.close()
-        await core.close()
-        server.close()
+
+
+async def run(binary, p):
+    await register_connector(binary, p)
+    async with (
+        link_station(binary, p, 'link') as (server, core),
+        link_reader(server.port) as reader,
+    ):
+        await _check_checkpoint_sync(p, reader, core)
 
 
 if __name__ == '__main__':

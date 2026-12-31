@@ -17,6 +17,53 @@ NATIVE_RC_SUBR = Path('/etc/rc.subr')
 
 @unittest.skipUnless(shutil.which('sh'), 'requires a POSIX shell')
 class RcConfigTests(unittest.TestCase):
+    def _write_rc_loader(self, directory):
+        # FreeBSD's boot shell has already cached the global configuration.
+        # A manual service command uses a fresh shell without that cache.
+        if NATIVE_RC_SUBR.is_file():
+            # Point the native loader at a private configuration tree.
+            # FreeBSD 14 and 15 use different methods to source the files.
+            rc_subr = NATIVE_RC_SUBR.read_text()
+            service_path_loop = 'for _d in /etc ${local_startup}; do'
+            self.assertIn(service_path_loop, rc_subr)
+            rc_subr = (
+                rc_subr.replace(service_path_loop, 'for _d in .; do')
+                .replace('/etc/defaults/rc.conf', './defaults.conf')
+                .replace('/etc/rc.conf', './rc.conf')
+            )
+            (directory / 'defaults.conf').write_text('source_rc_confs() { . ./rc.conf; }\n')
+        else:
+            rc_subr = '''
+load_rc_config() {
+    if ! ${_rc_conf_loaded:-false}; then
+        . ./rc.conf
+        _rc_conf_loaded=true
+    fi
+    if [ -n "${1:-}" ]; then . "./rc.conf.d/$1"; fi
+}
+'''
+        (directory / 'rc.subr').write_text(
+            rc_subr
+            + '''
+run_rc_command() {
+    printf '%s\\n' "$liner_notes_enable" "$liner_notes_bind" "$liner_notes_port" "$liner_notes_language"
+}
+'''
+        )
+
+    def _assert_settings(self, directory, env, text, expected):
+        result = subprocess.run(
+            ['sh', '-s'],
+            input=text,
+            cwd=directory,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), expected)
+
     def test_admin_configuration_wins_in_both_startup_paths(self):
         with tempfile.TemporaryDirectory(prefix='ln-rc-config-') as tmp:
             directory = Path(tmp)
@@ -29,38 +76,7 @@ class RcConfigTests(unittest.TestCase):
             )
             (directory / 'rc.conf.d').mkdir()
             (directory / 'isolated.conf').write_text('liner_notes_port=2023\n')
-            # FreeBSD's boot shell has already cached the global configuration.
-            # A manual service command uses a fresh shell without that cache.
-            if NATIVE_RC_SUBR.is_file():
-                # Point the native loader at a private configuration tree.
-                # FreeBSD 14 and 15 use different methods to source the files.
-                rc_subr = NATIVE_RC_SUBR.read_text()
-                service_path_loop = 'for _d in /etc ${local_startup}; do'
-                self.assertIn(service_path_loop, rc_subr)
-                rc_subr = (
-                    rc_subr.replace(service_path_loop, 'for _d in .; do')
-                    .replace('/etc/defaults/rc.conf', './defaults.conf')
-                    .replace('/etc/rc.conf', './rc.conf')
-                )
-                (directory / 'defaults.conf').write_text('source_rc_confs() { . ./rc.conf; }\n')
-            else:
-                rc_subr = '''
-load_rc_config() {
-    if ! ${_rc_conf_loaded:-false}; then
-        . ./rc.conf
-        _rc_conf_loaded=true
-    fi
-    if [ -n "${1:-}" ]; then . "./rc.conf.d/$1"; fi
-}
-'''
-            (directory / 'rc.subr').write_text(
-                rc_subr
-                + '''
-run_rc_command() {
-    printf '%s\\n' "$liner_notes_enable" "$liner_notes_bind" "$liner_notes_port" "$liner_notes_language"
-}
-'''
-            )
+            self._write_rc_loader(directory)
             env = {
                 k: v
                 for k, v in os.environ.items()
@@ -74,30 +90,15 @@ run_rc_command() {
                     (directory / 'rc.conf.d/liner_notes').write_text(settings)
                     for prefix in ('', '. ./rc.subr; load_rc_config\n'):
                         with self.subTest(script=script, preloaded=bool(prefix), port=port):
-                            result = subprocess.run(
-                                ['sh', '-s'],
-                                input=prefix + text,
-                                cwd=directory,
-                                env=env,
-                                capture_output=True,
-                                text=True,
-                                timeout=5,
+                            self._assert_settings(
+                                directory, env, prefix + text, ['YES', '0.0.0.0', port, 'en']
                             )
-                            self.assertEqual(result.returncode, 0, result.stderr)
-                            self.assertEqual(
-                                result.stdout.splitlines(), ['YES', '0.0.0.0', port, 'en']
-                            )
-                result = subprocess.run(
-                    ['sh', '-s'],
-                    input=text,
-                    cwd=directory,
-                    env=env | {'LINER_NOTES_RC_CONF': './isolated.conf'},
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
+                self._assert_settings(
+                    directory,
+                    env | {'LINER_NOTES_RC_CONF': './isolated.conf'},
+                    text,
+                    ['NO', '127.0.0.1', '2023', 'ja'],
                 )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(result.stdout.splitlines(), ['NO', '127.0.0.1', '2023', 'ja'])
 
 
 @unittest.skipUnless(os.name == 'posix', 'requires a POSIX rc shell and Unix socket')

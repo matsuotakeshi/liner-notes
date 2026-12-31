@@ -1,13 +1,15 @@
 """Private attachment transport, durable drafts, access and reference reclamation."""
 
+from contextlib import closing, contextmanager
 import hashlib
 import pathlib
 import sys
 import tempfile
+from connection_fixture import close_in_order
 from runtime_startup_fixture import probe_startup
 from test_board import Server
 from test_runtime import Client
-from member_fixture import login_member
+from member_fixture import login_member, register_mail_users
 from test_members import auth, PASSWORD
 from chat_fixture import command
 from test_mail import check_mail_records, read
@@ -31,19 +33,6 @@ def denied(fn):
         ), str(e)
     else:
         raise AssertionError('private data accessible')
-
-
-def register_members(binary, data, members):
-    server = Server(binary, data, members=members)
-    alice, bob, carol = [Client(server.port) for _ in range(3)]
-    try:
-        for client, name in [(alice, 'alice'), (bob, 'bob'), (carol, 'carol')]:
-            auth(client, name, True)
-    finally:
-        alice.close()
-        bob.close()
-        carol.close()
-        server.close()
 
 
 def upload_private_file(sender, recipient, sysop, payload, digest):
@@ -94,26 +83,35 @@ def keep_shared_draft(alice, bob, recipient, ident, payload, digest):
     command(alice, '/SAVE', b'MAIL DRAFT SAVED')
 
 
+def mail_connector(server, login):
+    return MailConnector('127.0.0.1', server.port, login, PASSWORD)
+
+
+@contextmanager
+def attachment_sessions(server, logins):
+    """Open RAW clients before the private transfer sessions and close in that order."""
+    with closing(server):
+        clients = []
+        try:
+            clients.append(Client(server.port))
+            clients.append(Client(server.port))
+            alice, bob = clients
+            for login in logins:
+                clients.append(mail_connector(server, login))
+            auth(alice, 'alice')
+            auth(bob, 'bob')
+            yield clients
+        finally:
+            close_in_order(clients)
+
+
 def share_attachment(start, payload, digest):
     server = start(options=['--disable', 'vault'])
-    alice, bob = [Client(server.port) for _ in range(2)]
-    sender, recipient, sysop = [
-        MailConnector('127.0.0.1', server.port, login, PASSWORD)
-        for login in ('alice', 'bob', 'carol')
-    ]
-    try:
-        auth(alice, 'alice')
-        auth(bob, 'bob')
+    with attachment_sessions(server, ('alice', 'bob', 'carol')) as sessions:
+        alice, bob, sender, recipient, sysop = sessions
         ident = upload_private_file(sender, recipient, sysop, payload, digest)
         check_draft_and_delivery(alice, bob, recipient, sysop, ident, payload, digest)
         keep_shared_draft(alice, bob, recipient, ident, payload, digest)
-    finally:
-        alice.close()
-        bob.close()
-        sender.close()
-        recipient.close()
-        sysop.close()
-        server.close()
     return ident
 
 
@@ -151,38 +149,21 @@ def remove_unsent_uploads(alice, sender):
 
 
 def check_reclamation(start, root, ident, payload, digest):
-    server = start()
-    alice, bob = [Client(server.port) for _ in range(2)]
-    sender, recipient = [
-        MailConnector('127.0.0.1', server.port, login, PASSWORD) for login in ('alice', 'bob')
-    ]
-    try:
-        auth(alice, 'alice')
-        auth(bob, 'bob')
+    with attachment_sessions(start(), ('alice', 'bob')) as sessions:
+        alice, bob, sender, recipient = sessions
         drop_last_reference(alice, bob, sender, recipient, ident, payload, digest, root)
         remove_unsent_uploads(alice, sender)
         # Unknown source ID and malformed journal never gain access.
         denied(lambda: sender.info(1000))
-    finally:
-        alice.close()
-        bob.close()
-        sender.close()
-        recipient.close()
-        server.close()
 
 
 def check_interrupted_unlink(start, root, ident, payload):
     # Simulate a crash after the durable hide but before unlink completion.
     blob = root / 'members.mailfiles' / f'{ident:08}.bin'
     blob.write_bytes(payload)
-    server = start()
-    sender = MailConnector('127.0.0.1', server.port, 'alice', PASSWORD)
-    try:
+    with closing(start()) as server, closing(mail_connector(server, 'alice')) as sender:
         denied(lambda: sender.info(ident))
         assert not blob.exists()
-    finally:
-        sender.close()
-        server.close()
 
 
 def check_missing_store(start, root):
@@ -190,47 +171,40 @@ def check_missing_store(start, root):
     store = root / 'members.mailfiles'
     backup = root / 'saved-mailfiles'
     store.rename(backup)
-    server = start()
-    sender = MailConnector('127.0.0.1', server.port, 'alice', PASSWORD)
     try:
-        try:
-            sender.begin(0, hashlib.sha256(b'').hexdigest(), 'must-not-reuse-id', '')
-        except RemoteError as e:
-            assert str(e) == 'ERR vault storage'
-        else:
-            raise AssertionError('missing referenced store was recreated')
-        assert not store.exists()
+        with closing(start()) as server, closing(mail_connector(server, 'alice')) as sender:
+            try:
+                sender.begin(0, hashlib.sha256(b'').hexdigest(), 'must-not-reuse-id', '')
+            except RemoteError as e:
+                assert str(e) == 'ERR vault storage'
+            else:
+                raise AssertionError('missing referenced store was recreated')
+            assert not store.exists()
     finally:
-        sender.close()
-        server.close()
         backup.rename(store)
 
 
 def check_mail_menus(start):
     for lang in ('ja', 'en'):
-        server = start(menu=True, language=lang)
-        terminal = Menu(server.port)
-        try:
+        with (
+            closing(start(menu=True, language=lang)) as server,
+            closing(Menu(server.port)) as terminal,
+        ):
             login_member(terminal, 'alice', PASSWORD, prompt='> ')
             terminal.cmd('PAGER OFF')
             assert 'MAIL' in terminal.cmd('HELP MAIL')
             assert ('メール専用' if lang == 'ja' else 'Private mail') in terminal.cmd(
                 'MAIL FILES', '0終了)> ' if lang == 'ja' else '0 exit)> '
             )
-        finally:
-            terminal.close()
-            server.close()
 
 
 def check_disabled_mail(start):
     # Both storage and transfer paths obey mail feature switch.
-    server = start(options=['--disable', 'mail'])
-    sender = MailConnector('127.0.0.1', server.port, 'alice', PASSWORD)
-    try:
+    with (
+        closing(start(options=['--disable', 'mail'])) as server,
+        closing(mail_connector(server, 'alice')) as sender,
+    ):
         denied(lambda: sender.begin(0, hashlib.sha256(b'').hexdigest(), 'disabled', ''))
-    finally:
-        sender.close()
-        server.close()
 
 
 def check_truncated_journal(binary, data, members, journal):
@@ -253,7 +227,7 @@ def run(binary):
         def start(**kw):
             return Server(binary, data, members=members, admins=admins, **kw)
 
-        register_members(binary, data, members)
+        register_mail_users(binary, data, members)
         payload = bytes(range(256)) * 6
         digest = hashlib.sha256(payload).hexdigest()
         ident = share_attachment(start, payload, digest)

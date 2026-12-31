@@ -2,13 +2,13 @@
 
 from chat_fixture import command
 from test_board import Server
-from member_fixture import login_member
+from member_fixture import login_member, register_mail_users
 from test_members import PASSWORD
 from test_zmodem_menu import transfer
 from zmodem_host_fixture import write_transfer_helper
 from test_telnet import Client as Telnet
 from transfer_connectors import MailConnector
-from zmodem_fixture import prepare_transfer_dirs, MailCommands, register_mail_users
+from zmodem_fixture import prepare_transfer_dirs, MailCommands
 
 
 def start_mail_server(binary, directory, root, receiver, sender):

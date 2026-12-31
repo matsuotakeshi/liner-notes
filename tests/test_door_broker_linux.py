@@ -25,7 +25,7 @@ BBS, BROKER, GAME, SLOT1, SLOT2 = 64501, 64502, 64503, 64504, 64505
 
 
 def freebsd_fixture_accounts(*, reuse=False):
-    # No host accounts are provisioned: run() has verified the CI jail identity.
+    # _fixture_scope has verified the disposable CI jail before provisioning accounts.
     import grp
     import pwd
 
@@ -700,9 +700,7 @@ def _check_crash_reservation(crash_marker, processes, slot_acquire, slots, state
     assert crash_marker.read_bytes() == b'BUSY\n'
 
 
-def run(binary, backend=None, *, dedicated=False):
-    door_id = 26 if dedicated else 1
-    slot_uids = (SLOT1, SLOT2, 64506, 64507) if dedicated else (SLOT1, SLOT2)
+def _fixture_scope(backend, dedicated, slot_uids):
     assert not dedicated or (sys.platform.startswith("freebsd") and backend is None)
     assert os.geteuid() == 0, 'isolated root fixture required'
     if sys.platform.startswith('freebsd'):
@@ -726,6 +724,76 @@ def run(binary, backend=None, *, dedicated=False):
     # Reap only this test's descendants if a deliberately killed worker leaves
     # orphans. FreeBSD signalling stays within the kernel-owned reaper subtree.
     fixture_scope = Scope(SLOT1)
+    return fixture_scope, processes
+
+
+def _service_starter(p, scripts, broker_conf, launch_conf, backend, services):
+    # Keep every generation in the caller's cleanup list, including a partially
+    # started rc service if start() raises before returning to the scenario.
+    commands = [
+        (
+            [sys.executable, str(scripts / 'door_broker.py'), '--config', str(broker_conf)],
+            identity(BROKER, [GAME]),
+        ),
+        (
+            [sys.executable, str(scripts / 'door_isolation.py'), '--config', str(launch_conf)],
+            None,
+        ),
+    ]
+
+    def start_service(index):
+        if backend:
+            process = backend.start_service(('broker', 'isolation')[index])
+            services.append(process)
+        elif sys.platform.startswith('freebsd'):
+            process = RcProcess(
+                ('broker', 'isolation')[index], (broker_conf, launch_conf)[index], p
+            )
+            services.append(process)
+            process.start()
+        else:
+            args, pre = commands[index]
+            process = subprocess.Popen(
+                args, preexec_fn=pre, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
+            )
+            services.append(process)
+        return process
+
+    return start_service
+
+
+def _start_fixture_services(start_service, services, endpoint, isolation):
+    for index in range(2):
+        start_service(index)
+    ready(endpoint, services[0])
+    ready(isolation, services[1])
+    if isinstance(services[1], RcProcess):
+        services[1].restart()
+        ready(isolation, services[1])
+
+
+def _start_fixture_bbs(backend, runtime, data, doors, isolation, dedicated):
+    return (backend.server if backend else Server)(
+        str(runtime),
+        data / 'notes',
+        preexec_fn=identity(BBS),
+        members=data / 'members',
+        menu=True,
+        telnet=True,
+        language='en',
+        options=[
+            '--doors',
+            str(doors),
+            '--areapc88-isolation-socket' if dedicated else '--door-isolation-socket',
+            str(isolation),
+        ],
+    )
+
+
+def run(binary, backend=None, *, dedicated=False):
+    door_id = 26 if dedicated else 1
+    slot_uids = (SLOT1, SLOT2, 64506, 64507) if dedicated else (SLOT1, SLOT2)
+    fixture_scope, processes = _fixture_scope(backend, dedicated, slot_uids)
     with tempfile.TemporaryDirectory(
         prefix='ln-broker-',
         dir=backend.path
@@ -742,20 +810,11 @@ def run(binary, backend=None, *, dedicated=False):
         isolation, launch_conf, doors = _fixture_launcher_config(
             p, broker_conf, state, slots, dedicated, wrapper
         )
-        commands = [
-            (
-                [sys.executable, str(scripts / 'door_broker.py'), '--config', str(broker_conf)],
-                identity(BROKER, [GAME]),
-            ),
-            (
-                [sys.executable, str(scripts / 'door_isolation.py'), '--config', str(launch_conf)],
-                None,
-            ),
-        ]
+        services = []
+        start_service = _service_starter(p, scripts, broker_conf, launch_conf, backend, services)
         launch_conf.chmod(0o600)
         if backend:
             backend.prepare(p, broker_conf, launch_conf, slots)
-        services = []
         clients = []
         bbs = None
         game = None
@@ -763,24 +822,6 @@ def run(binary, backend=None, *, dedicated=False):
 
         def released():
             return all(slot_released(state, uid, processes) for uid in slot_uids)
-
-        def start_service(index):
-            if backend:
-                process = backend.start_service(('broker', 'isolation')[index])
-                services.append(process)
-            elif sys.platform.startswith('freebsd'):
-                process = RcProcess(
-                    ('broker', 'isolation')[index], (broker_conf, launch_conf)[index], p
-                )
-                services.append(process)
-                process.start()
-            else:
-                args, pre = commands[index]
-                process = subprocess.Popen(
-                    args, preexec_fn=pre, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
-                )
-                services.append(process)
-            return process
 
         def start_launcher():
             process = start_service(1)
@@ -796,31 +837,11 @@ def run(binary, backend=None, *, dedicated=False):
             return int(match[1])
 
         try:
-            for index in range(2):
-                start_service(index)
-            ready(endpoint, services[0])
-            ready(isolation, services[1])
-            if isinstance(services[1], RcProcess):
-                services[1].restart()
-                ready(isolation, services[1])
+            _start_fixture_services(start_service, services, endpoint, isolation)
             game = _new_game(backend, game_socket, endpoint, scripts, door_id, slot_uids)
             _start_and_wait_for_game(game, game_socket, backend)
             assert game_socket.exists()
-            bbs = (backend.server if backend else Server)(
-                str(runtime),
-                data / 'notes',
-                preexec_fn=identity(BBS),
-                members=data / 'members',
-                menu=True,
-                telnet=True,
-                language='en',
-                options=[
-                    '--doors',
-                    str(doors),
-                    '--areapc88-isolation-socket' if dedicated else '--door-isolation-socket',
-                    str(isolation),
-                ],
-            )
+            bbs = _start_fixture_bbs(backend, runtime, data, doors, isolation, dedicated)
             _check_slot_identities(bbs, clients, dedicated, door_id, slot_uids, game_socket)
             if dedicated:
                 _check_dedicated_route(bbs, clients, game_socket, services, released)
