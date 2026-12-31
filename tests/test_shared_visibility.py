@@ -116,17 +116,20 @@ def local_event_count_row(store, origin):
     return store.db.execute('SELECT count(*) FROM events WHERE origin=?', (origin,)).fetchone()
 
 
-async def connect_participants(server, connect, group):
+async def connect_moderated_clients(server, group, password, *, grant_sigop):
+    async def login(name):
+        client = await Bridge('127.0.0.1', server.port).open()
+        # The station cleanup owns each session as soon as it opens.
+        group[name] = client
+        await command(client, 'LOGIN ' + name)
+        await command(client, password)
+        await command(client, 'BOARD 2', 'BOARD 2')
+
+    await login('admin')
+    if grant_sigop:
+        await command(group['admin'], 'SIGOP 1 3', 'SIGOP SET')
     for name in ('sigop', 'alice', 'other'):
-        group[name] = await connect(server, name)
-
-
-async def add_moderated_clients(server, connect, clients):
-    admin = await connect(server, 'admin')
-    await command(admin, 'SIGOP 1 3', 'SIGOP SET')
-    group = {'admin': admin}
-    clients.append(group)
-    await connect_participants(server, connect, group)
+        await login(name)
 
 
 async def check_local_moderation(clients, stores, ids, sync, star, concealed):
@@ -145,20 +148,19 @@ async def check_local_moderation(clients, stores, ids, sync, star, concealed):
 
 
 async def restart_moderated_station(
-    binary, directories, clients, cores, servers, connect, concealed
+    binary, directories, clients, cores, servers, password, concealed
 ):
     # Persist local-only moderation across an unclean runtime restart.
     for client in clients[1].values():
         await client.close()
+    clients[1].clear()
     await cores[1].close()
     servers[1].close(crash=True)
     d = directories[1]
     servers[1] = start_moderated_station(binary, d)
     cores[1] = await open_link_core(servers[1], d)
     # Reconnect without granting SIGOP again so the restart checks persistence.
-    group = {'admin': await connect(servers[1], 'admin')}
-    await connect_participants(servers[1], connect, group)
-    clients[1] = group
+    await connect_moderated_clients(servers[1], clients[1], password, grant_sigop=False)
     await concealed(1, (1, 2, 3))
 
 
@@ -357,13 +359,6 @@ async def exercise(binary, root):
     ring = [(0, 1), (1, 2), (2, 0)]
     star = [(0, 1), (1, 0), (0, 2), (2, 0)]
 
-    async def connect(server, name):
-        b = await Bridge('127.0.0.1', server.port).open()
-        await command(b, 'LOGIN ' + name)
-        await command(b, password)
-        await command(b, 'BOARD 2', 'BOARD 2')
-        return b
-
     async def post(node, title, parent=0):
         return await submit_article(clients[node]['alice'], title, parent)
 
@@ -386,7 +381,8 @@ async def exercise(binary, root):
             await prepare_moderated_station(binary, d, password)
             server = start_moderated_station(binary, d)
             servers.append(server)
-            await add_moderated_clients(server, connect, clients)
+            clients.append({})
+            await connect_moderated_clients(server, clients[i], password, grant_sigop=True)
             cores.append(await open_link_core(server, d))
             stores.append(
                 Store(
@@ -400,7 +396,7 @@ async def exercise(binary, root):
         await seed_mixed_origin_tree(post, sync, ring, star)
         await check_local_moderation(clients, stores, ids, sync, star, concealed)
         await restart_moderated_station(
-            binary, directories, clients, cores, servers, connect, concealed
+            binary, directories, clients, cores, servers, password, concealed
         )
         await check_late_reply(clients, post, sync, ring, concealed)
 
