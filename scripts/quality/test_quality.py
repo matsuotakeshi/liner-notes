@@ -55,6 +55,33 @@ class BaselineTests(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["zone"], zone)
             self.assertEqual([call.kwargs["zone"] for call in observe.call_args_list], [zone, zone])
 
+    def test_capture_contract(self):
+        names = check_behavior.expected_captures()
+        self.assertEqual(len(names), 223)
+        for suffix, count in ((".txt", 40), (".bin", 180), (".json", 3)):
+            self.assertEqual(sum(name.endswith(suffix) for name in names), count)
+        result = dict.fromkeys(names, check_behavior.digest(b"observation"))
+        check_behavior.check_captures(result)
+        with self.assertRaisesRegex(ValueError, "Unexpected capture"):
+            check_behavior.check_captures({**result, "private.txt": "extra"})
+        with self.assertRaisesRegex(ValueError, "Empty capture"):
+            check_behavior.check_captures({**result, "flat.json": check_behavior.digest(b"")})
+
+    def test_matching_substitutions_are_not_complete_captures(self):
+        expected = check_behavior.expected_captures()
+        for name in ("erika-k-ja-approval.txt", "big-model-en-40-selector.bin", "structured.json"):
+            with self.subTest(name=name):
+                result = dict.fromkeys(expected, check_behavior.digest(b"capture"))
+                result["other" + Path(name).suffix] = result.pop(name)
+                check_behavior.compare(result, result.copy())
+                with (
+                    patch.object(check_behavior, "run") as run,
+                    patch.object(check_behavior, "manifest", return_value=result),
+                    self.assertRaisesRegex(ValueError, "Missing capture: " + name),
+                ):
+                    check_behavior.observe(Path("app"), Path("seed"), Path("out"), zone="UTC+0")
+                run.assert_called_once()
+
     def test_scope(self):
         self.assertEqual(classify(Path("src/manual.inc"), b""), "fragment")
         self.assertEqual(classify(Path("src/display_guides.def"), b""), "definitions")
