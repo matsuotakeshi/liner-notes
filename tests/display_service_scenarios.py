@@ -7,7 +7,7 @@ import re
 import subprocess
 import time
 
-from display_resource_fixture import defaults, put
+from display_resource_fixture import login_member, defaults, put
 from test_board import Server, post
 from test_mail import listing as raw_mail, send as send_mail
 from test_mail_resources import MailConnector, files as raw_mail_files
@@ -487,9 +487,7 @@ def check_transfer_notices(runtime, root):
             for reason in ("NO_PENDING", "MISMATCH", "RECEIVER", "TIMEOUT")
         ]
         server.expected_errors.append("ZMODEM recovery: fixture")
-        client.until()
-        client.cmd("LOGIN notices", b"> ")
-        client.cmd(password)
+        login_member(client, "notices", password)
         _check_zmodem_receipts(client)
         _check_xmodem_and_raw_batch(client)
 
@@ -780,9 +778,7 @@ def check_connection_lists(runtime, root):
         for name in extras:
             peer(name)
         viewer = stack.enter_context(closing(Client(server.port)))
-        viewer.until()
-        viewer.cmd("LOGIN viewer", b"> ")
-        viewer.cmd(password)
+        login_member(viewer, "viewer", password)
         _check_online_menu_and_raw(viewer, ready, receiver, memo, extras)
         _check_chat_and_private_talk(viewer, ready, peers, receiver)
 
@@ -863,9 +859,7 @@ def check_call_and_vault_notices(runtime, root):
         closing(Client(server.port)) as caller,
     ):
         for client, name in ((operator, "operator"), (caller, "caller")):
-            client.until()
-            client.cmd("LOGIN " + name, b"> ")
-            client.cmd(PASSWORD)
+            login_member(client, name, PASSWORD)
         operator.cmd("FILEBOARDOPTIONS -|BOARD 7 13")
         caller.cmd("UI mash", b"UI preference saved.")
         caller.until(b"MAIN>> ")

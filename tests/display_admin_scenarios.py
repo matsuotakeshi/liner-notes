@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from display_resource_fixture import PROFILES, PROMPTS, defaults, put, stage_stock_display
+from display_resource_fixture import login_member, PROFILES, PROMPTS, defaults, put, stage_stock_display
 from test_board import Server, post
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
@@ -306,9 +306,7 @@ def check_admin_display(runtime, root):
         closing(Client(server.port)) as raw,
     ):
         for client, name in ((admin, "sysmenu"), (member, "viewer")):
-            client.until()
-            client.cmd("LOGIN " + name, b"> ")
-            client.cmd(password)
+            login_member(client, name, password)
         confirmations = _check_destructive_confirmations(admin, member)
         _check_cancelled_moderation(admin, article)
         _check_gather_and_admin_reports(admin, member, article)
@@ -334,9 +332,7 @@ def check_admin_display(runtime, root):
         ) as server,
         closing(Client(server.port)) as admin,
     ):
-        admin.until()
-        admin.cmd("LOGIN sysmenu", b"> ")
-        admin.cmd(password)
+        login_member(admin, "sysmenu", password)
         admin.cmd("LANG ja")
         vault_menu = admin.cmd("VAULT", b" > ")
         assert "保管庫".encode() in vault_menu, vault_menu
@@ -387,9 +383,7 @@ def check_admin_broadcasts(runtime, root):
         closing(Client(server.port)) as reader,
     ):
         for client, name in ((operator, "operator"), (reader, "reader")):
-            client.until()
-            client.cmd("LOGIN " + name, b"> ")
-            client.cmd(PASSWORD)
+            login_member(client, name, PASSWORD)
         for name, prompt in zip(PROFILES, PROMPTS):
             if name != "rtbbs":
                 reader.cmd("UI " + name, b"UI preference saved.")
@@ -592,9 +586,7 @@ def check_legacy_admin_reports(runtime, root):
             closing(Client(server.port)) as reader,
         ):
             for client, name in ((admin, "operator"), (reader, "reader")):
-                client.until()
-                client.cmd("LOGIN " + name, b"> ")
-                client.cmd(PASSWORD)
+                login_member(client, name, PASSWORD)
             _check_legacy_report_visibility(admin, reader, missing, notice)
         with (
             closing(Server(str(exe), board, members=members, admins=admins)) as server,
@@ -671,9 +663,7 @@ def _seed_board_changes_and_check_raw(raw):
 def _check_board_history_roles(server):
     for name in ("operator", "viewer"):
         with closing(Client(server.port)) as client:
-            client.until()
-            client.cmd("LOGIN " + name, b"> ")
-            client.cmd(PASSWORD)
+            login_member(client, name, PASSWORD)
             journal = client.cmd("BOARDLOG")
             if name == "operator":
                 assert b"Settings journal fixture" in journal and b"Review 9|Fixture" in journal, (

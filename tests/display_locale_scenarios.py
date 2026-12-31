@@ -6,7 +6,7 @@ import sqlite3
 import subprocess
 import time
 
-from display_resource_fixture import connect, defaults, put, validate
+from display_resource_fixture import login_member, connect, defaults, put, validate
 from test_board import Server
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
@@ -227,9 +227,7 @@ def check_charset_resources(runtime, root):
 
 
 def _check_restored_codec_and_retry(restored, password, codec):
-    restored.until()
-    restored.cmd("LOGIN reader", b"> ")
-    login = restored.cmd(password)
+    login = login_member(restored, "reader", password)
     marker = f"復元 {codec}||\r\n".encode(codec)
     assert login.index(marker) < login.index(b"Logged in as reader"), login
     assert b"\x1b[1m" not in login.split(marker)[0][-4:]
@@ -266,9 +264,7 @@ def _check_unavailable_saved_codec(root, encodings, unavailable, start, password
             == 1
         )
     with closing(start()) as server, closing(Client(server.port)) as client:
-        client.until()
-        client.cmd("LOGIN reader", b"> ")
-        login = client.cmd(password)
+        login = login_member(client, "reader", password)
         assert f"復元失敗 {unavailable}\r\n".encode() in login, login
         assert b"CHARSET UTF-8" in client.cmd("CHARSET")
     print("PASS unavailable saved codec:", unavailable)

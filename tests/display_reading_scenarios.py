@@ -6,7 +6,7 @@ import re
 import subprocess
 import time
 
-from display_resource_fixture import defaults, put, validate
+from display_resource_fixture import login_member, defaults, put, validate
 from test_board import Server, post
 from test_mail import send as send_mail
 from test_members import PASSWORD, auth
@@ -649,9 +649,7 @@ def _check_rtbbs_activity_scopes(terminal):
     with closing(terminal("rtbbs")) as server:
         for name, member in (("operator", 1), ("viewer", 2)):
             with closing(Client(server.port)) as client:
-                client.until()
-                client.cmd("LOGIN " + name, b"> ")
-                client.cmd(PASSWORD)
+                login_member(client, name, PASSWORD)
                 _check_rtbbs_board_access(client, member)
                 _check_rtbbs_own_activity(client, member)
                 if member == 1:

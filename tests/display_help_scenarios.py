@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import shutil
 
-from display_resource_fixture import defaults, put, stage_stock_display, validate
+from display_resource_fixture import login_member, defaults, put, stage_stock_display, validate
 from test_board import Server
 from test_mail_resources import MailConnector
 from test_members import PASSWORD, auth
@@ -257,9 +257,7 @@ def check_door_menus(runtime, root):
         ) as server,
         closing(Client(server.port)) as client,
     ):
-        client.until()
-        client.cmd("LOGIN doorreader", b"> ")
-        client.cmd(password)
+        login_member(client, "doorreader", password)
         listing = client.cmd("GAMES", b"Games [number:play Enter/L:list 0:main] > ")
         assert f"Door 07  {title}\r\n".encode() in listing, listing
         assert b"Private Door" not in listing and b"\x1b" not in listing, listing
@@ -486,9 +484,7 @@ def check_help_and_conference(runtime, root):
         ) as server,
         closing(Client(server.port)) as client,
     ):
-        client.until()
-        client.cmd("LOGIN reader", b"> ")
-        client.cmd(PASSWORD)
+        login_member(client, "reader", PASSWORD)
         _check_help_precedence_and_access(client)
         _check_editor_help_and_buffer(client)
 
@@ -700,9 +696,7 @@ def _check_classic_stock_dialogs(stock, root, installed, board, members):
         ) as server,
         closing(Client(server.port)) as client,
     ):
-        client.until()
-        client.cmd("LOGIN operator", b"> ")
-        client.cmd(PASSWORD)
+        login_member(client, "operator", PASSWORD)
         assert b"Fixture gateway guide" in client.cmd("X")
         client.cmd("I")
         assert b"Fixture terminal guide" in client.cmd("2")
@@ -809,9 +803,7 @@ def check_mail_admin_and_stock(runtime, root):
 
         def login(name):
             client = clients.enter_context(closing(Client(server.port)))
-            client.until()
-            client.cmd("LOGIN " + name, b"> ")
-            client.cmd(PASSWORD)
+            login_member(client, name, PASSWORD)
             return client
 
         admin, viewer = login("operator"), login("viewer")

@@ -6,6 +6,13 @@ import socket
 import subprocess
 
 
+def login_member(client, name, password):
+    """Start at the default menu prompt and return the reply after password entry."""
+    client.until()
+    client.cmd("LOGIN " + name, b"> ")
+    return client.cmd(password)
+
+
 def put(root, rel, data):
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -7,7 +7,7 @@ import re
 import subprocess
 import time
 
-from display_resource_fixture import PROFILES, PROMPTS, connect, defaults, put, validate
+from display_resource_fixture import login_member, PROFILES, PROMPTS, connect, defaults, put, validate
 from test_board import Server, post
 from test_mail import send as send_mail
 from test_members import PASSWORD, auth
@@ -409,9 +409,7 @@ def check_themes_and_submenus(runtime, root):
         closing(Client(server.port)) as reader,
     ):
         for client, name in ((admin, "operator"), (reader, "reader")):
-            client.until()
-            client.cmd("LOGIN " + name, b"> ")
-            client.cmd(password)
+            login_member(client, name, password)
         _check_independent_palettes(admin, reader)
 
         _check_mmm_management_access(admin, reader)
@@ -436,9 +434,7 @@ def check_saved_theme(runtime, root):
     def connect_member(server, name):
         client = Client(server.port)
         try:
-            client.until()
-            client.cmd("LOGIN " + name, b"> ")
-            client.cmd(password)
+            login_member(client, name, password)
             return client
         except BaseException:
             client.close()
