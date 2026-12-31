@@ -122,6 +122,23 @@ async def seed_mixed_origin_tree(post, sync, ring, star):
     await sync(ring)
 
 
+def local_event_count_row(store, origin):
+    return store.db.execute('SELECT count(*) FROM events WHERE origin=?', (origin,)).fetchone()
+
+
+async def connect_participants(server, connect, group):
+    for name in ('sigop', 'alice', 'other'):
+        group[name] = await connect(server, name)
+
+
+async def add_moderated_clients(server, connect, clients):
+    admin = await connect(server, 'admin')
+    await command(admin, 'SIGOP 1 3', 'SIGOP SET')
+    group = {'admin': admin}
+    clients.append(group)
+    await connect_participants(server, connect, group)
+
+
 async def check_local_moderation(clients, stores, ids, sync, star, concealed):
     for i in range(3):
         await command(clients[i]['other'], 'WITHDRAW 1 CONFIRM', 'ERR article owner')
@@ -131,14 +148,9 @@ async def check_local_moderation(clients, stores, ids, sync, star, concealed):
     for role in ('admin', 'sigop'):
         await command(clients[1][role], 'WITHDRAW 1 CONFIRM', 'ERR imported article; use HIDE')
     await command(clients[1]['sigop'], 'HIDE 1', 'HIDDEN SAVED 1')
-    before = (
-        stores[1].db.execute('SELECT count(*) FROM events WHERE origin=?', (ids[1],)).fetchone()
-    )
+    before = local_event_count_row(stores[1], ids[1])
     await sync(star)
-    assert (
-        stores[1].db.execute('SELECT count(*) FROM events WHERE origin=?', (ids[1],)).fetchone()
-        == before
-    )
+    assert local_event_count_row(stores[1], ids[1]) == before
     await concealed(1, (1, 2, 3))
 
 
@@ -153,9 +165,10 @@ async def restart_moderated_station(
     d = directories[1]
     servers[1] = start_moderated_station(binary, d)
     cores[1] = await open_link_core(servers[1], d)
-    clients[1] = {
-        name: await connect(servers[1], name) for name in ('admin', 'sigop', 'alice', 'other')
-    }
+    # Reconnect without granting SIGOP again so the restart checks persistence.
+    group = {'admin': await connect(servers[1], 'admin')}
+    await connect_participants(servers[1], connect, group)
+    clients[1] = group
     await concealed(1, (1, 2, 3))
 
 
@@ -398,11 +411,7 @@ async def exercise(binary, root):
             await prepare_moderated_station(binary, d, password)
             server = start_moderated_station(binary, d)
             servers.append(server)
-            admin = await connect(server, 'admin')
-            await command(admin, 'SIGOP 1 3', 'SIGOP SET')
-            clients.append({'admin': admin})
-            for name in ('sigop', 'alice', 'other'):
-                clients[i][name] = await connect(server, name)
+            await add_moderated_clients(server, connect, clients)
             cores.append(await open_link_core(server, d))
             stores.append(
                 Store(
