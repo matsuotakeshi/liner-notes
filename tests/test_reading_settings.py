@@ -152,7 +152,12 @@ def run(binary, vaultctl):
         subprocess.run([vaultctl, "init", str(root / "vault")], check=True, capture_output=True)
 
         start = member_server_factory(
-            binary, root / "notes", members=root / "members", admins=admins, database=database, vault=root / "vault"
+            binary,
+            root / "notes",
+            members=root / "members",
+            admins=admins,
+            database=database,
+            vault=root / "vault",
         )
 
         def sql(statement, params=()):

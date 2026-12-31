@@ -129,7 +129,11 @@ def run(binary):
         admins = root / "admins"
 
         start = member_server_factory(
-            binary, root / "notes", members=root / "members", admins=admins, database=root / "liner.sqlite"
+            binary,
+            root / "notes",
+            members=root / "members",
+            admins=admins,
+            database=root / "liner.sqlite",
         )
 
         register_with_admin(start, admins, ('admin', 'alice', 'bob'), encoding='utf-8')

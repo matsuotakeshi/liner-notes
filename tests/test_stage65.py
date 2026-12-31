@@ -164,9 +164,7 @@ def run(binary):
         admins = directory / 'admins'
         clients = []
 
-        start = member_server_factory(
-            binary, board, members=members, admins=admins, database=None
-        )
+        start = member_server_factory(binary, board, members=members, admins=admins, database=None)
 
         register_members(start, admins)
         server = start()
