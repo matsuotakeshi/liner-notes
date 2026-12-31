@@ -5,7 +5,6 @@ import errno
 import hashlib
 import pathlib
 import select
-import shlex
 import socket
 import subprocess
 import sys
@@ -17,7 +16,7 @@ from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
-from test_zmodem_menu import transfer
+from test_zmodem_menu import transfer, write_transfer_helper
 from transfer_connectors import LineConnector
 from posix_locks import file_lock
 
@@ -125,30 +124,6 @@ def assert_empty(spool):
         )
         for path in entries
     ]
-
-
-def prepare_helper(work_dir, root, receiver, sender, spool):
-    helper = work_dir / 'helper'
-    helper.write_text(
-        '#!/bin/sh\nexec '
-        + shlex.join(
-            [
-                sys.executable,
-                str(root / 'scripts/zmodem_host.py'),
-                '--receiver',
-                receiver,
-                '--sender',
-                sender,
-                '--spool-root',
-                str(spool),
-                '--timeout',
-                '8',
-            ]
-        )
-        + ' -- "$@"\n'
-    )
-    helper.chmod(0o700)
-    return helper
 
 
 def register_alice(binary, data, users, vault):
@@ -347,7 +322,7 @@ def run(binary, ctl, receiver, sender):
         target = work_dir / 'target'
         target.mkdir()
         subprocess.run([ctl, 'init', str(vault)], check=True, capture_output=True)
-        helper = prepare_helper(work_dir, root, receiver, sender, spool)
+        helper = write_transfer_helper(work_dir, root, receiver, sender, spool, timeout=8)
         register_alice(binary, data, users, vault)
         set_vault_policies(ctl, vault)
         server = Server(

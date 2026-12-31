@@ -3,10 +3,9 @@
 import sys
 import tempfile
 import subprocess
-import shlex
 import hashlib
 from pathlib import Path
-from test_zmodem_menu import transfer
+from test_zmodem_menu import transfer, install_zmodem_host
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -30,25 +29,7 @@ def run(binary, ctl, receiver, sender):
         notes = p / 'notes'
         helper = p / 'helper'
         subprocess.run([ctl, 'init', str(v)], check=True, capture_output=True)
-        helper.write_text(
-            '#!/bin/sh\nexec '
-            + shlex.join(
-                [
-                    sys.executable,
-                    str(root / 'scripts/zmodem_host.py'),
-                    '--receiver',
-                    receiver,
-                    '--sender',
-                    sender,
-                    '--spool-root',
-                    str(spool),
-                    '--timeout',
-                    '10',
-                ]
-            )
-            + ' -- "$@"\n'
-        )
-        helper.chmod(0o700)
+        install_zmodem_host(helper, root / 'scripts/zmodem_host.py', receiver, sender, spool, encoding=None, timeout=10)
         s = Server(binary, notes, members=users, vault=v)
         c = Client(s.port)
         auth(c, 'alice', True)

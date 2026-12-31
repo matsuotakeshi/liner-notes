@@ -13,7 +13,7 @@ from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
-from test_zmodem_menu import transfer
+from test_zmodem_menu import transfer, write_transfer_helper
 from transfer_connectors import LineConnector
 
 
@@ -73,26 +73,7 @@ def write_transfer_helpers(directory, receiver, sender, root, spool):
         + ' "$@"\n'
     )
     wrapper.chmod(0o700)
-    helper = directory / 'helper'
-    helper.write_text(
-        '#!/bin/sh\nexec '
-        + shlex.join(
-            [
-                sys.executable,
-                str(root / 'scripts/zmodem_host.py'),
-                '--receiver',
-                str(wrapper),
-                '--sender',
-                sender,
-                '--spool-root',
-                str(spool),
-                '--timeout',
-                '5',
-            ]
-        )
-        + ' -- "$@"\n'
-    )
-    helper.chmod(0o700)
+    helper = write_transfer_helper(directory, root, str(wrapper), sender, spool, timeout=5)
     return count, helper
 
 

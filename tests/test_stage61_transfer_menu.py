@@ -4,13 +4,12 @@ import pathlib
 import sys
 import tempfile
 import subprocess
-import shlex
 import hashlib
 from test_board import Server
 from test_runtime import Client
 from test_telnet import Client as Telnet
 from test_members import auth, PASSWORD
-from test_zmodem_menu import transfer
+from test_zmodem_menu import transfer, write_transfer_helper
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 from transfer_connectors import LineConnector
@@ -31,26 +30,7 @@ def run(binary, ctl, receiver, sender):
         origin = p / 'origin'
         origin.mkdir()
         subprocess.run([ctl, 'init', str(v)], check=True, capture_output=True)
-        helper = p / 'helper'
-        helper.write_text(
-            '#!/bin/sh\nexec '
-            + shlex.join(
-                [
-                    sys.executable,
-                    str(root / 'scripts/zmodem_host.py'),
-                    '--receiver',
-                    receiver,
-                    '--sender',
-                    sender,
-                    '--spool-root',
-                    str(spool),
-                    '--timeout',
-                    '15',
-                ]
-            )
-            + ' -- "$@"\n'
-        )
-        helper.chmod(0o700)
+        helper = write_transfer_helper(p, root, receiver, sender, spool, timeout=15)
         s = Server(binary, b, members=m, vault=v)
         c = Client(s.port)
         auth(c, 'admin', True)

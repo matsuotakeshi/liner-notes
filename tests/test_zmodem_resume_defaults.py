@@ -13,7 +13,7 @@ from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
-from test_zmodem_menu import transfer
+from test_zmodem_menu import transfer, zmodem_host_command
 from test_zupload_retry import cut_sender
 from transfer_connectors import LineConnector
 
@@ -39,20 +39,7 @@ def prepare_receiver(station, root, receiver, sender, spool):
         '#!/bin/sh\nexport LINER_NOTES_RESUME_RECEIPT='
         + shlex.quote(str(receipt))
         + '\nexec '
-        + shlex.join(
-            [
-                sys.executable,
-                str(root / 'scripts/zmodem_host.py'),
-                '--receiver',
-                receiver,
-                '--sender',
-                sender,
-                '--spool-root',
-                str(spool),
-                '--timeout',
-                '3',
-            ]
-        )
+        + zmodem_host_command(root / 'scripts/zmodem_host.py', receiver, sender, spool, timeout=3)
         + ' -- "$@"\n'
     )
     helper.chmod(0o700)

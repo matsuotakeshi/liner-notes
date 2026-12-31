@@ -3,13 +3,12 @@
 import pathlib
 import sys
 import tempfile
-import shlex
 import hashlib
 from test_board import Server
 from test_runtime import Client
 from test_telnet import Client as Telnet
 from test_members import auth, PASSWORD
-from test_zmodem_menu import transfer
+from test_zmodem_menu import transfer, write_transfer_helper
 
 from liner_test_paths import ROOT
 
@@ -29,26 +28,7 @@ def run(binary, receiver, sender):
         spool.mkdir()
         source = p / 'source'
         source.mkdir()
-        helper = p / 'helper'
-        helper.write_text(
-            '#!/bin/sh\nexec '
-            + shlex.join(
-                [
-                    sys.executable,
-                    str(ROOT / 'scripts/zmodem_host.py'),
-                    '--receiver',
-                    receiver,
-                    '--sender',
-                    sender,
-                    '--spool-root',
-                    str(spool),
-                    '--timeout',
-                    '15',
-                ]
-            )
-            + ' -- "$@"\n'
-        )
-        helper.chmod(0o700)
+        helper = write_transfer_helper(p, ROOT, receiver, sender, spool, timeout=15)
         s = Server(binary, p / 'notes', members=p / 'members')
         for name in ('alice', 'bob', 'admin'):
             c = Client(s.port)

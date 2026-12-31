@@ -382,33 +382,33 @@ def ssh_personal_check(binary, root, data, members, helper, spool, sender, sourc
         server.close()
 
 
-def install_zmodem_host(helper, script, receiver, sender, spool, *, encoding):
-    helper.write_text(
-        '#!/bin/sh\nexec '
-        + shlex.join(
-            [
-                sys.executable,
-                str(script),
-                '--receiver',
-                receiver,
-                '--sender',
-                sender,
-                '--spool-root',
-                str(spool),
-                '--timeout',
-                '5',
-            ]
-        )
-        + ' -- "$@"\n',
-        encoding=encoding,
+def zmodem_host_command(script, receiver, sender, spool, *, timeout):
+    return shlex.join(
+        [
+            sys.executable,
+            str(script),
+            '--receiver',
+            receiver,
+            '--sender',
+            sender,
+            '--spool-root',
+            str(spool),
+            '--timeout',
+            str(timeout),
+        ]
     )
+
+
+def install_zmodem_host(helper, script, receiver, sender, spool, *, encoding, timeout=5):
+    command = zmodem_host_command(script, receiver, sender, spool, timeout=timeout)
+    helper.write_text('#!/bin/sh\nexec ' + command + ' -- "$@"\n', encoding=encoding)
     helper.chmod(0o700)
 
 
-def write_transfer_helper(workdir, root, receiver, sender, spool):
+def write_transfer_helper(workdir, root, receiver, sender, spool, *, timeout=5):
     helper = workdir / 'helper'
     install_zmodem_host(
-        helper, root / 'scripts/zmodem_host.py', receiver, sender, spool, encoding=None
+        helper, root / 'scripts/zmodem_host.py', receiver, sender, spool, encoding=None, timeout=timeout
     )
     return helper
 

@@ -3,7 +3,6 @@
 from test_zmodem_workflows import spool_contents
 import hashlib
 import pathlib
-import shlex
 import sys
 import tempfile
 from test_board import Server
@@ -11,7 +10,7 @@ from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
 from test_talk import command
-from test_zmodem_menu import transfer
+from test_zmodem_menu import transfer, write_transfer_helper
 from transfer_connectors import MailConnector
 
 
@@ -27,30 +26,6 @@ class MailCommands:
 
     def close(self):
         self.connector.close()
-
-
-def write_helper(workspace, root, receiver, sender, spool):
-    helper = workspace / 'helper'
-    helper.write_text(
-        '#!/bin/sh\nexec '
-        + shlex.join(
-            [
-                sys.executable,
-                str(root / 'scripts/zmodem_host.py'),
-                '--receiver',
-                receiver,
-                '--sender',
-                sender,
-                '--spool-root',
-                str(spool),
-                '--timeout',
-                '5',
-            ]
-        )
-        + ' -- "$@"\n'
-    )
-    helper.chmod(0o700)
-    return helper
 
 
 def register_members(binary, data, members, workspace):
@@ -188,7 +163,7 @@ def run(binary, ctl, receiver, sender):
         target = workspace / 'target'
         for path in (spool, source, target):
             path.mkdir()
-        helper = write_helper(workspace, root, receiver, sender, spool)
+        helper = write_transfer_helper(workspace, root, receiver, sender, spool, timeout=5)
         admins = register_members(binary, data, members, workspace)
         server = Server(
             binary,

@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -21,6 +20,7 @@ from test_zmodem_menu import (
     auth,
     spool_contents,
     transfer,
+    write_transfer_helper,
 )
 
 SLOTS = 24
@@ -50,25 +50,6 @@ class Paced(Telnet):
         super().send(data)
         if self.start is not None:
             self.last_send = time.monotonic()
-
-
-def write_helper(path, root, receiver, sender, spool):
-    helper = path / 'helper'
-    cmd = [
-        sys.executable,
-        str(root / 'scripts/zmodem_host.py'),
-        '--receiver',
-        receiver,
-        '--sender',
-        sender,
-        '--spool-root',
-        str(spool),
-        '--timeout',
-        '1500',
-    ]
-    helper.write_text('#!/bin/sh\nexec ' + shlex.join(cmd) + ' -- "$@"\n')
-    helper.chmod(0o700)
-    return helper
 
 
 def prepare_uploads(binary, data, members, vault, names, path):
@@ -163,7 +144,7 @@ def run(binary, ctl, receiver, sender):
         spool = path / 'spool'
         spool.mkdir(mode=0o700)
         subprocess.run([ctl, 'init', vault], check=True, capture_output=True)
-        helper = write_helper(path, root, receiver, sender, spool)
+        helper = write_transfer_helper(path, root, receiver, sender, spool, timeout=1500)
         names = [f'probe{slot:02}' for slot in range(SLOTS)]
         expected = prepare_uploads(binary, data, members, vault, names, path)
 

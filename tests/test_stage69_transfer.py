@@ -4,14 +4,13 @@ from pathlib import Path
 import sys
 import tempfile
 import subprocess
-import shlex
 import hashlib
 import binascii
 from test_board import Server
 from test_runtime import Client
 from test_telnet import Client as Telnet
 from test_members import auth, PASSWORD
-from test_zmodem_menu import transfer
+from test_zmodem_menu import transfer, write_transfer_helper
 from test_stage61_protocols import fixture, exact
 
 from liner_test_paths import ROOT
@@ -33,26 +32,7 @@ def run(binary, ctl, receiver, sender):
         spool.mkdir()
         source.mkdir()
         subprocess.run([ctl, 'init', str(v)], check=True, capture_output=True)
-        helper = p / 'helper'
-        helper.write_text(
-            '#!/bin/sh\nexec '
-            + shlex.join(
-                [
-                    sys.executable,
-                    str(ROOT / 'scripts/zmodem_host.py'),
-                    '--receiver',
-                    receiver,
-                    '--sender',
-                    sender,
-                    '--spool-root',
-                    str(spool),
-                    '--timeout',
-                    '15',
-                ]
-            )
-            + ' -- "$@"\n'
-        )
-        helper.chmod(0o700)
+        helper = write_transfer_helper(p, ROOT, receiver, sender, spool, timeout=15)
         notes = p / 'notes'
         users = p / 'users'
         s = Server(binary, notes, members=users)
