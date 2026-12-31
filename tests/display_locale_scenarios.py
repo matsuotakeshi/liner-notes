@@ -50,16 +50,7 @@ def check_submenu_charset(runtime, root):
         print(f"PASS external submenu over Telnet with {codec}")
 
 
-def check_auth_resources(runtime, root):
-    board, members = root / "notes", root / "members"
-    password = "render-auth-test-only-7218"
-    with (
-        closing(Server(runtime, board, members=members)) as server,
-        closing(Raw(server.port)) as raw,
-    ):
-        auth(raw, "member", create=True, password=password)
-
-    local = root / "local"
+def _write_auth_overrides(local):
     put(
         local,
         "ui/rtbbs/en/prompts/rt-location.txt",
@@ -81,6 +72,64 @@ def check_auth_resources(runtime, root):
         "Settings fixture ${LANGUAGE} ${TERM_COLUMNS}x${TERM_ROWS} / ${TRANSFER_PROTOCOL}\n",
     )
     put(local, "ui/mmm/en/menus/password-prompt.txt", "Local MMM password> ")
+
+
+def _check_rtbbs_password_prompts(client, prompt, password):
+    assert b"Local location MAIN [guest] > " in client.until()
+    entry = client.cmd("LOGIN member", prompt)
+    assert b"Local password instructions" in entry and b"\x1b[" not in entry, entry
+    signed_in = client.cmd(password)
+    assert (
+        b"Local location MAIN [member] > " in signed_in and password.encode() not in signed_in
+    ), signed_in
+    client.cmd("I")
+    resize(client, 60, 24)
+    assert b"Settings fixture en 60x24 / " in client.cmd("D")
+    client.cmd("MENU")
+    time.sleep(1.05)  # The existing credential throttle applies after login.
+    current = client.cmd("PASSWD", prompt)
+    assert b"Local current-password instructions" in current and b"member/0" not in current, (
+        current
+    )
+    new = client.cmd(password, prompt)
+    assert b"Local new-password instructions" in new and b"\x1b[" not in new, new
+    assert b"Local cancellation notice" in client.cmd("/CANCEL")
+    assert password.encode() not in client.wire
+
+
+def _check_raw_login_prompt(raw, password):
+    raw.until()
+    raw.cmd("RAW", b"RAW\r\n")
+    entry = raw.cmd("LOGIN member", b"PASSWORD\r\n")
+    assert b"Local password" not in entry, entry
+    raw.cmd(password, b"LOGGED IN member\r\n")
+
+
+def _check_mmm_login_prompt(mmm, password):
+    mmm.until()
+    mmm.cmd("UI mmm", b"LOGIN>> ")
+    mmm.cmd("login member", b"Local MMM password> ")
+    assert password.encode() not in mmm.cmd(password, b"MAIN>> ")
+
+
+def _check_registration_cancel(applicant):
+    applicant.until()
+    applicant.cmd("REGISTER", b"Apply [REALNAME]> ")
+    applicant.cmd("", b"Apply [KANA]> ")
+    assert b"Apply [" not in applicant.cmd("/CANCEL")
+
+
+def check_auth_resources(runtime, root):
+    board, members = root / "notes", root / "members"
+    password = "render-auth-test-only-7218"
+    with (
+        closing(Server(runtime, board, members=members)) as server,
+        closing(Raw(server.port)) as raw,
+    ):
+        auth(raw, "member", create=True, password=password)
+
+    local = root / "local"
+    _write_auth_overrides(local)
     options = [
         "--display-dir",
         str(defaults),
@@ -109,37 +158,11 @@ def check_auth_resources(runtime, root):
         closing(Client(server.port)) as raw,
         closing(Client(server.port)) as mmm,
     ):
-        assert b"Local location MAIN [guest] > " in client.until()
-        entry = client.cmd("LOGIN member", prompt)
-        assert b"Local password instructions" in entry and b"\x1b[" not in entry, entry
-        signed_in = client.cmd(password)
-        assert (
-            b"Local location MAIN [member] > " in signed_in and password.encode() not in signed_in
-        ), signed_in
-        client.cmd("I")
-        resize(client, 60, 24)
-        assert b"Settings fixture en 60x24 / " in client.cmd("D")
-        client.cmd("MENU")
-        time.sleep(1.05)  # The existing credential throttle applies after login.
-        current = client.cmd("PASSWD", prompt)
-        assert b"Local current-password instructions" in current and b"member/0" not in current, (
-            current
-        )
-        new = client.cmd(password, prompt)
-        assert b"Local new-password instructions" in new and b"\x1b[" not in new, new
-        assert b"Local cancellation notice" in client.cmd("/CANCEL")
-        assert password.encode() not in client.wire
+        _check_rtbbs_password_prompts(client, prompt, password)
 
-        raw.until()
-        raw.cmd("RAW", b"RAW\r\n")
-        entry = raw.cmd("LOGIN member", b"PASSWORD\r\n")
-        assert b"Local password" not in entry, entry
-        raw.cmd(password, b"LOGGED IN member\r\n")
+        _check_raw_login_prompt(raw, password)
 
-        mmm.until()
-        mmm.cmd("UI mmm", b"LOGIN>> ")
-        mmm.cmd("login member", b"Local MMM password> ")
-        assert password.encode() not in mmm.cmd(password, b"MAIN>> ")
+        _check_mmm_login_prompt(mmm, password)
 
     form = [
         *options,
@@ -158,10 +181,7 @@ def check_auth_resources(runtime, root):
         ) as server,
         closing(Client(server.port)) as applicant,
     ):
-        applicant.until()
-        applicant.cmd("REGISTER", b"Apply [REALNAME]> ")
-        applicant.cmd("", b"Apply [KANA]> ")
-        assert b"Apply [" not in applicant.cmd("/CANCEL")
+        _check_registration_cancel(applicant)
 
 
 def check_charset_resources(runtime, root):
@@ -208,6 +228,54 @@ def check_charset_resources(runtime, root):
         assert b"Codec preference cleared" in client.cmd("CHARSET RESET")
 
 
+def _check_restored_codec_and_retry(restored, password, codec):
+    restored.until()
+    restored.cmd("LOGIN reader", b"> ")
+    login = restored.cmd(password)
+    marker = f"復元 {codec}||\r\n".encode(codec)
+    assert login.index(marker) < login.index(b"Logged in as reader"), login
+    assert b"\x1b[1m" not in login.split(marker)[0][-4:]
+    bad_lead = b"\xa4" if codec == "EUC-JP" else b"\x82"
+    retry = f"再入力 {codec}||\r\n".encode(codec)
+    invalid = restored.cmd(b"PING" + bad_lead)
+    assert retry in invalid and b"PONG" not in invalid, invalid
+    assert b"PONG" in restored.cmd("PING")
+    assert "復元 UTF-8||\r\n".encode() in restored.cmd("LOGOUT")
+    return bad_lead, retry
+
+
+def _check_invalid_password_bytes(server, codec, bad_lead, retry, password):
+    # Start a separate login attempt on a fresh connection so the earlier
+    # session's authentication throttle cannot stand in for a password prompt.
+    with closing(Client(server.port)) as guest:
+        guest.until()
+        guest.cmd("CHARSET " + codec)
+        password_prompt = b"Password (8-128 bytes)> "
+        guest.cmd("LOGIN reader", password_prompt)
+        secret = guest.cmd(b"discarded-secret" + bad_lead, password_prompt)
+        assert retry in secret and b"discarded-secret" not in guest.wire, secret
+        assert b"Logged in as reader" in guest.cmd(password)
+
+
+def _check_unavailable_saved_codec(root, encodings, unavailable, start, password):
+    # Model a saved preference imported from a station with a different iconv.
+    with closing(sqlite3.connect(root / "board.features.sqlite")) as db, db:
+        assert (
+            db.execute(
+                "UPDATE terminal_charsets SET encoding=? WHERE user=1",
+                (encodings.index(unavailable) + 1,),
+            ).rowcount
+            == 1
+        )
+    with closing(start()) as server, closing(Client(server.port)) as client:
+        client.until()
+        client.cmd("LOGIN reader", b"> ")
+        login = client.cmd(password)
+        assert f"復元失敗 {unavailable}\r\n".encode() in login, login
+        assert b"CHARSET UTF-8" in client.cmd("CHARSET")
+    print("PASS unavailable saved codec:", unavailable)
+
+
 def check_charset_transport_notices(runtime, root):
     local = root / "local"
     put(
@@ -251,47 +319,25 @@ def check_charset_transport_notices(runtime, root):
         assert b"CHARSET SAVED" in first.cmd("CHARSET SAVE")
 
     with closing(start()) as server, closing(Client(server.port)) as restored:
-        restored.until()
-        restored.cmd("LOGIN reader", b"> ")
-        login = restored.cmd(password)
-        marker = f"復元 {codec}||\r\n".encode(codec)
-        assert login.index(marker) < login.index(b"Logged in as reader"), login
-        assert b"\x1b[1m" not in login.split(marker)[0][-4:]
-        bad_lead = b"\xa4" if codec == "EUC-JP" else b"\x82"
-        retry = f"再入力 {codec}||\r\n".encode(codec)
-        invalid = restored.cmd(b"PING" + bad_lead)
-        assert retry in invalid and b"PONG" not in invalid, invalid
-        assert b"PONG" in restored.cmd("PING")
-        assert "復元 UTF-8||\r\n".encode() in restored.cmd("LOGOUT")
-        # Start a separate login attempt on a fresh connection so the earlier
-        # session's authentication throttle cannot stand in for a password prompt.
-        with closing(Client(server.port)) as guest:
-            guest.until()
-            guest.cmd("CHARSET " + codec)
-            password_prompt = b"Password (8-128 bytes)> "
-            guest.cmd("LOGIN reader", password_prompt)
-            secret = guest.cmd(b"discarded-secret" + bad_lead, password_prompt)
-            assert retry in secret and b"discarded-secret" not in guest.wire, secret
-            assert b"Logged in as reader" in guest.cmd(password)
+        bad_lead, retry = _check_restored_codec_and_retry(restored, password, codec)
+        _check_invalid_password_bytes(server, codec, bad_lead, retry, password)
 
     unavailable = next((name for name in encodings if name.encode() not in choices), None)
     if unavailable:
-        # Model a saved preference imported from a station with a different iconv.
-        with closing(sqlite3.connect(root / "board.features.sqlite")) as db, db:
-            assert (
-                db.execute(
-                    "UPDATE terminal_charsets SET encoding=? WHERE user=1",
-                    (encodings.index(unavailable) + 1,),
-                ).rowcount
-                == 1
-            )
-        with closing(start()) as server, closing(Client(server.port)) as client:
-            client.until()
-            client.cmd("LOGIN reader", b"> ")
-            login = client.cmd(password)
-            assert f"復元失敗 {unavailable}\r\n".encode() in login, login
-            assert b"CHARSET UTF-8" in client.cmd("CHARSET")
-        print("PASS unavailable saved codec:", unavailable)
+        _check_unavailable_saved_codec(root, encodings, unavailable, start, password)
+
+
+def _seed_birthday_profiles(runtime, board, members):
+    with closing(Server(runtime, board, members=members)) as server:
+        for user in ("readeren", "readerja"):
+            with closing(Raw(server.port)) as client:
+                auth(client, user, create=True)
+                client.send(
+                    (
+                        "PROFILESET BIRTHDAY 2000-" + time.strftime("%m-%d", time.gmtime()) + "\n"
+                    ).encode()
+                )
+                client.expect(b"PROFILE SAVED")
 
 
 def check_station_text(runtime, root):
@@ -308,16 +354,7 @@ def check_station_text(runtime, root):
         "--goodbye",
         str(legacy / "goodbye.txt"),
     ]
-    with closing(Server(runtime, board, members=members)) as server:
-        for user in ("readeren", "readerja"):
-            with closing(Raw(server.port)) as client:
-                auth(client, user, create=True)
-                client.send(
-                    (
-                        "PROFILESET BIRTHDAY 2000-" + time.strftime("%m-%d", time.gmtime()) + "\n"
-                    ).encode()
-                )
-                client.expect(b"PROFILE SAVED")
+    _seed_birthday_profiles(runtime, board, members)
 
     def stock(lang):
         return {
