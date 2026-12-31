@@ -87,9 +87,7 @@ def _exercise_area_member(fixture, c, database, name, member, marker):
     c.send(f'apparmor-{name}\n'.encode())
     c.until(marker)
     with sqlite3.connect(database.as_uri() + '?mode=ro', uri=True) as db:
-        bio = db.execute(
-            'SELECT bio FROM lobby_bios WHERE user_id=?', (member,)
-        ).fetchone()
+        bio = db.execute('SELECT bio FROM lobby_bios WHERE user_id=?', (member,)).fetchone()
     assert bio == (f'apparmor-{name}',), 'Game account does not match the BBS member'
     c.send(b'q\n')
     assert b'Back to BBS' in c.until(b'0:main] > ')
