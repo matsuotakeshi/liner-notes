@@ -81,9 +81,7 @@ def write_table(directory, name, fields, rows):
 
 def scope_row(name, data, kind, *, direct, included, probes):
     reason = EXCLUSIONS.get(kind, "")
-    lines = (
-        data.count(b"\n") + int(bool(data) and not data.endswith(b"\n")) if not reason else None
-    )
+    lines = data.count(b"\n") + int(bool(data) and not data.endswith(b"\n")) if not reason else None
     usage = ""
     if name in direct:
         usage = "Makefile"
@@ -107,9 +105,7 @@ def collect(files, directory):
     for name, data in sorted(files.items()):
         kind = classify(Path(name), data[:160].split(b"\n", 1)[0])
         kinds[kind] += 1
-        scope.append(
-            scope_row(name, data, kind, direct=direct, included=included, probes=probes)
-        )
+        scope.append(scope_row(name, data, kind, direct=direct, included=included, probes=probes))
         if kind == "python":
             python.append(name)
         elif kind in C_INPUTS:
