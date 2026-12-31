@@ -49,5 +49,15 @@ def journal_write_limit(limit):
     return apply_limit
 
 
+def limited_journal_server(binary, data, members, limit):
+    """Start a test BBS with a short journal write and no separate user log."""
+    from test_board import Server
+
+    size_limit = journal_write_limit(limit)
+    return Server(
+        binary, data, members=members, preexec_fn=size_limit, options=["--user-log", "-"]
+    )
+
+
 def __getattr__(name):
     return getattr(resource, name)

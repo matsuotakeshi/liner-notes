@@ -162,13 +162,11 @@ def check_malformed_journal(binary, data, users, original, raw):
 
 
 def check_short_write(binary, data, users, raw):
-    from fault_io import journal_write_limit
+    from fault_io import limited_journal_server
 
     limit = len(raw) + 64
 
-    size_limit = journal_write_limit(limit)
-
-    server = Server(binary, data, members=users, preexec_fn=size_limit, options=["--user-log", "-"])
+    server = limited_journal_server(binary, data, users, limit)
     bob = connect(server, 'bob')
     try:
         command(bob, '/TALK OFF', b'ERR member storage unavailable')

@@ -142,15 +142,11 @@ def restart_incomplete(binary, data, members):
 
 
 def check_partial_save(binary, data, members, directory, raw):
-    from fault_io import journal_write_limit
+    from fault_io import limited_journal_server
 
     limit = len(raw) + 100
 
-    size_limit = journal_write_limit(limit)
-
-    server = Server(
-        binary, data, members=members, preexec_fn=size_limit, options=["--user-log", "-"]
-    )
+    server = limited_journal_server(binary, data, members, limit)
     alice = Client(server.port)
     try:
         auth(alice, 'alice')

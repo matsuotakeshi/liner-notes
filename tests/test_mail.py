@@ -255,15 +255,11 @@ def check_damaged_journals(binary, data, members, journal, raw):
 
 
 def check_partial_write(binary, data, members, journal, raw):
-    from fault_io import journal_write_limit
+    from fault_io import limited_journal_server
 
     limit = len(raw) + 100
 
-    size_limit = journal_write_limit(limit)
-
-    server = Server(
-        binary, data, members=members, preexec_fn=size_limit, options=["--user-log", "-"]
-    )
+    server = limited_journal_server(binary, data, members, limit)
     alice = Client(server.port)
     try:
         auth(alice, 'alice')

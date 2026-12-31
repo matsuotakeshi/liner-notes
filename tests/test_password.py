@@ -174,15 +174,11 @@ def check_truncated_record(binary, board, users, raw):
 
 
 def check_short_write(binary, board, users, raw, original_board):
-    from fault_io import journal_write_limit
+    from fault_io import limited_journal_server
 
     limit = len(raw) + 64
 
-    size_limit = journal_write_limit(limit)
-
-    server = Server(
-        binary, board, members=users, preexec_fn=size_limit, options=["--user-log", "-"]
-    )
+    server = limited_journal_server(binary, board, users, limit)
     owner, visitor = Client(server.port), Client(server.port)
     try:
         auth(owner, 'alice')

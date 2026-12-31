@@ -121,13 +121,11 @@ def _check_damaged_records(binary, data, members, raw):
 
 
 def _check_failed_append(binary, data, members, raw):
-    from fault_io import journal_write_limit
+    from fault_io import limited_journal_server
 
     limit = len(raw) + 64
 
-    size_limit = journal_write_limit(limit)
-
-    s = Server(binary, data, members=members, preexec_fn=size_limit, options=["--user-log", "-"])
+    s = limited_journal_server(binary, data, members, limit)
     b = Client(s.port)
     try:
         auth(b, 'bob')
