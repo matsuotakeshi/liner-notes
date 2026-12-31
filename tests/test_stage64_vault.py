@@ -1,11 +1,13 @@
 """Vault hierarchy, per-board receipts, password rotation and menu-node isolation."""
 
+from contextlib import closing, contextmanager
 from pathlib import Path
 import sys
 import tempfile
 import subprocess
 import hashlib
 import time
+from connection_fixture import connected_clients
 from member_fixture import member_server_factory, seed_admin_station
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -83,25 +85,26 @@ def check_parent_password_rotation(admin, sigop, reader, api):
     assert b'NAME renamed.txt' in rows(sigop, 'FILE 1', b'END FILE')
 
 
+VAULT_ROLES = ('admin', 'sigop', 'reader')
+
+
+@contextmanager
+def vault_session(start):
+    """Authenticate all three roles on each side of the restart."""
+    with closing(start()) as server:
+        with connected_clients(Client, server.port, len(VAULT_ROLES)) as clients:
+            for client, login in zip(clients, VAULT_ROLES):
+                auth(client, login)
+            yield (server.port, *clients)
+
+
 def check_restart_and_delete(start, vault):
-    server = start()
-    admin = Client(server.port)
-    sigop = Client(server.port)
-    reader = Client(server.port)
-    try:
-        auth(admin, 'admin')
-        auth(sigop, 'sigop')
-        auth(reader, 'reader')
+    with vault_session(start) as (_, admin, sigop, reader):
         assert counts(admin) == 5
         assert sum(v.startswith(b'DOWNLOADROW ') for v in rows(admin, 'FILEHISTORY 1')) == 2
         assert cmd(reader, 'FILE 1') == b'ERR no file'
         assert cmd(sigop, 'FILEDELETE 1 CONFIRM') == b'FILE DELETED 1'
         assert not (vault / '00000001.bin').exists()
-    finally:
-        admin.close()
-        sigop.close()
-        reader.close()
-        server.close()
 
 
 def run(binary, ctl):
@@ -118,24 +121,13 @@ def run(binary, ctl):
             binary, board, members=users, admins=admins, database=None, vault=vault
         )
 
-        seed_admin_station(start(), admins, ('admin', 'sigop', 'reader'))
-        server = start()
-        admin, sigop, reader = [Client(server.port) for _ in range(3)]
-        api = None
-        try:
-            for client, login in zip((admin, sigop, reader), ('admin', 'sigop', 'reader')):
-                auth(client, login)
+        seed_admin_station(start(), admins, VAULT_ROLES)
+        with vault_session(start) as (port, admin, sigop, reader):
             check_inherited_roles(admin, sigop, reader)
-            api = LineConnector('127.0.0.1', server.port, 'reader', PASSWORD)
-            check_receipt_retention(admin, api)
-            check_menu_upload_refused(admin, api)
-            check_parent_password_rotation(admin, sigop, reader, api)
-        finally:
-            if api:
-                api.close()
-            for client in (admin, sigop, reader):
-                client.close()
-            server.close()
+            with closing(LineConnector('127.0.0.1', port, 'reader', PASSWORD)) as api:
+                check_receipt_retention(admin, api)
+                check_menu_upload_refused(admin, api)
+                check_parent_password_rotation(admin, sigop, reader, api)
 
         check_restart_and_delete(start, vault)
     print(
