@@ -170,6 +170,15 @@ def _parse_package_arguments(args):
     return names
 
 
+def write_release_json(output, doc, *, label):
+    """Create one new manifest or receipt without replacing a previous result."""
+    if output.is_symlink() or output.exists():
+        raise ValueError(f"Refusing to overwrite {label}")
+    with output.open("x", encoding="utf-8") as stream:
+        json.dump(doc, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+
+
 def create(args):
     root = Path(args.directory).resolve(strict=True)
     if not root.is_dir():
@@ -189,11 +198,7 @@ def create(args):
     schema(doc)
     verify_component_rpm(doc, root)
     output = root / "RELEASE-MANIFEST.json"
-    if output.is_symlink() or output.exists():
-        raise ValueError("Refusing to overwrite release manifest")
-    with output.open("x", encoding="utf-8") as stream:
-        json.dump(doc, stream, indent=2, sort_keys=True)
-        stream.write("\n")
+    write_release_json(output, doc, label="release manifest")
     return doc
 
 

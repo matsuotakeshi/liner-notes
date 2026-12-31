@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
-from release_manifest import verify
+from release_manifest import verify, write_release_json
 from x86_release_notes import NOTE_PINS, verify_release_notes
 
 PLATFORMS = ("freebsd15", "rocky10", "debian13")
@@ -558,7 +558,7 @@ def write_x86_records(destination, result):
             shutil.rmtree(staging)
 
 
-def main():
+def _parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", required=True)
     p.add_argument("--source-sha", required=True)
@@ -594,6 +594,32 @@ def main():
     p.add_argument(
         "--x86-records", type=Path, help="New output directory for the three verified receipts"
     )
+    return p
+
+
+def _print_summary(result):
+    print(
+        "PASS: checked all three OS candidate manifests for "
+        + result["source_sha"]
+        + " version "
+        + result["version"]
+    )
+    print(
+        "SELinux component: "
+        + (
+            "verified " + result["components"]["rocky10-selinux"]["version"]
+            if "rocky10-selinux" in result["components"]
+            else "not included; no policy RPM verified"
+        )
+    )
+    if SOLARIS_PLATFORM in result["components"]:
+        print(
+            "Solaris component: verified " + result["components"][SOLARIS_PLATFORM]["version"]
+        )
+
+
+def main():
+    p = _parser()
     args = p.parse_args()
     if args.x86_records and not args.x86_evidence:
         p.error("--x86-records requires --x86-evidence")
@@ -611,30 +637,8 @@ def main():
         if args.x86_records:
             write_x86_records(args.x86_records, result)
         if args.output:
-            dest = Path(args.output)
-            if dest.is_symlink() or dest.exists():
-                raise ValueError("Refusing to overwrite release set receipt")
-            with dest.open("x", encoding="utf-8") as stream:
-                json.dump(result, stream, indent=2, sort_keys=True)
-                stream.write("\n")
-        print(
-            "PASS: checked all three OS candidate manifests for "
-            + result["source_sha"]
-            + " version "
-            + result["version"]
-        )
-        print(
-            "SELinux component: "
-            + (
-                "verified " + result["components"]["rocky10-selinux"]["version"]
-                if "rocky10-selinux" in result["components"]
-                else "not included; no policy RPM verified"
-            )
-        )
-        if SOLARIS_PLATFORM in result["components"]:
-            print(
-                "Solaris component: verified " + result["components"][SOLARIS_PLATFORM]["version"]
-            )
+            write_release_json(Path(args.output), result, label="release set receipt")
+        _print_summary(result)
     except (OSError, ValueError, UnicodeError, json.JSONDecodeError) as err:
         p.exit(1, "Release set rejected: " + str(err) + "\n")
 
