@@ -1,6 +1,7 @@
 """Check the member journal API contract against C declarations and generated documentation."""
 
 from pathlib import Path
+import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
@@ -9,7 +10,28 @@ import xml.etree.ElementTree as ET
 import c_metrics
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCES = ("members.h", "member_journal.h", "member_index.h", "member_snapshot.c")
+# Keep this inventory independent of Doxygen. A removed INPUT entry must
+# not silently shrink the contract. Check members.h before member_snapshot.c.
+SOURCES = (
+    "members.h",
+    "member_journal.h",
+    "member_index.h",
+    "member_snapshot.c",
+    "member_startup.h",
+    "registration_policy.h",
+    "member_login.h",
+    "member_id_format.h",
+    "member_frame.h",
+    "member_removal.h",
+    "member_display_name.h",
+    "member_record.h",
+    "member_fields.h",
+    "member_settings_repository.h",
+    "member_core_internal.h",
+    "member_keys.h",
+    "application_repository.h",
+    "group_epoch_internal.h",
+)
 COMPACTION = {
     "members_compact",
     "snapshot_account",
@@ -98,18 +120,34 @@ def check_graph(html):
     raise ValueError("missing compaction SVG call graph")
 
 
+def documentation_files(config, index):
+    """Match effective INPUT paths and unique generated pages to the reviewed sources."""
+    paths = [node.text or "" for node in config.findall(".//option[@id='INPUT']/value")]
+    if sorted(paths) != sorted(f"src/{name}" for name in SOURCES):
+        raise ValueError(f"Doxygen INPUT differs from the member API inventory: {paths}")
+
+    files = {}
+    for item in index.findall("compound[@kind='file']"):
+        name = item.findtext("name")
+        refid = item.get("refid", "")
+        if name not in SOURCES or name in files:
+            raise ValueError(f"unexpected or duplicate API file: {name}")
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", refid) or refid in files.values():
+            raise ValueError(f"{name}: invalid or duplicate page identifier: {refid}")
+        files[name] = refid
+    missing = set(SOURCES) - files.keys()
+    if missing:
+        raise ValueError(f"missing from documentation: {sorted(missing)}")
+    return files
+
+
 def verify(output):
     index = ET.parse(output / "xml" / "index.xml")
-    files = {
-        item.findtext("name"): item.attrib["refid"]
-        for item in index.findall("compound[@kind='file']")
-    }
+    files = documentation_files(ET.parse(output / "xml" / "Doxyfile.xml"), index)
     targets = {item.attrib["refid"] for item in index.findall(".//member[@kind='function']")}
     parser = c_metrics.new_parser()
     symbols = set()
     for name in SOURCES:
-        if name not in files:
-            raise ValueError(f"{name}: missing from documentation")
         expected = expected_functions(parser, ROOT / "src" / name)
         # Doxygen may coalesce the definition with its documented public declaration.
         required = expected
@@ -118,7 +156,10 @@ def verify(output):
         check_file(output, files[name], required, targets)
         symbols.update(expected)
     check_graph(output / "html")
-    print(f"Member journal API: {len(symbols)} functions, HTML, XML and compaction graph verified")
+    print(
+        f"Member journal API: {len(symbols)} functions, {len(files)} files, "
+        "HTML, XML and compaction graph verified"
+    )
 
 
 def main():
