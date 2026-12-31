@@ -128,7 +128,9 @@ def run(binary, ctl, receiver, sender, payload_file=None):
             name, original = interrupt_upload(
                 terminal, payload_file, station.source, sender, station.spool, receipt
             )
-            elapsed = check_resume(terminal, api, sender, name, station.source, payload_file, original)
+            elapsed = check_resume(
+                terminal, api, sender, name, station.source, payload_file, original
+            )
             assert not spool_contents(station.spool)
             terminal.cmd('ZRESUME', b'1 GiB.\r\n')
             assert b'No interrupted transfer in this board' in terminal.until()
