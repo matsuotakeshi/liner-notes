@@ -1,6 +1,6 @@
 """Cleanup for test connections whose shutdown order matters."""
 
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 
 
 def close_in_order(connections):
@@ -8,6 +8,13 @@ def close_in_order(connections):
     with ExitStack() as pending:
         for connection in reversed(connections):
             pending.callback(connection.close)
+
+
+@contextmanager
+def station_client(server, factory):
+    """Own a single connection and its server, including connection failure."""
+    with closing(server), closing(factory(server.port)) as client:
+        yield client
 
 
 @contextmanager

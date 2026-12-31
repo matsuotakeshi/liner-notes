@@ -33,6 +33,16 @@ def retry_telnet_login(client, name, password, *, hidden_notices):
     return client.cmd(password)
 
 
+def check_other_member_notices(client, name, password, hidden_notices):
+    """A second member on the same Telnet connection must not see the owner's reminders."""
+    client.cmd('LOGOUT')
+    time.sleep(1.05)
+    client.cmd('LOGIN ' + name, b'> ')
+    out = client.cmd(password)
+    for notice in hidden_notices:
+        assert notice.encode() not in out
+
+
 def member_server_factory(binary, store, *, members, admins, database, vault=None):
     """Recheck the admin file on each start, including the first restart after registration."""
 
