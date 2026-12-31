@@ -12,38 +12,29 @@ import struct
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument(
-        '--suse-i586',
-        action='store_true',
-        help='Use the openSUSE recipe on a native 32-bit x86 userspace',
-    )
-    p.add_argument('output', type=Path)
-    a = p.parse_args()
-    top = a.output.absolute()
+def _new_buildroot(output):
+    top = output.absolute()
     top.mkdir(mode=0o700)  # Never reuse a buildroot containing someone else's data.
     for name in ('SOURCES', 'SPECS', 'BUILD', 'BUILDROOT', 'RPMS', 'SRPMS'):
         (top / name).mkdir()
-    if a.suse_i586:
-        release = platform.freedesktop_os_release()
-        if struct.calcsize('P') != 4 or release.get('ID') != 'opensuse-tumbleweed':
-            p.error('openSUSE Tumbleweed with a native 32-bit userspace is required')
-    recipe = 'liner-notes-suse.spec' if a.suse_i586 else 'liner-notes.spec'
-    spec = (ROOT / 'linux/rpm' / recipe).read_text(encoding='utf8')
-    version = next(line.split()[1] for line in spec.splitlines() if line.startswith('Version:'))
-    stem = 'liner-notes-' + version
+    return top
+
+
+def _source_files():
     manifest = ROOT / 'SOURCE-MANIFEST'
     if manifest.exists():
-        tracked = manifest.read_text(encoding='utf8').splitlines()
-    else:
-        tracked = (
-            subprocess.check_output(
-                ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=ROOT
-            )
-            .decode()
-            .split('\0')
+        return manifest.read_text(encoding='utf8').splitlines()
+    return (
+        subprocess.check_output(
+            ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=ROOT
         )
+        .decode()
+        .split('\0')
+    )
+
+
+def _write_source_archive(top, stem):
+    tracked = _source_files()
     included = []
     with tarfile.open(top / 'SOURCES' / (stem + '.tar.gz'), 'w:gz') as archive:
         for name in sorted(set(tracked) - {'', 'SOURCE-MANIFEST'}):
@@ -60,8 +51,10 @@ def main():
         info.size = len(data)
         info.mode = 0o644
         archive.addfile(info, io.BytesIO(data))
-    (top / 'SPECS/liner-notes.spec').write_text(spec, encoding='utf8')
-    target = ['--target', 'i586-suse-linux'] if a.suse_i586 else []
+
+
+def _build_rpms(top, suse_i586):
+    target = ['--target', 'i586-suse-linux'] if suse_i586 else []
     subprocess.run(
         [
             'rpmbuild',
@@ -73,6 +66,29 @@ def main():
         ],
         check=True,
     )
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument(
+        '--suse-i586',
+        action='store_true',
+        help='Use the openSUSE recipe on a native 32-bit x86 userspace',
+    )
+    p.add_argument('output', type=Path)
+    a = p.parse_args()
+    top = _new_buildroot(a.output)
+    if a.suse_i586:
+        release = platform.freedesktop_os_release()
+        if struct.calcsize('P') != 4 or release.get('ID') != 'opensuse-tumbleweed':
+            p.error('openSUSE Tumbleweed with a native 32-bit userspace is required')
+    recipe = 'liner-notes-suse.spec' if a.suse_i586 else 'liner-notes.spec'
+    spec = (ROOT / 'linux/rpm' / recipe).read_text(encoding='utf8')
+    version = next(line.split()[1] for line in spec.splitlines() if line.startswith('Version:'))
+    stem = 'liner-notes-' + version
+    _write_source_archive(top, stem)
+    (top / 'SPECS/liner-notes.spec').write_text(spec, encoding='utf8')
+    _build_rpms(top, a.suse_i586)
 
 
 if __name__ == '__main__':
