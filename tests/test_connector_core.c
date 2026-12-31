@@ -64,6 +64,49 @@ static void blocks(void) {
     connector_block_clear(&a);
     assert(!a.data && !a.deadline);
 }
+static void update_ownership(void) {
+    const uint64_t start = (uint64_t)UINT32_MAX + 100;
+    ConnectorBlock block = {0};
+    ConnectorBlockKind kind = CONNECTOR_LINK_BLOCK;
+    assert(connector_block_begin(&block, CONNECTOR_UPDATE_BLOCK, 3, start) == 1);
+    assert(connector_block_append(&block, "ab", 2) == 0);
+    assert(connector_block_append(&block, NULL, 0) == 0);
+    assert(!connector_block_take(&block, &kind) && kind == CONNECTOR_LINK_BLOCK);
+    assert(!connector_block_expired(&block, start + 59999));
+    assert(connector_block_expired(&block, start + 60000));
+    connector_block_clear(&block);
+
+    assert(connector_block_begin(&block, CONNECTOR_UPDATE_BLOCK, 1, start) == 1);
+    assert(connector_block_append(&block, "c", 1) == 1);
+    assert(connector_block_append(&block, NULL, 0) == 1);
+    char *text = connector_block_take(&block, &kind);
+    assert(kind == CONNECTOR_UPDATE_BLOCK && text && !strcmp(text, "c"));
+    assert(!connector_block_take(&block, &kind));
+    assert(!connector_block_expired(&block, UINT64_MAX));
+    free(text);
+}
+
+static void frame_progress(void) {
+    const uint64_t start = (uint64_t)UINT32_MAX + 100;
+    const unsigned char wire[] = {'~', 0, 0, 0, 3, 'L', 'a', 'b'};
+    ConnectorReader reader = {0};
+    ConnectorFrame frame = {0};
+    connector_reader_enter(&reader, start);
+    assert(reader.deadline == start + 60000);
+    for (size_t i = 0; i + 1 < sizeof(wire); i++) {
+        /* Reusing an output object must not expose an earlier file request. */
+        frame = (ConnectorFrame){'W', 1, 2, wire, 3};
+        assert(connector_reader_feed(&reader, wire[i], start + i, &frame) == 0);
+        assert(!frame.kind && !frame.id && !frame.offset && !frame.data && !frame.size);
+        assert(reader.deadline == start + 15000);
+    }
+    assert(connector_reader_feed(&reader, wire[sizeof(wire) - 1], start + 14999, &frame) == 1);
+    assert(frame.kind == 'L' && frame.size == 2 && !memcmp(frame.data, "ab", 2));
+    assert(!frame.id && !frame.offset && reader.deadline == start + 14999 + 60000);
+    assert(connector_reader_feed(&reader, 'x', start + 15000, &frame) == -1);
+    assert(!frame.kind && !frame.id && !frame.offset && !frame.data && !frame.size);
+}
+
 static void frames(void) {
     ConnectorReader r = {0}, other = {0};
     ConnectorFrame f;
@@ -213,6 +256,8 @@ static void output(void) {
 }
 int main(void) {
     blocks();
+    update_ownership();
+    frame_progress();
     frames();
     file_frame_boundaries();
     invalid_frames();
