@@ -1,10 +1,12 @@
 """Telnet menu path for X/Y transfer connectors and trusted receipt protocol."""
 
+from contextlib import closing
 import pathlib
 import sys
 import tempfile
 import subprocess
 import hashlib
+from connection_fixture import tracked_connections
 from member_fixture import login_member, register_in_order
 from test_board import Server
 from test_telnet import Client as Telnet
@@ -99,9 +101,8 @@ def run(binary, ctl, receiver, sender):
         origin.mkdir()
         subprocess.run([ctl, 'init', str(v)], check=True, capture_output=True)
         helper = write_transfer_helper(p, root, receiver, sender, spool, timeout=15)
-        s = Server(binary, b, members=m, vault=v)
-        register_in_order(s, ('admin',))
-        s.close()
+        with closing(Server(binary, b, members=m, vault=v)) as s:
+            register_in_order(s, ('admin',))
         admins = p / 'admins'
         admins.write_text('1\n')
         s = Server(
@@ -115,18 +116,14 @@ def run(binary, ctl, receiver, sender):
             telnet=True,
             language='en',
         )
-        c = Telnet(s.port)
-        api = LineConnector('127.0.0.1', s.port, 'admin', PASSWORD)
-        try:
+        with closing(s), tracked_connections() as track:
+            c = track(Telnet(s.port))
+            api = track(LineConnector('127.0.0.1', s.port, 'admin', PASSWORD))
             login_member(c, 'admin', PASSWORD)
             _check_xy_roundtrips(c, api, sender, receiver, origin, p)
             _check_wildcard_batch(c, receiver, p)
             _check_legacy_peers(c, api, origin, root, p)
             assert b'PONG' in c.cmd('PING')
-        finally:
-            c.close()
-            api.close()
-            s.close()
     print('PASS Telnet X/Y/G/M-LINK/TEXT upload/download, wildcard batch and receipt protocol')
 
 
