@@ -396,7 +396,7 @@ def inspect_archive(path, output=None):
     )
 
 
-def compact_copy(root, manifest, log_paths, keep_days, gather_count, reclaim_withdrawn=False):
+def _drop_rebuildable_indexes(root, manifest):
     result = []
     caches = [
         manifest['board'] + '.article-index.sqlite',
@@ -424,31 +424,48 @@ def compact_copy(root, manifest, log_paths, keep_days, gather_count, reclaim_wit
                         output_bytes=0,
                     )
                 )
+    return result
+
+
+def _compact_board_and_mail(root, manifest, temp, reclaim_withdrawn):
+    result = []
+    for kind, name in [('board', manifest['board']), ('mail', manifest['members'] + '.mail')]:
+        source = root / name
+        if not source.exists() and kind == 'mail':
+            continue
+        destination = temp / kind
+        report = notes_compact.compact(
+            kind, source, destination, reclaim_withdrawn and kind == 'board'
+        )
+        os.replace(destination, source)
+        notes_compact.compact(kind, source)  # Original move sidecar is beside this copy.
+        report.pop('required_sidecar', None)
+        result.append(dict(path=name, **report))
+    return result
+
+
+def _retain_copy_logs(root, manifest, temp, log_paths, keep_days, gather_count):
+    result = []
+    spec = importlib.util.spec_from_file_location(
+        'log_retention', Path(__file__).with_name('log-retain.py')
+    )
+    retention = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(retention)
+    for i, name in enumerate(log_paths):
+        need(name in manifest['files'], 'Log not found in backup: ' + name)
+        source, destination = root / name, temp / ('log-' + str(i))
+        report = retention.run(source, destination, keep_days, gather_count)
+        os.replace(destination / 'retained.dat', source)
+        result.append(dict(path=name, **report))
+    return result
+
+
+def compact_copy(root, manifest, log_paths, keep_days, gather_count, reclaim_withdrawn=False):
+    result = _drop_rebuildable_indexes(root, manifest)
     with tempfile.TemporaryDirectory(prefix='.liner-compact-', dir=root.parent) as temp:
         temp = Path(temp)
-        for kind, name in [('board', manifest['board']), ('mail', manifest['members'] + '.mail')]:
-            source = root / name
-            if not source.exists() and kind == 'mail':
-                continue
-            destination = temp / kind
-            report = notes_compact.compact(
-                kind, source, destination, reclaim_withdrawn and kind == 'board'
-            )
-            os.replace(destination, source)
-            notes_compact.compact(kind, source)  # Original move sidecar is beside this copy.
-            report.pop('required_sidecar', None)
-            result.append(dict(path=name, **report))
-        spec = importlib.util.spec_from_file_location(
-            'log_retention', Path(__file__).with_name('log-retain.py')
-        )
-        retention = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(retention)
-        for i, name in enumerate(log_paths):
-            need(name in manifest['files'], 'Log not found in backup: ' + name)
-            source, destination = root / name, temp / ('log-' + str(i))
-            report = retention.run(source, destination, keep_days, gather_count)
-            os.replace(destination / 'retained.dat', source)
-            result.append(dict(path=name, **report))
+        result.extend(_compact_board_and_mail(root, manifest, temp, reclaim_withdrawn))
+        result.extend(_retain_copy_logs(root, manifest, temp, log_paths, keep_days, gather_count))
     return result
 
 
