@@ -299,18 +299,19 @@ class FixtureAccounts(unittest.TestCase):
             self.assertEqual(len(c), 2)
         self.assertEqual(self.accounts.fixture.door_accounts, [])
 
-    def test_collision_causes_no_changes(self):
-        self.groups['foreign'] = SimpleNamespace(gr_name='foreign', gr_gid=40, gr_mem=[])
+    def _assert_collision_prevents_changes(self):
         with self.assertRaisesRegex(ValueError, 'already allocated'):
             self.accounts.create()
         self.assertFalse(self.calls)
 
+    def test_collision_causes_no_changes(self):
+        self.groups['foreign'] = SimpleNamespace(gr_name='foreign', gr_gid=40, gr_mem=[])
+        self._assert_collision_prevents_changes()
+
     def test_name_collision_causes_no_changes(self):
         name = self.accounts.groups[0][0]
         self.groups[name] = SimpleNamespace(gr_name=name, gr_gid=1234, gr_mem=[])
-        with self.assertRaisesRegex(ValueError, 'already allocated'):
-            self.accounts.create()
-        self.assertFalse(self.calls)
+        self._assert_collision_prevents_changes()
 
     def test_partial_creation_is_recoverable(self):
         original = self.accounts.command
@@ -346,12 +347,9 @@ class FixtureAccounts(unittest.TestCase):
 
     def test_consumer_and_bbs_name_collisions_are_checked_before_changes(self):
         for name, uid in self.accounts.users[1:]:
-            with self.subTest(uid=uid):
-                self.users[name] = SimpleNamespace(pw_name=name, pw_uid=999)
-                with self.assertRaisesRegex(ValueError, 'already allocated'):
-                    self.accounts.create()
-                self.assertFalse(self.calls)
-                del self.users[name]
+            existing = SimpleNamespace(pw_name=name, pw_uid=999)
+            with self.subTest(uid=uid), patch.dict(self.users, {name: existing}):
+                self._assert_collision_prevents_changes()
 
     def test_changed_user_retained(self):
         self.accounts.create()
