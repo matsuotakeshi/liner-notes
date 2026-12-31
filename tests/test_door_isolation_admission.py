@@ -325,10 +325,10 @@ class Admission(unittest.TestCase):
 
     def test_fork_failure_preserves_existing_workers_then_recovers(self):
         config = {'bbs_uid': 10, 'slots': [{}]}
-        children = {101}
         connection = Mock()
         listener = Mock()
         for code in (errno.EAGAIN, errno.ENOMEM):
+            children = {101}
             with (
                 self.subTest(errno=code),
                 patch.object(isolation, 'peer_uid', return_value=10),
@@ -343,7 +343,6 @@ class Admission(unittest.TestCase):
                 self.assertNotIn('secret', str(stderr.write.call_args_list))
                 isolation.start_worker(config, connection, listener, 3, 4, children)
                 self.assertEqual(children, {101, 102})
-                children.remove(102)
 
     def test_identity_error_and_worker_capacity_do_not_fork(self):
         config = {'bbs_uid': 10, 'slots': [{}]}
