@@ -774,6 +774,7 @@ class FreeBSDDelivery(unittest.TestCase):
             ('unrelated_services_untouched', False),
             ('old_package_restoration_verified', 1),
         ):
+
             def incomplete(*args, field=field, value=value):
                 return {**original(*args), field: value}
 
@@ -788,6 +789,7 @@ class FreeBSDDelivery(unittest.TestCase):
         original = native_receipt
         for label in ('native', 'solaris'):
             for change in ({'source_sha': 'c' * 40}, {'status': 'failed'}):
+
                 def invalid(sha, name, debian, *, label=label, change=change):
                     receipt = original(sha, name, debian)
                     if name == label:
