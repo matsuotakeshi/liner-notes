@@ -488,9 +488,7 @@ def _verify_capture_output(args, log):
     saved = log.read_bytes()
     lines = saved.splitlines()
     assert (
-        lines[0] == b'preserved'
-        and lines[-1] == b'captured'
-        and b'synthetic secret' not in saved
+        lines[0] == b'preserved' and lines[-1] == b'captured' and b'synthetic secret' not in saved
     )
     assert [json.loads(line) for line in lines[1:-1]] == [
         {'event': 'slot-permission-error', 'function': 'processes', 'line': 2, 'errno': 13},
