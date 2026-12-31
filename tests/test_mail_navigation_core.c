@@ -34,6 +34,11 @@ static void listings(void) {
            !strcmp(plan.query, "Mixed 日本語"));
     plan.query[0] = 'X';
     assert(!strcmp(s.query, "Mixed 日本語"));
+    /* A plain list retains the old query locally but must not forward it. */
+    assert(mail_navigation_filter(&s, MAIL_LIST_INBOX, NULL, 0));
+    plan = mail_navigation_listing(&s);
+    assert(plan.filter == MAIL_LIST_INBOX && !plan.cursor && !plan.query[0]);
+    assert(!strcmp(s.query, "Mixed 日本語"));
     for (int mode = MAIL_LIST_ALL; mode <= MAIL_LIST_NEWS; mode++) {
         assert(mail_navigation_filter(&s, (MailListMode)mode, "filter", 23));
         plan = mail_navigation_listing(&s);
@@ -51,17 +56,18 @@ static void listings(void) {
     memset(limit, 'a', 80);
     limit[80] = 0;
     assert(mail_navigation_filter(&s, MAIL_LIST_SEARCH, limit, UINT32_MAX));
-    MailNavigation saved = s;
+    unsigned char saved[sizeof(s)];
+    memcpy(saved, &s, sizeof(s));
     limit[80] = 'a';
     limit[81] = 0;
     const char *bad[] = {NULL, "", limit, "bad\tquery", "bad\rquery", "bad\177query"};
     for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); i++) {
         assert(!mail_navigation_filter(&s, MAIL_LIST_SEARCH, bad[i], 0));
-        assert(!memcmp(&s, &saved, sizeof(s)));
+        assert(!memcmp(&s, saved, sizeof(s)));
     }
     assert(!mail_navigation_filter(&s, (MailListMode)-1, "x", 0));
     assert(!mail_navigation_filter(&s, (MailListMode)6, "x", 0));
-    assert(!memcmp(&s, &saved, sizeof(s)));
+    assert(!memcmp(&s, saved, sizeof(s)));
     assert(mail_navigation_filter(&s, MAIL_LIST_NEWS, "2026-11-19", 42));
     assert(mail_navigation_filter(&s, MAIL_LIST_NEWS, s.query, 43));
     plan = mail_navigation_listing(&s);
@@ -74,6 +80,20 @@ static void listings(void) {
     }
     assert(!other.current && !other.cursor && !other.reading && !other.query[0]);
 }
+
+static void listing_continuation(void) {
+    for (int e = MAIL_EVENT_OTHER; e <= MAIL_EVENT_ATTACH; e++) {
+        MailNavigation s = {.current = 41, .reading = 1, .delete_id = 72};
+        assert(mail_navigation_filter(&s, MAIL_LIST_SEARCH, "pending", 19));
+        mail_navigation_page(&s, (MailSessionEvent)e, UINT32_MAX);
+        MailListing page = mail_navigation_listing(&s);
+        int paged = e == MAIL_EVENT_LIST || e == MAIL_EVENT_FILES;
+        assert(page.cursor == (paged ? UINT32_MAX : 19));
+        assert(page.filter == MAIL_LIST_SEARCH && !strcmp(page.query, "pending"));
+        assert(s.current == 41 && s.reading && s.delete_id == 72);
+    }
+}
+
 static void selection(void) {
     for (int e = MAIL_EVENT_OTHER; e <= MAIL_EVENT_ATTACH; e++) {
         MailNavigation s = {.current = 42, .cursor = 19, .reading = 1};
@@ -156,6 +176,7 @@ static void drafts(void) {
 int main(void) {
     filter_bytes();
     listings();
+    listing_continuation();
     selection();
     drafts();
     puts(
