@@ -253,9 +253,7 @@ def _inspect_target(target, ssh, log, cancelled):
             "for p in /usr/bin/python3.13 /usr/bin/python3.12 /usr/bin/python3.11 /usr/bin/python3.9 /usr/bin/python3; do "
             "if test -x \"$p\" && \"$p\" -c 'import sys;sys.exit(sys.version_info < (3,9))'; then printf '%s\\n' \"$p\"; exit 0; fi; done; exit 1"
         )
-        python = run_setup(
-            ssh + ["/bin/sh -c " + shlex.quote(probe)], log, cancelled, capture=True
-        )
+        python = run_setup(ssh + ["/bin/sh -c " + shlex.quote(probe)], log, cancelled, capture=True)
         if not re.fullmatch(r"/usr/bin/python3(?:\.[0-9]+)?", python):
             raise ValueError("No existing Solaris Python >=3.9 interpreter found")
     return python
