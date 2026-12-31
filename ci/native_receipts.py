@@ -166,7 +166,7 @@ def write_json(path, data):
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf8")
 
 
-def main():
+def _parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     matrix = commands.add_parser("matrix")
@@ -191,61 +191,77 @@ def main():
     verify.add_argument("sha")
     verify.add_argument("--run-id", type=int, required=True)
     verify.add_argument("--attempt", type=int, required=True)
-    args = parser.parse_args()
+    return parser.parse_args()
+
+
+def _write_release_fleet(args, results):
+    gate = release_gate(
+        os.environ["GITHUB_EVENT_NAME"],
+        os.getenv("NUMBERED_RELEASE"),
+        int(os.environ["GITHUB_RUN_ID"]),
+        int(os.environ["GITHUB_RUN_ATTEMPT"]),
+    )
+    fleet = {"profile": "release", "source_sha": args.sha, "results": results, "gate": gate}
+    verify_release(
+        fleet, args.sha, run_id=gate["run_id"], attempt=gate["aggregate_attempt"]
+    )
+    write_json(args.root / "release-fleet.json", fleet)
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+            print(
+                f"Release profile ({gate['event']}, {len(results)} targets) at `{args.sha}`\n",
+                file=out,
+            )
+            print(coverage_summary(results), file=out)
+
+
+def _collect_receipts(args):
+    results = collect(args.root, args.sha, args.profile, args.domain)
+    print(coverage_summary(results))
+    if args.domain == "full":
+        write_json(args.root / "results.json", deploy_receipt(results, args.sha))
+    else:
+        write_json(
+            args.root / "incremental-results.json",
+            {
+                "source_sha": args.sha,
+                "profile": args.profile,
+                "domain": args.domain,
+                "results": results,
+                "outside_scope": sorted(set(SUITES) - set(results)),
+            },
+        )
+    if args.profile == "release":
+        _write_release_fleet(args, results)
+
+
+def _record_compiler_smoke(args):
+    row = {
+        "target": args.target,
+        "suite": "compiler-smoke",
+        "source_sha": args.sha,
+        "status": "passed",
+    }
+    write_json(
+        args.root / "results.json",
+        {
+            "ok": True,
+            "suite": row["suite"],
+            "source_sha": args.sha,
+            "targets": [args.target],
+            "results": [row],
+        },
+    )
+
+
+def main():
+    args = _parse_args()
     if args.command == "matrix":
         print("matrix=" + json.dumps(matrix_for(args.profile, args.domain), separators=(",", ":")))
     elif args.command == "collect":
-        results = collect(args.root, args.sha, args.profile, args.domain)
-        print(coverage_summary(results))
-        if args.domain == "full":
-            write_json(args.root / "results.json", deploy_receipt(results, args.sha))
-        else:
-            write_json(
-                args.root / "incremental-results.json",
-                {
-                    "source_sha": args.sha,
-                    "profile": args.profile,
-                    "domain": args.domain,
-                    "results": results,
-                    "outside_scope": sorted(set(SUITES) - set(results)),
-                },
-            )
-        if args.profile == "release":
-            gate = release_gate(
-                os.environ["GITHUB_EVENT_NAME"],
-                os.getenv("NUMBERED_RELEASE"),
-                int(os.environ["GITHUB_RUN_ID"]),
-                int(os.environ["GITHUB_RUN_ATTEMPT"]),
-            )
-            fleet = {"profile": "release", "source_sha": args.sha, "results": results, "gate": gate}
-            verify_release(
-                fleet, args.sha, run_id=gate["run_id"], attempt=gate["aggregate_attempt"]
-            )
-            write_json(args.root / "release-fleet.json", fleet)
-            if os.getenv("GITHUB_STEP_SUMMARY"):
-                with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
-                    print(
-                        f"Release profile ({gate['event']}, {len(results)} targets) at `{args.sha}`\n",
-                        file=out,
-                    )
-                    print(coverage_summary(results), file=out)
+        _collect_receipts(args)
     elif args.command == "record-compiler-smoke":
-        row = {
-            "target": args.target,
-            "suite": "compiler-smoke",
-            "source_sha": args.sha,
-            "status": "passed",
-        }
-        write_json(
-            args.root / "results.json",
-            {
-                "ok": True,
-                "suite": row["suite"],
-                "source_sha": args.sha,
-                "targets": [args.target],
-                "results": [row],
-            },
-        )
+        _record_compiler_smoke(args)
     else:
         fleet = json.loads(args.receipt.read_text(encoding="utf8"))
         verify_release(fleet, args.sha, run_id=args.run_id, attempt=args.attempt)
