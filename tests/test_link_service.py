@@ -227,9 +227,7 @@ async def _check_sink_recovery(user, control, wait_for, processes, connector_pid
 
 async def _check_peer_upgrade(upgraded, wait_for, control, node_before):
     async def caught_up():
-        article = response_data((await upgraded.command('READ 7'))['text']).get(
-            'article', {}
-        )
+        article = response_data((await upgraded.command('READ 7'))['text']).get('article', {})
         return article.get('title') == 'during upgrade'
 
     await wait_for(caught_up)
@@ -239,9 +237,7 @@ async def _check_peer_upgrade(upgraded, wait_for, control, node_before):
 
 async def _check_reply_acknowledged(users, control, wait_for):
     async def acknowledged():
-        article = response_data((await users[0].command('READ 8'))['text']).get(
-            'article', {}
-        )
+        article = response_data((await users[0].command('READ 8'))['text']).get('article', {})
         if article.get('parent') != 7 or article.get('title') != 'after upgrade':
             return False
         for i in range(2):
