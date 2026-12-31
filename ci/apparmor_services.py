@@ -452,13 +452,8 @@ def key_setup(fixture):
     return key, client, members
 
 
-def door_setup(fixture):
+def _build_fixture_door(fixture):
     root = fixture.path
-    slot = fixture.layout('var/lib/liner-notes-door-slots/example', 0o700, fixture.door)
-    state = fixture.layout('var/lib/liner-notes-door-isolation', 0o711)
-    socket_dir = fixture.layout('run/liner-notes-door-isolation')
-    broker_dir = fixture.layout('run/liner-notes-door-broker', 0o755, fixture.broker)
-    endpoint = socket_dir / 'control.sock'
     exe = root / 'usr/libexec/liner-notes/doors/example'
     exe.parent.mkdir(parents=True)
     source = fixture.file('door-probe.c', DOOR)
@@ -472,50 +467,65 @@ def door_setup(fixture):
             '  execv(argv[0], argv);\n  return 126;\n}\n'
         )
     command('clang', '-Wall', '-Wextra', '-Werror', source, '-o', exe)
+    return exe
+
+
+def _door_broker_settings(fixture, broker_socket):
+    consumer = fixture.game if fixture.area else fixture.consumer
+    return dict(
+        bbs='aa-fixture',
+        bbs_uid=fixture.bbs,
+        broker_uid=fixture.broker,
+        socket=str(broker_socket),
+        socket_gid=fixture.broker,
+        door_uids=[fixture.door],
+        consumers={str(consumer): [1]},
+    )
+
+
+def _door_launch_settings(fixture, *, endpoint, broker_conf, state, exe, slot):
+    return dict(
+        bbs_uid=fixture.bbs,
+        socket=str(endpoint),
+        socket_gid=fixture.bbs,
+        broker_config=str(broker_conf),
+        state_dir=str(state),
+        slots=[
+            dict(
+                door=1,
+                node=1,
+                uid=fixture.door,
+                gid=fixture.door,
+                exe=str(exe),
+                cwd=str(slot),
+                level=0,
+                seconds=30,
+                drop=False,
+                auth=bool(fixture.area),
+            )
+        ],
+    )
+
+
+def door_setup(fixture):
+    root = fixture.path
+    slot = fixture.layout('var/lib/liner-notes-door-slots/example', 0o700, fixture.door)
+    state = fixture.layout('var/lib/liner-notes-door-isolation', 0o711)
+    socket_dir = fixture.layout('run/liner-notes-door-isolation')
+    broker_dir = fixture.layout('run/liner-notes-door-broker', 0o755, fixture.broker)
+    endpoint = socket_dir / 'control.sock'
+    exe = _build_fixture_door(fixture)
     # chdir/stat by the BBS must succeed without access to the slot's contents.
     slot.chmod(0o711)
-    consumer = fixture.game if fixture.area else fixture.consumer
+    broker_socket = broker_dir / 'broker.sock'
     broker_conf = fixture.file(
         'etc/liner-notes/door-broker.json',
-        json.dumps(
-            dict(
-                bbs='aa-fixture',
-                bbs_uid=fixture.bbs,
-                broker_uid=fixture.broker,
-                socket=str(broker_dir / 'broker.sock'),
-                socket_gid=fixture.broker,
-                door_uids=[fixture.door],
-                consumers={str(consumer): [1]},
-            )
-        ),
+        json.dumps(_door_broker_settings(fixture, broker_socket)),
     )
-    launch_conf = fixture.file(
-        'etc/liner-notes/door-isolation.json',
-        json.dumps(
-            dict(
-                bbs_uid=fixture.bbs,
-                socket=str(endpoint),
-                socket_gid=fixture.bbs,
-                broker_config=str(broker_conf),
-                state_dir=str(state),
-                slots=[
-                    dict(
-                        door=1,
-                        node=1,
-                        uid=fixture.door,
-                        gid=fixture.door,
-                        exe=str(exe),
-                        cwd=str(slot),
-                        level=0,
-                        seconds=30,
-                        drop=False,
-                        auth=bool(fixture.area),
-                    )
-                ],
-            )
-        ),
-        0o600,
+    launch = _door_launch_settings(
+        fixture, endpoint=endpoint, broker_conf=broker_conf, state=state, exe=exe, slot=slot
     )
+    launch_conf = fixture.file('etc/liner-notes/door-isolation.json', json.dumps(launch), 0o600)
     catalog = fixture.file('etc/liner-notes/doors.conf', f'1|0|30|{exe}|{slot}|Fixture Door\n')
     for executable, script, config, role, uid in (
         ('door-broker', 'door_broker.py', broker_conf, 'liner-notes-door-broker', fixture.broker),
@@ -536,7 +546,6 @@ def door_setup(fixture):
             uid=uid,
             internet=False,
         )
-    broker_socket = broker_dir / 'broker.sock'
     for path in (endpoint, broker_socket):
         for _ in range(50):
             if path.is_socket():
