@@ -602,18 +602,10 @@ def _policy_artifact(artifacts, sha, runs, event, run_id, document):
     # the exact CI run identified by the signed release's receipt.
     policy_run = policy_source_run(artifacts['release_set'], sha, runs, event)
     if policy_run != run_id:
-        policy_jobs = api(
-            f'repos/{REPO}/actions/runs/{policy_run}/jobs?filter=latest&per_page=100'
-        )
-        successful_execution(
-            policy_jobs, 'Compile the policy and its optional RPM in Rocky 10'
-        )
-        document = api(
-            f'repos/{REPO}/actions/runs/{policy_run}/artifacts?per_page=100'
-        )
-    return select_artifact(
-        document, 'liner-notes-selinux-policy', policy_run, sha
-    )
+        policy_jobs = api(f'repos/{REPO}/actions/runs/{policy_run}/jobs?filter=latest&per_page=100')
+        successful_execution(policy_jobs, 'Compile the policy and its optional RPM in Rocky 10')
+        document = api(f'repos/{REPO}/actions/runs/{policy_run}/artifacts?per_page=100')
+    return select_artifact(document, 'liner-notes-selinux-policy', policy_run, sha)
 
 
 def fresh_evidence(release, *, scope='all', connectivity=True):
