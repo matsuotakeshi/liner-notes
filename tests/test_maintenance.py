@@ -355,7 +355,9 @@ def login_accounts(alice, bob, admin):
 def register_accounts(binary, root):
     from member_fixture import seed_admin_station
 
-    seed_admin_station(start_live_server(binary, root, False), root / 'admins', ('admin', 'alice', 'bob'))
+    seed_admin_station(
+        start_live_server(binary, root, False), root / 'admins', ('admin', 'alice', 'bob')
+    )
 
 
 @contextmanager
