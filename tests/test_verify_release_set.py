@@ -330,7 +330,9 @@ class ReleaseSetTests(unittest.TestCase):
         runs = ReuseArtifacts(origin_sha)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            candidate = self.prepare_candidate(root, platform, origin_sha, runs.archive, runs.old_run)
+            candidate = self.prepare_candidate(
+                root, platform, origin_sha, runs.archive, runs.old_run
+            )
             with (
                 patch.object(package_reuse, 'api', side_effect=runs.github),
                 patch.object(
@@ -340,7 +342,9 @@ class ReleaseSetTests(unittest.TestCase):
             ):
                 package_reuse.previous(platform, origin_sha, SHA, root / 'reference.json')
                 package_reuse.reuse(platform, root / 'reference.json', candidate)
-                runs.archive(runs.current, 'incremental-origin-debian13', 21, [candidate / 'REUSED.json'])
+                runs.archive(
+                    runs.current, 'incremental-origin-debian13', 21, [candidate / 'REUSED.json']
+                )
                 result = root / 'result'
                 result.mkdir()
                 package_reuse.collect(platform, SHA, result)
