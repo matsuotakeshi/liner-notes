@@ -72,7 +72,7 @@ def artifact(root, filename):
     return path
 
 
-def schema(doc):
+def _manifest_identity(doc):
     if not isinstance(doc, dict) or set(doc) != {
         "schema",
         "platform",
@@ -93,21 +93,30 @@ def schema(doc):
         raise ValueError("Invalid platform or package version")
     if not isinstance(source, str) or not re.fullmatch(r"[0-9a-f]{40}", source):
         raise ValueError("Invalid full source SHA")
+    return platform, version
+
+
+def _check_package_entry(platform, version, name, item):
+    if not isinstance(item, dict) or set(item) != {"filename", "size", "sha256"}:
+        raise ValueError("Invalid package entry")
+    filename = item["filename"]
+    if not isinstance(filename, str) or not re.fullmatch(PLATFORMS[platform][name], filename):
+        raise ValueError("Unexpected package filename / architecture for " + name)
+    if not filename_matches_version(platform, name, filename, version):
+        raise ValueError("Package filename and manifest version differ for " + name)
+    if type(item["size"]) is not int or item["size"] < 1:
+        raise ValueError("Invalid package size")
+    if not isinstance(item["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", item["sha256"]):
+        raise ValueError("Invalid checksum")
+
+
+def schema(doc):
+    platform, version = _manifest_identity(doc)
     packages = doc["packages"]
     if not isinstance(packages, dict) or set(packages) != set(PLATFORMS[platform]):
         raise ValueError("Missing or unknown binary package")
     for name, item in packages.items():
-        if not isinstance(item, dict) or set(item) != {"filename", "size", "sha256"}:
-            raise ValueError("Invalid package entry")
-        filename = item["filename"]
-        if not isinstance(filename, str) or not re.fullmatch(PLATFORMS[platform][name], filename):
-            raise ValueError("Unexpected package filename / architecture for " + name)
-        if not filename_matches_version(platform, name, filename, version):
-            raise ValueError("Package filename and manifest version differ for " + name)
-        if type(item["size"]) is not int or item["size"] < 1:
-            raise ValueError("Invalid package size")
-        if not isinstance(item["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", item["sha256"]):
-            raise ValueError("Invalid checksum")
+        _check_package_entry(platform, version, name, item)
 
 
 def filename_matches_version(platform, name, filename, version):
