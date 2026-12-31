@@ -1,6 +1,7 @@
 """Exercise architecture checks on archived, reformatted and current disposable trees."""
 
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -136,9 +137,10 @@ def expect_rejection(root, source, case, extra):
 
 def check_registries(root, ssh_source):
     """A layout edit must not alter packaged screen discovery or static SSH checks."""
+    inventory_args = ["tests/display_menu_inventory.py", "--check"]
     cases = (
         (
-            ["tests/display_menu_inventory.py", "--check"],
+            inventory_args,
             "session_ui.c",
             b"session_ui_rtbbs(",
             b"session_ui_missing(",
@@ -158,7 +160,19 @@ def check_registries(root, ssh_source):
         source = root / "src" / filename
         changed = source.read_bytes().replace(needle, replacement)
         reject_change(root, source, changed, command, expected)
-    print("PASS inventory and SSH checks rejected altered source")
+
+    inventory_check = [sys.executable, "-B", *inventory_args]
+    # Keep the set and size unchanged so that only the positional check can reject this.
+    catalog = root / "src/display_resources.c"
+    swapped = re.sub(
+        rb'"LANGUAGE_CHANGED",(\s*)"LANGUAGE_ERROR"',
+        rb'"LANGUAGE_ERROR",\1"LANGUAGE_CHANGED"',
+        catalog.read_bytes(),
+        count=1,
+    )
+    reject_change(root, catalog, swapped, inventory_check, "display message order differs")
+
+    print("PASS inventory and SSH checks rejected altered source and message order")
 
 
 def check_tree(root, stage, *, ssh_source):

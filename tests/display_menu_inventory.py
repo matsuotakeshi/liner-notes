@@ -66,18 +66,25 @@ def registrations():
     profiles = _registered_profiles()
     source = read(SRC / "display_resources.c")
     screens = _file_screens(source)
-    messages = _message_names(source) + sorted(guide_names())
+    names = _message_names(source)
+    messages = names + sorted(guide_names())
     rt_errors = shipped(DEFAULTS / "ui/rtbbs/en")
     for name in messages:
         screens["DISPLAY_" + name] = (
             "errors.txt#" if "errors.txt#" + name in rt_errors else "messages.txt#"
         ) + name
-    declared = set(_declared_screens())
+    symbols = _declared_screens()
+    declared = set(symbols)
     declared.update("DISPLAY_" + name for name in messages if name.startswith("GUIDE_"))
     if declared != set(screens):
         raise ValueError(
             "display enum and resource registry disagree: " + str(sorted(declared ^ set(screens)))
         )
+    # The C lookup adds the array index to DISPLAY_LANGUAGE_CHANGED. Only the
+    # suffix generated from display_guides.def is shared by both declarations.
+    start = symbols.index("DISPLAY_LANGUAGE_CHANGED")
+    if symbols[start:] != ["DISPLAY_" + name for name in names]:
+        raise ValueError("display message order differs from DisplayScreen")
     return profiles, screens
 
 
