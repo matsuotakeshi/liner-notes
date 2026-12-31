@@ -748,23 +748,24 @@ async def _password_prompt(c, post):
         await asyncio.sleep(0.1)
 
 
+async def expect_refusal(request, status):
+    async with request as response:
+        assert response.status == status, await response.text()
+
+
 async def _check_password_refusals(b, outsider, base, challenge):
     # The same-session challenge must never be sent as a line command or
     # accepted for a different prompt, account, or missing CSRF token.
-    async with outsider.post(base + 'input', json={'line': 'web-test-password'}) as refused:
-        assert refused.status == 409, await refused.text()
-    async with outsider.post(base + 'action', json={'action': 'settings.prefs'}) as refused:
-        assert refused.status == 409, await refused.text()
-    async with outsider.post(
+    await expect_refusal(outsider.post(base + 'input', json={'line': 'web-test-password'}), 409)
+    await expect_refusal(outsider.post(base + 'action', json={'action': 'settings.prefs'}), 409)
+    await expect_refusal(outsider.post(
         base + 'secret',
         json={'challenge': challenge, 'cancel': True},
         headers={'X-CSRF-Token': 'wrong'},
-    ) as refused:
-        assert refused.status == 403, await refused.text()
-    async with b.post(
+    ), 403)
+    await expect_refusal(b.post(
         base + 'secret', json={'challenge': challenge, 'password': 'web-test-password'}
-    ) as refused:
-        assert refused.status == 409, await refused.text()
+    ), 409)
 
 
 async def check_password_change(b, outsider, post, base):
@@ -776,10 +777,9 @@ async def check_password_change(b, outsider, post, base):
     next_challenge = r['secret_challenge']
     assert r['state']['secret'] and next_challenge != challenge and 'NEW PASSWORD' in r['text'], r
     assert 'web-test-password' not in json.dumps(r), r
-    async with outsider.post(
+    await expect_refusal(outsider.post(
         base + 'secret', json={'challenge': challenge, 'password': 'web-other-password'}
-    ) as refused:
-        assert refused.status == 409, await refused.text()
+    ), 409)
     r = await post(
         outsider, 'secret', {'challenge': next_challenge, 'password': 'web-other-password'}
     )
@@ -809,10 +809,8 @@ async def check_shutdown_confirmation(a, b, post, base):
         'action': 'admin.shutdown',
         'values': {'seconds': '300', 'text': 'HTTP test maintenance'},
     }
-    async with b.post(base + 'action', json={**action, 'confirmed': True}) as denied:
-        assert denied.status == 409, await denied.text()
-    async with a.post(base + 'action', json=action) as denied:
-        assert denied.status == 409, await denied.text()
+    await expect_refusal(b.post(base + 'action', json={**action, 'confirmed': True}), 409)
+    await expect_refusal(a.post(base + 'action', json=action), 409)
     r = await post(a, 'action', {**action, 'confirmed': True})
     assert r['mutation']['ok'] and 'SHUTDOWN SCHEDULED 300' in r['text'], r
     r = await post(a, 'action', {'action': 'admin.shutdown_cancel', 'confirmed': True})
