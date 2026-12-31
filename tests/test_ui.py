@@ -1,10 +1,12 @@
 """Real socket checks of Japanese menus, with unchanged raw protocol clients."""
 
+from contextlib import closing
 import pathlib
 import sys
 import tempfile
 import time
 import os
+from connection_fixture import connected_clients, station_client
 from test_runtime import Client
 from test_board import Server, post
 from member_fixture import login_member
@@ -128,9 +130,7 @@ def check_login_and_quit(member):
 
 def check_menu_session(binary, board, members, config):
     server = Server(binary, board, members=members, catalog=config, menu=True)
-    member = Menu(server.port)
-    guest = Menu(server.port)
-    try:
+    with closing(server), connected_clients(Menu, server.port, 2) as (member, guest):
         check_registration(member, guest)
         check_multiline_post(member)
         check_reply_navigation(member)
@@ -143,22 +143,14 @@ def check_menu_session(binary, board, members, config):
         print(
             'PASS: board selection, denied access/post, independent pagination, raw/menu switching and quit'
         )
-    finally:
-        member.close()
-        guest.close()
-        server.close()
 
 
 def check_raw_restart(binary, board, members, config):
     server = Server(binary, board, members=members, catalog=config)
-    member = Menu(server.port)
-    try:
+    with station_client(server, Menu) as member:
         member.send(b'PING\n')
         member.expect(b'PONG')
         assert 'Liner notes' in member.cmd('MENU')
-    finally:
-        member.close()
-        server.close()
     print('PASS: opt-in MENU works on default raw server after restart')
 
 
@@ -168,14 +160,10 @@ def prepare_seen_journal(binary, board, members, config, directory):
     fault_admins = directory / 'fault-admins'
     fault_admins.write_text('1\n')
     server = Server(binary, board, members=members, catalog=config, admins=fault_admins)
-    member = Client(server.port)
-    try:
+    with station_client(server, Client) as member:
         auth(member, 'alice')
         member.send(b'BOARDOPTIONS 1 BOARD 1 0 0 0\n')
         member.expect(b'BOARD OPTIONS SAVED')
-    finally:
-        member.close()
-        server.close()
 
 
 def check_seen_failure(binary, board, members, config, directory):
@@ -195,17 +183,13 @@ def check_seen_failure(binary, board, members, config, directory):
         preexec_fn=size_limit,
         options=["--user-log", "-"],
     )
-    member = Menu(server.port)
-    try:
+    with station_client(server, Menu) as member:
         login_member(member, 'alice', PASSWORD, prompt='> ')
         member.cmd('3')
         reply = member.cmd('SEEN NEXT')
         assert '未読巡回は進めていません' in reply and '記事 3]' in reply
         assert '記事 #3 ' not in reply
         assert '会員記録を利用できません' in member.cmd('NEW')
-    finally:
-        member.close()
-        server.close()
     assert members.stat().st_size == limit
     print(
         'PASS: real short-write on seen journal stops menu traversal and preserves unread article'
