@@ -167,11 +167,7 @@ def selinux_receipt(folder, filename, expected):
     return record, hashlib.sha256(raw).hexdigest()
 
 
-def verify_v077_selinux(folder, source_sha, metadata):
-    if metadata["version"] != V077_POLICY_VERSION:
-        raise ValueError("Unexpected SELinux candidate policy version for v0.77/v0.78")
-    package = metadata["packages"]["liner-notes-selinux"]
-    policy_digest = rpm_policy_sha256(folder / package["filename"])
+def _selinux_install_receipt(folder, source_sha, package, version, policy_digest):
     native, native_digest = selinux_receipt(
         folder,
         "SELINUX-ACCEPTANCE.json",
@@ -188,7 +184,7 @@ def verify_v077_selinux(folder, source_sha, metadata):
             "rpm_filename": package["filename"],
             "rpm_sha256": package["sha256"],
             "rpm_size": package["size"],
-            "policy_version": metadata["version"],
+            "policy_version": version,
             "policy_sha256": policy_digest,
         },
     )
@@ -206,6 +202,10 @@ def verify_v077_selinux(folder, source_sha, metadata):
             or not required.issubset(checks)
         ):
             raise ValueError("Incomplete native SELinux acceptance: " + key)
+    return native, native_digest
+
+
+def _selinux_upgrade_receipt(folder, source_sha, package, version, policy_digest):
     upgrade, upgrade_digest = selinux_receipt(
         folder,
         "SELINUX-UPGRADE.json",
@@ -217,7 +217,7 @@ def verify_v077_selinux(folder, source_sha, metadata):
             "previous_version": "0.3.1-1.el10",
             "previous_rpm_sha256": V077_PREVIOUS_POLICY_SHA256,
             "previous_policy_sha256": V077_PREVIOUS_MODULE_SHA256,
-            "candidate_version": metadata["version"],
+            "candidate_version": version,
             "candidate_rpm_sha256": package["sha256"],
             "candidate_policy_sha256": policy_digest,
         },
@@ -226,6 +226,20 @@ def verify_v077_selinux(folder, source_sha, metadata):
     base_policy = r"selinux-policy-targeted-[0-9][\w.+~]*-[0-9][\w.+~]*\.el10(?:_[0-9]+(?:\.[0-9]+)*)?\.noarch"
     if not isinstance(nevra, str) or not re.fullmatch(base_policy, nevra, re.ASCII):
         raise ValueError("Invalid Rocky 10.3 SELinux upgrade base policy identification")
+    return upgrade, upgrade_digest
+
+
+def verify_v077_selinux(folder, source_sha, metadata):
+    if metadata["version"] != V077_POLICY_VERSION:
+        raise ValueError("Unexpected SELinux candidate policy version for v0.77/v0.78")
+    package = metadata["packages"]["liner-notes-selinux"]
+    policy_digest = rpm_policy_sha256(folder / package["filename"])
+    native, native_digest = _selinux_install_receipt(
+        folder, source_sha, package, metadata["version"], policy_digest
+    )
+    upgrade, upgrade_digest = _selinux_upgrade_receipt(
+        folder, source_sha, package, metadata["version"], policy_digest
+    )
     return {
         "policy_sha256": policy_digest,
         "native": native,
