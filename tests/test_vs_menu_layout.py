@@ -12,6 +12,7 @@ from menu_capture_fixture import register_menu_users, save_menu_frame
 from test_board import Server
 from test_members import PASSWORD
 from test_telnet import Client
+from vault_fixture import stage_legacy_index
 from terminal_screen_fixture import resize
 from test_vs_ui import BOARD, MAIN, NEWS, OPTIONS, READ
 
@@ -38,15 +39,9 @@ def prepare_vault_and_catalog(binary, root, catalog, vault, db):
     )
     source = root / "payload"
     source.write_bytes(b"Sample file\n")
-    subprocess.run([binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True)
-    subprocess.run(
-        [binary.with_name("vaultctl"), "import", vault, source, "DEMO.TXT", "Test file"],
-        check=True,
-        capture_output=True,
+    legacy = stage_legacy_index(
+        root, binary.with_name("vaultctl"), vault, source, name="DEMO.TXT", description="Test file"
     )
-    legacy = root / "legacy"
-    (legacy / "vault").mkdir(parents=True)
-    (vault / "index.dat").rename(legacy / "vault" / "index.dat")
     subprocess.run(
         [binary.with_name("dbconvert"), db[1], legacy],
         input="vault/index.dat\n",

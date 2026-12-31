@@ -12,6 +12,7 @@ from test_members import PASSWORD, auth
 from test_mmm_ui import post
 from test_runtime import Client as Raw
 from test_telnet import Client
+from vault_fixture import stage_legacy_index
 
 ID = b"ID > "
 MAIN = b"BIG> "
@@ -39,13 +40,9 @@ def ids(page):
 
 def import_vault_file(vaultctl, dbconvert, vault, file, root, db):
     file.write_bytes(b"BIG Model fixture\n")
-    subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
-    subprocess.run(
-        [vaultctl, "import", vault, file, "BIG.TXT", "fixture"], check=True, capture_output=True
+    legacy = stage_legacy_index(
+        root, vaultctl, vault, file, name="BIG.TXT", description="fixture"
     )
-    legacy = root / "legacy"
-    (legacy / "vault").mkdir(parents=True)
-    (vault / "index.dat").rename(legacy / "vault" / "index.dat")
     subprocess.run([dbconvert, db, legacy], input="vault/index.dat\n", text=True, check=True)
 
 

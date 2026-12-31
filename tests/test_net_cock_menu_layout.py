@@ -12,21 +12,16 @@ from test_board import Server
 from test_members import PASSWORD
 from test_net_cock_ui import MENU, PROFILE, READ
 from test_telnet import Client
+from vault_fixture import stage_legacy_index
 from terminal_screen_fixture import resize
 
 
 def prepare_vault(root, binary, vault, data):
     payload = root / "file"
     payload.write_bytes(b"Fixture payload\n")
-    subprocess.run([binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True)
-    subprocess.run(
-        [binary.with_name("vaultctl"), "import", vault, payload, "DEMO.TXT", "Test file"],
-        check=True,
-        capture_output=True,
+    legacy = stage_legacy_index(
+        root, binary.with_name("vaultctl"), vault, payload, name="DEMO.TXT", description="Test file"
     )
-    legacy = root / "legacy"
-    (legacy / "vault").mkdir(parents=True)
-    (vault / "index.dat").rename(legacy / "vault" / "index.dat")
     subprocess.run(
         [binary.with_name("dbconvert"), data[1], legacy],
         input="vault/index.dat\n",

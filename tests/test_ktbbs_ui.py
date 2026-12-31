@@ -11,6 +11,7 @@ from test_board import Server
 from test_members import auth, PASSWORD
 from test_runtime import Client as Raw
 from test_telnet import Client
+from vault_fixture import stage_legacy_index
 
 ID = b"User ID > "
 MAIN = b"MAIN> "
@@ -59,16 +60,9 @@ def prepare_game(path):
 def import_legacy_vault(path, vaultctl, dbconvert, database_path):
     vault, data = path / "vault", path / "payload"
     data.write_bytes(b"KTBBS data\n")
-    subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
-    subprocess.run(
-        [vaultctl, "import", vault, data, "Fixture.txt", "test fixture"],
-        check=True,
-        capture_output=True,
+    legacy = stage_legacy_index(
+        path, vaultctl, vault, data, name="Fixture.txt", description="test fixture"
     )
-    # Import the populated legacy index before starting the structured server.
-    legacy = path / "legacy"
-    (legacy / "vault").mkdir(parents=True)
-    (vault / "index.dat").rename(legacy / "vault" / "index.dat")
     subprocess.run(
         [dbconvert, database_path, legacy], input="vault/index.dat\n", text=True, check=True
     )

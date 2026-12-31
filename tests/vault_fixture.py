@@ -21,6 +21,18 @@ def vault_cli(ctl, *, timeout):
     return cli
 
 
+def stage_legacy_index(root, vaultctl, vault, payload, *, name, description):
+    """Populate a vault and stage its legacy index for the structured database importer."""
+    subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
+    subprocess.run(
+        [vaultctl, "import", vault, payload, name, description], check=True, capture_output=True
+    )
+    legacy = root / "legacy"
+    (legacy / "vault").mkdir(parents=True)
+    (vault / "index.dat").rename(legacy / "vault" / "index.dat")
+    return legacy
+
+
 def read_audit_events(admin):
     events = []
     cursor = 0
