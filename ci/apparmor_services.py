@@ -607,6 +607,43 @@ def exercise_door(fixture, port, slot):
         c.close()
 
 
+def _database_arguments(core, port):
+    return [
+        '--database-structured',
+        str(core / 'liner.sqlite'),
+        str(port),
+        str(core / 'notes.dat'),
+        str(core / 'members.dat'),
+    ]
+
+
+def _verify_backup(fixture, live, executable, listener, core, port):
+    fixture.stop(live)
+    restored = maintenance_probe(fixture, ROOT, core, copy)
+    restored_args = [
+        *listener,
+        '--vault-dir',
+        str(restored / 'vault'),
+        *_database_arguments(restored, port),
+    ]
+    unit = fixture.start(
+        'restored', executable, restored_args, restored, '', role='liner-notes', uid=fixture.bbs
+    )
+    fixture.ready(port)
+    asyncio.run(verify_restored(port, getattr(fixture, 'web_article', None)))
+    fixture.stop(unit)
+
+
+def _run_exercises(fixture, exercises):
+    for name, exercise in exercises.items():
+        try:
+            exercise()
+        except Exception as error:
+            fixture.results.append({'service': name, 'success': False, 'error': repr(error)})
+        else:
+            fixture.results.append({'service': name, 'success': True})
+
+
 def acceptance(fixture, binary, receiver, sender):
     root = fixture.path
     scripts = fixture.layout('usr/share/liner-notes/scripts')
@@ -666,17 +703,13 @@ def acceptance(fixture, binary, receiver, sender):
         str(vault),
         '--zmodem-helper',
         str(transfer),
-        '--database-structured',
-        str(core / 'liner.sqlite'),
-        str(port),
-        str(core / 'notes.dat'),
-        str(core / 'members.dat'),
+        *_database_arguments(core, port),
     ]
-    fixtures = {}
+    door_checks = {}
     try:
         endpoint, catalog, slot = door_setup(fixture)
         args = ['--doors', str(catalog), '--door-isolation-socket', str(endpoint), *args]
-        fixtures['area-broker' if fixture.area else 'door'] = (
+        door_checks['area-broker' if fixture.area else 'door'] = (
             (lambda: area_probe(fixture, port, copy))
             if fixture.area
             else (lambda: exercise_door(fixture, port, slot))
@@ -702,7 +735,7 @@ def acceptance(fixture, binary, receiver, sender):
     fixture.stop(unit)
     live = start_db('bbs', args)
     asyncio.run(bbs_probe(port, False))
-    fixtures = {
+    exercises = {
         'transfer': lambda: transfer_probe(
             fixture,
             port,
@@ -711,49 +744,15 @@ def acceptance(fixture, binary, receiver, sender):
             observe=lambda pid: fixture.check_label(pid, 'liner-notes-transfer'),
         ),
         'transfer-resume': lambda: resume_probe(fixture, port, spool, marker, lsz),
-        **fixtures,
+        **door_checks,
+        'ssh': lambda: ssh_probe(ssh_port, key, client),
+        'link': lambda: asyncio.run(
+            link_probe(fixture, port, password_name='bbs-password', script_directory=scripts)
+        ),
+        'web-write': lambda: asyncio.run(web_write_probe(fixture, port, ROOT)),
+        'backup-restore': lambda: _verify_backup(fixture, live, executable, listener, core, port),
     }
-    fixtures.update(
-        {
-            'ssh': lambda: ssh_probe(ssh_port, key, client),
-            'link': lambda: asyncio.run(
-                link_probe(fixture, port, password_name='bbs-password', script_directory=scripts)
-            ),
-            'web-write': lambda: asyncio.run(web_write_probe(fixture, port, ROOT)),
-        }
-    )
-    for name, exercise in fixtures.items():
-        try:
-            exercise()
-        except Exception as error:
-            fixture.results.append({'service': name, 'success': False, 'error': repr(error)})
-        else:
-            fixture.results.append({'service': name, 'success': True})
-    try:
-        fixture.stop(live)
-        restored = maintenance_probe(fixture, ROOT, core, copy)
-        restored_args = [
-            *listener,
-            '--vault-dir',
-            str(restored / 'vault'),
-            '--database-structured',
-            str(restored / 'liner.sqlite'),
-            str(port),
-            str(restored / 'notes.dat'),
-            str(restored / 'members.dat'),
-        ]
-        unit = fixture.start(
-            'restored', executable, restored_args, restored, '', role='liner-notes', uid=fixture.bbs
-        )
-        fixture.ready(port)
-        asyncio.run(verify_restored(port, getattr(fixture, 'web_article', None)))
-        fixture.stop(unit)
-    except Exception as error:
-        fixture.results.append(
-            {'service': 'backup-restore', 'success': False, 'error': repr(error)}
-        )
-    else:
-        fixture.results.append({'service': 'backup-restore', 'success': True})
+    _run_exercises(fixture, exercises)
 
 
 def main():
