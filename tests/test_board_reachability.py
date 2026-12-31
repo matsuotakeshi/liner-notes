@@ -267,13 +267,11 @@ def _check_narrow_mash(start):
         assert "子ボード".encode() in parent, parent
 
 
-def _raw_login(server, profile, user):
-    client = Client(server.port)
+def _raw_login(client, profile, user):
     client.until(LOGIN[profile][0])
     client.cmd("RAW", b"RAW\r\n")
     client.cmd("LOGIN " + user, b"PASSWORD\r\n")
     client.cmd(PASSWORD, f"LOGGED IN {user}\r\n".encode())
-    return client
 
 
 def _check_selector(start, profile, message):
@@ -286,7 +284,8 @@ def _check_selector(start, profile, message):
         elif profile in TREES:
             tree(client, profile)
         else:
-            with closing(_raw_login(server, profile, "admin")) as admin:
+            with closing(Client(server.port)) as admin:
+                _raw_login(admin, profile, "admin")
                 if profile == "rtbbs":
                     legacy = admin.cmd("BOARDS", b"END NEXT ")
                     assert b"  #2 parent=1 depth=1 " in legacy, legacy
