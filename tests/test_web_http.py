@@ -362,7 +362,7 @@ async def check_single_use_ticket(a, outsider, post, origin, fid, payload):
     assert again.status == 404
 
 
-async def check_mail_visibility(a, b, outsider, post, base, attachment, payload):
+async def _check_unsent_attachment_access(a, b, outsider, post, base, attachment):
     for client, expected in ((a, [str(attachment)]), (b, [])):
         r = await post(client, 'action', {'action': 'mail.attachments'})
         assert not r['text'] and [row[0] for row in r['data']['report']['rows']] == expected, r
@@ -380,18 +380,9 @@ async def check_mail_visibility(a, b, outsider, post, base, attachment, payload)
         },
     )
     assert not r['mutation']['ok'], r
-    r = await post(
-        a,
-        'compose',
-        {
-            'kind': 'mail',
-            'title': 'private',
-            'recipient': 'bob',
-            'body': '私信本文',
-            'attachments': [attachment],
-        },
-    )
-    assert r['mutation']['ok'] and r['mutation']['id'] == 1, r
+
+
+async def _check_private_mail_lists(a, b, outsider, post):
     r = await post(b, 'query', {'kind': 'mail'})
     assert r['data']['mail'][0]['title'] == 'private', r
     filters = (('mail.inbox', {}), ('mail.unread', {}), ('mail.news', {'date': '2000-01-01'}))
@@ -407,6 +398,9 @@ async def check_mail_visibility(a, b, outsider, post, base, attachment, payload)
     assert not r['text'] and [m['id'] for m in r['data']['mail']] == ['1'], r
     r = await post(outsider, 'action', search)
     assert not r['text'] and not r['data']['mail'], r
+
+
+async def _check_private_mail_content(b, outsider, post, attachment, payload):
     r = await post(b, 'query', {'kind': 'mail_read', 'id': 1})
     assert r['data']['message']['body'] == '私信本文\r\n', r
     assert r['data']['message']['attachments'] == [
@@ -414,6 +408,24 @@ async def check_mail_visibility(a, b, outsider, post, base, attachment, payload)
     ], r
     denied = await post(outsider, 'query', {'kind': 'mail_read', 'id': 1})
     assert 'message' not in denied['data'] and '私信本文' not in denied['text'], denied
+
+
+async def check_mail_visibility(a, b, outsider, post, base, attachment, payload):
+    await _check_unsent_attachment_access(a, b, outsider, post, base, attachment)
+    r = await post(
+        a,
+        'compose',
+        {
+            'kind': 'mail',
+            'title': 'private',
+            'recipient': 'bob',
+            'body': '私信本文',
+            'attachments': [attachment],
+        },
+    )
+    assert r['mutation']['ok'] and r['mutation']['id'] == 1, r
+    await _check_private_mail_lists(a, b, outsider, post)
+    await _check_private_mail_content(b, outsider, post, attachment, payload)
 
 
 async def check_mail_reply_and_deletion(a, b, outsider, post):
