@@ -42,12 +42,8 @@ static int basic_limit(void) {
     priv_freeset(basic);
     return ok;
 }
-int main(int argc, char **argv) {
-    int nested = argc == 2 && strcmp(argv[1], "--nested") == 0;
-    require(argc == 1 || nested, "usage: probe [--nested]");
-    require(getuid() != 0 && getuid() == geteuid(), "non-root CI identity required");
-    int channel[2], watchdog[2];
-    require(pipe(channel) == 0 && pipe(watchdog) == 0, "pipes");
+
+static int activate_owner_template(void) {
     int tmpl = open("/system/contract/process/template", O_RDWR);
     require(tmpl >= 0, "template");
     require(ct_tmpl_set_critical(tmpl, 0) == 0, "critical");
@@ -55,66 +51,66 @@ int main(int argc, char **argv) {
     require(ct_pr_tmpl_set_fatal(tmpl, 0) == 0, "fatal");
     require(ct_pr_tmpl_set_param(tmpl, CT_PR_NOORPHAN) == 0, "NOORPHAN");
     require(ct_tmpl_activate(tmpl) == 0, "activate");
-    pid_t child = fork();
-    require(child >= 0, "fork");
-    if (child == 0) {
-        close(channel[0]);
-        close(watchdog[1]);
-        if (ct_tmpl_clear(tmpl) != 0) {
-            _exit(121);
-        }
-        close(tmpl);
-        if (setsid() < 0 || !basic_limit()) {
-            _exit(122);
-        }
-        int escape = -1;
-        if (nested) {
-            /* An ordinary Door can attempt a second contract without NOORPHAN.
-             * Test this after dropping to basic privileges, not as root.
-             */
-            escape = open("/system/contract/process/template", O_RDWR);
-            if (escape < 0 || ct_tmpl_set_critical(escape, 0) != 0 ||
-                ct_tmpl_set_informative(escape, 0) != 0 || ct_pr_tmpl_set_fatal(escape, 0) != 0 ||
-                ct_pr_tmpl_set_param(escape, 0) != 0 || ct_tmpl_activate(escape) != 0) {
-                _exit(127);
-            }
-        }
-        pid_t descendant = fork();
-        if (descendant < 0) {
-            _exit(123);
-        }
-        if (escape >= 0) {
-            if (ct_tmpl_clear(escape) != 0) {
-                _exit(128);
-            }
-            close(escape);
-        }
-        if (descendant == 0) {
-            if (setsid() < 0) {
-                _exit(124);
-            }
-            signal(SIGHUP, SIG_IGN);
-            if (write(channel[1], "R", 1) != 1) {
-                _exit(125);
-            }
-            if (nested) {
-                /* This synthetic escape is bounded even if the harness dies:
-                 * only the original harness owns the watchdog write end.
-                 * Never signal an enumerated/recycled PID to clean up.
-                 */
-                struct pollfd owner = {watchdog[0], POLLIN | POLLHUP, 0};
-                (void)poll(&owner, 1, 5000);
-                _exit(0);
-            }
-        }
-        for (;;) {
-            pause();
-        } /* Both retain the pipe until contract cleanup. */
+    return tmpl;
+}
+
+/* The child retains the channel writer. Only the owner may release the watchdog. */
+static _Noreturn void run_probe_child(int tmpl, int nested, const int channel[2], const int watchdog[2]) {
+    close(channel[0]);
+    close(watchdog[1]);
+    if (ct_tmpl_clear(tmpl) != 0) {
+        _exit(121);
     }
-    close(channel[1]);
-    close(watchdog[0]);
-    require(ct_tmpl_clear(tmpl) == 0, "clear parent template");
     close(tmpl);
+    if (setsid() < 0 || !basic_limit()) {
+        _exit(122);
+    }
+    int escape = -1;
+    if (nested) {
+        /* An ordinary Door can attempt a second contract without NOORPHAN.
+         * Test this after dropping to basic privileges, not as root.
+         */
+        escape = open("/system/contract/process/template", O_RDWR);
+        if (escape < 0 || ct_tmpl_set_critical(escape, 0) != 0 ||
+            ct_tmpl_set_informative(escape, 0) != 0 || ct_pr_tmpl_set_fatal(escape, 0) != 0 ||
+            ct_pr_tmpl_set_param(escape, 0) != 0 || ct_tmpl_activate(escape) != 0) {
+            _exit(127);
+        }
+    }
+    pid_t descendant = fork();
+    if (descendant < 0) {
+        _exit(123);
+    }
+    if (escape >= 0) {
+        if (ct_tmpl_clear(escape) != 0) {
+            _exit(128);
+        }
+        close(escape);
+    }
+    if (descendant == 0) {
+        if (setsid() < 0) {
+            _exit(124);
+        }
+        signal(SIGHUP, SIG_IGN);
+        if (write(channel[1], "R", 1) != 1) {
+            _exit(125);
+        }
+        if (nested) {
+            /* This synthetic escape is bounded even if the harness dies:
+             * only the original harness owns the watchdog write end.
+             * Never signal an enumerated/recycled PID to clean up.
+             */
+            struct pollfd owner = {watchdog[0], POLLIN | POLLHUP, 0};
+            (void)poll(&owner, 1, 5000);
+            _exit(0);
+        }
+    }
+    for (;;) {
+        pause();
+    } /* Both retain the pipe until contract cleanup. */
+}
+
+static int open_owned_control(void) {
     int latest = open("/system/contract/process/latest", O_RDONLY);
     require(latest >= 0, "latest owned contract");
     ct_stathdl_t status;
@@ -127,13 +123,19 @@ int main(int argc, char **argv) {
     snprintf(path, sizeof(path), "/system/contract/process/%ld/ctl", (long)id);
     int control = open(path, O_WRONLY);
     require(control >= 0, "owned control");
-    struct pollfd ready = {channel[0], POLLIN, 0};
+    return control;
+}
+
+/* Consume the parent's pipe ends only after the fork. Verify EOF before reaping. */
+static void observe_cleanup(pid_t child, int nested, int channel, int watchdog) {
+    int control = open_owned_control();
+    struct pollfd ready = {channel, POLLIN, 0};
     require(poll(&ready, 1, 5000) > 0, "descendant readiness deadline");
     char marker = 0;
-    require(read(channel[0], &marker, 1) == 1 && marker == 'R', "descendant ready");
+    require(read(channel, &marker, 1) == 1 && marker == 'R', "descendant ready");
     require(ct_ctl_abandon(control) == 0, "abandon owned NOORPHAN contract");
     close(control);
-    struct pollfd ended = {channel[0], POLLIN | POLLHUP, 0};
+    struct pollfd ended = {channel, POLLIN | POLLHUP, 0};
     if (nested) {
         int observed = poll(&ended, 1, 250);
         require(observed >= 0, "nested observation");
@@ -142,13 +144,33 @@ int main(int argc, char **argv) {
         /* Cooperatively release the bounded synthetic escape, independently
          * of whether outer-contract cleanup contained it. */
     }
-    close(watchdog[1]);
+    close(watchdog);
     require(poll(&ended, 1, 6000) > 0, "contract cleanup deadline");
-    require(read(channel[0], &marker, 1) == 0, "both descendants gone");
-    close(channel[0]);
+    require(read(channel, &marker, 1) == 0, "both descendants gone");
+    close(channel);
     int result;
     require(waitpid(child, &result, 0) == child, "reap leader");
     require(WIFSIGNALED(result) && WTERMSIG(result) == SIGKILL, "contract termination");
+}
+
+int main(int argc, char **argv) {
+    int nested = argc == 2 && strcmp(argv[1], "--nested") == 0;
+    require(argc == 1 || nested, "usage: probe [--nested]");
+    require(getuid() != 0 && getuid() == geteuid(), "non-root CI identity required");
+    int channel[2];
+    int watchdog[2];
+    require(pipe(channel) == 0 && pipe(watchdog) == 0, "pipes");
+    int tmpl = activate_owner_template();
+    pid_t child = fork();
+    require(child >= 0, "fork");
+    if (child == 0) {
+        run_probe_child(tmpl, nested, channel, watchdog);
+    }
+    close(channel[1]);
+    close(watchdog[0]);
+    require(ct_tmpl_clear(tmpl) == 0, "clear parent template");
+    close(tmpl);
+    observe_cleanup(child, nested, channel[0], watchdog[1]);
     if (nested) {
         puts("PROBE COMPLETE nested-contract observation; not a containment acceptance");
     } else {
