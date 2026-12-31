@@ -436,6 +436,49 @@ def _reclaim_vault_blobs(path):
     return removed, removed_bytes
 
 
+def _compact_member_stores(root, manifest, work, memberctl, publish):
+    members = root / manifest['members']
+    out = work / 'members'
+    command(memberctl, 'compact', members, out)
+    command(memberctl, 'compact', out, work / 'members-validated')
+    publish(members, out, 'members-snapshot')
+    moderation = root / (manifest['board'] + '.moderation')
+    mapping = None
+    if moderation.exists():
+        data, mapping = moderation_copy(moderation, members)
+        out = work / 'moderation'
+        _write_private_snapshot(out, data)
+        publish(moderation, out, 'moderation-snapshot')
+    for name, kind, transform in [
+        (manifest['members'] + '.profile', 'profile-snapshot', profile_copy),
+        (
+            manifest['board'] + '.extras',
+            'article-profile-snapshot',
+            lambda p, m: extras_copy(p, m, mapping),
+        ),
+        (manifest['board'] + '.boardpolicy', 'board-policy-snapshot', policy_copy),
+        (manifest['board'] + '.sigops', 'sigop-snapshot', policy_copy),
+    ]:
+        path = root / name
+        if path.exists():
+            out = work / kind
+            _write_private_snapshot(out, transform(path, members))
+            publish(path, out, kind)
+
+
+def _compact_vault_stores(root, manifest, work, vaultctl, publish):
+    for index, name in enumerate(sorted(manifest['files'])):
+        if Path(name).name != 'index.dat':
+            continue
+        path = root / name
+        with path.open('rb') as f:
+            if f.read(8) != b'LNVLT001':
+                continue
+        out = _verified_vault_index(vaultctl, path, work, index)
+        report = publish(path, out, 'vault-snapshot')
+        report['reclaimed_files'], report['reclaimed_bytes'] = _reclaim_vault_blobs(path)
+
+
 def compact_all(root, manifest, tools_dir):
     memberctl, vaultctl = tool_path(tools_dir, 'memberctl'), tool_path(tools_dir, 'vaultctl')
     reports = []
@@ -457,43 +500,8 @@ def compact_all(root, manifest, tools_dir):
 
     with tempfile.TemporaryDirectory(prefix='.liner-state-', dir=root.parent) as work:
         work = Path(work)
-        members = root / manifest['members']
-        out = work / 'members'
-        command(memberctl, 'compact', members, out)
-        command(memberctl, 'compact', out, work / 'members-validated')
-        publish(members, out, 'members-snapshot')
-        moderation = root / (manifest['board'] + '.moderation')
-        mapping = None
-        if moderation.exists():
-            data, mapping = moderation_copy(moderation, members)
-            out = work / 'moderation'
-            _write_private_snapshot(out, data)
-            publish(moderation, out, 'moderation-snapshot')
-        for name, kind, transform in [
-            (manifest['members'] + '.profile', 'profile-snapshot', profile_copy),
-            (
-                manifest['board'] + '.extras',
-                'article-profile-snapshot',
-                lambda p, m: extras_copy(p, m, mapping),
-            ),
-            (manifest['board'] + '.boardpolicy', 'board-policy-snapshot', policy_copy),
-            (manifest['board'] + '.sigops', 'sigop-snapshot', policy_copy),
-        ]:
-            path = root / name
-            if path.exists():
-                out = work / kind
-                _write_private_snapshot(out, transform(path, members))
-                publish(path, out, kind)
-        for index, name in enumerate(sorted(manifest['files'])):
-            if Path(name).name != 'index.dat':
-                continue
-            path = root / name
-            with path.open('rb') as f:
-                if f.read(8) != b'LNVLT001':
-                    continue
-            out = _verified_vault_index(vaultctl, path, work, index)
-            report = publish(path, out, 'vault-snapshot')
-            report['reclaimed_files'], report['reclaimed_bytes'] = _reclaim_vault_blobs(path)
+        _compact_member_stores(root, manifest, work, memberctl, publish)
+        _compact_vault_stores(root, manifest, work, vaultctl, publish)
     handled = {r['path'] for r in reports}
     reports.append(
         dict(
