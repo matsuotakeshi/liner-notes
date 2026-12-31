@@ -1,7 +1,7 @@
 """Real sockets: receipts, online policies, private usage logs and crash recovery."""
 
 from contextlib import closing
-from connection_fixture import crash_with_clients, station_client
+from connection_fixture import connected_clients, crash_with_clients, station_client, tracked_connections
 import pathlib
 import socket
 import sys
@@ -10,7 +10,7 @@ import subprocess
 import time
 import hashlib
 import os
-from member_fixture import register_in_order
+from member_fixture import register_station_members
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -59,12 +59,6 @@ def receive(c, ident):
         data.extend(c.read_download(ident, len(data)))
     assert len(data) == size and hashlib.sha256(data).hexdigest() == digest
     return c._downloads[ident]
-
-
-def register_members(binary, board, users):
-    server = Server(binary, board, members=users)
-    register_in_order(server, ('alice', 'bob', 'carol'))
-    server.close()
 
 
 def prepare_vault(ctl, vault, data_dir):
@@ -278,38 +272,33 @@ def run(binary, ctl):
         users = data_dir / 'members'
         admins = data_dir / 'admins'
         vault = data_dir / 'vault'
-        register_members(binary, board, users)
+        register_station_members(binary, board, users, ('alice', 'bob', 'carol'))
         admins.write_text('1\n')
         prepare_vault(ctl, vault, data_dir)
         server_options = dict(members=users, admins=admins, vault=vault, language='en')
         server = Server(binary, board, **server_options)
-        admin, bob, guest = Client(server.port), Client(server.port), Client(server.port)
-        bob_line = carol_line = binary_client = None
-        try:
+        with (
+            closing(server),
+            connected_clients(Client, server.port, 3) as (admin, bob, guest),
+            tracked_connections() as track,
+        ):
             auth(admin, 'alice')
             auth(bob, 'bob')
             check_private_commands(guest, bob)
             check_login_counts(bob, guest)
             article = check_online_board_changes(admin, bob)
             check_vault_permissions(admin, bob)
-            bob_line = LineConnector('127.0.0.1', server.port, 'bob', PASSWORD)
-            carol_line = LineConnector('127.0.0.1', server.port, 'carol', PASSWORD)
+            bob_line = track(LineConnector('127.0.0.1', server.port, 'bob', PASSWORD))
+            carol_line = track(LineConnector('127.0.0.1', server.port, 'carol', PASSWORD))
             check_partial_download(admin, bob_line, carol_line)
             token, digest = check_completed_downloads(admin, bob_line)
-            binary_client = BinaryConnector('127.0.0.1', server.port, 'bob', PASSWORD)
-            receive(binary_client, 1)
-            binary_client.complete_download(1)
-            binary_client.close()
-            binary_client = None
+            with closing(BinaryConnector('127.0.0.1', server.port, 'bob', PASSWORD)) as binary_client:
+                receive(binary_client, 1)
+                binary_client.complete_download(1)
             assert counts(admin) == 2
             check_vault_revocation(admin, bob, bob_line)
             check_receipt_pages(admin, bob_line)
             expected_logins = stats(bob)[0]
-        finally:
-            for client in (bob_line, carol_line, binary_client, admin, bob, guest):
-                if client:
-                    client.close()
-            server.close()
         check_restart(binary, board, server_options, expected_logins, article, token, digest)
         check_crash_record(binary, board, server_options)
         check_damaged_journals(binary, vault, admins, board, users)

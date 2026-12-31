@@ -1,5 +1,6 @@
 """Stage59 real authorization boundaries, credential revocation, and idle handling."""
 
+from contextlib import closing
 import hashlib
 import os
 import pathlib
@@ -7,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from connection_fixture import connected_clients, reconnect_client, station_client
 from runtime_startup_fixture import probe_startup
 from member_fixture import login_member, seed_admin_station
 from test_board import Server, post, read
@@ -22,16 +24,13 @@ NEW = 'stage59-new-private-password'
 
 
 def upload(port, name, category=''):
-    c = LineConnector('127.0.0.1', port, name, PASSWORD)
-    try:
+    with closing(LineConnector('127.0.0.1', port, name, PASSWORD)) as c:
         c.upload_category = category
         data = b'owned data'
         ident = c.begin(len(data), hashlib.sha256(data).hexdigest(), 'owned.bin', 'original')
         c.write(ident, 0, data)
         c.finish(ident)
         return ident
-    finally:
-        c.close()
 
 
 def closed(c):
@@ -101,12 +100,9 @@ def check_file_ownership(server, admin, owner, other, vault):
     assert cmd(owner, f'FILEDESC {ident} blocked') == b'ERR vault denied'
     assert cmd(owner, f'FILEDELETE {ident} CONFIRM') == b'ERR vault denied'
     assert cmd(admin, 'FILEBOARDSET -|member|member') == b'FILEBOARD UPDATED'
-    peer = LineConnector('127.0.0.1', server.port, 'other', PASSWORD)
-    try:
+    with closing(LineConnector('127.0.0.1', server.port, 'other', PASSWORD)) as peer:
         receive(peer, ident)
         peer.complete_download(ident)
-    finally:
-        peer.close()
     assert counts(admin, ident) == 1
     assert cmd(owner, f'FILEDELETE {ident}') == b'ERR vault syntax'
     assert cmd(owner, f'FILEDELETE {ident} CONFIRM') == f'FILE DELETED {ident}'.encode()
@@ -148,25 +144,19 @@ def check_password_record(members, reset_offset):
 
 def check_authority_after_restart(binary, board, options, article):
     server = Server(binary, board, **options)
-    sigop, owner = Client(server.port), Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 2) as (sigop, owner):
         auth(sigop, 'sigop')
         auth(owner, 'owner', password=NEW)
         assert cmd(sigop, 'BOARD 2').startswith(b'BOARD 2')
         assert cmd(sigop, f'HIDE {article}').startswith(b'HIDDEN SAVED')
         assert cmd(owner, 'BOARD 2').startswith(b'BOARD 2')
         assert cmd(owner, f'READ {article}').startswith(b'HIDDEN ')
-    finally:
-        sigop.close()
-        owner.close()
-        server.close()
 
 
 def check_idle_limits(binary, board, options):
     # Idle applies to guests, authenticated users, and unfinished secret input.
     server = Server(binary, board, **options, options=['--idle-seconds', '2'])
-    client = Client(server.port)
-    try:
+    with station_client(server, Client) as client:
         client.send(b'ECH')
         time.sleep(1.1)
         client.send(b'O active\n')
@@ -177,24 +167,16 @@ def check_idle_limits(binary, board, options):
         client.sock.settimeout(5)
         assert client.line() == b'BYE idle timeout'
         closed(client)
-    finally:
-        client.close()
-        server.close()
     server = Server(binary, board, **options, options=['--idle-seconds', '0'])
-    client = Client(server.port)
-    try:
+    with station_client(server, Client) as client:
         time.sleep(2.3)
         assert cmd(client, 'PING') == b'PONG'
-    finally:
-        client.close()
-        server.close()
 
 
 def check_telnet_reset_and_help(binary, board, options):
     # Telnet reset never echoes the new secret; scoped help/menu must be visible.
     server = Server(binary, board, **options, menu=True, telnet=True, language='en')
-    admin, sigop = Telnet(server.port), Telnet(server.port)
-    try:
+    with closing(server), connected_clients(Telnet, server.port, 2) as (admin, sigop):
         for peer, name in ((admin, 'admin'), (sigop, 'sigop')):
             login_member(peer, name, PASSWORD)
         sigop.cmd('BOARD 2')
@@ -213,10 +195,6 @@ def check_telnet_reset_and_help(binary, board, options):
         assert '新しいパスワード'.encode() in admin.cmd('RESETPASS 3', b'> ')
         admin.cmd(NEW, b'> ')
         assert '再設定'.encode() in admin.cmd(NEW)
-    finally:
-        admin.close()
-        sigop.close()
-        server.close()
 
 
 def check_truncated_journals(binary, board, members, admins):
@@ -245,8 +223,7 @@ def check_reset_write_failure(binary, board, members, admins):
         preexec_fn=size_limit,
         options=['--user-log', '-'],
     )
-    admin = Client(server.port)
-    try:
+    with station_client(server, Client) as admin:
         auth(admin, 'admin')
         time.sleep(1.05)
         assert cmd(admin, 'RESETPASS 4') == b'NEW PASSWORD'
@@ -254,9 +231,6 @@ def check_reset_write_failure(binary, board, members, admins):
         assert cmd(admin, NEW) == b'ERR member storage unavailable'
         assert cmd(admin, 'READ 1') == b'ERR member storage unavailable'
         assert cmd(admin, 'PING') == b'PONG'
-    finally:
-        admin.close()
-        server.close()
     assert members.stat().st_size == limit
     result = probe_startup(binary, board, members)
     assert result.returncode and members.stat().st_size == limit
@@ -277,8 +251,8 @@ def run(binary, ctl):
         prepare_accounts_and_vault(binary, board, members, admins, ctl, vault)
         options = dict(members=members, admins=admins, vault=vault)
         server = Server(binary, board, **options)
-        admin, sigop, owner, other = [Client(server.port) for _ in range(4)]
-        try:
+        with closing(server), connected_clients(Client, server.port, 4) as clients:
+            admin, sigop, owner, other = clients
             for conn, name in zip(
                 (admin, sigop, owner, other), ('admin', 'sigop', 'owner', 'other')
             ):
@@ -286,28 +260,21 @@ def run(binary, ctl):
             article, child = prepare_delegated_boards(admin, owner)
             check_sigop_assignment(admin, sigop)
             closed(sigop)
-            sigop.close()
-            sigop = Client(server.port)
+            sigop = reconnect_client(clients, sigop, Client, server.port)
             auth(sigop, 'sigop')
             check_sigop_scope(sigop, other, article, child)
             check_file_ownership(server, admin, owner, other, vault)
             reset_offset = check_password_reset(admin, owner, members)
             closed(owner)
-            owner.close()
-            owner = Client(server.port)
+            owner = reconnect_client(clients, owner, Client, server.port)
             auth(owner, 'owner', password=NEW)
             assert cmd(admin, 'SIGOP 2 NONE') == b'SIGOP SET 2 0'
             closed(sigop)
-            sigop.close()
-            sigop = Client(server.port)
+            sigop = reconnect_client(clients, sigop, Client, server.port)
             auth(sigop, 'sigop')
             assert cmd(sigop, 'BOARD 2').startswith(b'BOARD 2')
             assert cmd(sigop, f'HIDE {article}') == b'ERR admin required'
             assert cmd(admin, 'SIGOP 2 2') == b'SIGOP SET 2 2'
-        finally:
-            for peer in (admin, sigop, owner, other):
-                peer.close()
-            server.close()
         check_password_record(members, reset_offset)
         check_authority_after_restart(binary, board, options, article)
         check_idle_limits(binary, board, options)
