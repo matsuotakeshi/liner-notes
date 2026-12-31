@@ -66,3 +66,26 @@ def register_vault_pair(start, admins):
         auth(alice, 'alice', True)
         auth(bob, 'bob', True)
     admins.write_text('1\n', encoding='ascii')
+
+
+def send_application_fields(client, until, *, real_name, address, sysop_note):
+    """Fill the detailed form, leaving review, confirmation and authentication to each test."""
+    fields = [
+        real_name,
+        "Kana",
+        address,
+        "012345",
+        "2000-02-29",
+        "X68000",
+        "Handle",
+        "Tokyo",
+        "Coder",
+        "Music",
+        "https://example.org",
+        "Contact",
+        "Other BBS",
+        sysop_note,
+    ]
+    for value in fields:
+        until(client, b": ")
+        client.send((value + "\n").encode())

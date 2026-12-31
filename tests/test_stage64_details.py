@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import time
+from member_fixture import send_application_fields
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -109,25 +110,9 @@ def submit_application(applicant):
     until(applicant, b': ')
     assert cmd(applicant, '/cAnCeL') == b'CANCELLED'
     applicant.send(b'REGISTER\n')
-    fields = [
-        'Jane Doe',
-        'Kana',
-        'Private Street',
-        '012345',
-        '2000-02-29',
-        'X68000',
-        'Handle',
-        'Tokyo',
-        'Coder',
-        'Music',
-        'https://example.org',
-        'Contact',
-        'Other BBS',
-        'Private note',
-    ]
-    for value in fields:
-        until(applicant, b': ')
-        applicant.send((value + '\n').encode())
+    send_application_fields(
+        applicant, until, real_name="Jane Doe", address="Private Street", sysop_note="Private note"
+    )
     review = until(applicant, b'> ')
     assert b'Jane Doe' in review and b'Y:confirm' in review
     applicant.send(b'Y\n')
