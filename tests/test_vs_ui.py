@@ -7,10 +7,10 @@ import sys
 import tempfile
 import time
 
+from member_fixture import register_raw_members
 from test_board import Server
-from test_members import PASSWORD, auth
+from test_members import PASSWORD
 from test_mmm_ui import post as mmm_post
-from test_runtime import Client as Raw
 from test_telnet import Client
 
 MAIN = b"VS> "
@@ -47,9 +47,7 @@ def prepare_boards(binary, root):
     )
     db = ["--database-structured", str(root / "state.sqlite")]
     with closing(Server(binary, notes, members=members, catalog=catalog, options=db)) as seed:
-        for user in ("alice", "bob"):
-            with closing(Raw(seed.port)) as raw:
-                auth(raw, user, True)
+        register_raw_members(seed, ("alice", "bob"))
     return notes, members, catalog, db
 
 

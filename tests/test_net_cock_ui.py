@@ -8,10 +8,10 @@ import subprocess
 import sys
 import tempfile
 
+from member_fixture import register_raw_members
 from test_board import Server
-from test_members import PASSWORD, auth
+from test_members import PASSWORD
 from test_mmm_ui import post as mmm_post
-from test_runtime import Client as Raw
 from test_telnet import Client
 from vault_fixture import stage_legacy_index
 
@@ -69,9 +69,7 @@ def import_legacy_file(root, vaultctl, dbconvert, db):
 
 def seed_members(binary, notes, members, catalog, admins, db):
     with closing(Server(binary, notes, members=members, catalog=catalog, options=db)) as seed:
-        for user in ("alice", "bob"):
-            with closing(Raw(seed.port)) as raw:
-                auth(raw, user, True)
+        register_raw_members(seed, ("alice", "bob"))
     admins.write_text("1\n", encoding="ascii")
 
 

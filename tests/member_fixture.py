@@ -64,12 +64,17 @@ def seed_admin_station(server, admins, names):
     admins.write_text('1\n')
 
 
+def register_raw_members(server, names):
+    """Use a separate RAW connection per member and close it even on failure."""
+    for name in names:
+        with closing(Client(server.port)) as client:
+            auth(client, name, True)
+
+
 def register_with_admin(start, admins, names, *, encoding='ascii'):
     """Register in order, one connection at a time. Member 1 becomes the administrator."""
     with closing(start()) as server:
-        for name in names:
-            with closing(Client(server.port)) as client:
-                auth(client, name, True)
+        register_raw_members(server, names)
     admins.write_text('1\n', encoding=encoding)
 
 

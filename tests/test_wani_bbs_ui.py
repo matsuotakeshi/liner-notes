@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 
+from member_fixture import register_raw_members
 from test_board import Server
 from test_members import PASSWORD, auth
 from test_mmm_ui import post as mmm_post
@@ -45,9 +46,7 @@ def prepare_station(binary, root, notes, members, admins, catalog):
     )
     db = ["--database-structured", str(root / "data.sqlite")]
     with closing(Server(binary, notes, members=members, catalog=catalog, options=db)) as seed:
-        for name in ("alice", "bob"):
-            with closing(Raw(seed.port)) as client:
-                auth(client, name, True)
+        register_raw_members(seed, ("alice", "bob"))
     admins.write_text("1\n", encoding="ascii")
     return db
 
@@ -293,9 +292,7 @@ def traversal(binary):
         opts = dict(members=root / "members", catalog=catalog)
         db = ["--database-structured", str(root / "data.sqlite")]
         with closing(Server(binary, root / "notes", **opts, options=db)) as seed:
-            for name in ("poster", "scanner"):
-                with closing(Raw(seed.port)) as client:
-                    auth(client, name, True)
+            register_raw_members(seed, ("poster", "scanner"))
         admins = root / "admins"
         admins.write_text("1\n", encoding="ascii")
         server = stack.enter_context(

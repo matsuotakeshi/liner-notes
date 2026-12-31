@@ -7,9 +7,9 @@ import re
 import tempfile
 import time
 
+from member_fixture import register_raw_members
 from test_board import Server
-from test_members import PASSWORD, auth
-from test_runtime import Client as Raw
+from test_members import PASSWORD
 from test_telnet import Client
 from terminal_screen_fixture import cell_count, resize
 from test_wwiv_ui import tool
@@ -154,9 +154,7 @@ def prepare_door(root):
 
 def seed_members(binary, notes, members, catalog, admins):
     with closing(Server(str(binary), notes, members=members, catalog=catalog)) as seed:
-        for name in ("alice", "bob", "guestview", *(f"reader{i}" for i in range(8))):
-            with closing(Raw(seed.port)) as raw:
-                auth(raw, name, True)
+        register_raw_members(seed, ("alice", "bob", "guestview", *(f"reader{i}" for i in range(8))))
     admins.write_text("1\n", encoding="ascii")
 
 
