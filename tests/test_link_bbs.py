@@ -13,11 +13,10 @@ from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT))
-from link_store import Store
 from link_fixture import (
     board_origins,
     close_link_stations,
-    other_stations,
+    open_station_store,
     register_connector,
     register_local_user,
     relay_batches,
@@ -290,14 +289,7 @@ async def exercise(binary, p):
             cores.append(core)
             user = await register_local_user(server, users)
             assert 'ERR link denied' in (await user.command('LINKSNAP 1'))['text']
-            stores.append(
-                Store(
-                    d / 'link.sqlite',
-                    keys[i],
-                    origins,
-                    other_stations(origins, ids[i]),
-                )
-            )
+            stores.append(open_station_store(d / 'link.sqlite', keys, ids, origins, i))
 
         async def sync(edges):
             for _ in range(3):

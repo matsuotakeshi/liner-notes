@@ -22,14 +22,19 @@ def other_stations(origins, local_id):
     return {n: v for n, v in origins.items() if n != local_id}
 
 
+def open_station_store(path, keys, ids, origins, index, **options):
+    """Open one local database, excluding its own identity from the forwarding peers."""
+    peers = other_stations(origins, ids[index])
+    return Store(path, keys[index], origins, peers, **options)
+
+
 @contextmanager
 def station_stores(root, keys, ids, origins):
     """Open stores as each peer comes online. Close only those successfully opened."""
     stores = []
 
     def open_store(name, index, **options):
-        peers = other_stations(origins, ids[index])
-        store = Store(root / name, keys[index], origins, peers, **options)
+        store = open_station_store(root / name, keys, ids, origins, index, **options)
         stores.append(store)
         return store
 

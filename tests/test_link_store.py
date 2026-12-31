@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from link_store import Store, Ed25519PrivateKey, identity, public_bytes
-from link_fixture import board_origins, other_stations, relay_batches, station_keys
+from link_fixture import board_origins, open_station_store, relay_batches, station_keys
 from cryptography.exceptions import InvalidSignature
 from link_bbs import Core, export_board
 from unittest.mock import AsyncMock
@@ -157,12 +157,7 @@ class Links(unittest.TestCase):
             origins = board_origins(keys, ids, board)
 
             def open_node(i):
-                return Store(
-                    Path(tmp) / str(i),
-                    keys[i],
-                    origins,
-                    other_stations(origins, ids[i]),
-                )
+                return open_station_store(Path(tmp) / str(i), keys, ids, origins, i)
 
             stores = [open_node(i) for i in range(len(keys))]
             event = dict(

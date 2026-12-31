@@ -21,7 +21,7 @@ from link_store import Store, Ed25519PrivateKey, identity, public_bytes
 from link_fixture import (
     board_origins,
     close_link_stations,
-    other_stations,
+    open_station_store,
     relay_batches,
     seed_link_members,
     station_keys,
@@ -395,14 +395,7 @@ async def exercise(binary, root):
             clients.append({})
             await connect_moderated_clients(server, clients[i], password, grant_sigop=True)
             cores.append(await open_link_core(server, d))
-            stores.append(
-                Store(
-                    d / 'link.sqlite',
-                    keys[i],
-                    origins,
-                    other_stations(origins, ids[i]),
-                )
-            )
+            stores.append(open_station_store(d / 'link.sqlite', keys, ids, origins, i))
 
         await seed_mixed_origin_tree(post, sync, ring, star)
         await check_local_moderation(clients, stores, ids, sync, star, concealed)
