@@ -2,7 +2,7 @@ import pathlib
 import sys
 import tempfile
 import re
-from reader_fixture import register_readers, store_snapshot
+from reader_fixture import prepare_reader_boards, store_snapshot
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, mark, PASSWORD
@@ -21,12 +21,11 @@ def counts(c):
     return result
 
 
-def prepare_catalog(config, admins):
+def write_catalog(config):
     config.write_text(
         '1|0|all|member|Main\n2|1|u1|u1|Private\n3|2|all|member|Private child\n'
         + ''.join(f'{i}|1|all|member|Board-{i}\n' for i in range(4, 12))
     )
-    admins.write_text('1\n')
 
 
 def check_reply_counts(alice, bob):
@@ -125,13 +124,7 @@ def run(binary):
     binary = str(pathlib.Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='board-unread-') as d:
         directory = pathlib.Path(d)
-        data = directory / 'data'
-        users = directory / 'users'
-        config = directory / 'boards'
-        admins = directory / 'admins'
-        register_readers(binary, data, users)
-        prepare_catalog(config, admins)
-        settings = dict(members=users, catalog=config, admins=admins)
+        data, users, settings = prepare_reader_boards(binary, directory, write_catalog)
         check_raw_counts(binary, data, settings)
         snapshot = store_snapshot(data, users)
         # Restart preserves per-member counts; plain menu and Telnet use localized labels.

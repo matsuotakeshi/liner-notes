@@ -2,7 +2,7 @@ import pathlib
 import sys
 import tempfile
 import time
-from reader_fixture import register_readers, store_snapshot
+from reader_fixture import prepare_reader_boards, store_snapshot
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, mark, PASSWORD
@@ -13,6 +13,12 @@ from test_telnet import Client as TelnetClient
 
 JA = '未読記事:'
 EN = 'Unread articles:'
+
+
+def write_catalog(board_catalog):
+    board_catalog.write_text(
+        '1|0|all|member|Main\n2|1|u1|u1|Private\n3|2|all|member|Child\n4|1|all|u1|Read only\n'
+    )
 
 
 def stage_unread_articles(binary, data, server_options):
@@ -135,16 +141,7 @@ def run(binary):
     binary = str(pathlib.Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='login-unread-') as d:
         directory = pathlib.Path(d)
-        data = directory / 'data'
-        users = directory / 'users'
-        board_catalog = directory / 'boards'
-        admins = directory / 'admins'
-        register_readers(binary, data, users)
-        board_catalog.write_text(
-            '1|0|all|member|Main\n2|1|u1|u1|Private\n3|2|all|member|Child\n4|1|all|u1|Read only\n'
-        )
-        admins.write_text('1\n')
-        server_options = dict(members=users, catalog=board_catalog, admins=admins)
+        data, users, server_options = prepare_reader_boards(binary, directory, write_catalog)
         reply = stage_unread_articles(binary, data, server_options)
         snapshot = store_snapshot(data, users)
         check_draft_notice_order(binary, data, server_options)
@@ -152,6 +149,7 @@ def run(binary):
         assert snapshot == store_snapshot(data, users)
         mark_visible_articles(binary, data, server_options, reply)
         check_zero_unread(binary, data, server_options)
+        board_catalog = server_options['catalog']
         board_catalog.write_text(board_catalog.read_text().replace('2|1|u1|u1|', '2|1|u2|u2|'))
         check_updated_acl_and_suspend(binary, data, server_options)
         check_suspended_login(binary, data, server_options)
