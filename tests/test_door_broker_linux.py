@@ -478,9 +478,7 @@ def _check_dedicated_route(bbs, clients, game_socket, services, released):
     wait_for(released, 'dedicated slot remained occupied after shutdown')
     assert b'Game unavailable' in c.cmd('26', b'0:main] > ')
     assert f'LEGACY UID {BBS}'.encode() in c.cmd('21', b'0:main] > ')
-    print(
-        'PASS dedicated FreeBSD route: mixed catalog, separate UIDs, capacity and outage'
-    )
+    print('PASS dedicated FreeBSD route: mixed catalog, separate UIDs, capacity and outage')
 
 
 def _check_request_deadline(isolation, services, game_socket):
