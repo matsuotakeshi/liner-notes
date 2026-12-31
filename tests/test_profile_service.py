@@ -195,7 +195,10 @@ def check_suspended_profile(admin, viewer):
 
 def check_live_profiles(binary, board, options, members):
     server = Server(binary, board, **options)
-    with closing(server), connected_clients(Client, server.port, 4) as (admin, owner, viewer, guest):
+    with (
+        closing(server),
+        connected_clients(Client, server.port, 4) as (admin, owner, viewer, guest),
+    ):
         login_participants(admin, owner, viewer)
         check_old_fields(admin, owner, viewer, guest)
         set_machine_modes(admin, owner, viewer)
