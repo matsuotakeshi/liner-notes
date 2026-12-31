@@ -65,6 +65,41 @@ class SourceInventoryTests(unittest.TestCase):
                 self.index[-1].find("name").text = name
                 api_docs.documentation_files(self.config, self.index)
 
+    def test_function_ids_are_unique_across_file_pages(self):
+        for page in self.index[:2]:
+            member = ET.SubElement(page, "member", kind="function", refid="same")
+            ET.SubElement(member, "name").text = "members_compact"
+        with self.assertRaisesRegex(ValueError, "across files"):
+            api_docs.function_index(self.index)
+        member.set("refid", "definition")
+        pages, targets = api_docs.function_index(self.index)
+        self.assertEqual(targets, {"same", "definition"})
+        self.assertEqual(pages["page_1"], {"definition": "members_compact"})
+
+    def test_file_functions_require_matching_index_entries(self):
+        member = ET.SubElement(self.index[0], "member", kind="function", refid="first")
+        ET.SubElement(member, "name").text = "write_row"
+        ET.SubElement(self.index[0], "member", kind="typedef", refid="type")
+        pages, targets = api_docs.function_index(self.index)
+        self.assertEqual(targets, {"first"})
+        function = ET.fromstring(CONTRACT)
+        function.set("id", "first")
+        expected = pages["page_0"]
+        api_docs.check_function_index("page_0", [function], expected)
+        for changed in (
+            {},
+            {"extra": "write_row"},
+            {"first": "other"},
+            {"first": "write_row", "extra": "other"},
+        ):
+            with self.subTest(index=changed), self.assertRaisesRegex(ValueError, "page_0"):
+                api_docs.check_function_index("page_0", [function], changed)
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            api_docs.check_function_index("page_0", [function, function], expected)
+        del function.attrib["id"]
+        with self.assertRaisesRegex(ValueError, "invalid"):
+            api_docs.check_function_index("page_0", [function], expected)
+
     def test_index_requires_unique_local_page_identifiers(self):
         for refid in ("", "../outside", self.index[0].get("refid")):
             with self.subTest(refid=refid), self.assertRaisesRegex(ValueError, "page identifier"):
