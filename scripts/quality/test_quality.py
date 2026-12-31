@@ -13,7 +13,7 @@ import check_behavior
 import check_boundaries
 from c_metrics import measure, new_parser
 from formatting import measure_format
-from scope import classify, inventory
+from scope import classify, inventory, source_kind
 
 
 class BaselineTests(unittest.TestCase):
@@ -167,6 +167,47 @@ class BaselineTests(unittest.TestCase):
             self.assertEqual([entry[:3] for entry in results], [("example.py", 1, "F821")])
             path.write_bytes(b"print(42)\n")
             self.assertEqual(list(audit.python_warnings(root, [path.name])), [])
+
+    def test_python_line_endings_match_ruff_locations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            name = "example.py"
+            old = b"x = 1\rprint(missing)\n"
+            new = b"x = 1\ry = missing\n"
+            results = []
+            for data in (old, new, b"x = 1\rprint(missing)\r", b"x = 1\r\nprint(missing)\r\n"):
+                (root / name).write_bytes(data)
+                reports = list(audit.python_warnings(root, [name]))
+                self.assertEqual([row[:3] for row in reports], [(name, 2, "F821")])
+                results.append(audit.fingerprints({name: data}, reports))
+                row = audit.scope_row(
+                    name, data, "python", direct=set(), included=set(), probes=set()
+                )
+                self.assertEqual(row[-1], 2)
+            self.assertEqual(list(audit.additions(results[0], results[1])), [(name, 2, "F821")])
+            self.assertEqual(results[2], results[3])
+
+    def test_diagnostic_rows_are_one_based(self):
+        files = {"one.c": b"first\nlast"}
+        for row in (0, -1, True, 1.0, 3):
+            with self.subTest(row=row), self.assertRaisesRegex(ValueError, "one.c"):
+                audit.fingerprints(files, [("one.c", row, "C-block", "")])
+
+    def test_c_diagnostic_rows_follow_tree_sitter(self):
+        source = b"int f(int i) {\r if (i) return 1;\n return 0;\n}\n"
+        warnings = measure(new_parser(), source, False)[2]
+        self.assertEqual(warnings, [("C-block", 1)])
+        report = [("one.c", 1, "C-block", "")]
+        self.assertNotEqual(
+            audit.fingerprints({"one.c": source}, report),
+            audit.fingerprints({"one.c": source.replace(b"return 1", b"return 2")}, report),
+        )
+
+    def test_script_classification_stops_at_the_first_line_or_limit(self):
+        self.assertEqual(source_kind("tool", b"#!/bin/sh\npython foo.py"), "shell")
+        self.assertEqual(source_kind("tool", b"#!/usr/bin/env python3\n"), "python")
+        with self.assertRaisesRegex(ValueError, "interpreter"):
+            source_kind("tool", b"#!" + b" " * 158 + b"python")
 
     def test_same_count_different_violation(self):
         warning = ("x.c", 1, "C-block", "")

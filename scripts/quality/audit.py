@@ -7,6 +7,7 @@ from importlib.metadata import version
 import io
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -79,9 +80,23 @@ def write_table(directory, name, fields, rows):
         writer.writerows(rows)
 
 
+def source_lines(data, kind):
+    """Use Ruff's Python line numbers and tree-sitter's LF rows for C.
+
+    Leave CR bytes in the hashed line as before, including the CR in CRLF.
+    An empty row after a final newline can carry an end-of-input diagnostic.
+    """
+    if kind == "python" and b"\r" in data:
+        return re.split(rb"\n|(?<=\r)(?!\n)", data)
+    return data.split(b"\n")
+
+
 def scope_row(name, data, kind, *, direct, included, probes):
     reason = EXCLUSIONS.get(kind, "")
-    lines = data.count(b"\n") + int(bool(data) and not data.endswith(b"\n")) if not reason else None
+    lines = None
+    if not reason:
+        rows = source_lines(data, kind)
+        lines = len(rows) - int(not rows[-1])
     usage = ""
     if name in direct:
         usage = "Makefile"
@@ -154,7 +169,11 @@ def fingerprints(files, warnings):
     lines = {}
     for path, line, rule, message in warnings:
         if path not in lines:
-            lines[path] = files[path].split(b"\n")
+            data = files[path]
+            kind = source_kind(path, data)
+            lines[path] = source_lines(data, kind)
+        if not isinstance(line, int) or isinstance(line, bool) or not 1 <= line <= len(lines[path]):
+            raise ValueError(f"Invalid diagnostic line for {path}: {line}")
         digest = hashlib.sha256(lines[path][line - 1]).hexdigest()
         entries.append(((path, rule, message, digest), line))
     return entries
