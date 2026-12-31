@@ -45,6 +45,7 @@ EXTRA_HEADERS = (
     "mail_navigation_core.h",
     "traversal_core.h",
     "traversal_protocol.h",
+    "mmm_scan_cursor.h",
 )
 COMPACTION = {
     "members_compact",
