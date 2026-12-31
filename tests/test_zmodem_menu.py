@@ -29,6 +29,36 @@ PERSONAL_PRESERVED = b'Existing text kept.'
 CANCEL_TRANSFER = b'\x18' * 8 + b'\x08' * 8
 
 
+def _drain_peer_output(peer_output, output_open, send):
+    # Drain the final OO/ack bytes emitted immediately before process exit.
+    while output_open and select.select([peer_output], [], [], 0.05)[0]:
+        data = os.read(peer_output, 65536)
+        if not data:
+            break
+        send(data)
+
+
+def _wait_for_transfer_reply(c, prompt, deadline_seconds, publication_seconds):
+    # A successful peer exit precedes hashing, publishing and the
+    # terminal reply. Bound that separate phase even with progress.
+    if isinstance(c, Telnet):
+        previous = c.sock.gettimeout()
+        finish = time.monotonic() + (
+            deadline_seconds if publication_seconds is None else publication_seconds
+        )
+        try:
+            while prompt not in c.buf:
+                remaining = finish - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError('publication deadline')
+                c.sock.settimeout(min(remaining, 120))
+                c.receive()
+        finally:
+            c.sock.settimeout(previous)
+    output = c.until(prompt)
+    return output
+
+
 def transfer(
     c,
     executable,
@@ -94,32 +124,11 @@ def transfer(
                 c.receive()
                 pending.extend(c.buf)
                 c.buf = b''
-        # Drain the final OO/ack bytes emitted immediately before process exit.
-        while output_open and select.select([peer_output], [], [], 0.05)[0]:
-            data = os.read(peer_output, 65536)
-            if not data:
-                break
-            send(data)
+        _drain_peer_output(peer_output, output_open, send)
         c.buf = bytes(pending) + c.buf
         error = proc.stderr.read()
         try:
-            # A successful peer exit precedes hashing, publishing and the
-            # terminal reply. Bound that separate phase even with progress.
-            if isinstance(c, Telnet):
-                previous = c.sock.gettimeout()
-                finish = time.monotonic() + (
-                    deadline_seconds if publication_seconds is None else publication_seconds
-                )
-                try:
-                    while prompt not in c.buf:
-                        remaining = finish - time.monotonic()
-                        if remaining <= 0:
-                            raise TimeoutError('publication deadline')
-                        c.sock.settimeout(min(remaining, 120))
-                        c.receive()
-                finally:
-                    c.sock.settimeout(previous)
-            output = c.until(prompt)
+            output = _wait_for_transfer_reply(c, prompt, deadline_seconds, publication_seconds)
         except (TimeoutError, AssertionError) as failure:
             raise AssertionError(
                 (
