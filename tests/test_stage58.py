@@ -1,5 +1,7 @@
 """Real sockets: receipts, online policies, private usage logs and crash recovery."""
 
+from contextlib import closing
+from connection_fixture import crash_with_clients, station_client
 import pathlib
 import sys
 import tempfile
@@ -190,8 +192,7 @@ def check_receipt_pages(admin, bob_line):
 
 def check_restart(binary, board, server_options, expected_logins, article, token, digest):
     server = Server(binary, board, **server_options)
-    admin, bob = Client(server.port), Client(server.port)
-    try:
+    with crash_with_clients(server, Client, 2) as (admin, bob):
         auth(admin, 'alice')
         auth(bob, 'bob')
         assert stats(bob)[0] == expected_logins + 1
@@ -202,28 +203,17 @@ def check_restart(binary, board, server_options, expected_logins, article, token
         bob.send(f'READ {article}\n'.encode())
         assert b'ARTICLE' in bob.line()
         # Receipt retry remains idempotent after restart.
-        bob_line = LineConnector('127.0.0.1', server.port, 'bob', PASSWORD)
-        try:
+        with closing(LineConnector('127.0.0.1', server.port, 'bob', PASSWORD)) as bob_line:
             retry_receipt(bob_line, token, digest)
-        finally:
-            bob_line.close()
         assert counts(admin) == 11
-    finally:
-        server.close(crash=True)
-        admin.close()
-        bob.close()
 
 
 def check_crash_record(binary, board, server_options):
     server = Server(binary, board, **server_options)
-    admin = Client(server.port)
-    try:
+    with station_client(server, Client) as admin:
         auth(admin, 'alice')
         data = b'\n'.join(rows(admin, 'USERLOG ALL'))
         assert b' X ' in data, data
-    finally:
-        admin.close()
-        server.close()
 
 
 def check_damaged_journals(binary, vault, admins, board, users):

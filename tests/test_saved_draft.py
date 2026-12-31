@@ -1,4 +1,4 @@
-from contextlib import closing, contextmanager
+from contextlib import closing
 import pathlib
 import sys
 import tempfile
@@ -6,7 +6,7 @@ import os
 import struct
 from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
-from connection_fixture import close_in_order, connected_clients, station_client
+from connection_fixture import connected_clients, crash_with_clients, station_client
 from test_board import Server, post, read
 from test_runtime import Client
 from member_fixture import login_member
@@ -34,23 +34,9 @@ def register_members(binary, board, users):
         auth(other_session, 'bob', True)
 
 
-@contextmanager
-def draft_crash_session(server):
-    """Crash the writer while both editors and the guest are still connected."""
-    clients = []
-    try:
-        for _ in range(3):
-            clients.append(Client(server.port))
-        yield clients
-    finally:
-        try:
-            server.close(crash=True)
-        finally:
-            close_in_order(clients)
-
-
 def check_revision_conflict(binary, board, args):
-    with draft_crash_session(Server(binary, board, **args)) as (alice, other_session, guest):
+    server = Server(binary, board, **args)
+    with crash_with_clients(server, Client, 3) as (alice, other_session, guest):
         expect(guest, 'RESUME', 'ERR login required')
         auth(alice, 'alice')
         auth(other_session, 'alice')

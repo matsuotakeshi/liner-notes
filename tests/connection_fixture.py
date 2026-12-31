@@ -44,13 +44,28 @@ def station_client(server, factory):
         yield client
 
 
+def _connect(clients, factory, port, count):
+    for _ in range(count):
+        clients.append(factory(port))
+
+
 @contextmanager
 def connected_clients(factory, port, count):
     """Open a group before login and close even a partially connected group in order."""
     with _connection_group() as clients:
-        for _ in range(count):
-            clients.append(factory(port))
+        _connect(clients, factory, port, count)
         yield clients
+
+
+@contextmanager
+def crash_with_clients(server, factory, count):
+    """Stop the writer before any disconnect can update the logs under test."""
+    with _connection_group() as clients:
+        try:
+            _connect(clients, factory, server.port, count)
+            yield clients
+        finally:
+            server.close(crash=True)
 
 
 def reconnect_client(clients, current, factory, port):

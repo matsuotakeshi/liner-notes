@@ -1,3 +1,4 @@
+from connection_fixture import crash_with_clients
 from preference_assertions import assert_preferences_only
 import pathlib
 import sys
@@ -204,8 +205,7 @@ def check_profile_visibility(alice, bob, moderator, guest):
 
 def check_live_articles(binary, data, args):
     bbs = Server(binary, data, **args)
-    alice, bob, moderator, guest = [Client(bbs.port) for _ in range(4)]
-    try:
+    with crash_with_clients(bbs, Client, 4) as (alice, bob, moderator, guest):
         auth(alice, 'alice')
         auth(bob, 'bob')
         auth(moderator, 'mod')
@@ -213,12 +213,6 @@ def check_live_articles(binary, data, args):
         other_article = check_cross_board_search(alice, bob, moderator)
         check_scan_order_and_visibility(alice, bob, moderator, guest, other_article)
         check_profile_visibility(alice, bob, moderator, guest)
-    finally:
-        bbs.close(crash=True)
-        alice.close()
-        bob.close()
-        moderator.close()
-        guest.close()
     return other_article
 
 
