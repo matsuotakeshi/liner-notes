@@ -128,9 +128,7 @@ def _check_vs_selected_mail(client, prompt, body, language, mail_id):
 def _check_wwiv_batch_menu(client, prompt, body, language, admin, binary):
     assert ("U [description]" in body) == binary and ("R ID " in body) == admin, body
     batch = client.cmd("X", b"Batch: ").decode("utf-8")
-    assert (
-        "WWIV | Batch transfer" if language == "en" else "WWIV | バッチ転送"
-    ) in batch, batch
+    assert ("WWIV | Batch transfer" if language == "en" else "WWIV | バッチ転送") in batch, batch
     assert ("PROTOCOL name" in batch) == binary and "Q " in batch, batch
     client.cmd("Q", prompt)
 
