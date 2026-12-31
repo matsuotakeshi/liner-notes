@@ -569,7 +569,7 @@
   "tests/test_board_mail_pages.c": "f2eb60f89c9dc264425a4f091c12ac67d791de0ff68f666e6eac8da4fba0f3ab",
   "tests/test_board_request.c": "2be554f79188c2da0f08d6723c3e866db1e664ad9d485cba09be55be80e8bfdc",
   "tests/test_member_core.c": "5f7e60f2bb6e9cc2fc523847f6e02ce28df7af17f6820a2ffce3f98d2419af24",
-  "tests/test_rights.py": "8f944457490f4a2d9a3e861115231eec92a720e199e2c4b029c408e31a0816a9",
+  "tests/test_rights.py": "1fecd0d366e6d009b007ef9af0753770f6c82544ffbbfa4331a2a3a5a3a9e9e0",
   "tests/test_board_vault.c": "439f1203c3df782e0e0d8ea12e961acb1d997623c9daec0249fb754c93f5f1f4",
   "tests/test_vault_queue.c": "257f151aa9e3996ed927f221feee3eb17ea37ee7ae8da69d93dd561773e94e2c",
   "src/chat_preference_protocol.h": "641b31f22559052e0222330e9d426642738cd034839ec4a90d77f0b6fa60c95d",
