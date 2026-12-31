@@ -4,7 +4,7 @@ from test_zmodem_workflows import spool_contents
 import errno
 import hashlib
 import pathlib
-from contextlib import closing
+from contextlib import ExitStack, closing, contextmanager
 import socket
 import subprocess
 import sys
@@ -14,6 +14,7 @@ import time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 from test_board import Server
 from test_runtime import Client
+from connection_fixture import station_client
 from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
@@ -115,12 +116,8 @@ def assert_empty(spool):
 
 def register_alice(binary, data, users, vault):
     server = Server(binary, data, members=users, vault=vault)
-    member = Client(server.port)
-    try:
+    with station_client(server, Client) as member:
         auth(member, 'alice', True)
-    finally:
-        member.close()
-        server.close()
 
 
 def set_vault_policies(ctl, vault):
@@ -282,12 +279,20 @@ def check_resumed_mail(terminal, sender, source, server, private, spool):
     assert code == 0 and b'Private mail file #1 ready' in out, (code, out, err)
     from transfer_connectors import MailConnector
 
-    private_api = MailConnector('127.0.0.1', server.port, 'alice', PASSWORD)
-    try:
+    with closing(MailConnector('127.0.0.1', server.port, 'alice', PASSWORD)) as private_api:
         assert private_api.info(1) == (len(private), hashlib.sha256(private).hexdigest())
-    finally:
-        private_api.close()
     assert_empty(spool)
+
+
+@contextmanager
+def transfer_terminal(port):
+    '''One TCP session. interrupt() closes the socket at the cut, before validation.'''
+    terminal = Telnet(port)
+    try:
+        yield terminal
+    finally:
+        if terminal.sock.fileno() != -1:
+            terminal.close()
 
 
 def run(binary, ctl, receiver, sender):
@@ -315,38 +320,34 @@ def run(binary, ctl, receiver, sender):
             telnet=True,
             language='en',
         )
-        terminal = Telnet(server.port)
-        api = LineConnector('127.0.0.1', server.port, 'alice', PASSWORD)
-        try:
-            login_on_terminal(terminal)
-            payloads = check_initial_batch(terminal, sender, source, api, spool)
-            check_denied_batch(terminal, spool)
-            payload, name, retained = interrupt_upload(terminal, sender, source, spool)
+        with closing(server), ExitStack() as controls:
+            with transfer_terminal(server.port) as terminal:
+                api = controls.enter_context(closing(LineConnector('127.0.0.1', server.port, 'alice', PASSWORD)))
+                login_on_terminal(terminal)
+                payloads = check_initial_batch(terminal, sender, source, api, spool)
+                check_denied_batch(terminal, spool)
+                payload, name, retained = interrupt_upload(terminal, sender, source, spool)
 
-            terminal = Telnet(server.port)
-            login_on_terminal(terminal)
-            sent = check_resumed_upload(
-                terminal, sender, name, source, api, payload, retained, spool
-            )
-            interrupt_batch(terminal, sender, source, name, spool)
+            with transfer_terminal(server.port) as terminal:
+                login_on_terminal(terminal)
+                sent = check_resumed_upload(
+                    terminal, sender, name, source, api, payload, retained, spool
+                )
+                interrupt_batch(terminal, sender, source, name, spool)
 
-            terminal = Telnet(server.port)
-            login_on_terminal(terminal)
-            check_resumed_batch(terminal, sender, name, source, api, payloads, payload, spool)
-            check_resumed_download(terminal, target, name, payload, receiver)
-            check_staging_paths(work_dir, receiver, sender, source)
-            private, retained_private = interrupt_mail_upload(terminal, sender, source, spool)
+            with transfer_terminal(server.port) as terminal:
+                login_on_terminal(terminal)
+                check_resumed_batch(terminal, sender, name, source, api, payloads, payload, spool)
+                check_resumed_download(terminal, target, name, payload, receiver)
+                check_staging_paths(work_dir, receiver, sender, source)
+                private, retained_private = interrupt_mail_upload(terminal, sender, source, spool)
 
-            terminal = Telnet(server.port)
-            login_on_terminal(terminal)
-            check_resumed_mail(terminal, sender, source, server, private, spool)
-            print(
-                f'PASS: real Telnet batch upload/board ACL/description; TCP cut retained {retained} bytes; resumed upload wire {sent[0]} < full payload {len(payload)}; SHA-256 matches; batch/download/private-mail resume ({retained_private} private bytes retained), path rejection and changed-prefix restart'
-            )
-        finally:
-            terminal.close()
-            api.close()
-            server.close()
+            with transfer_terminal(server.port) as terminal:
+                login_on_terminal(terminal)
+                check_resumed_mail(terminal, sender, source, server, private, spool)
+                print(
+                    f'PASS: real Telnet batch upload/board ACL/description; TCP cut retained {retained} bytes; resumed upload wire {sent[0]} < full payload {len(payload)}; SHA-256 matches; batch/download/private-mail resume ({retained_private} private bytes retained), path rejection and changed-prefix restart'
+                )
 
 
 if __name__ == '__main__':
