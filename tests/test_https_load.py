@@ -6,7 +6,6 @@ Run on a disposable Linux test host with httpd/mod_ssl installed, as root.
 
 import argparse
 import asyncio
-import base64
 import hashlib
 import json
 import socket
@@ -16,13 +15,13 @@ import sys
 import time
 from pathlib import Path
 import aiohttp
-from aiohttp import web
 from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT))
 from test_board import Server
 from webui.app import create_app
 from webui.bridge import Bridge
+from web_http_fixture import encode_file_field, start_web_app
 
 
 def port():
@@ -151,10 +150,7 @@ async def start_connector(root, origin, server, backend):
             },
         }
     )
-    runner = web.AppRunner(app)
-    await runner.setup()
-    await web.TCPSite(runner, '127.0.0.1', backend).start()
-    return runner
+    return await start_web_app(app, backend)
 
 
 async def wait_for_https(root, front, cert, apache):
@@ -202,9 +198,6 @@ async def register_clients(options, clients, origin, ctx, base):
 
 
 async def measure_transfers(options, clients, fixture, base, digest):
-    def encode(s):
-        return base64.b64encode(s.encode()).decode()
-
     async def upload(i, c):
         t = time.monotonic()
         with fixture.open('rb') as f:
@@ -212,8 +205,8 @@ async def measure_transfers(options, clients, fixture, base, digest):
                 base + 'upload',
                 data=f,
                 headers={
-                    'X-File-Name': encode(f'load-{i}.bin'),
-                    'X-File-Description': encode('Synthetic HTTPS load test'),
+                    'X-File-Name': encode_file_field(f'load-{i}.bin'),
+                    'X-File-Description': encode_file_field('Synthetic HTTPS load test'),
                     'X-Upload-Async': '1',
                 },
             ) as r:
