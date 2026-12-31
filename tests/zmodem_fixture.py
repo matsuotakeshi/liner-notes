@@ -26,7 +26,9 @@ def relay_until_cut(c, left, pending, cut, deadline, *, poll_interval):
     sent = 0
     while sent < cut:
         assert time.monotonic() < deadline
-        reads, writes, _ = select.select([left, c.sock], [left] if pending else [], [], poll_interval)
+        reads, writes, _ = select.select(
+            [left, c.sock], [left] if pending else [], [], poll_interval
+        )
         if left in writes:
             try:
                 n = left.send(pending)
