@@ -195,6 +195,178 @@ def query(path, value):
         return json.loads(c.makefile('rb').readline(4096))
 
 
+def _fixture_programs(p, binary):
+    scripts = p / 'scripts'
+    scripts.mkdir()
+    scripts.chmod(0o755)
+    # The jail helper deliberately retains umask 077. Publish only fixture
+    # code and non-secret policy explicitly; do not relax the process umask
+    # or recursively expose BBS data, reservations, tickets or game saves.
+    for name in (
+        'door_broker.py',
+        'door_broker_core.py',
+        'door_isolation.py',
+        'door_auth_client.py',
+        'door_processes.py',
+    ):
+        shutil.copy2(ROOT / 'scripts' / name, scripts / name)
+        (scripts / name).chmod(0o644)
+    runtime = p / 'runtime'
+    shutil.copy2(binary, runtime)
+    runtime.chmod(0o755)
+    public = p / 'resources'
+    public.mkdir()
+    public.chmod(0o755)
+    display = shutil.copytree(ROOT / 'resources/default', public / 'default')
+    display.chmod(0o755)
+    for item in display.rglob('*'):
+        item.chmod(0o755 if item.is_dir() else 0o644)
+    return scripts, runtime
+
+
+def _fixture_directories(p):
+    data = p / 'data'
+    data.mkdir(mode=0o700)
+    os.chown(data, BBS, BBS)
+    (data / 'private').write_text('private BBS fixture')
+    os.chown(data / 'private', BBS, BBS)
+    (data / 'private').chmod(0o600)
+    broker_dir = p / 'broker'
+    broker_dir.mkdir(mode=0o755)
+    broker_dir.chmod(0o755)
+    os.chown(broker_dir, BROKER, BROKER)
+    state = p / 'state'
+    state.mkdir(mode=0o711)
+    state.chmod(0o711)
+    game_dir = p / 'server'
+    game_dir.mkdir(mode=0o711)
+    game_dir.chmod(0o711)
+    os.chown(game_dir, GAME, GAME)
+    endpoint = broker_dir / 'broker.sock'
+    game_socket = game_dir / 'game.sock'
+    return data, state, endpoint, game_socket
+
+
+def _fixture_broker_config(p, endpoint, slot_uids, door_id):
+    broker_conf = p / 'broker.json'
+    broker_conf.write_text(
+        json.dumps(
+            dict(
+                bbs='fixture',
+                bbs_uid=BBS,
+                broker_uid=BROKER,
+                socket=str(endpoint),
+                socket_gid=GAME,
+                door_uids=list(slot_uids),
+                consumers={str(GAME): [door_id]},
+            )
+        )
+    )
+    broker_conf.chmod(0o644)
+    return broker_conf
+
+
+def _fixture_game(p, game_socket, data):
+    wrapper = p / 'game'
+    wrapper.write_text(
+        '#!'
+        + sys.executable
+        + '\n'
+        + r"""
+import json,os,socket,sys,tty,signal,time
+from pathlib import Path
+tty.setraw(0)
+fd=int(os.environ['LINER_AUTH_FD']);token=os.read(fd,65).decode().strip();os.close(fd)
+with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as c:
+    c.connect(GAME_SOCKET);c.sendall(json.dumps({'ticket':token}).encode()+b'\n');claims=json.loads(c.makefile('rb').readline(4096))
+assert claims['member']==int(os.environ['LINER_USER_ID'])
+assert 'ticket' not in str(os.environ).lower()
+drop_dir=os.environ['LINER_DOOR_DROP_DIR']
+if os.environ['LINER_DOOR_ID']=='26':assert not drop_dir
+else:assert Path(drop_dir,'DORINFO1.DEF').is_file()
+try:Path(PRIVATE_PATH).read_bytes()
+except PermissionError:pass
+else:raise AssertionError('Door read private BBS data')
+assert set(os.getgroups()) <= {os.getegid()}, 'supplementary groups inherited'
+print('AUTH '+str(claims['member'])+' UID '+str(os.getuid())+' WORKER '+str(os.getppid())+'\r\nKEY> ',end='',flush=True)
+while True:
+    key=os.read(0,1)
+    if key==b'q':break
+    if key==b's':
+        size=os.get_terminal_size(0);print('SIZE '+str(size.columns)+' '+str(size.lines)+'\r\nKEY> ',end='',flush=True)
+    if key in (b'g',b'x',b'r'):
+        request={'ticket':token} if key==b'r' else {'member':claims['member'] if key==b'g' else 999}
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as c:
+            c.connect(GAME_SOCKET);c.sendall(json.dumps(request).encode()+b'\n');answer=json.loads(c.makefile('rb').readline(4096))
+        print(('DENIED' if answer.get('denied') else 'SAVED')+'\r\nKEY> ',end='',flush=True)
+    if key==b'f':
+        child=os.fork()
+        if child==0:
+            os.setsid();signal.signal(signal.SIGHUP,signal.SIG_IGN)
+            while True:time.sleep(1)
+        print('CHILD '+str(child)+'\r\nKEY> ',end='',flush=True)
+""".replace('GAME_SOCKET', repr(str(game_socket))).replace(
+            'PRIVATE_PATH', repr(str(data / 'private'))
+        )
+    )
+    wrapper.chmod(0o755)
+    return wrapper
+
+
+def _fixture_slots(p, slot_uids, door_id, wrapper, dedicated):
+    slots = []
+    for node, uid in enumerate(slot_uids, 1):
+        cwd = p / ('slot' + str(node))
+        cwd.mkdir()
+        os.chown(cwd, uid, uid)
+        slots.append(
+            dict(
+                door=door_id,
+                node=node,
+                uid=uid,
+                gid=uid,
+                exe=str(wrapper),
+                cwd=str(cwd),
+                level=0,
+                seconds=30,
+                drop=not dedicated,
+                auth=True,
+            )
+        )
+    return slots
+
+
+def _fixture_launcher_config(p, broker_conf, state, slots, dedicated, wrapper):
+    isolation_dir = p / 'isolation'
+    isolation_dir.mkdir(mode=0o755)
+    isolation_dir.chmod(0o755)
+    isolation = isolation_dir / 'isolation.sock'
+    launch_conf = p / 'isolation.json'
+    config = dict(
+        bbs_uid=BBS,
+        socket=str(isolation),
+        socket_gid=BBS,
+        broker_config=str(broker_conf),
+        state_dir=str(state),
+        slots=slots,
+    )
+    doors = p / 'doors.conf'
+    if dedicated:
+        config['route'] = 'areapc88'
+        legacy = p / 'legacy'
+        legacy.write_text('#!/bin/sh\nprintf "LEGACY UID %s\\n" "$(id -u)"\n')
+        legacy.chmod(0o755)
+        doors.write_text(
+            f'21|0|30|{legacy}|{p}|Legacy fixture\n'
+            '26|0|30|-|-|AREA-PC88 - Multiplayer Lobby|none:4|route=areapc88\n'
+        )
+    else:
+        doors.write_text(f'1|0|30|{wrapper}|{p}|Authenticated fixture|dorinfo1:2\n')
+    launch_conf.write_text(json.dumps(config))
+    doors.chmod(0o644)
+    return isolation, launch_conf, doors
+
+
 def run(binary, backend=None, *, dedicated=False):
     door_id = 26 if dedicated else 1
     slot_uids = (SLOT1, SLOT2, 64506, 64507) if dedicated else (SLOT1, SLOT2)
@@ -229,154 +401,12 @@ def run(binary, backend=None, *, dedicated=False):
     ) as tmp:
         p = Path(tmp)
         p.chmod(0o755)
-        scripts = p / 'scripts'
-        scripts.mkdir()
-        scripts.chmod(0o755)
-        # The jail helper deliberately retains umask 077. Publish only fixture
-        # code and non-secret policy explicitly; do not relax the process umask
-        # or recursively expose BBS data, reservations, tickets or game saves.
-        for name in (
-            'door_broker.py',
-            'door_broker_core.py',
-            'door_isolation.py',
-            'door_auth_client.py',
-            'door_processes.py',
-        ):
-            shutil.copy2(ROOT / 'scripts' / name, scripts / name)
-            (scripts / name).chmod(0o644)
-        runtime = p / 'runtime'
-        shutil.copy2(binary, runtime)
-        runtime.chmod(0o755)
-        public = p / 'resources'
-        public.mkdir()
-        public.chmod(0o755)
-        display = shutil.copytree(ROOT / 'resources/default', public / 'default')
-        display.chmod(0o755)
-        for item in display.rglob('*'):
-            item.chmod(0o755 if item.is_dir() else 0o644)
-        data = p / 'data'
-        data.mkdir(mode=0o700)
-        os.chown(data, BBS, BBS)
-        (data / 'private').write_text('private BBS fixture')
-        os.chown(data / 'private', BBS, BBS)
-        (data / 'private').chmod(0o600)
-        broker_dir = p / 'broker'
-        broker_dir.mkdir(mode=0o755)
-        broker_dir.chmod(0o755)
-        os.chown(broker_dir, BROKER, BROKER)
-        state = p / 'state'
-        state.mkdir(mode=0o711)
-        state.chmod(0o711)
-        game_dir = p / 'server'
-        game_dir.mkdir(mode=0o711)
-        game_dir.chmod(0o711)
-        os.chown(game_dir, GAME, GAME)
-        endpoint = broker_dir / 'broker.sock'
-        game_socket = game_dir / 'game.sock'
-        broker_conf = p / 'broker.json'
-        broker_conf.write_text(
-            json.dumps(
-                dict(
-                    bbs='fixture',
-                    bbs_uid=BBS,
-                    broker_uid=BROKER,
-                    socket=str(endpoint),
-                    socket_gid=GAME,
-                    door_uids=list(slot_uids),
-                    consumers={str(GAME): [door_id]},
-                )
-            )
-        )
-        broker_conf.chmod(0o644)
-        wrapper = p / 'game'
-        wrapper.write_text(
-            '#!'
-            + sys.executable
-            + '\n'
-            + r"""
-import json,os,socket,sys,tty,signal,time
-from pathlib import Path
-tty.setraw(0)
-fd=int(os.environ['LINER_AUTH_FD']);token=os.read(fd,65).decode().strip();os.close(fd)
-with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as c:
-    c.connect(GAME_SOCKET);c.sendall(json.dumps({'ticket':token}).encode()+b'\n');claims=json.loads(c.makefile('rb').readline(4096))
-assert claims['member']==int(os.environ['LINER_USER_ID'])
-assert 'ticket' not in str(os.environ).lower()
-drop_dir=os.environ['LINER_DOOR_DROP_DIR']
-if os.environ['LINER_DOOR_ID']=='26':assert not drop_dir
-else:assert Path(drop_dir,'DORINFO1.DEF').is_file()
-try:Path(PRIVATE_PATH).read_bytes()
-except PermissionError:pass
-else:raise AssertionError('Door read private BBS data')
-assert set(os.getgroups()) <= {os.getegid()}, 'supplementary groups inherited'
-print('AUTH '+str(claims['member'])+' UID '+str(os.getuid())+' WORKER '+str(os.getppid())+'\r\nKEY> ',end='',flush=True)
-while True:
-    key=os.read(0,1)
-    if key==b'q':break
-    if key==b's':
-        size=os.get_terminal_size(0);print('SIZE '+str(size.columns)+' '+str(size.lines)+'\r\nKEY> ',end='',flush=True)
-    if key in (b'g',b'x',b'r'):
-        request={'ticket':token} if key==b'r' else {'member':claims['member'] if key==b'g' else 999}
-        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as c:
-            c.connect(GAME_SOCKET);c.sendall(json.dumps(request).encode()+b'\n');answer=json.loads(c.makefile('rb').readline(4096))
-        print(('DENIED' if answer.get('denied') else 'SAVED')+'\r\nKEY> ',end='',flush=True)
-    if key==b'f':
-        child=os.fork()
-        if child==0:
-            os.setsid();signal.signal(signal.SIGHUP,signal.SIG_IGN)
-            while True:time.sleep(1)
-        print('CHILD '+str(child)+'\r\nKEY> ',end='',flush=True)
-""".replace('GAME_SOCKET', repr(str(game_socket))).replace(
-                'PRIVATE_PATH', repr(str(data / 'private'))
-            )
-        )
-        wrapper.chmod(0o755)
-        slots = []
-        for node, uid in enumerate(slot_uids, 1):
-            cwd = p / ('slot' + str(node))
-            cwd.mkdir()
-            os.chown(cwd, uid, uid)
-            slots.append(
-                dict(
-                    door=door_id,
-                    node=node,
-                    uid=uid,
-                    gid=uid,
-                    exe=str(wrapper),
-                    cwd=str(cwd),
-                    level=0,
-                    seconds=30,
-                    drop=not dedicated,
-                    auth=True,
-                )
-            )
-        isolation_dir = p / 'isolation'
-        isolation_dir.mkdir(mode=0o755)
-        isolation_dir.chmod(0o755)
-        isolation = isolation_dir / 'isolation.sock'
-        launch_conf = p / 'isolation.json'
-        config = dict(
-            bbs_uid=BBS,
-            socket=str(isolation),
-            socket_gid=BBS,
-            broker_config=str(broker_conf),
-            state_dir=str(state),
-            slots=slots,
-        )
-        doors = p / 'doors.conf'
-        if dedicated:
-            config['route'] = 'areapc88'
-            legacy = p / 'legacy'
-            legacy.write_text('#!/bin/sh\nprintf "LEGACY UID %s\\n" "$(id -u)"\n')
-            legacy.chmod(0o755)
-            doors.write_text(
-                f'21|0|30|{legacy}|{p}|Legacy fixture\n'
-                '26|0|30|-|-|AREA-PC88 - Multiplayer Lobby|none:4|route=areapc88\n'
-            )
-        else:
-            doors.write_text(f'1|0|30|{wrapper}|{p}|Authenticated fixture|dorinfo1:2\n')
-        launch_conf.write_text(json.dumps(config))
-        doors.chmod(0o644)
+        scripts, runtime = _fixture_programs(p, binary)
+        data, state, endpoint, game_socket = _fixture_directories(p)
+        broker_conf = _fixture_broker_config(p, endpoint, slot_uids, door_id)
+        wrapper = _fixture_game(p, game_socket, data)
+        slots = _fixture_slots(p, slot_uids, door_id, wrapper, dedicated)
+        isolation, launch_conf, doors = _fixture_launcher_config(p, broker_conf, state, slots, dedicated, wrapper)
         commands = [
             (
                 [sys.executable, str(scripts / 'door_broker.py'), '--config', str(broker_conf)],
