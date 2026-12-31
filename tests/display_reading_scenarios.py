@@ -604,24 +604,21 @@ def _write_activity_overrides(local):
 def _check_rtbbs_board_access(client, member):
     access = client.cmd("BOARDACCESS 1")
     if member == 1:
-        assert b"Board access fixture 1" in access and b"Access 1 by 1" in access, (
-            access
-        )
+        assert b"Board access fixture 1" in access and b"Access 1 by 1" in access, access
         assert b"Access 1 by 1" in client.cmd("+")
     else:
-        assert (
-            b"Administrator privileges are required." in access
-            and b"fixture" not in access
-        ), access
+        assert b"Administrator privileges are required." in access and b"fixture" not in access, (
+            access
+        )
 
 
 def _check_rtbbs_own_activity(client, member):
     log = client.cmd("USERLOG")
     assert b"Event report fixture" in log and f", member {member}".encode() in log, log
     sessions = client.cmd("USERTABLE")
-    assert (
-        b"Session report" in sessions and f", member {member} live".encode() in sessions
-    ), sessions
+    assert b"Session report" in sessions and f", member {member} live".encode() in sessions, (
+        sessions
+    )
     usage = client.cmd("USERSTATS")
     assert f"Usage for {member}: ".encode() in usage and b" logins" in usage, usage
 
@@ -636,9 +633,7 @@ def _check_rtbbs_all_activity_pages(client):
         next_page = client.cmd("+")
         entries = rb"(?m)^" + marker + rb"(\d+), member"
         assert re.search(entries, next_page), next_page
-        assert not (
-            set(re.findall(entries, first)) & set(re.findall(entries, next_page))
-        )
+        assert not (set(re.findall(entries, first)) & set(re.findall(entries, next_page)))
     assert b"Usage for 0:" in client.cmd("USERSTATS ALL")
 
 
