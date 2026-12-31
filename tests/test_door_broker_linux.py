@@ -406,7 +406,9 @@ def run(binary, backend=None, *, dedicated=False):
         broker_conf = _fixture_broker_config(p, endpoint, slot_uids, door_id)
         wrapper = _fixture_game(p, game_socket, data)
         slots = _fixture_slots(p, slot_uids, door_id, wrapper, dedicated)
-        isolation, launch_conf, doors = _fixture_launcher_config(p, broker_conf, state, slots, dedicated, wrapper)
+        isolation, launch_conf, doors = _fixture_launcher_config(
+            p, broker_conf, state, slots, dedicated, wrapper
+        )
         commands = [
             (
                 [sys.executable, str(scripts / 'door_broker.py'), '--config', str(broker_conf)],
