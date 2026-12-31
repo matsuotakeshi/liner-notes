@@ -544,8 +544,7 @@ def _controller_deployment_run():
     return controller_run
 
 
-def fresh_evidence(release, *, scope='all', connectivity=True):
-    require(scope in SCOPES, 'Unknown deployment scope')
+def _published_release(release):
     sha = release['source_sha']
     trusted_release_ancestor(sha, os.environ['GITHUB_SHA'])
     released = api(f'repos/{REPO}/releases/{release["release_id"]}')
@@ -557,25 +556,80 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
     )
     commit = api(f'repos/{REPO}/commits/{release["tag"]}')
     require(commit['sha'] == sha, 'Release tag points to another commit')
+    return released
+
+
+def _workflow_runs(workflow, sha):
+    return api(f'repos/{REPO}/actions/workflows/{workflow}/runs?head_sha={sha}&per_page=100')
+
+
+def _tagged_run(workflow, controller_sha, title, label):
+    runs = _workflow_runs(workflow, controller_sha)
+    matches = [
+        run
+        for run in runs['workflow_runs']
+        if run.get('display_title') == title and run.get('event') == 'workflow_dispatch'
+    ]
+    # Without a tagged upgrade, FreeBSD can use the original release gate.
+    if not matches and label == 'freebsd_upgrade':
+        return None
+    return latest_full_run({'workflow_runs': matches}, controller_sha, 'workflow_dispatch', label)
+
+
+def _check_gate_jobs(label, step, run_id):
+    jobs = api(f'repos/{REPO}/actions/runs/{run_id}/jobs?filter=latest&per_page=100')
+    # Older release commits used the original name for the same native gate.
+    previous_names = (
+        ('Verify the installed root-owned acceptance helper and run exact main',)
+        if label == 'selinux'
+        else ()
+    )
+    successful_execution(jobs, step, previous_names=previous_names)
+    if label == 'connectivity':
+        fresh_connectivity(jobs, step=step)
+    if label == 'deployment':
+        successful_execution(
+            jobs, 'Restore and boot the actual BBS using a disposable unprivileged account'
+        )
+    if label == 'selinux':
+        successful_execution(jobs, 'Compile the policy and its optional RPM in Rocky 10')
+        successful_execution(jobs, 'Write exact-SHA Enforcing acceptance receipt')
+    return jobs
+
+
+def _policy_artifact(artifacts, sha, runs, event, run_id, document):
+    # Keep the latest native acceptance, but verify the RPM from
+    # the exact CI run identified by the signed release's receipt.
+    policy_run = policy_source_run(artifacts['release_set'], sha, runs, event)
+    if policy_run != run_id:
+        policy_jobs = api(
+            f'repos/{REPO}/actions/runs/{policy_run}/jobs?filter=latest&per_page=100'
+        )
+        successful_execution(
+            policy_jobs, 'Compile the policy and its optional RPM in Rocky 10'
+        )
+        document = api(
+            f'repos/{REPO}/actions/runs/{policy_run}/artifacts?per_page=100'
+        )
+    return select_artifact(
+        document, 'liner-notes-selinux-policy', policy_run, sha
+    )
+
+
+def fresh_evidence(release, *, scope='all', connectivity=True):
+    require(scope in SCOPES, 'Unknown deployment scope')
+    released = _published_release(release)
+    sha = release['source_sha']
     evidence, artifacts = {}, {}
     historical_upgrade = None
     historical_solaris = None
     if scope in ('all', 'freebsd'):
-        workflow = GATES['freebsd_upgrade'][0]
-        controller_sha = os.environ['GITHUB_SHA']
-        document = api(
-            f'repos/{REPO}/actions/workflows/{workflow}/runs?head_sha={controller_sha}&per_page=100'
+        historical_upgrade = _tagged_run(
+            GATES['freebsd_upgrade'][0],
+            os.environ['GITHUB_SHA'],
+            f'FreeBSD isolated upgrade ({release["tag"]})',
+            'freebsd_upgrade',
         )
-        matches = [
-            r
-            for r in document['workflow_runs']
-            if r.get('display_title') == f'FreeBSD isolated upgrade ({release["tag"]})'
-            and r.get('event') == 'workflow_dispatch'
-        ]
-        if matches:
-            historical_upgrade = latest_full_run(
-                {'workflow_runs': matches}, controller_sha, 'workflow_dispatch', 'freebsd_upgrade'
-            )
     for label, (workflow, event, step, artifact_name) in GATES.items():
         if label == 'solaris' and label in artifacts:
             continue
@@ -587,9 +641,7 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
         # Package/application evidence belongs to the immutable release. The
         # environmental preflight belongs to this newly reviewed controller.
         gate_sha = os.environ['GITHUB_SHA'] if label == 'connectivity' else sha
-        runs = api(
-            f'repos/{REPO}/actions/workflows/{workflow}/runs?head_sha={gate_sha}&per_page=100'
-        )
+        runs = _workflow_runs(workflow, gate_sha)
         if label == 'solaris':
             runs['workflow_runs'] = [
                 run
@@ -598,17 +650,8 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
             ]
         if label == 'solaris' and not runs['workflow_runs']:
             gate_sha = os.environ['GITHUB_SHA']
-            controller_runs = api(
-                f'repos/{REPO}/actions/workflows/{workflow}/runs?head_sha={gate_sha}&per_page=100'
-            )
-            matches = [
-                run
-                for run in controller_runs['workflow_runs']
-                if run.get('display_title') == f'Solaris Native CI ({release["tag"]})'
-                and run.get('event') == 'workflow_dispatch'
-            ]
-            historical_solaris = latest_full_run(
-                {'workflow_runs': matches}, gate_sha, 'workflow_dispatch', label
+            historical_solaris = _tagged_run(
+                workflow, gate_sha, f'Solaris Native CI ({release["tag"]})', label
             )
             step = 'Build and test exact published Solaris source'
         if label == 'connectivity':
@@ -619,44 +662,15 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
             gate_sha, run_id = os.environ['GITHUB_SHA'], historical_upgrade
         else:
             run_id = latest_full_run(runs, gate_sha, event, label)
-        jobs = api(f'repos/{REPO}/actions/runs/{run_id}/jobs?filter=latest&per_page=100')
-        # Older release commits used the original name for the same native gate.
-        previous_names = (
-            ('Verify the installed root-owned acceptance helper and run exact main',)
-            if label == 'selinux'
-            else ()
-        )
-        successful_execution(jobs, step, previous_names=previous_names)
-        if label == 'connectivity':
-            fresh_connectivity(jobs, step=step)
-        if label == 'deployment':
-            successful_execution(
-                jobs, 'Restore and boot the actual BBS using a disposable unprivileged account'
-            )
-        if label == 'selinux':
-            successful_execution(jobs, 'Compile the policy and its optional RPM in Rocky 10')
-            successful_execution(jobs, 'Write exact-SHA Enforcing acceptance receipt')
+        jobs = _check_gate_jobs(label, step, run_id)
         evidence[label] = run_id
         if artifact_name:
             document = api(f'repos/{REPO}/actions/runs/{run_id}/artifacts?per_page=100')
             if label == 'selinux':
                 selinux_receipt(document, artifact_name, run_id, gate_sha)
                 if 'liner-notes-selinux' in release['platforms']['rocky10']:
-                    # Keep the latest native acceptance, but verify the RPM from
-                    # the exact CI run identified by the signed release's receipt.
-                    policy_run = policy_source_run(artifacts['release_set'], sha, runs, event)
-                    if policy_run != run_id:
-                        policy_jobs = api(
-                            f'repos/{REPO}/actions/runs/{policy_run}/jobs?filter=latest&per_page=100'
-                        )
-                        successful_execution(
-                            policy_jobs, 'Compile the policy and its optional RPM in Rocky 10'
-                        )
-                        document = api(
-                            f'repos/{REPO}/actions/runs/{policy_run}/artifacts?per_page=100'
-                        )
-                    artifacts['selinux_policy'] = select_artifact(
-                        document, 'liner-notes-selinux-policy', policy_run, sha
+                    artifacts['selinux_policy'] = _policy_artifact(
+                        artifacts, sha, runs, event, run_id, document
                     )
             else:
                 artifacts[label] = select_artifact(document, artifact_name, run_id, gate_sha)
