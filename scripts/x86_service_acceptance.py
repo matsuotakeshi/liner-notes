@@ -204,11 +204,7 @@ def candidate_report(folder, metadata):
     return document(raw), digest(sqlite)
 
 
-def linux_link(folder, metadata, candidate, slug, run, producer):
-    path = file_at(folder, "X86-LINK.zip", JSON_LIMIT)
-    art = official_artifact(folder, path, "liner-notes-" + slug + "-installed-link", run, producer)
-    with zipfile.ZipFile(path) as archive:
-        link = document(member(archive, "X86-LINK.json", JSON_LIMIT))
+def _check_installed_link(link, metadata, candidate, slug):
     relevant = {k: metadata["packages"][k]["sha256"] for k in ("liner-notes", "liner-notes-link")}
     fields(
         link,
@@ -228,6 +224,14 @@ def linux_link(folder, metadata, candidate, slug, run, producer):
     )
     pattern = "12" if slug == "debian12-i386" else r"20\d{6}"
     require(re.fullmatch(pattern, link["link_test_os_id"]), "unexpected installed-link test OS")
+
+
+def linux_link(folder, metadata, candidate, slug, run, producer):
+    path = file_at(folder, "X86-LINK.zip", JSON_LIMIT)
+    art = official_artifact(folder, path, "liner-notes-" + slug + "-installed-link", run, producer)
+    with zipfile.ZipFile(path) as archive:
+        link = document(member(archive, "X86-LINK.json", JSON_LIMIT))
+    _check_installed_link(link, metadata, candidate, slug)
     return {
         **art,
         "test_os": link["link_test_os_id"],
@@ -532,6 +536,19 @@ def _acceptance_checks(slug):
     return checks
 
 
+def _check_candidate_identity(candidate, metadata, platform, source_sha):
+    _, arch, os_version = PLATFORMS[platform]
+    fields(
+        candidate,
+        source_sha=source_sha,
+        platform=platform,
+        architecture=arch,
+        version=metadata["version"],
+    )
+    require(re.fullmatch(os_version, candidate["os_version"]), "incorrect native OS version")
+    fields(candidate["checks"], **dict.fromkeys(COMMON, "passed"))
+
+
 def collect_acceptance(folder, candidate_folder, platform, source_sha, metadata):
     """Build a receipt, or reject inconsistent evidence. Never promote a missing trial."""
     folder, candidate_folder = Path(folder), Path(candidate_folder)
@@ -543,7 +560,7 @@ def collect_acceptance(folder, candidate_folder, platform, source_sha, metadata)
         platform in PLATFORMS and re.fullmatch("[a-f0-9]{40}", source_sha),
         "invalid platform or source",
     )
-    slug, arch, os_version = PLATFORMS[platform]
+    slug, arch, _ = PLATFORMS[platform]
     schema(metadata)
     fields(metadata, platform=platform, source_sha=source_sha)
     try:
@@ -553,15 +570,7 @@ def collect_acceptance(folder, candidate_folder, platform, source_sha, metadata)
             folder, archive, "liner-notes-" + slug + "-packages", run, jobs["packages"]
         )
         candidate, sqlite_digest = candidate_report(candidate_folder, metadata)
-        fields(
-            candidate,
-            source_sha=source_sha,
-            platform=platform,
-            architecture=arch,
-            version=metadata["version"],
-        )
-        require(re.fullmatch(os_version, candidate["os_version"]), "incorrect native OS version")
-        fields(candidate["checks"], **dict.fromkeys(COMMON, "passed"))
+        _check_candidate_identity(candidate, metadata, platform, source_sha)
         service = read(folder, "SERVICES.json")
         # Preserve the reviewed service records byte-for-byte. GitHub's API
         # responses include presentation fields and mutable timestamps; record
