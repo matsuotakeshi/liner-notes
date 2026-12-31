@@ -146,6 +146,7 @@ def _page_renderer(m, pages):
             + 'assets/manual.js"></script>'
             + '</body></html>\n'
         )
+
     return shell
 
 
