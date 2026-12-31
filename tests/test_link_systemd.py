@@ -75,9 +75,7 @@ def _fixture_unit_text(directory, account, code, cfg, state, runtime):
         '/usr/bin/liner-notes-link', f'{sys.executable} -B {code / "link_service.py"}'
     )
     text = text.replace('/etc/liner-notes/link.toml', str(cfg))
-    text = text.replace(
-        'RuntimeDirectory=liner-notes-link', 'RuntimeDirectory=' + directory.name
-    )
+    text = text.replace('RuntimeDirectory=liner-notes-link', 'RuntimeDirectory=' + directory.name)
     text = text.replace('/var/lib/liner-notes-link /run/liner-notes-link', f'{state} {runtime}')
     return text
 
