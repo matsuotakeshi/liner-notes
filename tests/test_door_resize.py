@@ -66,7 +66,7 @@ for line in sys.stdin:
     cols,rows=os.get_terminal_size(0)
     print('SIZE %d %d SIGNALS %d'%(cols,rows,signals),flush=True)
     print('DOOR> ',end='',flush=True)
-'''
+''',
     )
     return game
 
@@ -102,7 +102,7 @@ os.write(1, b"CUI> ")
 if os.read(0, 1) != b"x":
     raise SystemExit(1)
 os.write(1, b"INPUT OK\\r\\n")
-'''
+''',
     )
     return selector
 

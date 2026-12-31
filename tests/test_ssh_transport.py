@@ -107,7 +107,7 @@ for line in sys.stdin:
     tag = line.strip().partition(' ')[2]
     print('%s: PTY %d %d'%(tag,w,h),flush=True)
     print('DOOR> ',end='',flush=True)
-'''
+''',
     )
     doors = root / 'doors'
     doors.write_text(f'1|0|30|{game}|{root}|SSH PTY test\n2|0|1|{game}|{root}|Timeout test\n')

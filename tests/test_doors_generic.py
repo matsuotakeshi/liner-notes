@@ -42,7 +42,7 @@ while True:
             while True:time.sleep(1)
         print('CHILD '+str(child)+'\\r',flush=True)
     print('KEY '+c.hex()+'\\r\\nKEY> ',end='',flush=True)
-'''
+''',
     )
     conf = p / 'doors'
     conf.write_text(
