@@ -8,7 +8,7 @@ import tempfile
 import time
 from runtime_startup_fixture import probe_startup
 from test_runtime import Client
-from connection_fixture import connected_clients, station_client
+from connection_fixture import connected_clients, reconnect_client, station_client
 from test_board import Server, post, read
 from test_members import assert_password_record, auth, mark, unread, PASSWORD
 from test_moderation import expect
@@ -88,8 +88,8 @@ def check_draft_revocation(owner, peer):
 
 def check_password_sessions(binary, board, users):
     server = Server(binary, board, members=users)
-    owner, peer, visitor = Client(server.port), Client(server.port), Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 3) as clients:
+        owner, peer, visitor = clients
         expect(visitor, 'PASSWD', 'ERR login required')
         auth(owner, 'alice', True)
         auth(peer, 'alice')
@@ -100,14 +100,8 @@ def check_password_sessions(binary, board, users):
         visitor.send(b'LOGIN alice\n' + PASSWORD.encode() + b'\n')
         visitor.expect(b'PASSWORD')
         visitor.expect(b'ERR authentication')
-        visitor.close()
-        visitor = Client(server.port)
+        visitor = reconnect_client(clients, visitor, Client, server.port)
         auth(visitor, 'alice', password=NEW)
-    finally:
-        owner.close()
-        peer.close()
-        visitor.close()
-        server.close()
 
 
 def check_password_records(board, users):
