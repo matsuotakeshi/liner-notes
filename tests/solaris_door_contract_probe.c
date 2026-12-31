@@ -55,7 +55,8 @@ static int activate_owner_template(void) {
 }
 
 /* The child retains the channel writer. Only the owner may release the watchdog. */
-static _Noreturn void run_probe_child(int tmpl, int nested, const int channel[2], const int watchdog[2]) {
+static _Noreturn void run_probe_child(int tmpl, int nested, const int channel[2],
+                                      const int watchdog[2]) {
     close(channel[0]);
     close(watchdog[1]);
     if (ct_tmpl_clear(tmpl) != 0) {

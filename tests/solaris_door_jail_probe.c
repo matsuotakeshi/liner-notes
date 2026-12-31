@@ -287,10 +287,10 @@ static int read_child_credentials(pid_t child, prcred_t *credentials) {
     if (fd >= 0) {
         close(fd);
     }
-    const ssize_t required = (ssize_t)(offsetof(prcred_t, pr_ngroups) + sizeof(credentials->pr_ngroups));
+    const ssize_t required =
+        (ssize_t)(offsetof(prcred_t, pr_ngroups) + sizeof(credentials->pr_ngroups));
     if (n < required) {
-        (void)fprintf(stderr, "JAIL_PARENT stage=credentials errno=%d bytes=%ld\n", errno,
-                      (long)n);
+        (void)fprintf(stderr, "JAIL_PARENT stage=credentials errno=%d bytes=%ld\n", errno, (long)n);
     }
     return n >= required;
 }
