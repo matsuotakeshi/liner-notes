@@ -8,12 +8,10 @@ import asyncio
 import hashlib
 import json
 import sys
-import socket
 import tempfile
 from pathlib import Path
 
 import aiohttp
-from aiohttp import web
 from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -31,6 +29,7 @@ from link_maintenance import snapshot, bootstrap
 from webui.bridge import Bridge, response_data
 from webui.app import create_app
 from test_board import Server
+from web_http_fixture import loopback_config, loopback_listener, serve_listener
 
 
 def start_moderated_station(binary, directory):
@@ -185,30 +184,17 @@ async def check_late_reply(clients, post, sync, ring, concealed):
 
 async def check_http_withdrawal(root, servers, clients, sync, star, password):
     # HTTP uses the same core decision, including the administrator view.
-    listener = socket.socket()
-    listener.bind(('127.0.0.1', 0))
-    port = listener.getsockname()[1]
-    origin = f'http://127.0.0.1:{port}'
-    app = create_app(
-        {
-            'web': {
-                'origin': origin,
-                'secure_cookies': False,
-                'spool': str(root / 'spool'),
-                'messages': str(ROOT / 'webui/messages'),
-            },
-            'bbs': {'host': '127.0.0.1', 'port': servers[1].port, 'telnet': True},
-        }
-    )
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.SockSite(runner, listener)
-    await site.start()
-    try:
-        async with aiohttp.ClientSession(
-            cookie_jar=aiohttp.CookieJar(unsafe=True), headers={'Origin': origin}
-        ) as http:
-            base = f'http://127.0.0.1:{port}/notes/api/'
+    with loopback_listener() as (listener, origin):
+        config = loopback_config(servers[1], root, origin)
+        config['web']['messages'] = str(ROOT / 'webui/messages')
+        app = create_app(config)
+        async with (
+            serve_listener(app, listener),
+            aiohttp.ClientSession(
+                cookie_jar=aiohttp.CookieJar(unsafe=True), headers={'Origin': origin}
+            ) as http,
+        ):
+            base = origin + '/notes/api/'
 
             async def request(route, payload):
                 async with http.post(base + route, json=payload) as r:
@@ -232,8 +218,6 @@ async def check_http_withdrawal(root, servers, clients, sync, star, password):
                 ), result
             result = await request('input', dict(line='FIND ALL * needle'))
             assert 'needle-' not in json.dumps(result['data']), result
-    finally:
-        await runner.cleanup()
 
 
 async def check_withdrawal_authority(clients, sync, ring, concealed, post):

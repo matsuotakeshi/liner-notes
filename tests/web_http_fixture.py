@@ -2,7 +2,7 @@
 
 import base64
 import socket
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 
 from aiohttp import web
 
@@ -40,6 +40,25 @@ def loopback_config(bbs, root, origin, *, listen=None):
         'web': web_settings,
         'bbs': {'host': '127.0.0.1', 'port': bbs.port, 'telnet': True},
     }
+
+
+@contextmanager
+def loopback_listener():
+    """Reserve the port until SockSite takes over the same socket."""
+    with socket.socket() as listener:
+        listener.bind(('127.0.0.1', 0))
+        yield listener, f'http://127.0.0.1:{listener.getsockname()[1]}'
+
+
+@asynccontextmanager
+async def serve_listener(app, listener):
+    runner = web.AppRunner(app)
+    await runner.setup()
+    try:
+        await web.SockSite(runner, listener).start()
+        yield
+    finally:
+        await runner.cleanup()
 
 
 def web_endpoint():
