@@ -14,6 +14,7 @@ from display_resource_fixture import (
     defaults,
     put,
     validate,
+    station_terminal,
 )
 from test_board import Server, post
 from test_mail import send as send_mail
@@ -727,20 +728,7 @@ def check_custom_panels(runtime, root):
         ]
         if use_standard:
             options.extend(["--display-dir", str(defaults)])
-        with (
-            closing(
-                Server(
-                    runtime,
-                    board,
-                    members=members,
-                    telnet=True,
-                    menu=True,
-                    language="en",
-                    options=options,
-                )
-            ) as server,
-            closing(Client(server.port)) as client,
-        ):
+        with station_terminal(runtime, board, members, "en", options) as client:
             client.until()
             resize(client, 80, 24)
             client.cmd("LOGIN visitor", b"> ")

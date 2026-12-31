@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import shutil
 
-from display_resource_fixture import defaults, put, stage_stock_display, validate
+from display_resource_fixture import defaults, put, stage_stock_display, station_terminal, validate
 from member_fixture import login_member, register_raw_members
 from test_board import Server
 from test_mail_resources import MailConnector
@@ -128,20 +128,7 @@ def check_installed_help_and_selector(runtime, root):
             put(stock, rt + "prompts/editor-next-line.txt", "Line ${ROW_NUMBER}: ")
             put(stock, rt + "menus/editor-body-prompt.txt", "Text> ")
             put(stock, f"ui/mmm/{lang}/panels/selector-key.txt", "(${ROW_NUMBER})")
-            with (
-                closing(
-                    Server(
-                        str(exe),
-                        board,
-                        members=members,
-                        menu=True,
-                        telnet=True,
-                        language=lang,
-                        options=options,
-                    )
-                ) as server,
-                closing(Client(server.port)) as client,
-            ):
+            with station_terminal(str(exe), board, members, lang, options) as client:
                 client.until()
                 assert f"Installed {lang} reading guide".encode() in client.cmd("HELP READ")
                 assert f"Installed {lang} topic index hint".encode() in client.cmd("HELP invalid")
@@ -242,20 +229,7 @@ def check_door_menus(runtime, root):
         "--ui-allow",
         "rtbbs,mmm",
     ]
-    with (
-        closing(
-            Server(
-                runtime,
-                root / "board",
-                members=root / "members",
-                telnet=True,
-                menu=True,
-                language="en",
-                options=options,
-            )
-        ) as server,
-        closing(Client(server.port)) as client,
-    ):
+    with station_terminal(runtime, root / "board", root / "members", "en", options) as client:
         login_member(client, "doorreader", password)
         listing = client.cmd("GAMES", b"Games [number:play Enter/L:list 0:main] > ")
         assert f"Door 07  {title}\r\n".encode() in listing, listing
@@ -469,20 +443,7 @@ def check_help_and_conference(runtime, root):
             raw.expect(b"Legacy read @UNKNOWN@ ${USER_NAME}")
             raw.expect(b"END HELP")
 
-    with (
-        closing(
-            Server(
-                runtime,
-                board,
-                members=members,
-                menu=True,
-                telnet=True,
-                language="en",
-                options=options,
-            )
-        ) as server,
-        closing(Client(server.port)) as client,
-    ):
+    with station_terminal(runtime, board, members, "en", options) as client:
         login_member(client, "reader", PASSWORD)
         _check_help_precedence_and_access(client)
         _check_editor_help_and_buffer(client)
@@ -679,20 +640,7 @@ def _check_classic_stock_dialogs(stock, root, installed, board, members):
         "GUIDE_RT_ESC_GUIDE=Fixture terminal guide\nGUIDE_RT_GATEWAY_GUIDE=Fixture gateway guide\n",
     )
     rt_options = ["--display-local-dir", str(rt_local)]
-    with (
-        closing(
-            Server(
-                str(installed),
-                board,
-                members=members,
-                menu=True,
-                telnet=True,
-                language="en",
-                options=rt_options,
-            )
-        ) as server,
-        closing(Client(server.port)) as client,
-    ):
+    with station_terminal(str(installed), board, members, "en", rt_options) as client:
         login_member(client, "operator", PASSWORD)
         assert b"Fixture gateway guide" in client.cmd("X")
         client.cmd("I")

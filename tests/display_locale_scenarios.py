@@ -159,14 +159,7 @@ def check_auth_resources(runtime, root):
         "--registration-form",
         "detailed",
     ]
-    with (
-        closing(
-            Server(
-                runtime, board, members=members, menu=True, telnet=True, language="en", options=form
-            )
-        ) as server,
-        closing(Client(server.port)) as applicant,
-    ):
+    with station_terminal(runtime, board, members, "en", form) as applicant:
         _check_registration_cancel(applicant)
 
 
