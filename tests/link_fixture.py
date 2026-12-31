@@ -1,5 +1,7 @@
 """Accounts, identities and one-board peer lists for local link tests."""
 
+from contextlib import closing
+
 from link_store import Ed25519PrivateKey, identity, public_bytes
 
 
@@ -42,17 +44,31 @@ async def close_link_stations(cores, servers, stores):
         store.close()
 
 
-async def register_link_member(binary, directory):
+async def seed_link_members(binary, directory, names, password, *, command):
     # Store-only tests also import this module without the web connector.
     from test_board import Server
     from webui.bridge import Bridge
 
-    seed = Server(binary, directory / 'notes', members=directory / 'members', telnet=True)
-    client = await Bridge('127.0.0.1', seed.port).open()
-    await client.command('REGISTER link')
-    await client.command('link-test-password')
-    await client.close()
-    seed.close()
+    with closing(
+        Server(binary, directory / 'notes', members=directory / 'members', telnet=True)
+    ) as seed:
+        for name in names:
+            client = await Bridge('127.0.0.1', seed.port).open()
+            try:
+                await command(client, 'REGISTER ' + name)
+                await command(client, password)
+            finally:
+                await client.close()
+
+
+async def register_link_member(binary, directory):
+    await seed_link_members(
+        binary,
+        directory,
+        ('link',),
+        'link-test-password',
+        command=lambda client, text: client.command(text),
+    )
 
 
 async def register_connector(binary, directory):

@@ -22,6 +22,7 @@ from link_fixture import (
     close_link_stations,
     other_stations,
     relay_batches,
+    seed_link_members,
     station_keys,
 )
 from link_bbs import Core, export_board, apply_pending
@@ -62,19 +63,9 @@ async def command(client, text, expected=None):
     return result
 
 
-async def seed_accounts(binary, directory, names, password):
-    seed = Server(binary, directory / 'notes', members=directory / 'members', telnet=True)
-    for name in names:
-        b = await Bridge('127.0.0.1', seed.port).open()
-        await command(b, 'REGISTER ' + name)
-        await command(b, password)
-        await b.close()
-    seed.close()
-
-
 async def prepare_moderated_station(binary, directory, password):
     names = ('link', 'admin', 'sigop', 'alice', 'other')
-    await seed_accounts(binary, directory, names, password)
+    await seed_link_members(binary, directory, names, password, command=command)
     (directory / 'admins').write_text('2\n')
     (directory / 'catalog').write_text('1|0|all|member|Forum\n2|1|all|member|Shared\n')
     (directory / 'accounts').write_text('2 1\n')
@@ -83,7 +74,7 @@ async def prepare_moderated_station(binary, directory, password):
 
 
 async def prepare_joining_station(binary, directory, password):
-    await seed_accounts(binary, directory, ('link',), password)
+    await seed_link_members(binary, directory, ('link',), password, command=command)
     (directory / 'accounts').write_text('2 1\n')
     (directory / 'secret').write_text(password + '\n')
 
