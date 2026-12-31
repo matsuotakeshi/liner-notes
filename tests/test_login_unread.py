@@ -49,7 +49,9 @@ def stage_unread_articles(binary, data, server_options):
 
 
 def check_draft_notice_order(binary, data, server_options):
-    with station_client(Server(binary, data, **server_options, menu=True, language='ja'), Menu) as client:
+    with station_client(
+        Server(binary, data, **server_options, menu=True, language='ja'), Menu
+    ) as client:
         out = login_with_hidden_notice(client, 'alice', PASSWORD, EN)
         assert out.count(EN) == 1 and 'Unread articles: 5 / Boards with unread articles: 4.' in out
         assert JA not in out and 'secret-title' not in out and 'draft-secret' not in out
@@ -58,7 +60,9 @@ def check_draft_notice_order(binary, data, server_options):
 
 
 def check_telnet_login_retry(binary, data, server_options):
-    with station_client(Server(binary, data, **server_options, menu=True, telnet=True, language='en'), TelnetClient) as client:
+    with station_client(
+        Server(binary, data, **server_options, menu=True, telnet=True, language='en'), TelnetClient
+    ) as client:
         out = retry_telnet_login(client, 'bob', PASSWORD, hidden_notices=(EN, JA))
         assert (
             out.count(JA.encode()) == 1 and '未読記事: 2 件 / 未読のあるボード: 2。'.encode() in out
