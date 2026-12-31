@@ -151,16 +151,24 @@ def configure_native_build(*, package=False):
 
 
 def _stage_and_validate_manifest(filename, *options):
-    run([
-        sys.executable,
-        "scripts/install-solaris.py",
-        "--destdir",
-        "build/solaris-stage",
-        "--python",
-        sys.executable,
-        *options,
-    ])
-    run(["/usr/sbin/svccfg", "validate", "build/solaris-stage/opt/liner-notes/share/smf/" + filename])
+    run(
+        [
+            sys.executable,
+            "scripts/install-solaris.py",
+            "--destdir",
+            "build/solaris-stage",
+            "--python",
+            sys.executable,
+            *options,
+        ]
+    )
+    run(
+        [
+            "/usr/sbin/svccfg",
+            "validate",
+            "build/solaris-stage/opt/liner-notes/share/smf/" + filename,
+        ]
+    )
 
 
 def _web_python():
