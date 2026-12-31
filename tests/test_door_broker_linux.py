@@ -407,9 +407,7 @@ def _fixture_reap_orphans(fixture_scope, slot_uids, processes, crash_marker):
             time.sleep(0.03)
         assert not processes(uid), 'fixture process cleanup failed'
     if crash_marker:
-        assert crash_marker.read_bytes() == b'BUSY\n', (
-            'orphan cleanup erased crash evidence'
-        )
+        assert crash_marker.read_bytes() == b'BUSY\n', 'orphan cleanup erased crash evidence'
 
 
 def _fixture_read_diagnostics(services):
