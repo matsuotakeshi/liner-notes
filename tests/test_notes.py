@@ -122,10 +122,7 @@ def _check_concurrent_replies(s, a):
 
 def _check_notes_pages(a):
     _, notes, _ = page(a, 'NOTES')
-    assert (
-        notes[0].startswith(b'#1 replies=16 latest=18 updated=')
-        and b'unknown' not in notes[0]
-    )
+    assert notes[0].startswith(b'#1 replies=16 latest=18 updated=') and b'unknown' not in notes[0]
     assert b' unread=- ' in notes[0]
     header, after_reply, last = page(a, 'NOTES 2')
     assert (
