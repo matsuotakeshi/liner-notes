@@ -23,6 +23,34 @@ PRIORITIES = ("P0", "P1", "P2", "P3")
 FIELDS = "調査ID 対象機能 課題名 優先度 調査時 現在 確認内容 次の確認 関連PR 関連Issue 追加コミット 照合先".split()
 
 
+def validate_entry(number, row):
+    def require(ok, reason):
+        if not ok:
+            raise ValueError(f"{TABLE.name}:{number + 1}: {reason}")
+
+    require(None not in row and None not in row.values(), "invalid column count")
+    require(row["調査ID"] == f"LN-SV-{number:03}", "missing, duplicated or reordered ID")
+    require(
+        all(row[k] for k in ("対象機能", "課題名", "確認内容", "照合先")), "missing evidence"
+    )
+    require(row["現在"] in STATES and row["調査時"] in STATES, "unknown status")
+    require(row["優先度"] in PRIORITIES, "unknown priority")
+    require(bool(row["次の確認"].strip()) == (row["現在"] not in CLOSED), "check next action")
+    for key in ("関連PR", "関連Issue", "追加コミット"):
+        parts = row[key].split()
+        pattern = r"[0-9a-f]{7,40}" if key == "追加コミット" else r"#[1-9][0-9]*"
+        require(
+            len(parts) == len(set(parts)) and all(re.fullmatch(pattern, s) for s in parts), key
+        )
+    if row["現在"] != row["調査時"]:
+        require(row["追加コミット"], "status change requires evidence")
+    ref = Path(row["照合先"])
+    require(
+        not ref.is_absolute() and ".." not in ref.parts and (ROOT / ref).exists(),
+        "invalid reference",
+    )
+
+
 def load():
     with TABLE.open(encoding="utf-8-sig", newline="") as source:
         reader = csv.DictReader(source, strict=True)
@@ -32,53 +60,14 @@ def load():
     if len(rows) < 86:
         raise ValueError("missing original survey entries")
     for number, row in enumerate(rows, 1):
-
-        def require(ok, reason):
-            if not ok:
-                raise ValueError(f"{TABLE.name}:{number + 1}: {reason}")
-
-        require(None not in row and None not in row.values(), "invalid column count")
-        require(row["調査ID"] == f"LN-SV-{number:03}", "missing, duplicated or reordered ID")
-        require(
-            all(row[k] for k in ("対象機能", "課題名", "確認内容", "照合先")), "missing evidence"
-        )
-        require(row["現在"] in STATES and row["調査時"] in STATES, "unknown status")
-        require(row["優先度"] in PRIORITIES, "unknown priority")
-        require(bool(row["次の確認"].strip()) == (row["現在"] not in CLOSED), "check next action")
-        for key in ("関連PR", "関連Issue", "追加コミット"):
-            parts = row[key].split()
-            pattern = r"[0-9a-f]{7,40}" if key == "追加コミット" else r"#[1-9][0-9]*"
-            require(
-                len(parts) == len(set(parts)) and all(re.fullmatch(pattern, s) for s in parts), key
-            )
-        if row["現在"] != row["調査時"]:
-            require(row["追加コミット"], "status change requires evidence")
-        ref = Path(row["照合先"])
-        require(
-            not ref.is_absolute() and ".." not in ref.parts and (ROOT / ref).exists(),
-            "invalid reference",
-        )
+        validate_entry(number, row)
     return rows
 
 
-def summary(rows):
+def status_table(rows):
     baseline = Counter(r["調査時"] for r in rows)
     counts = Counter((r["現在"], r["優先度"]) for r in rows)
     lines = [
-        "# v0.78 開発積み残し台帳",
-        "",
-        "[全件CSV](BACKLOG_V078.csv) の調査IDは固定。2026年12月11日の "
-        "[main](https://github.com/matsuotakeshi/liner-notes/commit/b5726018b1d3c25df2cc4f8a7ae9d626584a3ec8) "
-        "を基準にした85件と、翌日の追加要件086を含む。調査時の判定を残し、"
-        "[#303](https://github.com/matsuotakeshi/liner-notes/pull/303) の統合後の判定を併記する。"
-        "優先度は調査時の提案を維持した。",
-        "",
-        "解消済みは行の要件に限る。リリースや本番反映は含まない。"
-        "部分対応は実装・提供範囲が残る項目。試験待ちは実装済みで候補版の試験・独立レビュー・実画面照合などが残る項目。"
-        "どちらも未完了として追跡する。"
-        "証跡不足は未実装と断定できない項目。延期は今回の正式対応から外した項目で、解消済みには含めない。"
-        "証跡の集め方と判定の詳細は[受入範囲](PARTIAL_ACCEPTANCE.md)と[画面棚卸し](DISPLAY_MENU_INVENTORY.md)を参照。",
-        "",
         "| 判定 | 調査時 | 現在 | P0 | P1 | P2 | P3 |",
         "|---|---:|---:|---:|---:|---:|---:|",
     ]
@@ -94,6 +83,44 @@ def summary(rows):
         + " | ".join(str(sum(r["優先度"] == p for r in rows)) for p in PRIORITIES)
         + " |"
     )
+    return lines
+
+
+def section(title, group):
+    lines = ["", "## " + title, ""]
+    if not group:
+        lines.append("該当なし。")
+        return lines
+    lines.extend(
+        ["| ID | 優先度 | 状態 | 照合先 | 判定理由・次の確認 |", "|---|---|---|---|---|"]
+    )
+    for r in sorted(group, key=lambda r: r["優先度"]):
+        reason = r["確認内容"] if r["現在"] in CLOSED else r["次の確認"]
+        lines.append(
+            f'| {r["調査ID"]} | {r["優先度"]} | {STATES[r["現在"]]} | '
+            f'[{r["課題名"]}](../../../{r["照合先"]}) | {reason} |'
+        )
+    return lines
+
+
+def summary(rows):
+    lines = [
+        "# v0.78 開発積み残し台帳",
+        "",
+        "[全件CSV](BACKLOG_V078.csv) の調査IDは固定。2026年12月11日の "
+        "[main](https://github.com/matsuotakeshi/liner-notes/commit/b5726018b1d3c25df2cc4f8a7ae9d626584a3ec8) "
+        "を基準にした85件と、翌日の追加要件086を含む。調査時の判定を残し、"
+        "[#303](https://github.com/matsuotakeshi/liner-notes/pull/303) の統合後の判定を併記する。"
+        "優先度は調査時の提案を維持した。",
+        "",
+        "解消済みは行の要件に限る。リリースや本番反映は含まない。"
+        "部分対応は実装・提供範囲が残る項目。試験待ちは実装済みで候補版の試験・独立レビュー・実画面照合などが残る項目。"
+        "どちらも未完了として追跡する。"
+        "証跡不足は未実装と断定できない項目。延期は今回の正式対応から外した項目で、解消済みには含めない。"
+        "証跡の集め方と判定の詳細は[受入範囲](PARTIAL_ACCEPTANCE.md)と[画面棚卸し](DISPLAY_MENU_INVENTORY.md)を参照。",
+        "",
+    ]
+    lines.extend(status_table(rows))
     for title, group in [
         (
             "実装・提供範囲が残る項目",
@@ -107,19 +134,7 @@ def summary(rows):
             [r for r in rows if r["現在"] == "RESOLVED" and r["調査時"] not in CLOSED],
         ),
     ]:
-        lines.extend(["", "## " + title, ""])
-        if not group:
-            lines.append("該当なし。")
-            continue
-        lines.extend(
-            ["| ID | 優先度 | 状態 | 照合先 | 判定理由・次の確認 |", "|---|---|---|---|---|"]
-        )
-        for r in sorted(group, key=lambda r: r["優先度"]):
-            reason = r["確認内容"] if r["現在"] in CLOSED else r["次の確認"]
-            lines.append(
-                f'| {r["調査ID"]} | {r["優先度"]} | {STATES[r["現在"]]} | '
-                f'[{r["課題名"]}](../../../{r["照合先"]}) | {reason} |'
-            )
+        lines.extend(section(title, group))
     lines.extend(
         [
             "",
