@@ -202,6 +202,18 @@ async def _interrupt_second_block(a, base, session, headers):
     return payload, original, ident
 
 
+async def _register_transfer_member(client, base, name):
+    async with client.post(base + 'session', json={}) as response:
+        result = await response.json()
+        client.headers['X-CSRF-Token'] = result['csrf']
+    async with client.post(
+        base + 'auth', json={'login': name, 'password': 'web-transfer-test', 'register': True}
+    ) as response:
+        result = await response.json()
+        assert result['state']['user'], result
+        client.headers['X-CSRF-Token'] = result['csrf']
+
+
 async def exercise(server, root, fixture):
     port, origin, base = web_endpoint()
     config = {
@@ -224,15 +236,7 @@ async def exercise(server, root, fixture):
             timeout=aiohttp.ClientTimeout(total=900),
         )
         clients.append(c)
-        async with c.post(base + 'session', json={}) as r:
-            v = await r.json()
-            c.headers['X-CSRF-Token'] = v['csrf']
-        async with c.post(
-            base + 'auth', json={'login': name, 'password': 'web-transfer-test', 'register': True}
-        ) as r:
-            v = await r.json()
-            assert v['state']['user'], v
-            c.headers['X-CSRF-Token'] = v['csrf']
+        await _register_transfer_member(c, base, name)
         return c
 
     async def post(c, path, payload):

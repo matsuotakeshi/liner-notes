@@ -908,6 +908,21 @@ async def _check_terminal_flow(a, b, post, base, payload, digest):
     await ws.close()
 
 
+async def _login_or_register(client, base, name):
+    response = await client.post(base + 'session', json={})
+    assert response.status == 200, await response.text()
+    result = await response.json()
+    client.headers['X-CSRF-Token'] = result['csrf']
+    response = await client.post(
+        base + 'auth',
+        json={'login': name, 'password': 'web-test-password', 'register': name != 'alice'},
+    )
+    assert response.status == 200, await response.text()
+    result = await response.json()
+    assert result['state']['user'], result
+    client.headers['X-CSRF-Token'] = result['csrf']
+
+
 async def exercise(bbs, tmp):
     port, origin, base = web_endpoint()
     config = {
@@ -932,18 +947,7 @@ async def exercise(bbs, tmp):
             cookie_jar=aiohttp.CookieJar(unsafe=True), headers={'Origin': origin}
         )
         clients.append(c)
-        r = await c.post(base + 'session', json={})
-        assert r.status == 200, await r.text()
-        v = await r.json()
-        c.headers['X-CSRF-Token'] = v['csrf']
-        r = await c.post(
-            base + 'auth',
-            json={'login': name, 'password': 'web-test-password', 'register': name != 'alice'},
-        )
-        assert r.status == 200, await r.text()
-        v = await r.json()
-        assert v['state']['user'], v
-        c.headers['X-CSRF-Token'] = v['csrf']
+        await _login_or_register(c, base, name)
         return c
 
     async def post(c, path, payload):
