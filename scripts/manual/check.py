@@ -164,16 +164,36 @@ def _check_html_links(out, fail):
     return allpages, screenshot_refs, linkcount
 
 
+def _check_publication_text(name, text, fail):
+    if re.search(r'(?im)^#+[^\n]*(?:stage\s*\d|第\s*\d+\s*段階)', text):
+        fail('Historical heading in ' + name)
+    if re.search(
+        r'(?im)(?:STAGE\d+\.md|evidence/stage|^#+\s*(?:検証結果|検証記録|開発成果))', text
+    ):
+        fail('Historical publication leak in ' + name)
+
+
+def _check_markdown_links(name, text, fail):
+    for href in re.findall(r'(?<!!)\[[^\]]*\]\(([^\s)]+)\)', text):
+        u = urlsplit(href)
+        if u.scheme or u.netloc:
+            continue
+        q = (DOC / unquote(u.path)).resolve() if u.path else DOC / (name + '.md')
+        if not q.exists():
+            fail('Missing Markdown link in ' + name + ': ' + href)
+        elif (
+            u.fragment
+            and q.suffix == '.md'
+            and unquote(u.fragment) not in Page(convert(q.read_text(encoding='utf8'))).ids
+        ):
+            fail('Missing Markdown anchor in ' + name + ': ' + href)
+
+
 def _check_canonical_pages(book, m, fail):
     for p in m['pages']:
         name = p['id']
         text = (DOC / (name + '.md')).read_text(encoding='utf8')
-        if re.search(r'(?im)^#+[^\n]*(?:stage\s*\d|第\s*\d+\s*段階)', text):
-            fail('Historical heading in ' + name)
-        if re.search(
-            r'(?im)(?:STAGE\d+\.md|evidence/stage|^#+\s*(?:検証結果|検証記録|開発成果))', text
-        ):
-            fail('Historical publication leak in ' + name)
+        _check_publication_text(name, text, fail)
         for s in p['sources']:
             if not (ROOT / s).exists():
                 fail('Missing evidence source ' + s)
@@ -185,19 +205,7 @@ def _check_canonical_pages(book, m, fail):
             fail('Rendered content mismatch ' + name)
         if '文書改訂 ' + m['revision'] not in content:
             fail('Wrong revision ' + name)
-        for href in re.findall(r'(?<!!)\[[^\]]*\]\(([^\s)]+)\)', text):
-            u = urlsplit(href)
-            if u.scheme or u.netloc:
-                continue
-            q = (DOC / unquote(u.path)).resolve() if u.path else DOC / (name + '.md')
-            if not q.exists():
-                fail('Missing Markdown link in ' + name + ': ' + href)
-            elif (
-                u.fragment
-                and q.suffix == '.md'
-                and unquote(u.fragment) not in Page(convert(q.read_text(encoding='utf8'))).ids
-            ):
-                fail('Missing Markdown anchor in ' + name + ': ' + href)
+        _check_markdown_links(name, text, fail)
 
 
 def _check_search_index(book, m, allpages, fail):
