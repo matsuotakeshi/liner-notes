@@ -63,6 +63,27 @@ class FakeSmf:
 
 
 class SmfTests(unittest.TestCase):
+    def test_restart_wait_pings_until_pid_changes(self):
+        actions = []
+        session = SimpleNamespace(request=actions.append)
+        values = iter(('41', '41', '42', '42'))
+        pidfile = SimpleNamespace(read_text=lambda: next(values))
+        ticks = iter((5, 6, 7))
+        clock = SimpleNamespace(monotonic=lambda: next(ticks), sleep=actions.append)
+        with patch.object(lifecycle, 'time', clock):
+            lifecycle.wait_for_replacement(session, pidfile, 41, timeout=30)
+        self.assertEqual(actions, ['ping', 0.2, 'ping', 0.2])
+
+    def test_recovery_timeout_requires_a_new_pid(self):
+        actions = []
+        session = SimpleNamespace(request=actions.append)
+        pidfile = SimpleNamespace(read_text=lambda: '41')
+        ticks = iter((5, 49, 50))
+        clock = SimpleNamespace(monotonic=lambda: next(ticks), sleep=actions.append)
+        with patch.object(lifecycle, 'time', clock), self.assertRaises(AssertionError):
+            lifecycle.wait_for_replacement(session, pidfile, 41, timeout=45)
+        self.assertEqual(actions, ['ping', 0.2])
+
     def test_connection_diagnostics_limit_socket_output_to_fixture_port(self):
         session = SimpleNamespace(request=lambda action: {'status': action})
         result = SimpleNamespace(
