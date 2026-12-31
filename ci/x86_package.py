@@ -236,12 +236,8 @@ def verify_x86_binary(file, header, target, package):
         raise ValueError('Unexpected ELF in architecture-independent package: ' + package)
     run('file', str(file))
     run('readelf', '-h', str(file))
-    interpreter = (
-        '/libexec/ld-elf.so.1' if target == 'freebsd14-i386' else '/lib/ld-linux.so.2'
-    )
-    if f'Requesting program interpreter: {interpreter}]' not in output(
-        'readelf', '-l', str(file)
-    ):
+    interpreter = '/libexec/ld-elf.so.1' if target == 'freebsd14-i386' else '/lib/ld-linux.so.2'
+    if f'Requesting program interpreter: {interpreter}]' not in output('readelf', '-l', str(file)):
         raise ValueError('Unexpected native ELF interpreter: ' + file.name)
     linked = output('ldd', str(file))
     if 'not found' in linked or 'cannot open' in linked:
@@ -310,6 +306,7 @@ def debian_packages():
             output('dpkg-deb', '-f', str(path), field)
             for field in ('Package', 'Version', 'Architecture')
         ]
+
     return files, headers
 
 
@@ -326,6 +323,7 @@ def opensuse_packages():
         return output(
             'rpm', '-qp', '--qf', '%{NAME} %{VERSION}-%{RELEASE} %{ARCH}', str(path)
         ).split()
+
     return files, headers
 
 
