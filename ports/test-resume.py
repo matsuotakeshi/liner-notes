@@ -1,7 +1,19 @@
 #!/usr/bin/env python3
 """Prove actual ZCRC resume on a partial file, optionally write a private receipt."""
 
-import argparse, hashlib, json, pathlib, select, socket, subprocess, tempfile, time, os, stat, uuid, sys
+import argparse
+import hashlib
+import json
+import pathlib
+import select
+import socket
+import subprocess
+import tempfile
+import time
+import os
+import stat
+import uuid
+import sys
 
 # Source: ports/ beside scripts/. Installed: scripts/check-resume.py beside
 # posix_locks.py. Resolve only this trusted installation, never the caller's cwd.
