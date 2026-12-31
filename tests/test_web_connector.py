@@ -148,50 +148,38 @@ async def check_update_limits():
     assert result['text'] == 'OK' and result['mutation']['revision'] == 8
 
 
+def _enter_terminal_ui(client, account_command, ui, prompt):
+    client.until()
+    client.cmd(account_command, b"> ")
+    client.cmd("web-test-password", b"] > ")
+    client.cmd("LANG en")
+    client.cmd("UI " + ui, b"UI preference saved.")
+    client.until(prompt)
+
+
 def mash_post(port):
-    client = Client(port)
-    try:
-        client.until()
-        client.cmd("LOGIN bob", b"> ")
-        client.cmd("web-test-password", b"] > ")
-        client.cmd("LANG en")
-        client.cmd("UI mash", b"UI preference saved.")
-        client.until(MAIN)
+    with closing(Client(port)) as client:
+        _enter_terminal_ui(client, "LOGIN bob", "mash", MAIN)
         assert b"Web connector" in client.cmd("open -b1 #1", OPEN)
         client.send(b"w")
         client.until(b"Title> ")
         post(client, b"MASH Web cross-reply", b"Terminal response read from Web Core", OPEN)
         client.send(b"q")
         client.until(NOTES)
-    finally:
-        client.close()
 
 
 def ktbbs_post(port):
-    client = Client(port)
-    try:
-        client.until()
-        client.cmd("LOGIN alice", b"> ")
-        client.cmd("web-test-password", b"] > ")
-        client.cmd("LANG en")
-        client.cmd("UI ktbbs", b"UI preference saved.")
-        client.until(KT_MAIN)
+    with closing(Client(port)) as client:
+        _enter_terminal_ui(client, "LOGIN alice", "ktbbs", KT_MAIN)
         client.cmd("E", b"ENTER> ")
         client.cmd("W", KT_BOARD)
         client.cmd("1", b"Title> ")
         assert b"Saved #3" in kt_write(client, "KTBBS via Telnet", "Web reads this body", KT_READ)
-    finally:
-        client.close()
 
 
 def big_model_reply(port):
     with closing(Client(port)) as client:
-        client.until()
-        client.cmd("REGISTER carol", b"> ")
-        client.cmd("web-test-password", b"] > ")
-        client.cmd("LANG en")
-        client.cmd("UI big-model", b"UI preference saved.")
-        client.until(b"BIG> ")
+        _enter_terminal_ui(client, "REGISTER carol", "big-model", b"BIG> ")
         client.cmd("B", b"SIG> ")
         client.cmd("1", b"BOARD> ")
         assert b"Web connector" in client.cmd("R", b"LIST> ")
