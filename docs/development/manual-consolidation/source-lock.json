@@ -126,7 +126,7 @@
   ".github/workflows/freebsd-package.yml": "053e797e3864290b76b82ca3133f4e98666454473ceee6b78da4e6bbf8fb661f",
   "CI_CD.md": "bb1a3967a9ab1fe1f95bde1c1ee841731c7b6c21540dd2266aa26e05550f33d9",
   ".github/workflows/native-ci-lint.yml": "83d028805e66292342b2e483dc8b5f66b18fbabd828578e72bebffd8a2b6eaab",
-  "scripts/release_manifest.py": "ae838612356609e3ad9b4f3ea5a47c28122ec6e2170888fdad473113f9d6d88a",
+  "scripts/release_manifest.py": "cdba9d5a3c688fe1719b1093d27a1067f463c946b45b2ad1ebd5d5336396ad97",
   "scripts/verify_release_set.py": "6c6e392689c43718f6b9206621acb5ba3967c75ff65d477a6e6b295b65f462f4",
   "tests/test_release_manifest.py": "d7ffc2ec27c1db870cc83ee9accec8ca5d9916d1baaef99873c498c8a5d014e7",
   "tests/test_verify_release_set.py": "c762543c5d0622935984de1f4d29dc41bbb95c6b1ae54c97957233e1509079d3",
