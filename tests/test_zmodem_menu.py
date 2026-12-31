@@ -20,7 +20,7 @@ from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
 from transfer_connectors import LineConnector
-from zmodem_fixture import read_download_count
+from zmodem_fixture import prepare_transfer_dirs, read_download_count
 
 
 MMM_MAIN = b'MAIN>> '
@@ -633,12 +633,7 @@ def run(binary, ctl, receiver, sender, rights=False):
         vault = workdir / 'vault'
         data = workdir / 'bbs'
         members = workdir / 'members'
-        spool = workdir / 'spool'
-        spool.mkdir(mode=0o700)
-        source = workdir / 'source'
-        source.mkdir()
-        target = workdir / 'target'
-        target.mkdir()
+        spool, source, target = prepare_transfer_dirs(workdir, private_spool=True)
         subprocess.run([ctl, 'init', str(vault)], check=True, capture_output=True)
         helper = write_transfer_helper(workdir, root, receiver, sender, spool)
         register_users(binary, data, members, vault)

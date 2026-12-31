@@ -6,6 +6,19 @@ from test_members import auth
 from test_runtime import Client
 
 
+def prepare_transfer_dirs(directory, *, private_spool=False, source_name='source'):
+    spool = directory / 'spool'
+    if private_spool:
+        spool.mkdir(mode=0o700)
+    else:
+        spool.mkdir()
+    source = directory / source_name
+    source.mkdir()
+    target = directory / 'target'
+    target.mkdir()
+    return spool, source, target
+
+
 class MailCommands:
     def __init__(self, connector):
         self.connector = connector

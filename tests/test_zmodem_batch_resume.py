@@ -20,6 +20,7 @@ from test_telnet import Client as Telnet
 from test_zmodem_menu import transfer
 from zmodem_host_fixture import write_transfer_helper
 from transfer_connectors import LineConnector
+from zmodem_fixture import prepare_transfer_dirs
 from posix_locks import file_lock
 
 
@@ -323,12 +324,7 @@ def run(binary, ctl, receiver, sender):
         vault = work_dir / 'vault'
         data = work_dir / 'bbs'
         users = work_dir / 'users'
-        spool = work_dir / 'spool'
-        spool.mkdir()
-        source = work_dir / 'source'
-        source.mkdir()
-        target = work_dir / 'target'
-        target.mkdir()
+        spool, source, target = prepare_transfer_dirs(work_dir)
         subprocess.run([ctl, 'init', str(vault)], check=True, capture_output=True)
         helper = write_transfer_helper(work_dir, root, receiver, sender, spool, timeout=8)
         register_alice(binary, data, users, vault)

@@ -17,6 +17,7 @@ from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_zmodem_workflows import fails
 from transfer_connectors import LineConnector
+from zmodem_fixture import prepare_transfer_dirs
 import vault_zmodem as gateway
 from zmodem_connector import ZmodemProcess
 from transfer_terminal_fixture import terminal_baseline, assert_timeout_cleanup
@@ -280,12 +281,7 @@ def run(binary, ctl, receiver, sender):
         bbs = Server(binary, data, members=users, vault=vault, admins=admins)
         client = LineConnector('127.0.0.1', bbs.port, 'bob', PASSWORD)
         admin = LineConnector('127.0.0.1', bbs.port, 'alice', PASSWORD)
-        spool = workdir / 'spool'
-        spool.mkdir()
-        origin = workdir / 'origin'
-        origin.mkdir()
-        target = workdir / 'target'
-        target.mkdir()
+        spool, origin, target = prepare_transfer_dirs(workdir, source_name='origin')
         try:
             check_round_trips(client, engine, bbs, spool, sender, receiver, origin, target)
             journal = check_rejected_uploads(

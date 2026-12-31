@@ -8,17 +8,13 @@ from test_zmodem_menu import transfer
 from zmodem_host_fixture import write_transfer_helper
 from test_telnet import Client as Telnet
 from transfer_connectors import MailConnector
-from zmodem_fixture import MailCommands, register_mail_users
+from zmodem_fixture import prepare_transfer_dirs, MailCommands, register_mail_users
 
 
 def start_mail_server(binary, directory, root, receiver, sender):
     data = directory / 'bbs'
     members = directory / 'members'
-    spool = directory / 'spool'
-    source = directory / 'source'
-    target = directory / 'target'
-    for path in (spool, source, target):
-        path.mkdir()
+    spool, source, target = prepare_transfer_dirs(directory)
     helper = write_transfer_helper(directory, root, receiver, sender, spool, timeout=5)
     register_mail_users(binary, data, members)
     admins = directory / 'admins'
