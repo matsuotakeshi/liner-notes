@@ -190,7 +190,9 @@ def publish_chat_message(alice):
 
 def check_chat_restart_and_shutdown(binary, board, users, admins, opts):
     with (
-        closing(Server(binary, board, members=users, admins=admins, language='en', options=opts)) as server,
+        closing(
+            Server(binary, board, members=users, admins=admins, language='en', options=opts)
+        ) as server,
         closing(Client(server.port)) as alice,
     ):
         auth(alice, 'alice')
@@ -207,7 +209,9 @@ def check_chat_restart_and_shutdown(binary, board, users, admins, opts):
 def check_menu_notifications(binary, board, users, admins):
     # Real menu notification preserves the draft and never crosses into password input.
     with (
-        closing(Server(binary, board, members=users, admins=admins, language='en', menu=True)) as server,
+        closing(
+            Server(binary, board, members=users, admins=admins, language='en', menu=True)
+        ) as server,
         connected_clients(Menu, server.port, 2) as (alice, bob),
     ):
         alice.until()
