@@ -127,7 +127,7 @@
   "CI_CD.md": "bb1a3967a9ab1fe1f95bde1c1ee841731c7b6c21540dd2266aa26e05550f33d9",
   ".github/workflows/native-ci-lint.yml": "83d028805e66292342b2e483dc8b5f66b18fbabd828578e72bebffd8a2b6eaab",
   "scripts/release_manifest.py": "3bcddf47add5f9ab34ee109496bb27f470b5e6fa104c06ad1701e5fe3b773b60",
-  "scripts/verify_release_set.py": "51a0d535f9ab6b78987ad7fc15a95b16cbeef18d15bf4d1cb25f59d190a36d53",
+  "scripts/verify_release_set.py": "03a65a448ed22287eb91200794f953fe831063515ef7db9b0b937abdcb44da68",
   "tests/test_release_manifest.py": "d7ffc2ec27c1db870cc83ee9accec8ca5d9916d1baaef99873c498c8a5d014e7",
   "tests/test_verify_release_set.py": "fb4480d9eacc414ddbff81b5c1fc8349a5b9bec265564e82ada0eca79bfd227c",
   "ci/freebsd_fixture_libraries.py": "bc2fb81b7494ae2eec66ba8c440312f29d7900f09a002a7224453261c9161c32",
