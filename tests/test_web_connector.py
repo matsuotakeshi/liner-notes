@@ -80,7 +80,9 @@ async def check_update_frames():
     async def exchange_update(lines, *, limit, strip_block_echo):
         assert strip_block_echo
         assert all(len(line.encode()) <= 256 for line in lines), lines
-        nonce, kind, board, ident, arg, flag, attached, recipient, title, text = _update_fields(bridge, lines)
+        nonce, kind, board, ident, arg, flag, attached, recipient, title, text = _update_fields(
+            bridge, lines
+        )
         assert (kind, board, ident, arg, flag, attached) == ('mail', '0', '0', '0', '1', '2,7')
         assert bytes.fromhex(recipient) == b'bob' and bytes.fromhex(title) == b'Private'
         assert bytes.fromhex(text).decode() == body
