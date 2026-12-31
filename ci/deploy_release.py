@@ -444,6 +444,106 @@ def rehearsal_coverage(release, scope, evidence, full):
     return rows
 
 
+def _verify_native_runs(release, artifacts, evidence, historical_solaris):
+    sha = release['source_sha']
+    native = artifact_json(artifacts['native'], 'results.json')
+    native_results = native.get('results', [])
+    native_targets = {
+        'debian' if r.get('target') == 'debian13' else r.get('target') for r in native_results
+    }
+    require(
+        native.get('ok') is True
+        and native.get('source_sha') == sha
+        and len(native_results) == 3
+        and native_targets == {'freebsd', 'rocky', 'debian'}
+        and all(r.get('source_sha') == sha and r.get('status') == 'passed' for r in native_results),
+        'Native OS execution evidence is incomplete',
+    )
+    solaris = artifact_json(artifacts['solaris'], 'results.json')
+    require(
+        solaris.get('ok') is True
+        and solaris.get('source_sha') == sha
+        and len(solaris.get('results', [])) == 1
+        and solaris['results'][0].get('target') == 'solaris'
+        and solaris['results'][0].get('source_sha') == sha
+        and solaris['results'][0].get('status') == 'passed',
+        'Solaris native execution evidence is incomplete',
+    )
+    if historical_solaris is not None:
+        require(
+            solaris.get('controller_sha') == os.environ['GITHUB_SHA']
+            and solaris.get('release_tag') == release['tag'],
+            'Historical Solaris receipt differs',
+        )
+    if historical_solaris is not None or evidence['solaris'] == evidence['native']:
+        require(
+            solaris.get('suite') == 'core' and solaris['results'][0].get('suite') == 'core',
+            'Solaris matrix evidence must be from the core suite',
+        )
+
+
+def _verify_package_manifests(release, artifacts):
+    receipt = artifact_json(artifacts['release_set'], 'RELEASE-SET.json')
+    manifests = {
+        platform: artifact_json(artifacts[label], 'RELEASE-MANIFEST.json')
+        for label, platform in (
+            ('freebsd', 'freebsd15'),
+            ('rocky', 'rocky10'),
+            ('debian', 'debian13'),
+        )
+    }
+    policy_manifest = (
+        artifact_json(artifacts['selinux_policy'], 'RELEASE-MANIFEST.json')
+        if 'selinux_policy' in artifacts
+        else None
+    )
+    package_evidence(release, receipt, manifests, policy_manifest)
+
+
+def _freebsd_upgrade_verified(release, full, historical_upgrade):
+    sha = release['source_sha']
+    # A resolver fixture is deliberately not a substitute for the actual
+    # package/scripts/services/restore acceptance required for srv.ysni.org.
+    verified = bool(
+        full
+        and full.get('source_sha') == sha
+        and full.get('candidate_package_sha256')
+        == release['platforms']['freebsd15']['liner-notes']['sha256']
+        and full.get('candidate_version')
+        == release['platforms']['freebsd15']['liner-notes']['version']
+        and full.get('revision_only_fixture') is False
+        and all(
+            full.get(field) is True
+            for field in (
+                'full_service_update_verified',
+                'backup_restore_verified',
+                'config_data_retained',
+                'unrelated_services_untouched',
+                'old_package_restoration_verified',
+            )
+        )
+    )
+    if historical_upgrade is not None:
+        verified &= (
+            full.get('controller_sha') == os.environ['GITHUB_SHA']
+            and full.get('release_tag') == release['tag']
+        )
+    return verified
+
+
+def _controller_deployment_run():
+    # New controller code needs its own executed safety tests, even when the
+    # package is an older release. No build is dispatched from this controller.
+    controller_sha = os.environ['GITHUB_SHA']
+    runs = api(
+        f'repos/{REPO}/actions/workflows/deployment-safety.yml/runs?head_sha={controller_sha}&per_page=100'
+    )
+    controller_run = latest_full_run(runs, controller_sha, 'push', 'controller_deployment')
+    jobs = api(f'repos/{REPO}/actions/runs/{controller_run}/jobs?filter=latest&per_page=100')
+    successful_execution(jobs, GATES['deployment'][2])
+    return controller_run
+
+
 def fresh_evidence(release, *, scope='all', connectivity=True):
     require(scope in SCOPES, 'Unknown deployment scope')
     sha = release['source_sha']
@@ -567,94 +667,15 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
                     evidence['solaris'] = run_id
             if label == 'release_set':
                 verify_receipt(document, run_id, sha)
-    native = artifact_json(artifacts['native'], 'results.json')
-    native_results = native.get('results', [])
-    native_targets = {
-        'debian' if r.get('target') == 'debian13' else r.get('target') for r in native_results
-    }
-    require(
-        native.get('ok') is True
-        and native.get('source_sha') == sha
-        and len(native_results) == 3
-        and native_targets == {'freebsd', 'rocky', 'debian'}
-        and all(r.get('source_sha') == sha and r.get('status') == 'passed' for r in native_results),
-        'Native OS execution evidence is incomplete',
-    )
-    solaris = artifact_json(artifacts['solaris'], 'results.json')
-    require(
-        solaris.get('ok') is True
-        and solaris.get('source_sha') == sha
-        and len(solaris.get('results', [])) == 1
-        and solaris['results'][0].get('target') == 'solaris'
-        and solaris['results'][0].get('source_sha') == sha
-        and solaris['results'][0].get('status') == 'passed',
-        'Solaris native execution evidence is incomplete',
-    )
-    if historical_solaris is not None:
-        require(
-            solaris.get('controller_sha') == os.environ['GITHUB_SHA']
-            and solaris.get('release_tag') == release['tag'],
-            'Historical Solaris receipt differs',
-        )
-    if historical_solaris is not None or evidence['solaris'] == evidence['native']:
-        require(
-            solaris.get('suite') == 'core' and solaris['results'][0].get('suite') == 'core',
-            'Solaris matrix evidence must be from the core suite',
-        )
-    receipt = artifact_json(artifacts['release_set'], 'RELEASE-SET.json')
-    manifests = {
-        platform: artifact_json(artifacts[label], 'RELEASE-MANIFEST.json')
-        for label, platform in (
-            ('freebsd', 'freebsd15'),
-            ('rocky', 'rocky10'),
-            ('debian', 'debian13'),
-        )
-    }
-    policy_manifest = (
-        artifact_json(artifacts['selinux_policy'], 'RELEASE-MANIFEST.json')
-        if 'selinux_policy' in artifacts
-        else None
-    )
-    package_evidence(release, receipt, manifests, policy_manifest)
-    # A resolver fixture is deliberately not a substitute for the actual
-    # package/scripts/services/restore acceptance required for srv.ysni.org.
+    _verify_native_runs(release, artifacts, evidence, historical_solaris)
+    _verify_package_manifests(release, artifacts)
     full = artifact_json(artifacts['freebsd_upgrade'], 'FREEBSD-SERVICE-UPGRADE.json')
-    evidence['freebsd_service_upgrade_verified'] = bool(
-        full
-        and full.get('source_sha') == sha
-        and full.get('candidate_package_sha256')
-        == release['platforms']['freebsd15']['liner-notes']['sha256']
-        and full.get('candidate_version')
-        == release['platforms']['freebsd15']['liner-notes']['version']
-        and full.get('revision_only_fixture') is False
-        and all(
-            full.get(field) is True
-            for field in (
-                'full_service_update_verified',
-                'backup_restore_verified',
-                'config_data_retained',
-                'unrelated_services_untouched',
-                'old_package_restoration_verified',
-            )
-        )
+    evidence['freebsd_service_upgrade_verified'] = _freebsd_upgrade_verified(
+        release, full, historical_upgrade
     )
-    if historical_upgrade is not None:
-        evidence['freebsd_service_upgrade_verified'] &= (
-            full.get('controller_sha') == os.environ['GITHUB_SHA']
-            and full.get('release_tag') == release['tag']
-        )
     evidence['freebsd_previous_version'] = full.get('previous_version')
     evidence['rehearsals'] = rehearsal_coverage(release, scope, evidence, full)
-    # New controller code needs its own executed safety tests, even when the
-    # package is an older release. No build is dispatched from this controller.
-    controller_sha = os.environ['GITHUB_SHA']
-    runs = api(
-        f'repos/{REPO}/actions/workflows/deployment-safety.yml/runs?head_sha={controller_sha}&per_page=100'
-    )
-    controller_run = latest_full_run(runs, controller_sha, 'push', 'controller_deployment')
-    jobs = api(f'repos/{REPO}/actions/runs/{controller_run}/jobs?filter=latest&per_page=100')
-    successful_execution(jobs, GATES['deployment'][2])
-    evidence['controller_deployment'] = controller_run
+    evidence['controller_deployment'] = _controller_deployment_run()
     return evidence, released
 
 
