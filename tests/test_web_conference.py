@@ -13,7 +13,12 @@ sys.path.insert(0, str(ROOT))
 from test_board import Server
 from webui.app import create_app
 from webui.bridge import Bridge
-from web_http_fixture import loopback_config, loopback_listener, register_first_member, serve_listener
+from web_http_fixture import (
+    loopback_config,
+    loopback_listener,
+    register_first_member,
+    serve_listener,
+)
 
 
 async def check_room_permissions(first, second, call, conference):
