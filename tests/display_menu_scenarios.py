@@ -159,18 +159,7 @@ def check_submenus(client, name, main, language, width, admin, binary, mail_id):
         client.cmd("Q", main)
 
 
-def check_themes_and_submenus(runtime, root):
-    notes, members, admins = (root / name for name in ("notes", "members", "admins"))
-    password = "display-theme-fixture-4169"
-    with closing(Server(runtime, notes, members=members)) as server:
-        for name in ("operator", "reader"):
-            with closing(Raw(server.port)) as client:
-                auth(client, name, create=True, password=password)
-                if name == "operator":
-                    post(client, "News fixture", "News body")
-    put(root, admins.name, "1\n")
-
-    local = root / "local"
+def _write_theme_overrides(local):
     put(local, "themes/default/palette.txt", "TITLE=35\n")
     put(local, "themes/contrast/palette.txt", "TITLE=92\n")
     put(local, "languages.txt", "de-AT\n")
@@ -192,6 +181,9 @@ def check_themes_and_submenus(runtime, root):
     )
     for topic in ("members", "boards", "storage"):
         put(local, f"ui/rtbbs/en/help/admin-{topic}.txt", f"Operator help {topic}\n")
+
+
+def _write_submenu_overrides(local):
     put(local, "ui/wani-bbs/en/help/traversal.txt", "Local traversal instructions\n")
     put(local, "ui/wani-bbs/en/help/topic.txt", "Local topic help\n")
     put(local, "ui/wani-bbs/en/menus/topic-text.txt", "Local topic text> ")
@@ -237,6 +229,141 @@ def check_themes_and_submenus(runtime, root):
         put(local, f"ui/vs/en/menus/{resource}.txt", prompt)
     put(local, "ui/vs/en/menus/editor.txt", "Local editor commands\n")
     put(local, "ui/vs/en/menus/editor-confirm.txt", "Local edit confirmation\n")
+
+
+def _check_independent_palettes(admin, reader):
+    menu = admin.cmd("MENU")
+    assert b"\x1b[92mStyled main\x1b[0m" in menu and b"\x1b[31mLiteral red\x1b[0m" in menu, menu
+    assert b"THEME LIST default contrast monochrome" in admin.cmd("THEME LIST")
+    assert b"THEME LIST default contrast monochrome" in admin.cmd("ThEmE   LIST")
+    assert b"UTF-8" in admin.cmd("ChArSeT   LIST")
+    assert b"THEME LIST default contrast monochrome" not in admin.cmd("THEMES LIST")
+    for topic in ("members", "boards", "storage"):
+        assert f"Operator help {topic}\r\n".encode() in admin.cmd("HELP ADMIN" + topic.upper())
+    assert b"Operator help" not in reader.cmd("HELP ADMINMEMBERS")
+    assert b"Locale de-AT" in reader.cmd("LANG de-AT")
+    assert b"Administrator access denied by Core" in reader.cmd("HELP ADMINMEMBERS")
+    assert b"Saved locale de-AT" in reader.cmd("LANG SAVE")
+    assert b"Palette monochrome" in reader.cmd("THEME monochrome")
+    menu = reader.cmd("MENU")
+    assert b"Deutsches Menue" in menu and b"Literal red" in menu and b"\x1b[" not in menu, menu
+    assert b"UTF-8" in reader.cmd("CHARSET")
+    assert b"Unsupported theme" in reader.cmd("THEME ../contrast")
+    assert b"Palette monochrome" in reader.cmd("THEME")
+    assert b"Palette default" in reader.cmd("THEME default")
+    assert b"Palette monochrome" in reader.cmd("tHeMe   monochrome")
+    assert b"Palette default" in reader.cmd("theme default")
+    menu = reader.cmd("MENU")
+    assert b"\x1b[35mDeutsches Menue\x1b[0m" in menu, menu
+    assert b"\x1b[92mStyled main\x1b[0m" in admin.cmd("MENU")
+
+
+def _check_mmm_management_access(admin, reader):
+    admin.cmd("UI mmm", b"UI preference saved.")
+    admin.until(b"MAIN>> ")
+    rejected = admin.cmd("LN MANAGE extra", b"MAIN>> ")
+    assert (
+        b"Local management" not in rejected and b"Local member administration" not in rejected
+    )
+    admin_view = admin.cmd("LN MANAGE", b"MANAGE>> ")
+    assert b"Local management" in admin_view and b"Local member administration" in admin_view, (
+        admin_view
+    )
+    admin.cmd(".", b"MAIN>> ")
+    assert b"Local management" in admin.cmd("lN   MaNaGe", b"MANAGE>> ")
+    admin.cmd(".", b"MAIN>> ")
+    reader.cmd("UI mmm", b"UI preference saved.")
+    reader.until(b"MAIN>> ")
+    denied = reader.cmd("LN MANAGE", b"MAIN>> ")
+    assert b"Local management" not in denied and b"Local member administration" not in denied, (
+        denied
+    )
+
+
+def _check_wani_topic_input(admin):
+    admin.cmd("UI wani-bbs", b"UI preference saved.")
+    wani = b"/> "
+    moved = admin.until(wani)
+    assert b"\x1b[92m" in moved or b"\x1b[92m" in admin.cmd("?", wani)
+    assert b"Local traversal instructions" in admin.cmd("help read", wani)
+    assert b"Local topic help" in admin.cmd("help topic", wani)
+    admin.cmd("topic -w", b"Local topic text> ")
+    admin.cmd("THEME monochrome", wani)
+    display = admin.cmd("topic all", wani)
+    assert (
+        b"Notice " in display and b"operator" in display and b"THEME monochrome" in display
+    ), display
+    assert b"THEME contrast" in admin.cmd("THEME", wani)
+
+
+def _check_vs_news_and_editor(admin):
+    admin.cmd("UI vs", b"UI preference saved.")
+    main = b"VS> "
+    admin.until(main)
+    # VS keeps the active timestamp second outside the news snapshot.
+    time.sleep(1)
+    start = admin.cmd("N", b"News board> ")
+    assert b"Manual fixture: " in start, start
+    assert (
+        b"Local news board" in start
+        and b"Numbered news" in start
+        and b"Local response options" not in start
+    ), start
+    opened = admin.cmd("", b"News> ")
+    assert b"Article fixture #1 by " in opened and b"News body" in opened, opened
+    help_screen = admin.cmd("H", b"News> ")
+    assert b"Local news reader" in help_screen and b"Local response options" in help_screen, (
+        help_screen
+    )
+    admin.cmd("Q", main)
+    assert b"Local pointer all boards" in admin.cmd("P", b"Pointer> ")
+    assert b"Pointer fixture " in admin.cmd("#", b"Pointer> ")
+    admin.cmd("Q", main)
+    admin.cmd("B #1", b"Message> ")
+    assert b"Local pointer #1" in admin.cmd("P", b"Pointer> ")
+    admin.cmd("Q", b"Message> ")
+    admin.cmd("R", b"Local read ID> ")
+    assert b"News body" in admin.cmd("1", b"Local article> ")
+    admin.cmd("Q", b"Message> ")
+    admin.cmd("D;W;#1;Discarded editor fixture;Y", b"Text> ")
+    assert b"Local editor commands" in admin.cmd("/H", b"Text> ")
+    assert b"Local edit confirmation" in admin.cmd("//", b"Local submit> ")
+    admin.cmd("N", b"Message> ")
+    assert b"Discarded editor fixture" not in admin.cmd("L", b"Message> ")
+
+
+def _check_plain_and_invalid_themes(runtime, base, local):
+    # With ANSI disabled the same station theme must leave the title readable and plain.
+    start = connect(
+        runtime, [*base, "--display-theme", "contrast", "--menu", "--telnet", "--lang", "en"]
+    )
+    assert b"Styled main" in start and b"\x1b[" not in start, start
+    invalid = validate(runtime, [*base, "--display-theme", "../default"])
+    assert invalid.returncode == 2 and b"invalid --display-theme" in invalid.stderr, invalid
+    put(local, "themes/contrast/palette.txt", "TITLE=92\nTITLE=36\n")
+    invalid = validate(runtime, base)
+    assert invalid.returncode == 2 and b"palette.txt:2: duplicate" in invalid.stderr, invalid
+    put(local, "themes/contrast/palette.txt", "TITLE=52\n")
+    invalid = validate(runtime, base)
+    assert invalid.returncode == 2 and b"palette.txt:1: expected foreground" in invalid.stderr, (
+        invalid
+    )
+
+
+def check_themes_and_submenus(runtime, root):
+    notes, members, admins = (root / name for name in ("notes", "members", "admins"))
+    password = "display-theme-fixture-4169"
+    with closing(Server(runtime, notes, members=members)) as server:
+        for name in ("operator", "reader"):
+            with closing(Raw(server.port)) as client:
+                auth(client, name, create=True, password=password)
+                if name == "operator":
+                    post(client, "News fixture", "News body")
+    put(root, admins.name, "1\n")
+
+    local = root / "local"
+    _write_theme_overrides(local)
+    _write_submenu_overrides(local)
     base = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
     options = [
         *base,
@@ -268,114 +395,15 @@ def check_themes_and_submenus(runtime, root):
             client.until()
             client.cmd("LOGIN " + name, b"> ")
             client.cmd(password)
-        menu = admin.cmd("MENU")
-        assert b"\x1b[92mStyled main\x1b[0m" in menu and b"\x1b[31mLiteral red\x1b[0m" in menu, menu
-        assert b"THEME LIST default contrast monochrome" in admin.cmd("THEME LIST")
-        assert b"THEME LIST default contrast monochrome" in admin.cmd("ThEmE   LIST")
-        assert b"UTF-8" in admin.cmd("ChArSeT   LIST")
-        assert b"THEME LIST default contrast monochrome" not in admin.cmd("THEMES LIST")
-        for topic in ("members", "boards", "storage"):
-            assert f"Operator help {topic}\r\n".encode() in admin.cmd("HELP ADMIN" + topic.upper())
-        assert b"Operator help" not in reader.cmd("HELP ADMINMEMBERS")
-        assert b"Locale de-AT" in reader.cmd("LANG de-AT")
-        assert b"Administrator access denied by Core" in reader.cmd("HELP ADMINMEMBERS")
-        assert b"Saved locale de-AT" in reader.cmd("LANG SAVE")
-        assert b"Palette monochrome" in reader.cmd("THEME monochrome")
-        menu = reader.cmd("MENU")
-        assert b"Deutsches Menue" in menu and b"Literal red" in menu and b"\x1b[" not in menu, menu
-        assert b"UTF-8" in reader.cmd("CHARSET")
-        assert b"Unsupported theme" in reader.cmd("THEME ../contrast")
-        assert b"Palette monochrome" in reader.cmd("THEME")
-        assert b"Palette default" in reader.cmd("THEME default")
-        assert b"Palette monochrome" in reader.cmd("tHeMe   monochrome")
-        assert b"Palette default" in reader.cmd("theme default")
-        menu = reader.cmd("MENU")
-        assert b"\x1b[35mDeutsches Menue\x1b[0m" in menu, menu
-        assert b"\x1b[92mStyled main\x1b[0m" in admin.cmd("MENU")
+        _check_independent_palettes(admin, reader)
 
-        admin.cmd("UI mmm", b"UI preference saved.")
-        admin.until(b"MAIN>> ")
-        rejected = admin.cmd("LN MANAGE extra", b"MAIN>> ")
-        assert (
-            b"Local management" not in rejected and b"Local member administration" not in rejected
-        )
-        admin_view = admin.cmd("LN MANAGE", b"MANAGE>> ")
-        assert b"Local management" in admin_view and b"Local member administration" in admin_view, (
-            admin_view
-        )
-        admin.cmd(".", b"MAIN>> ")
-        assert b"Local management" in admin.cmd("lN   MaNaGe", b"MANAGE>> ")
-        admin.cmd(".", b"MAIN>> ")
-        reader.cmd("UI mmm", b"UI preference saved.")
-        reader.until(b"MAIN>> ")
-        denied = reader.cmd("LN MANAGE", b"MAIN>> ")
-        assert b"Local management" not in denied and b"Local member administration" not in denied, (
-            denied
-        )
+        _check_mmm_management_access(admin, reader)
 
-        admin.cmd("UI wani-bbs", b"UI preference saved.")
-        wani = b"/> "
-        moved = admin.until(wani)
-        assert b"\x1b[92m" in moved or b"\x1b[92m" in admin.cmd("?", wani)
-        assert b"Local traversal instructions" in admin.cmd("help read", wani)
-        assert b"Local topic help" in admin.cmd("help topic", wani)
-        admin.cmd("topic -w", b"Local topic text> ")
-        admin.cmd("THEME monochrome", wani)
-        display = admin.cmd("topic all", wani)
-        assert (
-            b"Notice " in display and b"operator" in display and b"THEME monochrome" in display
-        ), display
-        assert b"THEME contrast" in admin.cmd("THEME", wani)
+        _check_wani_topic_input(admin)
 
-        admin.cmd("UI vs", b"UI preference saved.")
-        main = b"VS> "
-        admin.until(main)
-        # VS keeps the active timestamp second outside the news snapshot.
-        time.sleep(1)
-        start = admin.cmd("N", b"News board> ")
-        assert b"Manual fixture: " in start, start
-        assert (
-            b"Local news board" in start
-            and b"Numbered news" in start
-            and b"Local response options" not in start
-        ), start
-        opened = admin.cmd("", b"News> ")
-        assert b"Article fixture #1 by " in opened and b"News body" in opened, opened
-        help_screen = admin.cmd("H", b"News> ")
-        assert b"Local news reader" in help_screen and b"Local response options" in help_screen, (
-            help_screen
-        )
-        admin.cmd("Q", main)
-        assert b"Local pointer all boards" in admin.cmd("P", b"Pointer> ")
-        assert b"Pointer fixture " in admin.cmd("#", b"Pointer> ")
-        admin.cmd("Q", main)
-        admin.cmd("B #1", b"Message> ")
-        assert b"Local pointer #1" in admin.cmd("P", b"Pointer> ")
-        admin.cmd("Q", b"Message> ")
-        admin.cmd("R", b"Local read ID> ")
-        assert b"News body" in admin.cmd("1", b"Local article> ")
-        admin.cmd("Q", b"Message> ")
-        admin.cmd("D;W;#1;Discarded editor fixture;Y", b"Text> ")
-        assert b"Local editor commands" in admin.cmd("/H", b"Text> ")
-        assert b"Local edit confirmation" in admin.cmd("//", b"Local submit> ")
-        admin.cmd("N", b"Message> ")
-        assert b"Discarded editor fixture" not in admin.cmd("L", b"Message> ")
+        _check_vs_news_and_editor(admin)
 
-    # With ANSI disabled the same station theme must leave the title readable and plain.
-    start = connect(
-        runtime, [*base, "--display-theme", "contrast", "--menu", "--telnet", "--lang", "en"]
-    )
-    assert b"Styled main" in start and b"\x1b[" not in start, start
-    invalid = validate(runtime, [*base, "--display-theme", "../default"])
-    assert invalid.returncode == 2 and b"invalid --display-theme" in invalid.stderr, invalid
-    put(local, "themes/contrast/palette.txt", "TITLE=92\nTITLE=36\n")
-    invalid = validate(runtime, base)
-    assert invalid.returncode == 2 and b"palette.txt:2: duplicate" in invalid.stderr, invalid
-    put(local, "themes/contrast/palette.txt", "TITLE=52\n")
-    invalid = validate(runtime, base)
-    assert invalid.returncode == 2 and b"palette.txt:1: expected foreground" in invalid.stderr, (
-        invalid
-    )
+    _check_plain_and_invalid_themes(runtime, base, local)
 
 
 def check_saved_theme(runtime, root):
@@ -486,6 +514,92 @@ def check_menu_recovery(runtime, root):
         os.chdir(previous)
 
 
+def _seed_menu_vault(runtime, root):
+    vault = root / "vault"
+    vaultctl = Path(runtime).with_name("vaultctl")
+    subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
+    for path in ("-", "UTILITY"):
+        subprocess.run(
+            [vaultctl, "board-set", vault, path, "all", "member"],
+            check=True,
+            capture_output=True,
+        )
+    return vault
+
+
+def _standard_menu_options(disabled):
+    flags = ["--disable", "mail", "--disable", "chat", "--disable", "vault"] if disabled else []
+    options = [
+        "--display-dir",
+        str(defaults),
+        "--ui-policy",
+        "MEMBERS",
+        "--ui-allow",
+        ",".join(PROFILES),
+        *flags,
+    ]
+    for level in range(6):
+        options.extend(("--level-seconds", f"{level}:1200"))
+    return options
+
+
+def _standard_menu_labels(language):
+    titles = (
+        ("Liner Notes / MMM", "Liner Notes / MMM"),
+        ("MASH | Main", "MASH | 主メニュー"),
+        ("KTBBS | Main", "KTBBS | 主メニュー"),
+        ("BIG-Model | Main", "BIG-Model | 主メニュー"),
+        ("WANI-BBS | /", "WANI-BBS | /"),
+        ("NET-COCK | Menu mode", "NET-COCK | メニュー方式"),
+        ("VS | Main", "VS | 主メニュー"),
+        ("WWIV / Liner Notes  [BBS]", "WWIV / Liner Notes  [BBS]"),
+        ("Liner Notes | ERIKA-K style", "Liner Notes | 絵理香K版風"),
+    )
+    index = int(language == "ja")
+    saved = ("UI preference saved.", "UIの希望設定を保存しました。")[index].encode()
+    return titles, index, saved
+
+
+def _check_menu_layout(title, screen, name, width):
+    assert title in screen, (name, screen)
+    body = screen[screen.index(title) :]
+    lines = body.splitlines()
+    assert all(cell_count(line) <= width for line in lines), (name, width, body)
+    if width >= 80:
+        assert len(lines) <= 24, (name, width, body)
+    assert "@COL" not in body and "@IF" not in body and "\x1b" not in body, body
+    return body, lines
+
+
+def _check_ktbbs_columns(index, lines, width, body):
+    item = ("N  News", "N  新着")[index]
+    row = next(line for line in lines if item in line)
+    mail = ("M  Mail", "M  メール")[index]
+    if width >= 80:
+        assert cell_count(row[: row.index(mail)]) == 54, body
+    else:
+        assert mail not in row and any(mail in line for line in lines), body
+
+
+def _check_net_cock_commands(index, body, admin, lines, disabled):
+    admin_row = ("5.  Board management", "5.  ボード管理")[index]
+    exit_row = ("Disconnect", "切断")[index]
+    assert (admin_row in body) == admin, body
+    assert f"{9 if admin else 6}.  {exit_row}" in lines, body
+    assert (("3.  Mail", "3.  メール")[index] in lines) != disabled, body
+
+
+def _check_wwiv_commands(index, body, admin, disabled):
+    time_label = ("Time Left", "残り時間")[index]
+    assert bool(re.search(rf"{time_label}  \d\d:\d\d:\d\d", body)) != admin, body
+    for item in (
+        ("Enter PDS", "PDSシステムへ移動"),
+        ("Incoming mail", "着信メール"),
+        ("Call SYSOP", "SYSOP呼び出し"),
+    ):
+        assert (item[index] in body) != disabled, body
+
+
 def check_standard_menus(
     runtime, root, language, width, admin=False, disabled=False, submenus=False
 ):
@@ -506,45 +620,14 @@ def check_standard_menus(
     if admins:
         put(root, "admins", "1\n")
     if submenus:
-        vault = root / "vault"
-        vaultctl = Path(runtime).with_name("vaultctl")
-        subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
-        for path in ("-", "UTILITY"):
-            subprocess.run(
-                [vaultctl, "board-set", vault, path, "all", "member"],
-                check=True,
-                capture_output=True,
-            )
+        vault = _seed_menu_vault(runtime, root)
         if admin:
             # Offer transfer commands without starting the helper or a transfer.
             zhelper = root / "zhelper"
             put(root, "zhelper", "#!/bin/sh\nexit 1\n")
             zhelper.chmod(0o700)
-    flags = ["--disable", "mail", "--disable", "chat", "--disable", "vault"] if disabled else []
-    options = [
-        "--display-dir",
-        str(defaults),
-        "--ui-policy",
-        "MEMBERS",
-        "--ui-allow",
-        ",".join(PROFILES),
-        *flags,
-    ]
-    for level in range(6):
-        options.extend(("--level-seconds", f"{level}:1200"))
-    titles = (
-        ("Liner Notes / MMM", "Liner Notes / MMM"),
-        ("MASH | Main", "MASH | 主メニュー"),
-        ("KTBBS | Main", "KTBBS | 主メニュー"),
-        ("BIG-Model | Main", "BIG-Model | 主メニュー"),
-        ("WANI-BBS | /", "WANI-BBS | /"),
-        ("NET-COCK | Menu mode", "NET-COCK | メニュー方式"),
-        ("VS | Main", "VS | 主メニュー"),
-        ("WWIV / Liner Notes  [BBS]", "WWIV / Liner Notes  [BBS]"),
-        ("Liner Notes | ERIKA-K style", "Liner Notes | 絵理香K版風"),
-    )
-    index = int(language == "ja")
-    saved = ("UI preference saved.", "UIの希望設定を保存しました。")[index].encode()
+    options = _standard_menu_options(disabled)
+    titles, index, saved = _standard_menu_labels(language)
     with (
         closing(
             Server(
@@ -571,38 +654,15 @@ def check_standard_menus(
             response = client.cmd(f"UI {name}", saved) + client.until(prompt)
             screen = response.decode("utf-8")
             title = heading[index]
-            assert title in screen, (name, screen)
-            body = screen[screen.index(title) :]
-            lines = body.splitlines()
-            assert all(cell_count(line) <= width for line in lines), (name, width, body)
-            if width >= 80:
-                assert len(lines) <= 24, (name, width, body)
-            assert "@COL" not in body and "@IF" not in body and "\x1b" not in body, body
+            body, lines = _check_menu_layout(title, screen, name, width)
             if name == "ktbbs" and not disabled:
-                item = ("N  News", "N  新着")[index]
-                row = next(line for line in lines if item in line)
-                mail = ("M  Mail", "M  メール")[index]
-                if width >= 80:
-                    assert cell_count(row[: row.index(mail)]) == 54, body
-                else:
-                    assert mail not in row and any(mail in line for line in lines), body
+                _check_ktbbs_columns(index, lines, width, body)
             if name == "net-cock":
-                admin_row = ("5.  Board management", "5.  ボード管理")[index]
-                exit_row = ("Disconnect", "切断")[index]
-                assert (admin_row in body) == admin, body
-                assert f"{9 if admin else 6}.  {exit_row}" in lines, body
-                assert (("3.  Mail", "3.  メール")[index] in lines) != disabled, body
+                _check_net_cock_commands(index, body, admin, lines, disabled)
             if name == "vs":
                 assert ("[News: number order]", "[ニュース：番号連続]")[index] in body, body
             if name == "wwiv":
-                time_label = ("Time Left", "残り時間")[index]
-                assert bool(re.search(rf"{time_label}  \d\d:\d\d:\d\d", body)) != admin, body
-                for item in (
-                    ("Enter PDS", "PDSシステムへ移動"),
-                    ("Incoming mail", "着信メール"),
-                    ("Call SYSOP", "SYSOP呼び出し"),
-                ):
-                    assert (item[index] in body) != disabled, body
+                _check_wwiv_commands(index, body, admin, disabled)
             if name == "erika-k":
                 for code in ("2  FM", "3  MAIL", "4  C"):
                     assert (code in body) != disabled, body
