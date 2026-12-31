@@ -116,9 +116,7 @@ def _check_damaged_records(binary, data, members, raw):
     struct.pack_into('<I', bad, offset + 124, h)
     for damaged in [bytes(bad), raw[: offset + 127]]:
         members.write_bytes(damaged)
-        r = subprocess.run(
-            [binary, '0', str(data), str(members)], capture_output=True, timeout=10
-        )
+        r = subprocess.run([binary, '0', str(data), str(members)], capture_output=True, timeout=10)
         assert r.returncode and members.read_bytes() == damaged
     members.write_bytes(raw)
 
@@ -132,9 +130,7 @@ def _check_failed_append(binary, data, members, raw):
         signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
         resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
 
-    s = Server(
-        binary, data, members=members, preexec_fn=size_limit, options=["--user-log", "-"]
-    )
+    s = Server(binary, data, members=members, preexec_fn=size_limit, options=["--user-log", "-"])
     b = Client(s.port)
     try:
         auth(b, 'bob')
@@ -143,9 +139,7 @@ def _check_failed_append(binary, data, members, raw):
         b.close()
         s.close()
     assert members.stat().st_size == limit
-    r = subprocess.run(
-        [binary, '0', str(data), str(members)], capture_output=True, timeout=10
-    )
+    r = subprocess.run([binary, '0', str(data), str(members)], capture_output=True, timeout=10)
     assert r.returncode
 
 
