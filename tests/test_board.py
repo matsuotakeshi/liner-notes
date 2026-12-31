@@ -48,6 +48,10 @@ class Server:
         self.proc = subprocess.Popen(
             args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, preexec_fn=preexec_fn
         )
+        self.port = self._wait_for_listener()
+        self.expected_errors = []
+
+    def _wait_for_listener(self):
         result = []
         t = threading.Thread(target=lambda: result.append(self.proc.stdout.readline()), daemon=True)
         t.start()
@@ -71,8 +75,7 @@ class Server:
                     self.proc.stderr.read(),
                 )
             )
-        self.port = int(result[0].split()[-1])
-        self.expected_errors = []
+        return int(result[0].split()[-1])
 
     def close(self, crash=False, *, error_check=None):
         timeout = test_wait_timeout("LINER_TEST_STOP_TIMEOUT", 5)
@@ -83,36 +86,39 @@ class Server:
         try:
             self.proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired as error:
-            # Keep a finite watchdog; collect a bounded process-state
-            # snapshot before killing the slow child for diagnostics.
-            try:
-                state = subprocess.run(
-                    ['ps', '-o', 'stat=,rss=,etime=', '-p', str(self.proc.pid)],
-                    capture_output=True,
-                    text=True,
-                    timeout=2,
-                    check=False,
-                ).stdout.strip()
-            except (OSError, subprocess.SubprocessError):
-                state = 'unavailable'
-            self.proc.kill()
-            self.proc.wait()
-            raise AssertionError(
-                (
-                    f'shutdown exceeded {timeout:g} seconds after terminate',
-                    'ps',
-                    state,
-                    'exit_after_kill',
-                    self.proc.returncode,
-                    'stderr',
-                    self.proc.stderr.read(),
-                )
-            ) from error
+            self._fail_slow_shutdown(timeout, error)
         errors = self.proc.stderr.read()
         if error_check is None:
             assert errors.splitlines() == self.expected_errors, errors
         else:
             error_check(errors)
+
+    def _fail_slow_shutdown(self, timeout, error):
+        # Keep a finite watchdog; collect a bounded process-state
+        # snapshot before killing the slow child for diagnostics.
+        try:
+            state = subprocess.run(
+                ['ps', '-o', 'stat=,rss=,etime=', '-p', str(self.proc.pid)],
+                capture_output=True,
+                text=True,
+                timeout=2,
+                check=False,
+            ).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            state = 'unavailable'
+        self.proc.kill()
+        self.proc.wait()
+        raise AssertionError(
+            (
+                f'shutdown exceeded {timeout:g} seconds after terminate',
+                'ps',
+                state,
+                'exit_after_kill',
+                self.proc.returncode,
+                'stderr',
+                self.proc.stderr.read(),
+            )
+        ) from error
 
 
 def post(c, title, body, parent=None):
