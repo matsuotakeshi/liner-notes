@@ -373,9 +373,7 @@ def _elf_library_found(library, search, cache):
     if any((Path(folder) / library).is_file() for folder in search):
         return True
     if cache and cache[0] == 0:
-        return bool(
-            re.search(r'(?<![\w.])' + re.escape(library) + r'(?![\w.])', cache[1])
-        )
+        return bool(re.search(r'(?<![\w.])' + re.escape(library) + r'(?![\w.])', cache[1]))
     return False
 
 
