@@ -525,7 +525,7 @@
   "src/board_store.c": "0c2810ee956a011a2f850960df3783bf4113be106f15c894cdd5c1c13287a22d",
   "src/board_store.h": "c9e646091ca1ef3d0e458c83513febdeaaebc5577b8b858a4af23e84ce4446c4",
   "tests/test_board_ownership.py": "175dc334bfc6036aae6cf4664db3b78a78d21cae994bf180333e68d916005fe2",
-  "tests/test_link_bbs.py": "aca3f8c9790a3a454a08e653947993f806db139a0f9afbb84b5e80f525529bd0",
+  "tests/test_link_bbs.py": "3fc2a3905efe94a074d45bbc2d0015de3622aa8dee69b23aac58ec01170804d2",
   "src/board_access.h": "56bfb95590b5a2a62770bedaf2f6535b31c4466fe3b7d5afea99be01765d3790",
   "src/board_job.c": "f1273fd02cdaa8c7d308d7c618905ebab50d5d741f7ae32cc4bb934656c5f61d",
   "tests/test_board_job.c": "1935d3ab9f0fb0dda852c81525c658b7eeca1b9d95accda60177f2b1077a041f",
