@@ -203,6 +203,7 @@ def check_cli_progress(work_dir, server):
 
 def upload_sender(port, source, state):
     """Bind uploads to the selected listener even after a server restart."""
+
     def send(path=state, **kwargs):
         return uploader.upload('127.0.0.1', port, 'bob', PASSWORD, source, path, **kwargs)
 
@@ -233,6 +234,7 @@ def run(binary, ctl):
             closing(Server(binary, data, **args, menu=True, telnet=True)) as server,
             closing(LineConnector('127.0.0.1', server.port, 'alice', PASSWORD)) as admin,
         ):
+
             def connect(user):
                 return LineConnector('127.0.0.1', server.port, user, PASSWORD)
 
