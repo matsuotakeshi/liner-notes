@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import time
-from member_fixture import member_server_factory, register_with_admin
+from member_fixture import prepare_board_station
 from test_board import post, read
 from test_catalog import boards
 from test_runtime import Client
@@ -304,18 +304,9 @@ def check_retention_and_order_after_restart(start, saved):
 def run(binary, sqlite):
     with tempfile.TemporaryDirectory(prefix='policy-core-') as directory:
         root = Path(directory)
-        store = root / 'notes'
-        admins = root / 'admins'
-
-        start = member_server_factory(
-            binary,
-            store,
-            members=root / 'members',
-            admins=admins,
-            database=root / 'database.sqlite' if sqlite else None,
+        store, start = prepare_board_station(
+            binary, root, sqlite=sqlite, names=('admin', 'manager', 'member')
         )
-
-        register_with_admin(start, admins, ('admin', 'manager', 'member'))
         article = setup_managed_board(start, store, sqlite)
         outside, other = check_policy_restart(start, article, store, sqlite)
         saved = check_retention_after_reset(start, other, outside, article, store, sqlite)

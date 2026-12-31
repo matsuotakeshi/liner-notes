@@ -5,7 +5,7 @@ from pathlib import Path
 import os
 import sys
 import tempfile
-from member_fixture import member_server_factory, register_with_admin
+from member_fixture import prepare_board_station
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd, rows
@@ -136,18 +136,9 @@ def check_restarted_catalog(start, spec, saved, sqlite, store):
 def run(binary, sqlite):
     with tempfile.TemporaryDirectory(prefix='catalog-core-') as directory:
         root = Path(directory)
-        store = root / 'notes'
-        admins = root / 'admins'
-
-        start = member_server_factory(
-            binary,
-            store,
-            members=root / 'members',
-            admins=admins,
-            database=root / 'database.sqlite' if sqlite else None,
+        store, start = prepare_board_station(
+            binary, root, sqlite=sqlite, names=('admin', 'sigop', 'member')
         )
-
-        register_with_admin(start, admins, ('admin', 'sigop', 'member'))
         with closing(start()) as server, ExitStack() as stack:
 
             def login(name):

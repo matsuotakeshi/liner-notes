@@ -41,6 +41,21 @@ def register_with_admin(start, admins, names, *, encoding='ascii'):
     admins.write_text('1\n', encoding=encoding)
 
 
+def prepare_board_station(binary, root, *, sqlite, names):
+    """Seed the board roles and return the store and restart factory."""
+    store = root / 'notes'
+    admins = root / 'admins'
+    start = member_server_factory(
+        binary,
+        store,
+        members=root / 'members',
+        admins=admins,
+        database=root / 'database.sqlite' if sqlite else None,
+    )
+    register_with_admin(start, admins, names)
+    return store, start
+
+
 def register_vault_pair(start, admins):
     """Open both sessions before registering Alice as member 1 and Bob as member 2."""
     with (

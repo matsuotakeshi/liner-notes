@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from member_fixture import member_server_factory, register_with_admin
+from member_fixture import prepare_board_station
 from test_board import post, read
 from test_log_retention import data, record
 from test_runtime import Client
@@ -248,18 +248,9 @@ def check_detached_history(start, branch, nested, late, recent):
 def run(binary, sqlite):
     with tempfile.TemporaryDirectory(prefix='topology-core-') as directory:
         root = Path(directory)
-        store = root / 'notes'
-        admins = root / 'admins'
-
-        start = member_server_factory(
-            binary,
-            store,
-            members=root / 'members',
-            admins=admins,
-            database=root / 'database.sqlite' if sqlite else None,
+        store, start = prepare_board_station(
+            binary, root, sqlite=sqlite, names=('admin', 'sigop', 'member')
         )
-
-        register_with_admin(start, admins, ('admin', 'sigop', 'member'))
         with closing(start()) as server, ExitStack() as stack:
 
             def login(name):
