@@ -1,9 +1,11 @@
 """Shared ZMODEM test clients, registration and download accounting."""
 
+from contextlib import closing
 import select
 import subprocess
 import time
 
+from connection_fixture import connected_clients
 from member_fixture import register_in_order
 from test_board import Server
 from test_members import auth
@@ -85,21 +87,16 @@ def read_download_count(api, *, end_prefix):
 
 
 def register_mail_users(binary, data, members):
-    server = Server(binary, data, members=members)
-    clients = [Client(server.port) for _ in range(3)]
-    try:
-        for member_client, login in zip(clients, ('alice', 'bob', 'carol')):
-            auth(member_client, login, True)
-    finally:
-        for member_client in clients:
-            member_client.close()
-        server.close()
+    names = ('alice', 'bob', 'carol')
+    with closing(Server(binary, data, members=members)) as server:
+        with connected_clients(Client, server.port, len(names)) as clients:
+            for member_client, login in zip(clients, names):
+                auth(member_client, login, True)
 
 
 def register_uploader(binary, notes, users):
-    server = Server(binary, notes, members=users)
-    register_in_order(server, ('alice',))
-    server.close()
+    with closing(Server(binary, notes, members=users)) as server:
+        register_in_order(server, ('alice',))
 
 
 class UploadStation:
