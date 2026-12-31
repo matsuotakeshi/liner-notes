@@ -18,6 +18,73 @@ from test_zmodem_mail import MailCommands
 from test_talk import command
 
 
+def _write_mail_payload(source, ident, code):
+    name = f'mail{ident}.bin'
+    payload = (
+        b'Mail text\r\nsecond line\r\n'
+        if code == 't'
+        else bytes(range(256)) * 9 + b'end'
+    )
+    (source / name).write_bytes(payload)
+    return name, payload
+
+
+def _upload_attachment(c, source, sender, mode, code, name, payload):
+    description = (
+        f'{name}|{len(payload) if code == "x" else 0}|mail'
+        if code in ('x', 't')
+        else 'mail'
+    )
+    c.cmd('MAILUPLOAD ' + description, b'selected protocol.\r\n')
+    if code in ('x', 'y'):
+        exe, args = sender, ['--xmodem' if code == 'x' else '--ymodem', '--', name]
+        kw = {}
+    else:
+        exe, args = (
+            sys.executable,
+            [str(ROOT / 'tests/legacy_wire_peer.py'), code, 'send', name],
+        )
+        kw = {'base_options': []}
+    status, out, err = transfer(c, exe, args, source, **kw)
+    assert status == 0 and b'transfer completed' in out, (mode, status, out, err)
+
+
+def _send_private_attachment(api, raw, other, ident, payload):
+    assert api.info(ident) == (len(payload), hashlib.sha256(payload).hexdigest())
+    command(raw, 'MAIL SEND bob transfer', b'MAIL EDIT ')
+    command(raw, f'/ATTACH {ident}', b'MAIL ATTACHMENT ')
+    raw.send(b'body\n')
+    command(raw, '.', b'MAIL SENT ')
+    try:
+        other.info(ident)
+    except RemoteError:
+        pass
+    else:
+        raise AssertionError('SYSOP read private attachment')
+
+
+def _check_attachment_download(a, receiver, target, mode, code, name, payload):
+    if code in ('x', 'y'):
+        exe, args = (
+            receiver,
+            (
+                ['--xmodem', '--with-crc', '--', name]
+                if code == 'x'
+                else ['--ymodem', '--protect']
+            ),
+        )
+        kw = {}
+    else:
+        exe, args = (
+            sys.executable,
+            [str(ROOT / 'tests/legacy_wire_peer.py'), code, 'receive', name],
+        )
+        kw = {'base_options': []}
+    status, out, err = transfer(a, exe, args, target, **kw)
+    assert status == 0, (mode, status, out, err)
+    assert (target / name).read_bytes()[: len(payload)] == payload
+
+
 def run(binary, receiver, sender):
     binary, receiver, sender = map(
         lambda x: str(pathlib.Path(x).resolve()), (binary, receiver, sender)
@@ -69,65 +136,15 @@ def run(binary, receiver, sender):
                 ),
                 1,
             ):
-                name = f'mail{ident}.bin'
-                payload = (
-                    b'Mail text\r\nsecond line\r\n'
-                    if code == 't'
-                    else bytes(range(256)) * 9 + b'end'
-                )
-                (source / name).write_bytes(payload)
+                name, payload = _write_mail_payload(source, ident, code)
                 c.cmd('PROTOCOL ' + mode)
                 a.cmd('PROTOCOL ' + mode)
-                description = (
-                    f'{name}|{len(payload) if code == "x" else 0}|mail'
-                    if code in ('x', 't')
-                    else 'mail'
-                )
-                c.cmd('MAILUPLOAD ' + description, b'selected protocol.\r\n')
-                if code in ('x', 'y'):
-                    exe, args = sender, ['--xmodem' if code == 'x' else '--ymodem', '--', name]
-                    kw = {}
-                else:
-                    exe, args = (
-                        sys.executable,
-                        [str(ROOT / 'tests/legacy_wire_peer.py'), code, 'send', name],
-                    )
-                    kw = {'base_options': []}
-                status, out, err = transfer(c, exe, args, source, **kw)
-                assert status == 0 and b'transfer completed' in out, (mode, status, out, err)
-                assert api.info(ident) == (len(payload), hashlib.sha256(payload).hexdigest())
-                command(raw, 'MAIL SEND bob transfer', b'MAIL EDIT ')
-                command(raw, f'/ATTACH {ident}', b'MAIL ATTACHMENT ')
-                raw.send(b'body\n')
-                command(raw, '.', b'MAIL SENT ')
-                try:
-                    other.info(ident)
-                except RemoteError:
-                    pass
-                else:
-                    raise AssertionError('SYSOP read private attachment')
+                _upload_attachment(c, source, sender, mode, code, name, payload)
+                _send_private_attachment(api, raw, other, ident, payload)
                 target = p / f'target{ident}'
                 target.mkdir()
                 a.cmd(f'MAILDOWNLOAD {ident}', b'selected protocol.\r\n')
-                if code in ('x', 'y'):
-                    exe, args = (
-                        receiver,
-                        (
-                            ['--xmodem', '--with-crc', '--', name]
-                            if code == 'x'
-                            else ['--ymodem', '--protect']
-                        ),
-                    )
-                    kw = {}
-                else:
-                    exe, args = (
-                        sys.executable,
-                        [str(ROOT / 'tests/legacy_wire_peer.py'), code, 'receive', name],
-                    )
-                    kw = {'base_options': []}
-                status, out, err = transfer(a, exe, args, target, **kw)
-                assert status == 0, (mode, status, out, err)
-                assert (target / name).read_bytes()[: len(payload)] == payload
+                _check_attachment_download(a, receiver, target, mode, code, name, payload)
             assert b'one file' in c.cmd('MAILUPLOADBATCH description')
             assert b'PONG' in c.cmd('PING')
         finally:

@@ -28,6 +28,73 @@ class MailCommands:
         self.connector.close()
 
 
+def _register_mail_users(binary, data, members):
+    s = Server(binary, data, members=members)
+    clients = [Client(s.port) for _ in range(3)]
+    try:
+        for c, n in zip(clients, ('alice', 'bob', 'carol')):
+            auth(c, n, True)
+    finally:
+        for c in clients:
+            c.close()
+        s.close()
+
+
+def _send_duplicate_names(writer, name, raw):
+    extras = {}
+    for ident in range(2, 17):
+        content = ('private-attachment-' + str(ident)).encode()
+        new = writer.begin(len(content), hashlib.sha256(content).hexdigest(), name, 'batch')
+        assert new == ident
+        writer.write(new, 0, content)
+        writer.finish(new)
+        extras[str(ident) + '-' + name] = content
+    command(raw, 'MAIL SEND alice attached', b'MAIL EDIT ')
+    for ident in range(1, 17):
+        command(raw, '/ATTACH ' + str(ident), ('MAIL ATTACHMENT ' + str(ident)).encode())
+    raw.send(b'private body\n')
+    command(raw, '.', b'MAIL SENT 1')
+    return extras
+
+
+def _check_single_download(api, payload, a, receiver, target, name, sysop):
+    assert api.info(1) == (len(payload), hashlib.sha256(payload).hexdigest())
+    a.cmd('ZMAILDOWNLOAD 1', b'1 GiB.\r\n')
+    code, out, err = transfer(a, receiver, ['--restricted', '--protect'], target)
+    assert code == 0 and b'sent (' in out, (code, out, err)
+    assert (target / name).read_bytes() == payload
+    sysop.cmd('ZMAILDOWNLOAD 1', b'1 GiB.\r\n')
+    assert b'failed or cancelled' in sysop.until()
+
+
+def _check_private_batch(p, a, receiver, name, payload, extras, sysop, spool):
+    batch = p / 'batch'
+    batch.mkdir()
+    a.cmd('ZMAILDOWNLOADALL 1', b'16 GiB total.\r\n')
+    code, out, err = transfer(a, receiver, ['--restricted', '--protect'], batch)
+    assert code == 0 and b'Batch sent: 16 files' in out, (code, out, err)
+    assert (batch / name).read_bytes() == payload
+    for filename, content in extras.items():
+        assert (batch / filename).read_bytes() == content
+    assert len(list(batch.iterdir())) == 16
+    assert b'unavailable' in sysop.cmd('ZMAILDOWNLOADALL 1')
+    assert not spool_contents(spool)
+
+
+def _check_revocation(c, sysop):
+    # A board/member epoch change interrupts a private transfer too.
+    c.cmd('ZMAILUPLOAD', b'1 GiB.\r\n')
+    sysop.cmd('LEVEL 2 1')
+    import time
+
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if not c.sock.recv(4096):
+            break
+    else:
+        raise AssertionError('private transfer remained active after revocation')
+
+
 def run(binary, ctl, receiver, sender):
     binary, receiver, sender = [str(pathlib.Path(x).resolve()) for x in (binary, receiver, sender)]
     root = pathlib.Path(__file__).resolve().parents[1]
@@ -41,15 +108,7 @@ def run(binary, ctl, receiver, sender):
         for path in (spool, source, target):
             path.mkdir()
         helper = write_transfer_helper(p, root, receiver, sender, spool, timeout=5)
-        s = Server(binary, data, members=members)
-        clients = [Client(s.port) for _ in range(3)]
-        try:
-            for c, n in zip(clients, ('alice', 'bob', 'carol')):
-                auth(c, n, True)
-        finally:
-            for c in clients:
-                c.close()
-            s.close()
+        _register_mail_users(binary, data, members)
         admins = p / 'admins'
         admins.write_text('3\n')
         s = Server(
@@ -81,48 +140,10 @@ def run(binary, ctl, receiver, sender):
             c.cmd('ZMAILUPLOAD private', b'1 GiB.\r\n')
             code, out, err = transfer(c, sender, ['--', name], source)
             assert code == 0 and b'Private mail file #1 ready' in out, (code, out, err)
-            extras = {}
-            for ident in range(2, 17):
-                content = ('private-attachment-' + str(ident)).encode()
-                new = writer.begin(len(content), hashlib.sha256(content).hexdigest(), name, 'batch')
-                assert new == ident
-                writer.write(new, 0, content)
-                writer.finish(new)
-                extras[str(ident) + '-' + name] = content
-            command(raw, 'MAIL SEND alice attached', b'MAIL EDIT ')
-            for ident in range(1, 17):
-                command(raw, '/ATTACH ' + str(ident), ('MAIL ATTACHMENT ' + str(ident)).encode())
-            raw.send(b'private body\n')
-            command(raw, '.', b'MAIL SENT 1')
-            assert api.info(1) == (len(payload), hashlib.sha256(payload).hexdigest())
-            a.cmd('ZMAILDOWNLOAD 1', b'1 GiB.\r\n')
-            code, out, err = transfer(a, receiver, ['--restricted', '--protect'], target)
-            assert code == 0 and b'sent (' in out, (code, out, err)
-            assert (target / name).read_bytes() == payload
-            sysop.cmd('ZMAILDOWNLOAD 1', b'1 GiB.\r\n')
-            assert b'failed or cancelled' in sysop.until()
-            batch = p / 'batch'
-            batch.mkdir()
-            a.cmd('ZMAILDOWNLOADALL 1', b'16 GiB total.\r\n')
-            code, out, err = transfer(a, receiver, ['--restricted', '--protect'], batch)
-            assert code == 0 and b'Batch sent: 16 files' in out, (code, out, err)
-            assert (batch / name).read_bytes() == payload
-            for filename, content in extras.items():
-                assert (batch / filename).read_bytes() == content
-            assert len(list(batch.iterdir())) == 16
-            assert b'unavailable' in sysop.cmd('ZMAILDOWNLOADALL 1')
-            assert not spool_contents(spool)
-            # A board/member epoch change interrupts a private transfer too.
-            c.cmd('ZMAILUPLOAD', b'1 GiB.\r\n')
-            sysop.cmd('LEVEL 2 1')
-            import time
-
-            deadline = time.monotonic() + 5
-            while time.monotonic() < deadline:
-                if not c.sock.recv(4096):
-                    break
-            else:
-                raise AssertionError('private transfer remained active after revocation')
+            extras = _send_duplicate_names(writer, name, raw)
+            _check_single_download(api, payload, a, receiver, target, name, sysop)
+            _check_private_batch(p, a, receiver, name, payload, extras, sysop, spool)
+            _check_revocation(c, sysop)
         finally:
             c.close()
             a.close()
