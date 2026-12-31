@@ -6,6 +6,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from reader_fixture import register_readers
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -81,19 +82,6 @@ def check_physical_usage(cli, directory, source):
     assert cli('import', large, source, 'over', '').startswith(b'2 ')
 
 
-def register_members(binary, directory):
-    server = Server(binary, directory / 'notes', members=directory / 'members')
-    alice = Client(server.port)
-    bob = Client(server.port)
-    try:
-        auth(alice, 'alice', True)
-        auth(bob, 'bob', True)
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
-
-
 def seed_private_vault(cli, directory, row):
     private = directory / 'members.mailfiles'
     cli('init', private)
@@ -157,7 +145,7 @@ def run(binary, ctl):
         check_quota_changes(cli, vault, source, directory)
         check_invalid_limits(cli, vault)
         check_physical_usage(cli, directory, source)
-        register_members(binary, directory)
+        register_readers(binary, directory / 'notes', directory / 'members')
         seed_private_vault(cli, directory, row)
         check_private_attachments(binary, directory)
     print(

@@ -5,9 +5,9 @@ import sys
 import tempfile
 import subprocess
 import socket
+from reader_fixture import register_readers
 from test_board import Server
-from test_runtime import Client
-from test_members import auth, PASSWORD
+from test_members import PASSWORD
 from test_telnet import Client as Telnet, disconnected
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
@@ -20,19 +20,6 @@ def prepare_vault(directory, ctl, vault):
     helper.chmod(0o700)
     subprocess.run([ctl, 'init', str(vault)], check=True, capture_output=True)
     return helper
-
-
-def register_members(binary, data, users, admins):
-    server = Server(binary, data, members=users)
-    alice, bob = Client(server.port), Client(server.port)
-    try:
-        auth(alice, 'alice', True)
-        auth(bob, 'bob', True)
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
-    admins.write_text('1\n')
 
 
 def connection_rows(api):
@@ -94,7 +81,8 @@ def run(binary, ctl):
         admins = directory / 'admins'
         vault = directory / 'vault'
         helper = prepare_vault(directory, ctl, vault)
-        register_members(binary, data, users, admins)
+        register_readers(binary, data, users)
+        admins.write_text('1\n')
         server = Server(
             binary,
             data,

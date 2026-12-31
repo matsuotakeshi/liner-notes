@@ -7,8 +7,8 @@ from test_members import auth
 from test_runtime import Client
 
 
-def register_readers(binary, data, users):
-    server = Server(binary, data, members=users)
+def register_readers(binary, data, users, *, language=None):
+    server = Server(binary, data, members=users, language=language)
     alice, bob = Client(server.port), Client(server.port)
     try:
         auth(alice, 'alice', True)

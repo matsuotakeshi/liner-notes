@@ -1,6 +1,7 @@
 import pathlib
 import sys
 import tempfile
+from reader_fixture import register_readers
 from test_board import Server, read
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -8,20 +9,6 @@ from test_ui import Menu
 from chat_fixture import command
 from test_preview import preview
 from test_stage64_details import until
-
-
-def register_members(binary, data, users, admins):
-    server = Server(binary, data, members=users)
-    alice = Client(server.port)
-    bob = Client(server.port)
-    try:
-        auth(alice, 'alice', True)
-        auth(bob, 'bob', True)
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
-    admins.write_text('1\n')
 
 
 def write_custom_menus(directory, banner):
@@ -164,7 +151,8 @@ def run(binary):
         users = directory / 'users'
         admins = directory / 'admins'
         banner = directory / 'banner'
-        register_members(binary, data, users, admins)
+        register_readers(binary, data, users)
+        admins.write_text('1\n')
         menus = write_custom_menus(directory, banner)
         for lang in ('ja', 'en'):
             check_role_menus(binary, data, users, admins, lang, menus, banner)
