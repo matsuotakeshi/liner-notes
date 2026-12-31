@@ -8,7 +8,7 @@ from test_board import Server
 from test_runtime import Client
 from test_telnet import Client as Telnet
 from test_members import auth, PASSWORD
-from test_zmodem_menu import transfer
+from transfer_peer_fixture import send_xy, receive_xy, transfer_legacy
 from zmodem_host_fixture import write_transfer_helper
 
 from liner_test_paths import ROOT
@@ -32,15 +32,9 @@ def _upload_attachment(c, source, sender, mode, code, name, payload):
     )
     c.cmd('MAILUPLOAD ' + description, b'selected protocol.\r\n')
     if code in ('x', 'y'):
-        exe, args = sender, ['--xmodem' if code == 'x' else '--ymodem', '--', name]
-        kw = {}
+        status, out, err = send_xy(c, sender, source, name, xmodem=code == 'x')
     else:
-        exe, args = (
-            sys.executable,
-            [str(ROOT / 'tests/legacy_wire_peer.py'), code, 'send', name],
-        )
-        kw = {'base_options': []}
-    status, out, err = transfer(c, exe, args, source, **kw)
+        status, out, err = transfer_legacy(c, ROOT, code, 'send', name, source)
     assert status == 0 and b'transfer completed' in out, (mode, status, out, err)
 
 
@@ -60,18 +54,9 @@ def _send_private_attachment(api, raw, other, ident, payload):
 
 def _check_attachment_download(a, receiver, target, mode, code, name, payload):
     if code in ('x', 'y'):
-        exe, args = (
-            receiver,
-            (['--xmodem', '--with-crc', '--', name] if code == 'x' else ['--ymodem', '--protect']),
-        )
-        kw = {}
+        status, out, err = receive_xy(a, receiver, target, name, xmodem=code == 'x')
     else:
-        exe, args = (
-            sys.executable,
-            [str(ROOT / 'tests/legacy_wire_peer.py'), code, 'receive', name],
-        )
-        kw = {'base_options': []}
-    status, out, err = transfer(a, exe, args, target, **kw)
+        status, out, err = transfer_legacy(a, ROOT, code, 'receive', name, target)
     assert status == 0, (mode, status, out, err)
     assert (target / name).read_bytes()[: len(payload)] == payload
 

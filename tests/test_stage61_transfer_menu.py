@@ -10,6 +10,7 @@ from test_runtime import Client
 from test_telnet import Client as Telnet
 from test_members import auth, PASSWORD
 from test_zmodem_menu import transfer
+from transfer_peer_fixture import send_xy, receive_xy, transfer_legacy
 from zmodem_host_fixture import write_transfer_helper
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
@@ -28,20 +29,13 @@ def _check_xy_roundtrips(c, api, sender, receiver, origin, p):
             else '-|description'
         )
         c.cmd('UPLOAD ' + args, b'selected protocol.\r\n')
-        code, out, err = transfer(
-            c, sender, ['--xmodem' if mode == 'XMODEM' else '--ymodem', '--', name], origin
-        )
+        code, out, err = send_xy(c, sender, origin, name, xmodem=mode == 'XMODEM')
         assert code == 0 and b'transfer completed' in out, (code, out, err)
         assert api.info(ident) == (len(payload), hashlib.sha256(payload).hexdigest())
         dest = p / ('target' + str(ident))
         dest.mkdir()
         c.cmd('DOWNLOAD ' + str(ident), b'selected protocol.\r\n')
-        args = (
-            ['--xmodem', '--with-crc', '--', name]
-            if mode == 'XMODEM'
-            else ['--ymodem', '--protect']
-        )
-        code, out, err = transfer(c, receiver, args, dest)
+        code, out, err = receive_xy(c, receiver, dest, name, xmodem=mode == 'XMODEM')
         assert code == 0 and b'transfer completed' in out, (code, out, err)
         got = (dest / name).read_bytes()
         assert got[: len(payload)] == payload
@@ -76,15 +70,13 @@ def _check_legacy_peers(c, api, origin, root, p):
         c.cmd('PROTOCOL ' + mode)
         args = '-|' + name + '|0|description' if code == 't' else '-|description'
         c.cmd('UPLOAD ' + args, b'selected protocol.\r\n')
-        peerargs = [str(root / 'tests/legacy_wire_peer.py'), code, 'send', name]
-        status, out, err = transfer(c, sys.executable, peerargs, origin, base_options=[])
+        status, out, err = transfer_legacy(c, root, code, 'send', name, origin)
         assert status == 0 and b'transfer completed' in out, (status, out, err)
         assert api.info(ident) == (len(payload), hashlib.sha256(payload).hexdigest())
         dest = p / ('target' + str(ident))
         dest.mkdir()
         c.cmd('DOWNLOAD ' + str(ident), b'selected protocol.\r\n')
-        peerargs = [str(root / 'tests/legacy_wire_peer.py'), code, 'receive', name]
-        status, out, err = transfer(c, sys.executable, peerargs, dest, base_options=[])
+        status, out, err = transfer_legacy(c, root, code, 'receive', name, dest)
         assert status == 0 and b'transfer completed' in out, (status, out, err)
         assert (dest / name).read_bytes() == payload
 
