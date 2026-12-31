@@ -417,7 +417,10 @@ def check_station_text(runtime, root):
         put(legacy, name + ".txt", b"")
     visit(
         "en",
-        {name: _station_defaults("en", names)[name] if name in ("birthday", "sysinfo") else b"" for name in names},
+        {
+            name: _station_defaults("en", names)[name] if name in ("birthday", "sysinfo") else b""
+            for name in names
+        },
     )
 
 
@@ -469,7 +472,10 @@ def check_hourly_greetings(runtime, root):
         before = time.gmtime().tm_hour
         packet = visit(language, "--display-dir", str(defaults))
         after = time.gmtime().tm_hour
-        assert _stock_greeting(language, before) in packet or _stock_greeting(language, after) in packet, packet
+        assert (
+            _stock_greeting(language, before) in packet
+            or _stock_greeting(language, after) in packet
+        ), packet
         assert literal not in packet, packet
     put(legacy, "greeting-23.txt", b"")
     quiet = visit("en")
