@@ -111,6 +111,37 @@ def pkg_stream(path, expected):
                     process.kill()
 
 
+def _member_digest(data, name, member_name):
+    """Include the bytes consumed by the ELF check in the streaming digest."""
+    header = data.read(20)
+    if name != "liner-notes" or member_name == BBS_RUNTIME:
+        require(
+            header[:8] == b"\x7fELF\x01\x01\x01\x09"
+            and header[18:20] == b"\x03\x00",
+            f"{member_name} is not a FreeBSD i386 ELF",
+        )
+    return hashlib.file_digest(
+        data, lambda: hashlib.sha256(header)
+    ).hexdigest()
+
+
+def _check_pkg_identity(name, version, origin, manifest, members):
+    require(
+        isinstance(manifest, dict) and members.keys() == MEMBERS[name], f"{name} incomplete archive"
+    )
+    require(
+        (
+            manifest["name"],
+            manifest["version"],
+            manifest["origin"],
+            manifest["abi"],
+            manifest["arch"],
+        )
+        == (name, version, origin, ABI, "freebsd:14:x86:32"),
+        f"{name} archive identity mismatch",
+    )
+
+
 def inspect_pkg(path, name, version, origin, expected):
     regular_path(path)
     members = {}
@@ -135,30 +166,8 @@ def inspect_pkg(path, name, version, origin, expected):
                     manifest = json.load(data, object_pairs_hook=unique_object)
                 else:
                     require(member.name not in members, f"{name} duplicate archive member")
-                    header = data.read(20)
-                    if name != "liner-notes" or member.name == BBS_RUNTIME:
-                        require(
-                            header[:8] == b"\x7fELF\x01\x01\x01\x09"
-                            and header[18:20] == b"\x03\x00",
-                            f"{member.name} is not a FreeBSD i386 ELF",
-                        )
-                    members[member.name] = hashlib.file_digest(
-                        data, lambda: hashlib.sha256(header)
-                    ).hexdigest()
-    require(
-        isinstance(manifest, dict) and members.keys() == MEMBERS[name], f"{name} incomplete archive"
-    )
-    require(
-        (
-            manifest["name"],
-            manifest["version"],
-            manifest["origin"],
-            manifest["abi"],
-            manifest["arch"],
-        )
-        == (name, version, origin, ABI, "freebsd:14:x86:32"),
-        f"{name} archive identity mismatch",
-    )
+                    members[member.name] = _member_digest(data, name, member.name)
+    _check_pkg_identity(name, version, origin, manifest, members)
     return manifest, members
 
 
