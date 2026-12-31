@@ -256,7 +256,12 @@ def check_userlog_write_failure(binary, journal_write_limit):
     with tempfile.TemporaryDirectory(prefix='userlog-failure-') as directory:
         data_dir = pathlib.Path(directory)
 
-        server = Server(binary, data_dir / 'notes', members=data_dir / 'users', preexec_fn=journal_write_limit(128))
+        server = Server(
+            binary,
+            data_dir / 'notes',
+            members=data_dir / 'users',
+            preexec_fn=journal_write_limit(128),
+        )
         import socket
 
         client = socket.create_connection(('127.0.0.1', server.port), timeout=3)
