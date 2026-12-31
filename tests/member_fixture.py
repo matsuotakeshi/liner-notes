@@ -56,8 +56,6 @@ def register_raw_members(server, names):
             auth(client, name, True)
 
 
-
-
 def register_in_order(server, names):
     """Register one account per connection in ID order. The caller owns the server."""
     register_raw_members(server, names)
