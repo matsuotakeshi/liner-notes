@@ -64,6 +64,14 @@ def check_attachment_headers():
     ]
 
 
+def _update_fields(bridge, lines):
+    prefix = f'CONNECTOR DATA {bridge.token} '
+    assert all(line.startswith(prefix) for line in lines[1:])
+    payload = ''.join(line[len(prefix) :] for line in lines[1:])
+    assert lines[0] == f'CONNECTOR UPDATE {bridge.token} {len(payload)}'
+    return payload.split('|')
+
+
 async def check_update_frames():
     bridge = Bridge('127.0.0.1', 0)
     bridge.state = {'core_updates': 1, 'input_limit': 256}
@@ -72,11 +80,7 @@ async def check_update_frames():
     async def exchange_update(lines, *, limit, strip_block_echo):
         assert strip_block_echo
         assert all(len(line.encode()) <= 256 for line in lines), lines
-        prefix = 'CONNECTOR DATA ' + bridge.token + ' '
-        assert all(line.startswith(prefix) for line in lines[1:])
-        payload = ''.join(line[len(prefix) :] for line in lines[1:])
-        assert lines[0] == f'CONNECTOR UPDATE {bridge.token} {len(payload)}'
-        nonce, kind, board, ident, arg, flag, attached, recipient, title, text = payload.split('|')
+        nonce, kind, board, ident, arg, flag, attached, recipient, title, text = _update_fields(bridge, lines)
         assert (kind, board, ident, arg, flag, attached) == ('mail', '0', '0', '0', '1', '2,7')
         assert bytes.fromhex(recipient) == b'bob' and bytes.fromhex(title) == b'Private'
         assert bytes.fromhex(text).decode() == body
@@ -119,11 +123,7 @@ async def check_update_limits():
     async def exchange(lines, *, limit, strip_block_echo):
         calls.append(lines)
         assert strip_block_echo and limit == 2100000
-        prefix = f'CONNECTOR DATA {bridge.token} '
-        assert all(line.startswith(prefix) for line in lines[1:])
-        payload = ''.join(line[len(prefix) :] for line in lines[1:])
-        assert lines[0] == f'CONNECTOR UPDATE {bridge.token} {len(payload)}'
-        nonce, *fields = payload.split('|')
+        nonce, *fields = _update_fields(bridge, lines)
         assert fields == ['article', '4', '7', '2', '0', '', '', '617c62', 'e38182' * 80]
         return {'text': f'CONNECTOR UPDATE {nonce} 1 7 8 0 4f4b\r\n', 'state': {}}
 
