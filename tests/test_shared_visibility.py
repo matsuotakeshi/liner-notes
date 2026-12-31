@@ -19,7 +19,13 @@ from liner_test_paths import ROOT
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT))
 from link_store import Store, Ed25519PrivateKey, identity, public_bytes
-from link_fixture import board_origins, other_stations, relay_batches, station_keys
+from link_fixture import (
+    board_origins,
+    close_link_stations,
+    other_stations,
+    relay_batches,
+    station_keys,
+)
 from link_bbs import Core, export_board, apply_pending
 from link_maintenance import snapshot, bootstrap
 from webui.bridge import Bridge, response_data
@@ -439,13 +445,7 @@ async def exercise(binary, root):
         for group in clients:
             for b in group.values():
                 await b.close()
-        for core in cores:
-            await core.close()
-        for server in servers:
-            if server.proc.poll() is None:
-                server.close()
-        for store in stores:
-            store.close()
+        await close_link_stations(cores, servers, stores)
 
 
 if __name__ == '__main__':

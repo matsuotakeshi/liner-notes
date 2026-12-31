@@ -31,6 +31,17 @@ def relay_batches(stores, edges, *, reverse=False, check_duplicates=False):
         receiver.acknowledge(sender.node, cursor)
 
 
+async def close_link_stations(cores, servers, stores):
+    """After all clients disconnect, stop the link cores before their BBS and store."""
+    for core in cores:
+        await core.close()
+    for server in servers:
+        if server.proc.poll() is None:
+            server.close()
+    for store in stores:
+        store.close()
+
+
 async def register_link_member(binary, directory):
     # Store-only tests also import this module without the web connector.
     from test_board import Server

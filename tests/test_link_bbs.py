@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT))
 from link_store import Store
 from link_fixture import (
     board_origins,
+    close_link_stations,
     other_stations,
     register_connector,
     relay_batches,
@@ -321,13 +322,7 @@ async def exercise(binary, p):
     finally:
         for user in users:
             await user.close()
-        for core in cores:
-            await core.close()
-        for server in servers:
-            if server.proc.poll() is None:
-                server.close()
-        for store in stores:
-            store.close()
+        await close_link_stations(cores, servers, stores)
 
 
 if __name__ == '__main__':
