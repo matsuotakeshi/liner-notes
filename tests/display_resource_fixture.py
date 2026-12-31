@@ -1,9 +1,30 @@
 """Resource tree, validation, test profiles and socket probes."""
 
+from contextlib import contextmanager
 from pathlib import Path
 import shutil
 import socket
 import subprocess
+
+from connection_fixture import station_client
+from test_board import Server
+from test_telnet import Client
+
+
+@contextmanager
+def station_terminal(runtime, board, members, language, options):
+    """Keep one Telnet menu session open for the supplied station and display options."""
+    server = Server(
+        runtime,
+        board,
+        members=members,
+        menu=True,
+        telnet=True,
+        language=language,
+        options=options,
+    )
+    with station_client(server, Client) as client:
+        yield client
 
 
 def put(root, rel, data):

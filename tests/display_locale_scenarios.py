@@ -1,12 +1,12 @@
 """Language and encoding, authentication, welcome notices and greetings."""
 
-from contextlib import closing, contextmanager
+from contextlib import closing
 import os
 import sqlite3
 import subprocess
 import time
 
-from display_resource_fixture import connect, defaults, put, validate
+from display_resource_fixture import connect, defaults, put, station_terminal, validate
 from test_board import Server
 from member_fixture import login_member
 from test_members import PASSWORD, auth
@@ -17,20 +17,7 @@ from terminal_screen_fixture import resize
 
 def check_submenu_charset(runtime, root):
     options = ["--display-dir", str(defaults), "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mmm"]
-    with (
-        closing(
-            Server(
-                runtime,
-                root / "board",
-                members=root / "members",
-                telnet=True,
-                menu=True,
-                language="ja",
-                options=options,
-            )
-        ) as server,
-        closing(Client(server.port)) as client,
-    ):
+    with station_terminal(runtime, root / "board", root / "members", "ja", options) as client:
         client.until()
         choices = client.cmd("CHARSET LIST")
         codec = next(
@@ -195,20 +182,7 @@ def check_charset_resources(runtime, root):
         "GUIDE_CHARSET_RESET=Codec preference cleared\n",
     )
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
-    with (
-        closing(
-            Server(
-                runtime,
-                root / "board",
-                members=root / "members",
-                menu=True,
-                telnet=True,
-                language="en",
-                options=options,
-            )
-        ) as server,
-        closing(Client(server.port)) as client,
-    ):
+    with station_terminal(runtime, root / "board", root / "members", "en", options) as client:
         client.until()
         assert b"Active codec: UTF-8" in client.cmd("CHARSET")
         assert b"Codecs: UTF-8" in client.cmd("CHARSET LIST")
@@ -335,25 +309,6 @@ def _seed_birthday_profiles(runtime, board, members):
                 client.expect(b"PROFILE SAVED")
 
 
-@contextmanager
-def _station_terminal(runtime, board, members, language, options):
-    with (
-        closing(
-            Server(
-                runtime,
-                board,
-                members=members,
-                menu=True,
-                telnet=True,
-                language=language,
-                options=options,
-            )
-        ) as server,
-        closing(Client(server.port)) as client,
-    ):
-        yield client
-
-
 def _station_defaults(lang, names):
     return {
         name: (defaults / "common" / lang / (name + ".txt"))
@@ -382,7 +337,7 @@ def check_station_text(runtime, root):
     _seed_birthday_profiles(runtime, board, members)
 
     def visit(lang, expected, extra=()):
-        with _station_terminal(runtime, board, members, lang, [*options, *extra]) as client:
+        with station_terminal(runtime, board, members, lang, [*options, *extra]) as client:
             first = client.until()
             client.cmd("LOGIN reader" + lang, b"> ")
             logged_in = client.cmd(PASSWORD)
@@ -444,7 +399,7 @@ def check_hourly_greetings(runtime, root):
 
     def visit(language, *extra):
         options = ["--login-text-dir", str(legacy), "--timezone", "UTC", *extra]
-        with _station_terminal(runtime, board, members, language, options) as client:
+        with station_terminal(runtime, board, members, language, options) as client:
             before = client.until() + client.cmd("LOGIN morning", b"> ")
             assert b"Hour fixture" not in before and b"Legacy hour" not in before, before
             return client.cmd(PASSWORD)
@@ -503,17 +458,9 @@ def check_locale_change(runtime, root, local, options, interactive, switch):
     )
     assert invalid.returncode == 2 and b"invalid --lang" in invalid.stderr, invalid
 
-    server = Server(
-        runtime,
-        root / "locale-board",
-        members=root / "locale-members",
-        telnet=True,
-        menu=True,
-        language="en",
-        options=[*options, *switch],
-    )
-    client = Client(server.port)
-    try:
+    with station_terminal(
+        runtime, root / "locale-board", root / "locale-members", "en", [*options, *switch]
+    ) as client:
         client.until()
         assert b"LANG LIST ja en de-AT\r\n" in client.cmd("LANG LIST")
         assert b"ERR login required\r\n" in client.cmd("LANG SAVE")
@@ -530,27 +477,13 @@ def check_locale_change(runtime, root, local, options, interactive, switch):
         settings = client.cmd("term", b"TERM>> ")
         assert b"MMM settings parent locale\r\n" in settings, settings
         assert b"LANG LIST ja en de-AT\r\n" in client.cmd("lang list", b"TERM>> ")
-    finally:
-        client.close()
-        server.close()
 
 
 def check_saved_locale(runtime, root, options, switch):
-    server = Server(
-        runtime,
-        root / "locale-board",
-        members=root / "locale-members",
-        telnet=True,
-        menu=True,
-        language="en",
-        options=[*options, *switch],
-    )
-    client = Client(server.port)
-    try:
+    with station_terminal(
+        runtime, root / "locale-board", root / "locale-members", "en", [*options, *switch]
+    ) as client:
         client.until()
         client.cmd("LOGIN localeuser", b"> ")
         client.cmd("example-locale-test-1933", b"MAIN>> ")
         assert b"MMM parent locale de-AT\r\n" in client.cmd("?", b"MAIN>> ")
-    finally:
-        client.close()
-        server.close()
