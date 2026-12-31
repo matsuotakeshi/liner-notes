@@ -67,9 +67,7 @@ def _write_release_artifacts(root):
         folder = root / ("native-ci-os-" + target)
         folder.mkdir()
         row = dict(target=target, source_sha=SHA, suite=suite, status="passed")
-        evidence = dict(
-            ok=True, targets=[target], source_sha=SHA, suite=suite, results=[row]
-        )
+        evidence = dict(ok=True, targets=[target], source_sha=SHA, suite=suite, results=[row])
         (folder / "results.json").write_text(json.dumps(evidence), encoding="utf8")
 
 
