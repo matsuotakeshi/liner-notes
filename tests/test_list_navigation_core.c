@@ -168,6 +168,34 @@ static void vaults(void) {
         assert(!p[i]);
     }
 }
+
+/** RTBBS consumes typed child rows directly, without parsing the legacy text listing. */
+static void replace_child_page(void) {
+    VaultNavigation v = {.path = "public"};
+    VaultNavigation source = {0};
+    const VaultNavigation *page = &source;
+    for (unsigned i = 0; i < VAULT_CHILD_SLOTS; i++) {
+        snprintf(source.children[i], sizeof(source.children[i]), "public/sub%u", i + 1);
+    }
+    vault_children_replace(&v, page->children, VAULT_CHILD_SLOTS + 1, 17);
+    assert(v.child_view && v.count == VAULT_CHILD_SLOTS && v.next == 17);
+    assert(!strcmp(vault_navigation_path(&v), "public"));
+    for (unsigned i = 0; i < VAULT_CHILD_SLOTS; i++) {
+        const char *child = vault_children_select(&v, i + 1);
+        assert(child && !strcmp(child, source.children[i]));
+    }
+
+    /* Reuse the worker's buffer. The visible page owns its copy. */
+    strcpy(source.children[0], "public/last");
+    assert(!strcmp(vault_children_select(&v, 1), "public/sub1"));
+    vault_children_replace(&v, page->children, 1, 0);
+    assert(v.count == 1 && !v.next && !vault_children_select(&v, 2));
+    assert(!strcmp(vault_children_select(&v, 1), "public/last"));
+    vault_children_replace(&v, page->children, 0, 0);
+    assert(v.child_view && !v.count && !v.next && !vault_children_select(&v, 1));
+    assert(!strcmp(vault_navigation_path(&v), "public"));
+}
+
 static void report_fields(void) {
     ReportArguments fields = {.target = 2, .cursor = 9, .all = 1};
     assert(!report_arguments_parse("", 1, &fields));
@@ -186,6 +214,7 @@ int main(void) {
     reports();
     profiles();
     vaults();
+    replace_child_page();
     puts(
         "PASS: report scopes/capacity/markers, profile snapshot lifetime, vault selection/denial/parent/16-row boundaries");
     return 0;
