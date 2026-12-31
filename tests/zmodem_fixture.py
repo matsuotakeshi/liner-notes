@@ -37,3 +37,31 @@ def register_uploader(binary, notes, users):
     auth(member, 'alice', True)
     member.close()
     server.close()
+
+
+class UploadStation:
+    """Isolated files and English Telnet server for interrupted upload scenarios."""
+
+    def __init__(self, directory):
+        self.spool = directory / 'spool'
+        self.source = directory / 'source'
+        self.spool.mkdir()
+        self.source.mkdir()
+        self.vault = directory / 'vault'
+        self.notes = directory / 'notes'
+        self.users = directory / 'users'
+
+    def start(self, binary, helper, *, display_dir=None):
+        register_uploader(binary, self.notes, self.users)
+        display = {} if display_dir is None else {'options': ['--display-dir', str(display_dir)]}
+        return Server(
+            binary,
+            self.notes,
+            members=self.users,
+            vault=self.vault,
+            zhelper=helper,
+            menu=True,
+            telnet=True,
+            language='en',
+            **display,
+        )

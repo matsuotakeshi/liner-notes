@@ -9,9 +9,8 @@ import shlex
 import hashlib
 import time
 import os
-from test_board import Server
 from test_members import PASSWORD
-from zmodem_fixture import register_uploader
+from zmodem_fixture import UploadStation
 from test_telnet import Client as Telnet
 from test_zmodem_menu import transfer, zmodem_host_command
 from test_zupload_retry import cut_sender
@@ -111,28 +110,11 @@ def run(binary, ctl, receiver, sender, payload_file=None):
     )
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix='zresume-default-') as tmp:
-        station = Path(tmp)
-        spool = station / 'spool'
-        source = station / 'source'
-        spool.mkdir()
-        source.mkdir()
-        vault = station / 'vault'
-        notes = station / 'notes'
-        users = station / 'users'
-        prepare_vault(ctl, vault)
-        receipt, helper = prepare_receiver(station, root, receiver, sender, spool)
-        register_uploader(binary, notes, users)
-        server = Server(
-            binary,
-            notes,
-            members=users,
-            vault=vault,
-            zhelper=helper,
-            menu=True,
-            telnet=True,
-            language='en',
-            options=['--display-dir', str(root / 'resources/default')],
-        )
+        directory = Path(tmp)
+        station = UploadStation(directory)
+        prepare_vault(ctl, station.vault)
+        receipt, helper = prepare_receiver(directory, root, receiver, sender, station.spool)
+        server = station.start(binary, helper, display_dir=root / 'resources/default')
         terminal = Telnet(server.port)
         api = LineConnector('127.0.0.1', server.port, 'alice', PASSWORD)
         try:
@@ -144,10 +126,10 @@ def run(binary, ctl, receiver, sender, payload_file=None):
             ]
             enter_file_board(terminal, payload_file)
             name, original = interrupt_upload(
-                terminal, payload_file, source, sender, spool, receipt
+                terminal, payload_file, station.source, sender, station.spool, receipt
             )
-            elapsed = check_resume(terminal, api, sender, name, source, payload_file, original)
-            assert not spool_contents(spool)
+            elapsed = check_resume(terminal, api, sender, name, station.source, payload_file, original)
+            assert not spool_contents(station.spool)
             terminal.cmd('ZRESUME', b'1 GiB.\r\n')
             assert b'No interrupted transfer in this board' in terminal.until()
             print(
