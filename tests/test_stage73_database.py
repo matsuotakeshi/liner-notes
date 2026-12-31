@@ -148,7 +148,16 @@ def admin(*args, success=True):
 
 
 def database_args(root):
-    return ('--root', root, '--database', root / 'liner.sqlite', '--board', 'notes', '--members', 'members')
+    return (
+        '--root',
+        root,
+        '--database',
+        root / 'liner.sqlite',
+        '--board',
+        'notes',
+        '--members',
+        'members',
+    )
 
 
 def check_live_lock(binary, source, db, structure_args, locked):
