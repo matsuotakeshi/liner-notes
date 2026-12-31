@@ -196,20 +196,39 @@ static void replace_child_page(void) {
     assert(!strcmp(vault_navigation_path(&v), "public"));
 }
 
+/** Reject malformed targets and cursors without committing a partially decoded scope. */
+static void rejected_report_fields(void) {
+    static const struct {
+        const char *suffix;
+        int paged;
+    } cases[] = {
+        {"", 1},       {"ALL 3", 0},  {"1 0", 1},        {"3 4 ", 1},         {"ALL ", 1},
+        {"ALL  3", 1}, {"ALL +3", 1}, {"ALL 1 2", 1},    {"1 3", 0},          {"1 2 3", 1},
+        {"0", 1},      {"-1", 1},     {"2147483648", 1}, {"1 2147483648", 1}, {"ALL 2147483648", 1},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        ReportArguments fields = {.target = 2, .cursor = 9, .all = 1};
+        assert(!report_arguments_parse(cases[i].suffix, cases[i].paged, &fields));
+        assert(fields.target == 2 && fields.cursor == 9 && fields.all == 1);
+    }
+}
+
 static void report_fields(void) {
     ReportArguments fields = {.target = 2, .cursor = 9, .all = 1};
-    assert(!report_arguments_parse("", 1, &fields));
-    assert(!report_arguments_parse("ALL 3", 0, &fields));
-    assert(!report_arguments_parse("1 0", 1, &fields));
-    assert(!report_arguments_parse("3 4 ", 1, &fields));
-    assert(fields.target == 2 && fields.cursor == 9 && fields.all == 1);
     assert(report_arguments_parse(NULL, 0, &fields));
     assert(!fields.target && !fields.cursor && !fields.all);
     assert(report_arguments_parse("ALL", 0, &fields));
     assert(!fields.target && !fields.cursor && fields.all);
+    assert(report_arguments_parse("0007 0003", 1, &fields));
+    assert(fields.target == 7 && fields.cursor == 3 && !fields.all);
+    assert(report_arguments_parse("ALL 2147483647", 1, &fields));
+    assert(!fields.target && fields.cursor == 2147483647u && fields.all);
+    assert(report_arguments_parse("2147483647", 0, &fields));
+    assert(fields.target == 2147483647u && !fields.cursor && !fields.all);
 }
 
 int main(void) {
+    rejected_report_fields();
     report_fields();
     reports();
     profiles();
