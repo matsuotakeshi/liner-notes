@@ -37,7 +37,9 @@ def seed_private_drafts(binary, data, members):
 
 
 def check_saved_english(binary, data, members):
-    with station_client(Server(binary, data, members=members, menu=True, language='ja'), Menu) as alice:
+    with station_client(
+        Server(binary, data, members=members, menu=True, language='ja'), Menu
+    ) as alice:
         out = login_with_hidden_notice(alice, 'alice', PASSWORD, EN)
         assert (
             out.count(EN) == 1 and JA not in out and 'MAIL RESUME' in out and 'MAIL DRAFT' in out
@@ -59,7 +61,9 @@ def save_japanese_in_raw(binary, data, members):
 
 
 def check_telnet_owner_notice(binary, data, members):
-    with station_client(Server(binary, data, members=members, menu=True, telnet=True, language='en'), Telnet) as session:
+    with station_client(
+        Server(binary, data, members=members, menu=True, telnet=True, language='en'), Telnet
+    ) as session:
         out = retry_telnet_login(session, 'alice', PASSWORD, hidden_notices=(JA, EN))
         assert out.count(JA.encode()) == 1 and EN.encode() not in out
         check_other_member_notices(session, 'bob', PASSWORD, (JA, EN))

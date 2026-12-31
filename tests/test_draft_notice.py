@@ -66,7 +66,9 @@ def check_raw_login(binary, board, args):
 
 def check_telnet_reminders(binary, board, users, args):
     before = (users.read_bytes(), board.read_bytes())
-    with station_client(Server(binary, board, **args, menu=True, telnet=True, language='en'), TelnetClient) as client:
+    with station_client(
+        Server(binary, board, **args, menu=True, telnet=True, language='en'), TelnetClient
+    ) as client:
         out = retry_telnet_login(client, 'alice', PASSWORD, hidden_notices=(EN, JA))
         assert out.count(JA.encode()) == 1 and EN.encode() not in out and '版 1'.encode() in out
         check_other_member_notices(client, 'bob', PASSWORD, (JA, EN))

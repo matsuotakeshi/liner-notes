@@ -107,7 +107,9 @@ def check_no_drafts_after_restart(binary, data, members):
 def check_telnet_editor(binary, data, members, lang):
     prompt = b'0 exit)> ' if lang == 'en' else '0終了)> '.encode()
     body_prompt = b'Body > ' if lang == 'en' else '本文 > '.encode()
-    with station_client(Server(binary, data, members=members, menu=True, telnet=True, language=lang), Telnet) as alice:
+    with station_client(
+        Server(binary, data, members=members, menu=True, telnet=True, language=lang), Telnet
+    ) as alice:
         login_member(alice, 'alice', PASSWORD)
         alice.cmd('MAIL SEND bob subject', body_prompt)
         alice.cmd('hello', body_prompt)
