@@ -6,6 +6,19 @@ import socket
 from aiohttp import web
 
 
+async def register_first_member(bbs, password):
+    # The caller sets the Web package search path before registration.
+    from webui.bridge import Bridge
+
+    bridge = await Bridge('127.0.0.1', bbs.port).open()
+    try:
+        await bridge.command('REGISTER alice')
+        result = await bridge.command(password)
+        assert result['state']['user'] == 1, result
+    finally:
+        await bridge.close()
+
+
 def encode_file_field(text):
     """Encode a file name or description for upload headers and START commands."""
     return base64.b64encode(text.encode()).decode()

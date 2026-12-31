@@ -15,9 +15,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 if os.environ.get('LINER_TEST_WEB_ROOT'):
     sys.path.insert(0, os.environ['LINER_TEST_WEB_ROOT'])
 from webui.app import create_app
-from webui.bridge import Bridge
 from test_board import Server
-from web_http_fixture import encode_file_field, start_web_app, web_endpoint
+from web_http_fixture import (
+    encode_file_field,
+    register_first_member,
+    start_web_app,
+    web_endpoint,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -1049,60 +1053,58 @@ async def automatic_registration(bbs, folder, mode, detailed=False):
         assert 'registration' not in again and 'issued_id' not in again['state']
 
 
-if __name__ == '__main__':
+def _prepare_http_site(root, vaultctl):
+    subprocess.run(
+        [str(Path(vaultctl).resolve()), 'init', str(root / 'vault')],
+        check=True,
+        capture_output=True,
+    )
+    game = root / 'door'
+    game.write_text(
+        '#!/bin/sh\nprintf "WEB DOOR READY\\n"\nIFS= read -r answer\nprintf "WEB DOOR DONE\\n"\n'
+    )
+    game.chmod(0o700)
+    conf = root / 'doors'
+    conf.write_text(f'1|0|15|{game}|{root}|Web test game\n')
+    admins = root / 'admins'
+    admins.write_text('1\n')
+    catalog = root / 'boards'
+    catalog.write_text(
+        '1|0|all|member|General\n2|1|all|member|Shared board\n3|1|u1|u1|Private child\n'
+    )
+    return conf, admins, catalog
+
+
+def check_http_station(runtime, vaultctl):
     with tempfile.TemporaryDirectory(prefix='ln-http-test-') as directory:
-        p = Path(directory)
-        subprocess.run(
-            [str(Path(sys.argv[2]).resolve()), 'init', str(p / 'vault')],
-            check=True,
-            capture_output=True,
-        )
-        game = p / 'door'
-        game.write_text(
-            '#!/bin/sh\nprintf "WEB DOOR READY\\n"\nIFS= read -r answer\nprintf "WEB DOOR DONE\\n"\n'
-        )
-        game.chmod(0o700)
-        conf = p / 'doors'
-        conf.write_text(f'1|0|15|{game}|{p}|Web test game\n')
-        admins = p / 'admins'
-        admins.write_text('1\n')
-        catalog = p / 'boards'
-        catalog.write_text(
-            '1|0|all|member|General\n2|1|all|member|Shared board\n3|1|u1|u1|Private child\n'
-        )
+        root = Path(directory)
+        conf, admins, catalog = _prepare_http_site(root, vaultctl)
         bootstrap = Server(
-            str(Path(sys.argv[1]).resolve()), p / 'notes', members=p / 'members', telnet=True
+            str(Path(runtime).resolve()), root / 'notes', members=root / 'members', telnet=True
         )
-
-        async def seed():
-            bridge = await Bridge('127.0.0.1', bootstrap.port).open()
-            try:
-                await bridge.command('REGISTER alice')
-                r = await bridge.command('web-test-password')
-                assert r['state']['user'] == 1, r
-            finally:
-                await bridge.close()
-
         try:
-            asyncio.run(seed())
+            asyncio.run(register_first_member(bootstrap, 'web-test-password'))
         finally:
             bootstrap.close()
         bbs = Server(
-            str(Path(sys.argv[1]).resolve()),
-            p / 'notes',
-            members=p / 'members',
+            str(Path(runtime).resolve()),
+            root / 'notes',
+            members=root / 'members',
             catalog=catalog,
             admins=admins,
             menu=True,
             telnet=True,
-            vault=p / 'vault',
+            vault=root / 'vault',
             language='en',
             options=['--doors', str(conf)],
         )
         try:
-            asyncio.run(exercise(bbs, p))
+            asyncio.run(exercise(bbs, root))
         finally:
             bbs.close()
+
+
+def check_registration_modes(runtime):
     for mode, detailed in [
         ('open', False),
         ('approval', False),
@@ -1112,7 +1114,7 @@ if __name__ == '__main__':
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             bbs = Server(
-                str(Path(sys.argv[1]).resolve()),
+                str(Path(runtime).resolve()),
                 root / 'board',
                 members=root / 'members',
                 telnet=True,
@@ -1136,3 +1138,8 @@ if __name__ == '__main__':
     print(
         'PASS Web automatic registration: immediate, approval, closed, detailed and one-shot receipt'
     )
+
+
+if __name__ == '__main__':
+    check_http_station(sys.argv[1], sys.argv[2])
+    check_registration_modes(sys.argv[1])

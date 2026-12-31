@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 from test_board import Server
 from webui.app import create_app
 from webui.bridge import Bridge
+from web_http_fixture import register_first_member
 
 
 async def check_room_permissions(first, second, call, conference):
@@ -142,16 +143,6 @@ async def exercise(bbs, directory):
             await runner.cleanup()
 
 
-async def seed(bbs):
-    bridge = await Bridge("127.0.0.1", bbs.port).open()
-    try:
-        await bridge.command("REGISTER alice")
-        result = await bridge.command("test-conference-pass")
-        assert result["state"]["user"] == 1, result
-    finally:
-        await bridge.close()
-
-
 if __name__ == "__main__":
     binary = str(Path(sys.argv[1]).resolve())
     with tempfile.TemporaryDirectory(prefix="ln-web-conference-") as name:
@@ -161,7 +152,7 @@ if __name__ == "__main__":
         with closing(
             Server(binary, board, members=members, telnet=True, options=options)
         ) as bootstrap:
-            asyncio.run(seed(bootstrap))
+            asyncio.run(register_first_member(bootstrap, "test-conference-pass"))
         admins.write_text("1\n", encoding="ascii")
         with closing(
             Server(binary, board, members=members, telnet=True, admins=admins, options=options)
