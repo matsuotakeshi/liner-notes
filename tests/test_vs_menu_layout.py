@@ -8,11 +8,11 @@ import subprocess
 import tempfile
 import time
 
-from menu_capture_fixture import register_menu_users
+from menu_capture_fixture import register_menu_users, save_menu_frame
 from test_board import Server
 from test_members import PASSWORD
 from test_telnet import Client
-from terminal_screen_fixture import cell_count, resize
+from terminal_screen_fixture import resize
 from test_vs_ui import BOARD, MAIN, NEWS, OPTIONS, READ
 
 
@@ -200,17 +200,14 @@ def capture_session(server, user, width, role, language, output, baseline):
         resize(client, width, 24)
 
         def save(name, frame, check=True):
-            decoded = frame.decode("utf-8")
-            assert PASSWORD not in decoded
-            if not baseline and check:
-                assert max(map(cell_count, decoded.splitlines())) <= width, (
-                    name,
-                    language,
-                    width,
-                    role,
-                    decoded,
-                )
-            (output / f"{name}-{language}-{width}-{role}.raw").write_bytes(frame)
+            save_menu_frame(
+                output / f"{name}-{language}-{width}-{role}.raw",
+                frame,
+                password=PASSWORD,
+                width=width,
+                check_width=not baseline and check,
+                context=(name, language, width, role),
+            )
 
         capture_main(client, save, baseline, language, role, width)
         capture_board_and_editor(client, save)

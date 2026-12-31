@@ -7,12 +7,12 @@ import re
 import subprocess
 import tempfile
 
-from menu_capture_fixture import register_menu_users
+from menu_capture_fixture import register_menu_users, save_menu_frame
 from test_board import Server
 from test_members import PASSWORD
 from test_net_cock_ui import MENU, PROFILE, READ
 from test_telnet import Client
-from terminal_screen_fixture import cell_count, resize
+from terminal_screen_fixture import resize
 
 
 def prepare_vault(root, binary, vault, data):
@@ -130,17 +130,14 @@ def capture_session(server, width, role, user, language, destination, baseline, 
     with closing(Client(server.port)) as client:
 
         def save(name, payload, check=True):
-            output = payload.decode("utf-8")
-            assert PASSWORD not in output
-            if not baseline and check:
-                assert max(map(cell_count, output.splitlines())) <= width, (
-                    language,
-                    width,
-                    role,
-                    name,
-                    output,
-                )
-            (destination / f"{name}-{language}-{width}-{role}.raw").write_bytes(payload)
+            save_menu_frame(
+                destination / f"{name}-{language}-{width}-{role}.raw",
+                payload,
+                password=PASSWORD,
+                width=width,
+                check_width=not baseline and check,
+                context=(language, width, role, name),
+            )
 
         capture_login(client, save, user, width, role, baseline)
         open_boards(client, save, role)

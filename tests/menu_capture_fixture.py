@@ -5,6 +5,7 @@ from contextlib import closing
 import json
 from pathlib import Path
 
+from terminal_screen_fixture import cell_count
 from test_board import Server
 from test_members import auth
 from test_runtime import Client as Raw
@@ -23,6 +24,15 @@ def capture_arguments(description, *, allow_menu_dir=False):
     if args.output:
         args.output.mkdir(parents=True, exist_ok=False)
     return args
+
+
+def save_menu_frame(path, frame, *, password, width, check_width, context):
+    """Reject exposed passwords even when recording baseline or unbounded screens."""
+    screen = frame.decode("utf-8")
+    assert password not in screen
+    if check_width:
+        assert max(map(cell_count, screen.splitlines())) <= width, (*context, screen)
+    path.write_bytes(frame)
 
 
 def write_screen_index(output, records):
