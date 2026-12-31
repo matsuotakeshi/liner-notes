@@ -248,6 +248,29 @@ async def _check_replayed_state(fresh, probe, board, old_events, ids):
     return items
 
 
+async def _check_concealed_commands(client, numbers, command):
+    """Check direct requests, lists, search and new-message views as an ordinary reader."""
+    for number in numbers:
+        text = await command(client, f'READ {number}')
+        assert 'ARTICLE ' not in text and 'needle' not in text, text
+        assert not response_data(text).get('article'), text
+        await command(client, f'REPLY {number} forbidden', 'ERR article hidden')
+        await command(client, f'GET {number}', 'ERR no article')
+    for query in (
+        'LIST',
+        'NOTES',
+        'TREE 1',
+        'SEARCH needle',
+        'FIND HERE * needle',
+        'FIND SUBTREE * needle',
+        'FIND ALL * needle',
+        'UNREAD',
+        'NEWS ALL 2000-01-01',
+    ):
+        text = await command(client, query)
+        assert 'needle-' not in text, (query, text)
+
+
 async def exercise(binary, root):
     names = ('link', 'admin', 'sigop', 'alice', 'other')
     password = 'visibility-test-password'
@@ -299,26 +322,7 @@ async def exercise(binary, root):
             await deliver(edges, reverse)
 
     async def concealed(node, numbers):
-        b = clients[node]['other']
-        for number in numbers:
-            text = await command(b, f'READ {number}')
-            assert 'ARTICLE ' not in text and 'needle' not in text, text
-            assert not response_data(text).get('article'), text
-            await command(b, f'REPLY {number} forbidden', 'ERR article hidden')
-            await command(b, f'GET {number}', 'ERR no article')
-        for query in (
-            'LIST',
-            'NOTES',
-            'TREE 1',
-            'SEARCH needle',
-            'FIND HERE * needle',
-            'FIND SUBTREE * needle',
-            'FIND ALL * needle',
-            'UNREAD',
-            'NEWS ALL 2000-01-01',
-        ):
-            text = await command(b, query)
-            assert 'needle-' not in text, (query, text)
+        await _check_concealed_commands(clients[node]['other'], numbers, command)
         await cores[node].select(2)
         for number in numbers:
             item = await cores[node].snapshot(number, True)
