@@ -121,22 +121,22 @@ def check_graph(html):
     raise ValueError("missing compaction SVG call graph")
 
 
-def documentation_files(config, index):
+def documentation_files(config, index, sources=SOURCES):
     """Match effective INPUT paths and unique generated pages to the reviewed sources."""
     paths = [node.text or "" for node in config.findall(".//option[@id='INPUT']/value")]
-    if sorted(paths) != sorted(f"src/{name}" for name in SOURCES):
-        raise ValueError(f"Doxygen INPUT differs from the member API inventory: {paths}")
+    if sorted(paths) != sorted(f"src/{name}" for name in sources):
+        raise ValueError(f"Doxygen INPUT differs from the reviewed API inventory: {paths}")
 
     files = {}
     for item in index.findall("compound[@kind='file']"):
         name = item.findtext("name")
         refid = item.get("refid", "")
-        if name not in SOURCES or name in files:
+        if name not in sources or name in files:
             raise ValueError(f"unexpected or duplicate API file: {name}")
         if not re.fullmatch(r"[A-Za-z0-9_-]+", refid) or refid in files.values():
             raise ValueError(f"{name}: invalid or duplicate page identifier: {refid}")
         files[name] = refid
-    missing = set(SOURCES) - files.keys()
+    missing = set(sources) - files.keys()
     if missing:
         raise ValueError(f"missing from documentation: {sorted(missing)}")
     return files
@@ -175,13 +175,13 @@ def check_function_index(page, functions, expected):
         raise ValueError(f"{page}: function index differs from file XML: {changed}")
 
 
-def verify(output):
+def verify_pages(output, sources):
     index = ET.parse(output / "xml" / "index.xml")
-    files = documentation_files(ET.parse(output / "xml" / "Doxyfile.xml"), index)
+    files = documentation_files(ET.parse(output / "xml" / "Doxyfile.xml"), index, sources)
     pages, targets = function_index(index)
     parser = c_metrics.new_parser()
     symbols = set()
-    for name in SOURCES:
+    for name in sources:
         expected = expected_functions(parser, ROOT / "src" / name)
         # Doxygen may coalesce the definition with its documented public declaration.
         required = expected
@@ -191,10 +191,26 @@ def verify(output):
         functions = check_file(output, page, required, targets)
         check_function_index(page, functions, pages[page])
         symbols.update(expected)
+    return len(symbols)
+
+
+def verify(output):
+    count = verify_pages(output, SOURCES)
     check_graph(output / "html")
     print(
-        f"Member journal API: {len(symbols)} functions, {len(files)} files, "
+        f"Member journal API: {count} functions, {len(SOURCES)} files, "
         "HTML, XML and compaction graph verified"
+    )
+
+
+def build(config, output):
+    subprocess.run(
+        ["doxygen", "-"],
+        input=config + f"\nOUTPUT_DIRECTORY = {output.relative_to(ROOT).as_posix()}\n",
+        encoding="utf-8",
+        check=True,
+        cwd=ROOT,
+        timeout=120,
     )
 
 
@@ -205,14 +221,7 @@ def main():
     config = (ROOT / "Doxyfile").read_text(encoding="utf-8")
     with TemporaryDirectory(dir=artifacts.parent) as scratch:
         output = Path(scratch) / "api"
-        subprocess.run(
-            ["doxygen", "-"],
-            input=config + f"\nOUTPUT_DIRECTORY = {output.relative_to(ROOT).as_posix()}\n",
-            encoding="utf-8",
-            check=True,
-            cwd=ROOT,
-            timeout=120,
-        )
+        build(config, output)
         verify(output)
         archive = shutil.make_archive(str(Path(scratch) / "member-api"), "zip", output)
         Path(archive).replace(artifacts / "member-api.zip")
