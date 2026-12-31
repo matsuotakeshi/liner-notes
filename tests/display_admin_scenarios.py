@@ -172,9 +172,7 @@ def _check_connection_controls(admin, member):
     admin.cmd("SHUTDOWN CANCEL", b"Shutdown cleared\r\n")
     admin.until()
     denied = member.cmd("CONNECTIONS")
-    assert b"Administrator privileges are required." in denied and b"Circuit " not in denied, (
-        denied
-    )
+    assert b"Administrator privileges are required." in denied and b"Circuit " not in denied, denied
     return target
 
 
@@ -199,14 +197,11 @@ def _check_vault_board_settings(admin, raw):
     settings = admin.cmd("FILEBOARDINFO -")
     assert b"Local board -: all member\r\n" in settings, settings
     assert (
-        b"Name Literal ${USER_NAME}\r\n" in settings
-        and b"Local board order 7, keep 13" in settings
+        b"Name Literal ${USER_NAME}\r\n" in settings and b"Local board order 7, keep 13" in settings
     ), settings
     setting = raw.cmd("FILEBOARDINFO -", b"END FILEBOARD\r\n")
     assert b"FILEBOARDSETTING -|all|member\r\n" in setting
-    assert b"OPTIONS BOARD 7 13 PASSWORD OFF" in setting and b"Local board " not in setting, (
-        setting
-    )
+    assert b"OPTIONS BOARD 7 13 PASSWORD OFF" in setting and b"Local board " not in setting, setting
     password_screen = admin.cmd("FILEBOARDPASS -", b"Choose a vault password\r\n")
     assert b"\x1b[2J" not in password_screen
     admin.cmd("/CANCEL")
@@ -434,9 +429,7 @@ def _check_installed_settings_across_profiles(client, lang):
             client.cmd(
                 f"UI {name}",
                 (
-                    "UIの希望設定を保存しました。"
-                    if lang == "ja"
-                    else "UI preference saved."
+                    "UIの希望設定を保存しました。" if lang == "ja" else "UI preference saved."
                 ).encode(),
             )
             client.until(prompt)
@@ -563,12 +556,10 @@ def _check_legacy_report_visibility(admin, reader, missing, notice):
         assert b"All connections" not in report and b"CONNECTION " not in report, report
         assert b"Board options:" not in policy and b"Member 2: level" not in rights
     else:
-        assert (
-            b"All connections" in report and b"Circuit " in report and b" reader" in report
-        ), report
-        assert re.search(rb"Policy 1: [0-9]+ [0-9]+ [0-9]+ [0-9]+ board open", policy), (
-            policy
+        assert b"All connections" in report and b"Circuit " in report and b" reader" in report, (
+            report
         )
+        assert re.search(rb"Policy 1: [0-9]+ [0-9]+ [0-9]+ [0-9]+ board open", policy), policy
         assert (
             b"ID|parent|read|write|title|description" in info
             and b"1|0|" in info
@@ -682,9 +673,7 @@ def _seed_board_changes_and_check_raw(raw):
     raw.send(b"BOARDLOG\n")
     raw.expect(b"BOARDLOG")
     rows = [raw.line() for _ in range(8)]
-    assert rows[0].startswith(b"BOARDCHANGE 9 1 ") and rows[0].endswith(b"Review 9|Fixture"), (
-        rows
-    )
+    assert rows[0].startswith(b"BOARDCHANGE 9 1 ") and rows[0].endswith(b"Review 9|Fixture"), rows
     raw.expect(b"END NEXT 2")
 
 
@@ -696,17 +685,17 @@ def _check_board_history_roles(server):
             client.cmd(PASSWORD)
             journal = client.cmd("BOARDLOG")
             if name == "operator":
-                assert (
-                    b"Settings journal fixture" in journal and b"Review 9|Fixture" in journal
-                ), journal
+                assert b"Settings journal fixture" in journal and b"Review 9|Fixture" in journal, (
+                    journal
+                )
                 assert b"Continue 2" in journal and b"Review 1|Fixture" not in journal, journal
                 rest = client.cmd("+")
                 assert b"Review 1|Fixture" in rest and b"Journal end" in rest, rest
             else:
                 assert b"Administrator privileges are required." in journal, journal
-                assert (
-                    b"Settings journal fixture" not in journal and b"Review" not in journal
-                ), journal
+                assert b"Settings journal fixture" not in journal and b"Review" not in journal, (
+                    journal
+                )
 
 
 def check_numbered_categories_and_reports(runtime, root):
