@@ -1,8 +1,14 @@
-"""Loopback address and aiohttp server setup for the HTTP integration tests."""
+"""Loopback HTTP test servers and upload metadata."""
 
+import base64
 import socket
 
 from aiohttp import web
+
+
+def encode_file_field(text):
+    """Encode a file name or description for upload headers and START commands."""
+    return base64.b64encode(text.encode()).decode()
 
 
 def web_endpoint():

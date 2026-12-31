@@ -1,7 +1,6 @@
 """Large HTTP transfers and recovery against a disposable real BBS."""
 
 import asyncio
-import base64
 import hashlib
 import json
 import os
@@ -16,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from webui.app import create_app
 from webui.bridge import BridgeError
 from test_board import Server
-from web_http_fixture import start_web_app, web_endpoint
+from web_http_fixture import encode_file_field, start_web_app, web_endpoint
 
 
 async def check_resume_records(a, b, base, root, config, session, ident):
@@ -108,7 +107,7 @@ async def benchmark_transfer_modes(a, b, base, app, session, original, headers, 
     print('PASS identical-payload benchmark ' + json.dumps(timings), flush=True)
 
 
-async def _submit_large_upload(a, base, fixture, headers, encode):
+async def _submit_large_upload(a, base, fixture, headers):
     with fixture.open('rb') as data:
         async with a.post(
             base + 'upload',
@@ -116,7 +115,7 @@ async def _submit_large_upload(a, base, fixture, headers, encode):
             headers={
                 **headers,
                 'X-Upload-Async': '1',
-                'X-File-Name': encode('OBS-Studio-32.2.2-Windows-x64-Installer.exe'),
+                'X-File-Name': encode_file_field('OBS-Studio-32.2.2-Windows-x64-Installer.exe'),
             },
         ) as r:
             accepted = await r.json()
@@ -156,12 +155,12 @@ async def _verify_large_download(b, base, ident, expected, size):
     return downloaded
 
 
-async def check_large_roundtrip(a, b, outsider, base, fixture, headers, encode):
+async def check_large_roundtrip(a, b, outsider, base, fixture, headers):
     with fixture.open('rb') as source:
         expected = hashlib.file_digest(source, 'sha256').hexdigest()
     size = fixture.stat().st_size
     start = time.monotonic()
-    token = await _submit_large_upload(a, base, fixture, headers, encode)
+    token = await _submit_large_upload(a, base, fixture, headers)
     accepted_seconds = time.monotonic() - start
     ident = await _verify_large_upload(a, outsider, base, token, start, expected, size)
     uploaded = time.monotonic() - start
@@ -241,12 +240,9 @@ async def exercise(server, root, fixture):
             assert r.status == 200, await r.text()
             return await r.json()
 
-    def encode(x):
-        return base64.b64encode(x.encode()).decode()
-
     headers = {
-        'X-File-Name': encode('resume.bin'),
-        'X-File-Description': encode('HTTP transfer regression'),
+        'X-File-Name': encode_file_field('resume.bin'),
+        'X-File-Description': encode_file_field('HTTP transfer regression'),
     }
     try:
         a = await client('alice')
@@ -265,7 +261,7 @@ async def exercise(server, root, fixture):
         if os.environ.get('LN_WEB_BENCHMARK'):
             await benchmark_transfer_modes(a, b, base, app, session, original, headers, payload)
         if fixture:
-            await check_large_roundtrip(a, b, outsider, base, fixture, headers, encode)
+            await check_large_roundtrip(a, b, outsider, base, fixture, headers)
     finally:
         for c in clients:
             await c.close()

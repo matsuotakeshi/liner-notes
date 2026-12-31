@@ -17,7 +17,7 @@ if os.environ.get('LINER_TEST_WEB_ROOT'):
 from webui.app import create_app
 from webui.bridge import Bridge
 from test_board import Server
-from web_http_fixture import start_web_app, web_endpoint
+from web_http_fixture import encode_file_field, start_web_app, web_endpoint
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -553,13 +553,13 @@ async def check_upload_resume_and_retry(a, b, post, base, payload, digest, heade
     assert (await r.json())['already_committed']
 
 
-async def check_upload_cancellation(a, b, post, payload, digest, enc):
+async def check_upload_cancellation(a, b, post, payload, digest):
     # Both stores enforce ownership and confirmed cancellation through the typed connector.
     for prefix, area in (('FILE', 'file'), ('MFILE', 'mail')):
         raw = await post(
             a,
             'input',
-            {'line': f'{prefix}START {len(payload)} {digest} ' + enc('cancel.bin') + ' -'},
+            {'line': f'{prefix}START {len(payload)} {digest} ' + encode_file_field('cancel.bin') + ' -'},
         )
         cancel_id = str(int(raw['text'].split()[1]))
         status = {'action': area + '.upload_status', 'values': {'id': cancel_id}}
@@ -630,12 +630,12 @@ async def check_search_pagination(a, b, post):
     return searchable
 
 
-async def check_file_text_pagination(a, b, post, base, headers, enc):
+async def check_file_text_pagination(a, b, post, base, headers):
     plain = 'visible line\n' * 700
     r = await a.post(
         base + 'upload',
         data=plain.encode(),
-        headers={**headers, 'X-File-Name': enc('view.txt')},
+        headers={**headers, 'X-File-Name': encode_file_field('view.txt')},
     )
     assert r.status == 200, await r.text()
     text_id = str((await r.json())['id'])
@@ -871,7 +871,7 @@ async def _check_mail_upload(a, b, outsider, post, base, payload, headers):
     await check_attachment_downloads(b, outsider, base, attachment, payload)
 
 
-async def _check_terminal_flow(a, b, post, base, payload, digest, enc):
+async def _check_terminal_flow(a, b, post, base, payload, digest):
     # WebSocket Origin and CSRF are checked before connecting a terminal.
     try:
         await a.ws_connect(
@@ -895,7 +895,7 @@ async def _check_terminal_flow(a, b, post, base, payload, digest, enc):
             data += msg.data
         return data
 
-    await check_upload_cancellation(a, b, post, payload, digest, enc)
+    await check_upload_cancellation(a, b, post, payload, digest)
     await check_terminal_door_return(ws, terminal_until)
     await ws.close()
 
@@ -957,12 +957,9 @@ async def exercise(bbs, tmp):
         payload = bytes(range(256)) * 13 + b'\x00\xff'
         digest = hashlib.sha256(payload).hexdigest()
 
-        def enc(x):
-            return base64.b64encode(x.encode()).decode()
-
         headers = {
-            'X-File-Name': enc('日本語.bin'),
-            'X-File-Description': enc('Web test'),
+            'X-File-Name': encode_file_field('日本語.bin'),
+            'X-File-Description': encode_file_field('Web test'),
             'X-File-Board': '-',
         }
         fid = await _upload_verified_file(a, base, payload, headers, digest)
@@ -973,10 +970,10 @@ async def exercise(bbs, tmp):
         await _check_mail_upload(a, b, outsider, post, base, payload, headers)
         await check_upload_resume_and_retry(a, b, post, base, payload, digest, headers)
 
-        await _check_terminal_flow(a, b, post, base, payload, digest, enc)
+        await _check_terminal_flow(a, b, post, base, payload, digest)
 
         searchable = await check_search_pagination(a, b, post)
-        await check_file_text_pagination(a, b, post, base, headers, enc)
+        await check_file_text_pagination(a, b, post, base, headers)
         await check_batch_copy_recovery(a, post, fid)
 
         await check_admin_reports(a, post, searchable)
