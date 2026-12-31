@@ -3,6 +3,7 @@ import sys
 import tempfile
 import time
 from test_runtime import Client
+from reader_fixture import register_readers
 from test_board import Server, post
 from test_members import auth, unread
 from test_notes import page
@@ -26,18 +27,6 @@ def results(c, query):
 
 def ids(rows):
     return [int(r.split()[0]) for r in rows]
-
-
-def register_members(binary, data, users):
-    server = Server(binary, data, members=users)
-    alice, bob = Client(server.port), Client(server.port)
-    try:
-        auth(alice, 'alice', True)
-        auth(bob, 'bob', True)
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
 
 
 def seed_search_index(binary, data, users, config):
@@ -194,7 +183,7 @@ def run(binary):
         config = directory / 'boards'
         admins = directory / 'admins'
         config.write_text('1|0|all|member|Public\n2|1|u2|u2|Private\n', encoding='utf-8')
-        register_members(binary, data, users)
+        register_readers(binary, data, users)
         seed_search_index(binary, data, users, config)
         admins.write_text('1\n')
         check_raw_search(binary, data, users, config, admins)

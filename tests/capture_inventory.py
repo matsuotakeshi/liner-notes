@@ -22,53 +22,54 @@ PROFILES = (
 )
 
 
+def web_captures(language):
+    for screen, role in [
+        ('home', 'admin'),
+        ('article', 'admin'),
+        ('register', 'guest'),
+        ('pending', 'applicant'),
+    ]:
+        yield dict(
+            file=f'{screen}-{language}.png',
+            ui='web',
+            screen=screen,
+            language=language,
+            role=role,
+        )
+
+
+def terminal_captures(language):
+    for ui in PROFILES:
+        for mode, role in [('open', 'member'), ('approval', 'applicant')]:
+            yield dict(
+                file=f'registration/{ui}-{language}-{mode}.txt',
+                ui=ui,
+                screen='register-' + mode,
+                language=language,
+                role=role,
+            )
+        for width in (40, 60, 80, 120):
+            screen = 'bbs' if ui == 'wwiv' else 'main'
+            if ui in ('wwiv', 'erika-k'):
+                height = 24
+                stem = f'{ui}/{ui}-{screen}-{language}-{width}x{height}.txt'
+            else:
+                height = 40 if width == 120 else 24
+                stem = f'{ui}-{language}-{width}x{height}.raw'
+            yield dict(
+                file=stem,
+                ui=ui,
+                screen=screen,
+                language=language,
+                role='member',
+                columns=width,
+                rows=height,
+            )
+
+
 def inventory(kind, root):
-    rows = []
-    for language in ('ja', 'en'):
-        if kind == 'web':
-            for screen, role in [
-                ('home', 'admin'),
-                ('article', 'admin'),
-                ('register', 'guest'),
-                ('pending', 'applicant'),
-            ]:
-                rows.append(
-                    dict(
-                        file=f'{screen}-{language}.png',
-                        ui='web',
-                        screen=screen,
-                        language=language,
-                        role=role,
-                    )
-                )
-        else:
-            for ui in PROFILES:
-                for mode, role in [('open', 'member'), ('approval', 'applicant')]:
-                    rows.append(
-                        dict(
-                            file=f'registration/{ui}-{language}-{mode}.txt',
-                            ui=ui,
-                            screen='register-' + mode,
-                            language=language,
-                            role=role,
-                        )
-                    )
-                for width in (40, 60, 80, 120):
-                    screen = 'bbs' if ui == 'wwiv' else 'main'
-                    stem = f'{ui}-{language}-{width}x{40 if width == 120 else 24}.raw'
-                    if ui in ('wwiv', 'erika-k'):
-                        stem = f'{ui}/{ui}-{screen}-{language}-{width}x24.txt'
-                    rows.append(
-                        dict(
-                            file=stem,
-                            ui=ui,
-                            screen=screen,
-                            language=language,
-                            role='member',
-                            columns=width,
-                            rows=40 if width == 120 and ui not in ('wwiv', 'erika-k') else 24,
-                        )
-                    )
+    captures = web_captures if kind == 'web' else terminal_captures
+    rows = [row for language in ('ja', 'en') for row in captures(language)]
     for row in rows:
         data = (root / row['file']).read_bytes()
         if not data or (kind == 'web' and not data.startswith(b'\x89PNG\r\n\x1a\n')):

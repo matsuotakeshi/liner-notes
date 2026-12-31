@@ -2,17 +2,16 @@
 
 import os
 import pathlib
-import signal
 import struct
-import subprocess
 import sys
 import tempfile
+from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
+from member_fixture import login_member, register_in_order
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
-from test_chat import join, until
-from test_talk import command, roster
+from chat_fixture import command, join, roster, until
 from test_audit import history
 from test_chat_controls import settings
 from test_telnet import Client as Telnet
@@ -21,10 +20,7 @@ from test_telnet import Client as Telnet
 def register_members(binary, data, users, admins):
     server = Server(binary, data, members=users)
     try:
-        for name in ('alice', 'bob', 'carol'):
-            peer = Client(server.port)
-            auth(peer, name, True)
-            peer.close()
+        register_in_order(server, ('alice', 'bob', 'carol'))
     finally:
         server.close()
     admins.write_text('1\n3\n')
@@ -115,15 +111,6 @@ def check_audit_restart(binary, data, args):
         server.close()
 
 
-def attempt_restart(binary, admins, data, users):
-    result = subprocess.run(
-        [binary, '--admins', str(admins), '0', str(data), str(users)],
-        capture_output=True,
-        timeout=10,
-    )
-    return result
-
-
 def check_invalid_journal(binary, admins, data, users, journal, raw):
     for offset, value in [(1, 0), (8, 0), (8, 1), (12, 1), (16, 0)]:
         bad = bytearray(raw)
@@ -136,7 +123,7 @@ def check_invalid_journal(binary, admins, data, users, journal, raw):
         struct.pack_into('<I', row, 28, checksum)
         bad[-32:] = row
         journal.write_bytes(bad)
-        result = attempt_restart(binary, admins, data, users)
+        result = probe_startup(binary, data, users, admins=admins)
         assert result.returncode and journal.read_bytes() == bad
     journal.write_bytes(raw)
 
@@ -156,14 +143,12 @@ def grow_journal(binary, data, args):
 
 
 def check_partial_write(binary, admins, data, users, args, journal, raw):
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
     grow_journal(binary, data, args)
     limit = journal.stat().st_size + 16
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     server = Server(binary, data, preexec_fn=size_limit, options=["--user-log", "-"], **args)
     alice, bob = Client(server.port), Client(server.port)
@@ -181,7 +166,7 @@ def check_partial_write(binary, admins, data, users, args, journal, raw):
         bob.close()
         server.close()
     assert journal.stat().st_size == limit
-    result = attempt_restart(binary, admins, data, users)
+    result = probe_startup(binary, data, users, admins=admins)
     assert result.returncode and journal.stat().st_size == limit
     journal.write_bytes(raw)
 
@@ -191,9 +176,7 @@ def check_telnet_removal(binary, data, args):
     alice, bob = Telnet(server.port), Telnet(server.port)
     try:
         for client, name in [(alice, 'alice'), (bob, 'bob')]:
-            client.until()
-            client.cmd('LOGIN ' + name, b'> ')
-            client.cmd(PASSWORD)
+            login_member(client, name, PASSWORD)
             client.cmd('CHAT', b'Chat> ')
         alice.until(b'Chat> ')
         bob.cmd('/LANG ja', 'チャット> '.encode())

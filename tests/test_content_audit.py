@@ -4,9 +4,9 @@ from preference_assertions import assert_preferences_only
 import os
 import pathlib
 import struct
-import subprocess
 import sys
 import tempfile
+from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
 from test_board import Server, post
 from test_runtime import Client
@@ -181,9 +181,7 @@ def check_restart_and_read_failure(binary, data, server_options, extra):
 def check_malformed_metadata(binary, data, users, config, snapshot, extra):
     for label, bad in malformed_journals(snapshot[extra]):
         extra.write_bytes(bad)
-        result = subprocess.run(
-            [binary, '0', str(data), str(users), str(config)], capture_output=True, timeout=10
-        )
+        result = probe_startup(binary, data, users, config)
         assert result.returncode and b'extras:' in result.stderr, label
         assert extra.read_bytes() == bad, label
 

@@ -5,7 +5,8 @@ from pathlib import Path
 import sys
 import tempfile
 import time
-from test_board import Server, post, read
+from member_fixture import prepare_board_station
+from test_board import post, read
 from test_catalog import boards
 from test_runtime import Client
 from test_members import auth
@@ -118,14 +119,6 @@ def check_board_order(admin, member):
     assert board_ids(member) == [1, 4, 2, 3, 6]
     expect(admin, 'BOARDDELETE 5 CONFIRM', b'BOARD DELETED')
     assert board_ids(admin) == [1, 4, 2, 3, 6]
-
-
-def register_members(start, admins):
-    with closing(start()) as server:
-        for name in ('admin', 'manager', 'member'):
-            with closing(Client(server.port)) as session:
-                auth(session, name, True)
-    admins.write_text('1\n', encoding='ascii')
 
 
 def delegate_board_tree(administrator):
@@ -311,20 +304,9 @@ def check_retention_and_order_after_restart(start, saved):
 def run(binary, sqlite):
     with tempfile.TemporaryDirectory(prefix='policy-core-') as directory:
         root = Path(directory)
-        store = root / 'notes'
-        admins = root / 'admins'
-
-        def start():
-            return Server(
-                binary,
-                store,
-                members=root / 'members',
-                language='en',
-                admins=admins if admins.exists() else None,
-                options=['--database', str(root / 'database.sqlite')] if sqlite else [],
-            )
-
-        register_members(start, admins)
+        store, start = prepare_board_station(
+            binary, root, sqlite=sqlite, names=('admin', 'manager', 'member')
+        )
         article = setup_managed_board(start, store, sqlite)
         outside, other = check_policy_restart(start, article, store, sqlite)
         saved = check_retention_after_reset(start, other, outside, article, store, sqlite)

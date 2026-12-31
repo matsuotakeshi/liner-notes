@@ -6,9 +6,11 @@ import struct
 import datetime
 from test_board import Server
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_notes import page
-from vault_fixture import read_audit_events, register_members, vault_cli
+from reader_fixture import register_readers
+from vault_fixture import read_audit_events, vault_cli
 from test_telnet import Client as Telnet
 
 
@@ -87,9 +89,7 @@ def check_telnet_management(binary, data, args):
     bbs = Server(binary, data, **args, menu=True, telnet=True, language='en')
     client = Telnet(bbs.port)
     try:
-        client.until()
-        client.cmd('LOGIN alice', b'> ')
-        client.cmd(PASSWORD)
+        login_member(client, 'alice', PASSWORD)
         assert b'New files since' in client.cmd('FILENEWS 2020-01-01')
         client.cmd('1')
         assert b'file-12.bin' in client.cmd('+')
@@ -121,7 +121,7 @@ def run(binary, ctl):
         users = root / 'members'
         admins = root / 'admins'
         admins.write_text('1\n')
-        register_members(binary, data, users)
+        register_readers(binary, data, users)
         args = dict(members=users, admins=admins, vault=vault)
         bbs = Server(binary, data, **args)
         admin, reader = Client(bbs.port), Client(bbs.port)

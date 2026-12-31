@@ -2,8 +2,10 @@ import pathlib
 import sys
 import tempfile
 import re
+from reader_fixture import prepare_reader_boards, store_snapshot
 from test_board import Server, post, read
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, mark, PASSWORD
 from test_catalog import boards, switch
 from test_moderation import expect
@@ -20,32 +22,11 @@ def counts(c):
     return result
 
 
-def register_readers(binary, data, users):
-    server = Server(binary, data, members=users)
-    alice, bob = Client(server.port), Client(server.port)
-    try:
-        auth(alice, 'alice', True)
-        auth(bob, 'bob', True)
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
-
-
-def store_snapshot(data, users):
-    return (
-        data.read_bytes(),
-        users.read_bytes(),
-        pathlib.Path(str(data) + '.moderation').read_bytes(),
-    )
-
-
-def prepare_catalog(config, admins):
+def write_catalog(config):
     config.write_text(
         '1|0|all|member|Main\n2|1|u1|u1|Private\n3|2|all|member|Private child\n'
         + ''.join(f'{i}|1|all|member|Board-{i}\n' for i in range(4, 12))
     )
-    admins.write_text('1\n')
 
 
 def check_reply_counts(alice, bob):
@@ -113,9 +94,7 @@ def check_japanese_counts(binary, data, settings):
     server = Server(binary, data, **settings, menu=True)
     terminal = Menu(server.port)
     try:
-        terminal.until()
-        terminal.cmd('LOGIN bob', '> ')
-        terminal.cmd(PASSWORD)
+        login_member(terminal, 'bob', PASSWORD, prompt='> ')
         out = terminal.cmd('BOARDS')
         assert '未読: 0' in out and 'unread=' not in out and 'Private' not in out
         out = terminal.cmd('+')
@@ -144,13 +123,7 @@ def run(binary):
     binary = str(pathlib.Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='board-unread-') as d:
         directory = pathlib.Path(d)
-        data = directory / 'data'
-        users = directory / 'users'
-        config = directory / 'boards'
-        admins = directory / 'admins'
-        register_readers(binary, data, users)
-        prepare_catalog(config, admins)
-        settings = dict(members=users, catalog=config, admins=admins)
+        data, users, settings = prepare_reader_boards(binary, directory, write_catalog)
         check_raw_counts(binary, data, settings)
         snapshot = store_snapshot(data, users)
         # Restart preserves per-member counts; plain menu and Telnet use localized labels.

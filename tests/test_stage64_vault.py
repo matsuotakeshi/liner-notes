@@ -6,7 +6,7 @@ import tempfile
 import subprocess
 import hashlib
 import time
-from test_board import Server
+from member_fixture import member_server_factory, seed_admin_station
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_stage58 import cmd, rows, receive, counts
@@ -23,16 +23,6 @@ def seed_vault(ctl, vault, root):
         check=True,
         capture_output=True,
     )
-
-
-def register_roles(start, admins):
-    server = start()
-    for login in ('admin', 'sigop', 'reader'):
-        client = Client(server.port)
-        auth(client, login, True)
-        client.close()
-    server.close()
-    admins.write_text('1\n')
 
 
 def check_inherited_roles(admin, sigop, reader):
@@ -124,17 +114,11 @@ def run(binary, ctl):
         vault = root / 'vault'
         seed_vault(ctl, vault, root)
 
-        def start():
-            return Server(
-                binary,
-                board,
-                members=users,
-                admins=admins if admins.exists() else None,
-                vault=vault,
-                language='en',
-            )
+        start = member_server_factory(
+            binary, board, members=users, admins=admins, database=None, vault=vault
+        )
 
-        register_roles(start, admins)
+        seed_admin_station(start(), admins, ('admin', 'sigop', 'reader'))
         server = start()
         admin, sigop, reader = [Client(server.port) for _ in range(3)]
         api = None

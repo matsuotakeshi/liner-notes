@@ -106,16 +106,7 @@ def freebsd_packaged_link_tls(package):
     return freebsd_link_tls(match[1] if match else None, 'packaged_link_launcher')
 
 
-def inventory(target):
-    if struct.calcsize('P') != 4 or platform.machine() not in (
-        'i386',
-        'i486',
-        'i586',
-        'i686',
-        'x86_64',
-    ):
-        raise ValueError('32-bit x86 userland required')
-    name, arch = GUESTS[target]
+def platform_tools(target, arch):
     if target == 'freebsd14-i386':
         if (
             platform.system() != 'FreeBSD'
@@ -145,15 +136,10 @@ def inventory(target):
                 raise ValueError('openSUSE Tumbleweed snapshot required')
             manager = output('zypper', '--version') + ' / ' + output('rpm', '--version')
             compiler = 'gcc'
-    result = dict(
-        platform=name,
-        architecture=arch,
-        os_version=os_version,
-        kernel=platform.release(),
-        compiler=output(compiler, '--version').splitlines()[0],
-        package_manager=manager,
-        libraries={},
-    )
+    return os_version, manager, compiler
+
+
+def record_libraries(result):
     for dependency in ('aiohttp', 'cryptography', 'paramiko'):
         try:
             result['libraries'][dependency] = metadata.version(dependency)
@@ -170,46 +156,98 @@ def inventory(target):
             result['libraries'][dependency] = (
                 probe.stdout.strip() if probe.returncode == 0 else 'missing'
             )
+
+
+def record_freebsd_ports(result, os_version):
+    suffix = re.search(r'-p([0-9]+)$', os_version)
+    result['freebsd_base'] = dict(
+        userland=os_version,
+        patch_suffix=int(suffix[1]) if suffix else None,
+        openssl=optional_output('/usr/bin/openssl', 'version'),
+    )
+    python = optional_output(
+        '/usr/bin/make',
+        '-C',
+        str(ROOT / 'ports/comms/liner-notes'),
+        'PORTSDIR=/usr/ports',
+        'PYTHON_VERSION=python3.12',
+        '-V',
+        'PYTHON_CMD',
+    )
+    result['link_python_tls'] = freebsd_link_tls(python, 'ports_configuration')
+    framework = Path('/usr/ports/Mk/bsd.port.mk')
+    if framework.is_file():
+        result['ports_framework_sha256'] = sha256(framework)
+        if shutil.which('git') and (framework.parents[1] / '.git').exists():
+            result['ports_revision'] = output('git', '-C', '/usr/ports', 'rev-parse', 'HEAD')
+
+
+def inventory(target):
+    if struct.calcsize('P') != 4 or platform.machine() not in (
+        'i386',
+        'i486',
+        'i586',
+        'i686',
+        'x86_64',
+    ):
+        raise ValueError('32-bit x86 userland required')
+    name, arch = GUESTS[target]
+    os_version, manager, compiler = platform_tools(target, arch)
+    result = dict(
+        platform=name,
+        architecture=arch,
+        os_version=os_version,
+        kernel=platform.release(),
+        compiler=output(compiler, '--version').splitlines()[0],
+        package_manager=manager,
+        libraries={},
+    )
+    record_libraries(result)
     if target == 'freebsd14-i386':
-        suffix = re.search(r'-p([0-9]+)$', os_version)
-        result['freebsd_base'] = dict(
-            userland=os_version,
-            patch_suffix=int(suffix[1]) if suffix else None,
-            openssl=optional_output('/usr/bin/openssl', 'version'),
-        )
-        python = optional_output(
-            '/usr/bin/make',
-            '-C',
-            str(ROOT / 'ports/comms/liner-notes'),
-            'PORTSDIR=/usr/ports',
-            'PYTHON_VERSION=python3.12',
-            '-V',
-            'PYTHON_CMD',
-        )
-        result['link_python_tls'] = freebsd_link_tls(python, 'ports_configuration')
-        framework = Path('/usr/ports/Mk/bsd.port.mk')
-        if framework.is_file():
-            result['ports_framework_sha256'] = sha256(framework)
-            if shutil.which('git') and (framework.parents[1] / '.git').exists():
-                result['ports_revision'] = output('git', '-C', '/usr/ports', 'rev-parse', 'HEAD')
+        record_freebsd_ports(result, os_version)
     print(json.dumps(result), flush=True)
     return result, compiler
 
 
+def extract_payload(path, target, tmp):
+    tree = Path(tmp)
+    if target == 'freebsd14-i386':
+        run('tar', '-xf', str(path), '-C', tmp)
+    elif target == 'debian12-i386':
+        run('dpkg-deb', '-x', str(path), tmp)
+    else:
+        archive = tree / 'payload.cpio'
+        with archive.open('wb') as stream:
+            run('rpm2cpio', str(path), stdout=stream)
+        with archive.open('rb') as stream:
+            run('cpio', '--quiet', '-idm', '--no-absolute-filenames', cwd=tree, stdin=stream)
+        archive.unlink()
+    return tree
+
+
+def verify_x86_binary(file, header, target, package):
+    if (
+        len(header) != 20
+        or header[4:6] != b'\x01\x01'
+        or struct.unpack_from('<H', header, 18) != (3,)
+    ):
+        raise ValueError('Package contains a non-x86 ELF32 file: ' + file.name)
+    if package != 'liner-notes':
+        raise ValueError('Unexpected ELF in architecture-independent package: ' + package)
+    run('file', str(file))
+    run('readelf', '-h', str(file))
+    interpreter = '/libexec/ld-elf.so.1' if target == 'freebsd14-i386' else '/lib/ld-linux.so.2'
+    if f'Requesting program interpreter: {interpreter}]' not in output('readelf', '-l', str(file)):
+        raise ValueError('Unexpected native ELF interpreter: ' + file.name)
+    linked = output('ldd', str(file))
+    if 'not found' in linked or 'cannot open' in linked:
+        raise ValueError('Unresolved ELF dependency: ' + linked)
+    return linked
+
+
 def verify_payload(path, target, package, info):
     with tempfile.TemporaryDirectory(prefix='liner-x86-payload-') as tmp:
-        tree = Path(tmp)
-        if target == 'freebsd14-i386':
-            run('tar', '-xf', str(path), '-C', tmp)
-        elif target == 'debian12-i386':
-            run('dpkg-deb', '-x', str(path), tmp)
-        else:
-            archive = tree / 'payload.cpio'
-            with archive.open('wb') as stream:
-                run('rpm2cpio', str(path), stdout=stream)
-            with archive.open('rb') as stream:
-                run('cpio', '--quiet', '-idm', '--no-absolute-filenames', cwd=tree, stdin=stream)
-            archive.unlink()
+        tree = extract_payload(path, target, tmp)
         binaries = []
         for file in sorted(tree.rglob('*')):
             if file.is_symlink() or not file.is_file():
@@ -218,26 +256,7 @@ def verify_payload(path, target, package, info):
                 header = stream.read(20)
             if not header.startswith(b'\x7fELF'):
                 continue
-            if (
-                len(header) != 20
-                or header[4:6] != b'\x01\x01'
-                or struct.unpack_from('<H', header, 18) != (3,)
-            ):
-                raise ValueError('Package contains a non-x86 ELF32 file: ' + file.name)
-            if package != 'liner-notes':
-                raise ValueError('Unexpected ELF in architecture-independent package: ' + package)
-            run('file', str(file))
-            run('readelf', '-h', str(file))
-            interpreter = (
-                '/libexec/ld-elf.so.1' if target == 'freebsd14-i386' else '/lib/ld-linux.so.2'
-            )
-            if f'Requesting program interpreter: {interpreter}]' not in output(
-                'readelf', '-l', str(file)
-            ):
-                raise ValueError('Unexpected native ELF interpreter: ' + file.name)
-            linked = output('ldd', str(file))
-            if 'not found' in linked or 'cannot open' in linked:
-                raise ValueError('Unresolved ELF dependency: ' + linked)
+            linked = verify_x86_binary(file, header, target, package)
             relative = file.relative_to(tree).as_posix()
             binaries.append(file.name)
             info[relative] = linked
@@ -263,44 +282,56 @@ def freebsd_package(source, digest, dest):
     return {'liner-notes': next(dest.glob('*.pkg'))}
 
 
+def debian_packages():
+    changelog = ROOT / 'debian/changelog'
+    old = changelog.read_text(encoding='utf8')
+    version = output('dpkg-parsechangelog', '-S', 'Version')
+    changelog.write_text(
+        old.replace('(' + version + ')', '(' + version + '~deb12)', 1), encoding='utf8'
+    )
+    try:
+        run(
+            'dpkg-buildpackage',
+            '-b',
+            '-us',
+            '-uc',
+            env=dict(os.environ, LINER_DEBIAN12_I386='1'),
+        )
+    finally:
+        changelog.write_text(old, encoding='utf8')
+    files = sorted(ROOT.parent.glob('*~deb12_*.deb'))
+
+    def headers(path):
+        return [
+            output('dpkg-deb', '-f', str(path), field)
+            for field in ('Package', 'Version', 'Architecture')
+        ]
+
+    return files, headers
+
+
+def opensuse_packages():
+    rpmdir = ROOT.parent / 'rpm-build'
+    with tarfile.open(ROOT.parent / 'source.tar.gz', 'r:gz') as source:
+        (ROOT / 'SOURCE-MANIFEST').write_text(
+            ''.join(f'{p.name}\n' for p in source if p.isfile()), encoding='utf8'
+        )
+    run(sys.executable, 'scripts/build-rpm.py', '--suse-i586', str(rpmdir))
+    files = sorted((rpmdir / 'RPMS').glob('*/*.rpm'))
+
+    def headers(path):
+        return output(
+            'rpm', '-qp', '--qf', '%{NAME} %{VERSION}-%{RELEASE} %{ARCH}', str(path)
+        ).split()
+
+    return files, headers
+
+
 def linux_packages(target, dest):
     if target == 'debian12-i386':
-        changelog = ROOT / 'debian/changelog'
-        old = changelog.read_text(encoding='utf8')
-        version = output('dpkg-parsechangelog', '-S', 'Version')
-        changelog.write_text(
-            old.replace('(' + version + ')', '(' + version + '~deb12)', 1), encoding='utf8'
-        )
-        try:
-            run(
-                'dpkg-buildpackage',
-                '-b',
-                '-us',
-                '-uc',
-                env=dict(os.environ, LINER_DEBIAN12_I386='1'),
-            )
-        finally:
-            changelog.write_text(old, encoding='utf8')
-        files = sorted(ROOT.parent.glob('*~deb12_*.deb'))
-
-        def headers(path):
-            return [
-                output('dpkg-deb', '-f', str(path), field)
-                for field in ('Package', 'Version', 'Architecture')
-            ]
+        files, headers = debian_packages()
     else:
-        rpmdir = ROOT.parent / 'rpm-build'
-        with tarfile.open(ROOT.parent / 'source.tar.gz', 'r:gz') as source:
-            (ROOT / 'SOURCE-MANIFEST').write_text(
-                ''.join(f'{p.name}\n' for p in source if p.isfile()), encoding='utf8'
-            )
-        run(sys.executable, 'scripts/build-rpm.py', '--suse-i586', str(rpmdir))
-        files = sorted((rpmdir / 'RPMS').glob('*/*.rpm'))
-
-        def headers(path):
-            return output(
-                'rpm', '-qp', '--qf', '%{NAME} %{VERSION}-%{RELEASE} %{ARCH}', str(path)
-            ).split()
+        files, headers = opensuse_packages()
 
     platform_id, arch = GUESTS[target]
     packages = {}
@@ -324,12 +355,7 @@ def linux_packages(target, dest):
     return packages
 
 
-def build(target, source, info, compiler):
-    if os.geteuid() == 0 or (ROOT / '.ci-source-sha').read_text(encoding='ascii').strip() != source:
-        raise ValueError('Expected an unprivileged native worker with the exact source tree')
-    dest = ROOT.parent / 'x86-packages'
-    dest.mkdir(mode=0o700)
-    digest = sha256(ROOT.parent / 'source.tar.gz')
+def check_compiler_abi(target, compiler, dest):
     flags = [] if target == 'freebsd14-i386' else LINUX_FLAGS.split()
     abi_probe = dest.parent / 'abi-test'
     run(
@@ -344,13 +370,9 @@ def build(target, source, info, compiler):
         str(abi_probe),
     )
     run(str(abi_probe))
-    packages = (
-        freebsd_package(source, digest, dest)
-        if target == 'freebsd14-i386'
-        else linux_packages(target, dest)
-    )
-    if target == 'freebsd14-i386':
-        info['link_python_tls'] = freebsd_packaged_link_tls(packages['liner-notes'])
+
+
+def package_version(target, packages):
     base_version = json.loads((ROOT / 'docs/manual/manifest.json').read_text(encoding='utf8'))[
         'version'
     ]
@@ -363,9 +385,10 @@ def build(target, source, info, compiler):
         )
     if version.split('-', 1)[0] != base_version:
         raise ValueError('Package version is inconsistent with the source manual')
-    links = {}
-    for name, package in sorted(packages.items()):
-        verify_payload(package, target, name, links)
+    return version
+
+
+def write_build_records(dest, packages, info, source, digest, version):
     run(
         sys.executable,
         'scripts/release_manifest.py',
@@ -392,7 +415,9 @@ def build(target, source, info, compiler):
         f'platform={info["platform"]}\nversion={version}\narchitecture={info["architecture"]}\n',
         encoding='ascii',
     )
-    test_runtime(target, compiler)
+
+
+def update_roundtrip_database(dest):
     run(
         sys.executable,
         'tests/test_x86_database.py',
@@ -403,6 +428,9 @@ def build(target, source, info, compiler):
         '--output',
         str(dest / 'sqlite-roundtrip.tar.gz'),
     )
+
+
+def write_candidate(dest, info, source, version, links):
     supported = dict(
         info,
         source_sha=source,
@@ -427,6 +455,30 @@ def build(target, source, info, compiler):
     (dest / 'X86-CANDIDATE.json').write_text(
         json.dumps(supported, indent=2) + '\n', encoding='utf8'
     )
+
+
+def build(target, source, info, compiler):
+    if os.geteuid() == 0 or (ROOT / '.ci-source-sha').read_text(encoding='ascii').strip() != source:
+        raise ValueError('Expected an unprivileged native worker with the exact source tree')
+    dest = ROOT.parent / 'x86-packages'
+    dest.mkdir(mode=0o700)
+    digest = sha256(ROOT.parent / 'source.tar.gz')
+    check_compiler_abi(target, compiler, dest)
+    packages = (
+        freebsd_package(source, digest, dest)
+        if target == 'freebsd14-i386'
+        else linux_packages(target, dest)
+    )
+    if target == 'freebsd14-i386':
+        info['link_python_tls'] = freebsd_packaged_link_tls(packages['liner-notes'])
+    version = package_version(target, packages)
+    links = {}
+    for name, package in sorted(packages.items()):
+        verify_payload(package, target, name, links)
+    write_build_records(dest, packages, info, source, digest, version)
+    test_runtime(target, compiler)
+    update_roundtrip_database(dest)
+    write_candidate(dest, info, source, version, links)
 
 
 def test_runtime(target, compiler):

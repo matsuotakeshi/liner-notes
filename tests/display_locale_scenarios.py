@@ -1,6 +1,6 @@
 """Language and encoding, authentication, welcome notices and greetings."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager
 import os
 import sqlite3
 import subprocess
@@ -8,10 +8,11 @@ import time
 
 from display_resource_fixture import connect, defaults, put, validate
 from test_board import Server
+from member_fixture import login_member
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
 from test_telnet import Client
-from test_terminal_menu_layout import resize
+from terminal_screen_fixture import resize
 
 
 def check_submenu_charset(runtime, root):
@@ -50,16 +51,7 @@ def check_submenu_charset(runtime, root):
         print(f"PASS external submenu over Telnet with {codec}")
 
 
-def check_auth_resources(runtime, root):
-    board, members = root / "notes", root / "members"
-    password = "render-auth-test-only-7218"
-    with (
-        closing(Server(runtime, board, members=members)) as server,
-        closing(Raw(server.port)) as raw,
-    ):
-        auth(raw, "member", create=True, password=password)
-
-    local = root / "local"
+def _write_auth_overrides(local):
     put(
         local,
         "ui/rtbbs/en/prompts/rt-location.txt",
@@ -81,6 +73,62 @@ def check_auth_resources(runtime, root):
         "Settings fixture ${LANGUAGE} ${TERM_COLUMNS}x${TERM_ROWS} / ${TRANSFER_PROTOCOL}\n",
     )
     put(local, "ui/mmm/en/menus/password-prompt.txt", "Local MMM password> ")
+
+
+def _check_rtbbs_password_prompts(client, prompt, password):
+    assert b"Local location MAIN [guest] > " in client.until()
+    entry = client.cmd("LOGIN member", prompt)
+    assert b"Local password instructions" in entry and b"\x1b[" not in entry, entry
+    signed_in = client.cmd(password)
+    assert b"Local location MAIN [member] > " in signed_in and password.encode() not in signed_in, (
+        signed_in
+    )
+    client.cmd("I")
+    resize(client, 60, 24)
+    assert b"Settings fixture en 60x24 / " in client.cmd("D")
+    client.cmd("MENU")
+    time.sleep(1.05)  # The existing credential throttle applies after login.
+    current = client.cmd("PASSWD", prompt)
+    assert b"Local current-password instructions" in current and b"member/0" not in current, current
+    new = client.cmd(password, prompt)
+    assert b"Local new-password instructions" in new and b"\x1b[" not in new, new
+    assert b"Local cancellation notice" in client.cmd("/CANCEL")
+    assert password.encode() not in client.wire
+
+
+def _check_raw_login_prompt(raw, password):
+    raw.until()
+    raw.cmd("RAW", b"RAW\r\n")
+    entry = raw.cmd("LOGIN member", b"PASSWORD\r\n")
+    assert b"Local password" not in entry, entry
+    raw.cmd(password, b"LOGGED IN member\r\n")
+
+
+def _check_mmm_login_prompt(mmm, password):
+    mmm.until()
+    mmm.cmd("UI mmm", b"LOGIN>> ")
+    mmm.cmd("login member", b"Local MMM password> ")
+    assert password.encode() not in mmm.cmd(password, b"MAIN>> ")
+
+
+def _check_registration_cancel(applicant):
+    applicant.until()
+    applicant.cmd("REGISTER", b"Apply [REALNAME]> ")
+    applicant.cmd("", b"Apply [KANA]> ")
+    assert b"Apply [" not in applicant.cmd("/CANCEL")
+
+
+def check_auth_resources(runtime, root):
+    board, members = root / "notes", root / "members"
+    password = "render-auth-test-only-7218"
+    with (
+        closing(Server(runtime, board, members=members)) as server,
+        closing(Raw(server.port)) as raw,
+    ):
+        auth(raw, "member", create=True, password=password)
+
+    local = root / "local"
+    _write_auth_overrides(local)
     options = [
         "--display-dir",
         str(defaults),
@@ -109,37 +157,11 @@ def check_auth_resources(runtime, root):
         closing(Client(server.port)) as raw,
         closing(Client(server.port)) as mmm,
     ):
-        assert b"Local location MAIN [guest] > " in client.until()
-        entry = client.cmd("LOGIN member", prompt)
-        assert b"Local password instructions" in entry and b"\x1b[" not in entry, entry
-        signed_in = client.cmd(password)
-        assert (
-            b"Local location MAIN [member] > " in signed_in and password.encode() not in signed_in
-        ), signed_in
-        client.cmd("I")
-        resize(client, 60, 24)
-        assert b"Settings fixture en 60x24 / " in client.cmd("D")
-        client.cmd("MENU")
-        time.sleep(1.05)  # The existing credential throttle applies after login.
-        current = client.cmd("PASSWD", prompt)
-        assert b"Local current-password instructions" in current and b"member/0" not in current, (
-            current
-        )
-        new = client.cmd(password, prompt)
-        assert b"Local new-password instructions" in new and b"\x1b[" not in new, new
-        assert b"Local cancellation notice" in client.cmd("/CANCEL")
-        assert password.encode() not in client.wire
+        _check_rtbbs_password_prompts(client, prompt, password)
 
-        raw.until()
-        raw.cmd("RAW", b"RAW\r\n")
-        entry = raw.cmd("LOGIN member", b"PASSWORD\r\n")
-        assert b"Local password" not in entry, entry
-        raw.cmd(password, b"LOGGED IN member\r\n")
+        _check_raw_login_prompt(raw, password)
 
-        mmm.until()
-        mmm.cmd("UI mmm", b"LOGIN>> ")
-        mmm.cmd("login member", b"Local MMM password> ")
-        assert password.encode() not in mmm.cmd(password, b"MAIN>> ")
+        _check_mmm_login_prompt(mmm, password)
 
     form = [
         *options,
@@ -158,10 +180,7 @@ def check_auth_resources(runtime, root):
         ) as server,
         closing(Client(server.port)) as applicant,
     ):
-        applicant.until()
-        applicant.cmd("REGISTER", b"Apply [REALNAME]> ")
-        applicant.cmd("", b"Apply [KANA]> ")
-        assert b"Apply [" not in applicant.cmd("/CANCEL")
+        _check_registration_cancel(applicant)
 
 
 def check_charset_resources(runtime, root):
@@ -208,6 +227,50 @@ def check_charset_resources(runtime, root):
         assert b"Codec preference cleared" in client.cmd("CHARSET RESET")
 
 
+def _check_restored_codec_and_retry(restored, password, codec):
+    login = login_member(restored, "reader", password)
+    marker = f"復元 {codec}||\r\n".encode(codec)
+    assert login.index(marker) < login.index(b"Logged in as reader"), login
+    assert b"\x1b[1m" not in login.split(marker)[0][-4:]
+    bad_lead = b"\xa4" if codec == "EUC-JP" else b"\x82"
+    retry = f"再入力 {codec}||\r\n".encode(codec)
+    invalid = restored.cmd(b"PING" + bad_lead)
+    assert retry in invalid and b"PONG" not in invalid, invalid
+    assert b"PONG" in restored.cmd("PING")
+    assert "復元 UTF-8||\r\n".encode() in restored.cmd("LOGOUT")
+    return bad_lead, retry
+
+
+def _check_invalid_password_bytes(server, codec, bad_lead, retry, password):
+    # Start a separate login attempt on a fresh connection so the earlier
+    # session's authentication throttle cannot stand in for a password prompt.
+    with closing(Client(server.port)) as guest:
+        guest.until()
+        guest.cmd("CHARSET " + codec)
+        password_prompt = b"Password (8-128 bytes)> "
+        guest.cmd("LOGIN reader", password_prompt)
+        secret = guest.cmd(b"discarded-secret" + bad_lead, password_prompt)
+        assert retry in secret and b"discarded-secret" not in guest.wire, secret
+        assert b"Logged in as reader" in guest.cmd(password)
+
+
+def _check_unavailable_saved_codec(root, encodings, unavailable, start, password):
+    # Model a saved preference imported from a station with a different iconv.
+    with closing(sqlite3.connect(root / "board.features.sqlite")) as db, db:
+        assert (
+            db.execute(
+                "UPDATE terminal_charsets SET encoding=? WHERE user=1",
+                (encodings.index(unavailable) + 1,),
+            ).rowcount
+            == 1
+        )
+    with closing(start()) as server, closing(Client(server.port)) as client:
+        login = login_member(client, "reader", password)
+        assert f"復元失敗 {unavailable}\r\n".encode() in login, login
+        assert b"CHARSET UTF-8" in client.cmd("CHARSET")
+    print("PASS unavailable saved codec:", unavailable)
+
+
 def check_charset_transport_notices(runtime, root):
     local = root / "local"
     put(
@@ -251,47 +314,55 @@ def check_charset_transport_notices(runtime, root):
         assert b"CHARSET SAVED" in first.cmd("CHARSET SAVE")
 
     with closing(start()) as server, closing(Client(server.port)) as restored:
-        restored.until()
-        restored.cmd("LOGIN reader", b"> ")
-        login = restored.cmd(password)
-        marker = f"復元 {codec}||\r\n".encode(codec)
-        assert login.index(marker) < login.index(b"Logged in as reader"), login
-        assert b"\x1b[1m" not in login.split(marker)[0][-4:]
-        bad_lead = b"\xa4" if codec == "EUC-JP" else b"\x82"
-        retry = f"再入力 {codec}||\r\n".encode(codec)
-        invalid = restored.cmd(b"PING" + bad_lead)
-        assert retry in invalid and b"PONG" not in invalid, invalid
-        assert b"PONG" in restored.cmd("PING")
-        assert "復元 UTF-8||\r\n".encode() in restored.cmd("LOGOUT")
-        # Start a separate login attempt on a fresh connection so the earlier
-        # session's authentication throttle cannot stand in for a password prompt.
-        with closing(Client(server.port)) as guest:
-            guest.until()
-            guest.cmd("CHARSET " + codec)
-            password_prompt = b"Password (8-128 bytes)> "
-            guest.cmd("LOGIN reader", password_prompt)
-            secret = guest.cmd(b"discarded-secret" + bad_lead, password_prompt)
-            assert retry in secret and b"discarded-secret" not in guest.wire, secret
-            assert b"Logged in as reader" in guest.cmd(password)
+        bad_lead, retry = _check_restored_codec_and_retry(restored, password, codec)
+        _check_invalid_password_bytes(server, codec, bad_lead, retry, password)
 
     unavailable = next((name for name in encodings if name.encode() not in choices), None)
     if unavailable:
-        # Model a saved preference imported from a station with a different iconv.
-        with closing(sqlite3.connect(root / "board.features.sqlite")) as db, db:
-            assert (
-                db.execute(
-                    "UPDATE terminal_charsets SET encoding=? WHERE user=1",
-                    (encodings.index(unavailable) + 1,),
-                ).rowcount
-                == 1
+        _check_unavailable_saved_codec(root, encodings, unavailable, start, password)
+
+
+def _seed_birthday_profiles(runtime, board, members):
+    with closing(Server(runtime, board, members=members)) as server:
+        for user in ("readeren", "readerja"):
+            with closing(Raw(server.port)) as client:
+                auth(client, user, create=True)
+                client.send(
+                    (
+                        "PROFILESET BIRTHDAY 2000-" + time.strftime("%m-%d", time.gmtime()) + "\n"
+                    ).encode()
+                )
+                client.expect(b"PROFILE SAVED")
+
+
+@contextmanager
+def _station_terminal(runtime, board, members, language, options):
+    with (
+        closing(
+            Server(
+                runtime,
+                board,
+                members=members,
+                menu=True,
+                telnet=True,
+                language=language,
+                options=options,
             )
-        with closing(start()) as server, closing(Client(server.port)) as client:
-            client.until()
-            client.cmd("LOGIN reader", b"> ")
-            login = client.cmd(password)
-            assert f"復元失敗 {unavailable}\r\n".encode() in login, login
-            assert b"CHARSET UTF-8" in client.cmd("CHARSET")
-        print("PASS unavailable saved codec:", unavailable)
+        ) as server,
+        closing(Client(server.port)) as client,
+    ):
+        yield client
+
+
+def _station_defaults(lang, names):
+    return {
+        name: (defaults / "common" / lang / (name + ".txt"))
+        .read_text(encoding="utf-8")
+        .strip()
+        .replace("${BBS_NAME}", "Liner Notes BBS")
+        .encode()
+        for name in names
+    }
 
 
 def check_station_text(runtime, root):
@@ -308,42 +379,10 @@ def check_station_text(runtime, root):
         "--goodbye",
         str(legacy / "goodbye.txt"),
     ]
-    with closing(Server(runtime, board, members=members)) as server:
-        for user in ("readeren", "readerja"):
-            with closing(Raw(server.port)) as client:
-                auth(client, user, create=True)
-                client.send(
-                    (
-                        "PROFILESET BIRTHDAY 2000-" + time.strftime("%m-%d", time.gmtime()) + "\n"
-                    ).encode()
-                )
-                client.expect(b"PROFILE SAVED")
-
-    def stock(lang):
-        return {
-            name: (defaults / "common" / lang / (name + ".txt"))
-            .read_text(encoding="utf-8")
-            .strip()
-            .replace("${BBS_NAME}", "Liner Notes BBS")
-            .encode()
-            for name in names
-        }
+    _seed_birthday_profiles(runtime, board, members)
 
     def visit(lang, expected, extra=()):
-        with (
-            closing(
-                Server(
-                    runtime,
-                    board,
-                    members=members,
-                    menu=True,
-                    telnet=True,
-                    language=lang,
-                    options=[*options, *extra],
-                )
-            ) as server,
-            closing(Client(server.port)) as client,
-        ):
+        with _station_terminal(runtime, board, members, lang, [*options, *extra]) as client:
             first = client.until()
             client.cmd("LOGIN reader" + lang, b"> ")
             logged_in = client.cmd(PASSWORD)
@@ -354,11 +393,11 @@ def check_station_text(runtime, root):
                 if expected[name]:
                     assert expected[name] + b"\r\n" in packet, (lang, name, packet)
                 else:
-                    assert stock(lang)[name] not in packet, (lang, name, packet)
+                    assert _station_defaults(lang, names)[name] not in packet, (lang, name, packet)
             assert expected["birthday"] not in first, first
 
     for lang in ("en", "ja"):
-        visit(lang, stock(lang))
+        visit(lang, _station_defaults(lang, names))
     literal = {name: (name + " @UNKNOWN@ ${BBS_NAME}").encode() for name in names}
     for name, value in literal.items():
         put(legacy, name + ".txt", value + b"\n")
@@ -375,8 +414,22 @@ def check_station_text(runtime, root):
         put(legacy, name + ".txt", b"")
     visit(
         "en",
-        {name: stock("en")[name] if name in ("birthday", "sysinfo") else b"" for name in names},
+        {
+            name: _station_defaults("en", names)[name] if name in ("birthday", "sysinfo") else b""
+            for name in names
+        },
     )
+
+
+def _stock_greeting(language, hour):
+    if 6 <= hour < 12:
+        start = 6
+    elif 12 <= hour < 18:
+        start = 12
+    else:
+        start = 18
+    path = defaults / "common" / language / f"greeting-{start:02}.txt"
+    return path.read_text(encoding="utf-8").strip().encode() + b"\r\n"
 
 
 def check_hourly_greetings(runtime, root):
@@ -391,20 +444,7 @@ def check_hourly_greetings(runtime, root):
 
     def visit(language, *extra):
         options = ["--login-text-dir", str(legacy), "--timezone", "UTC", *extra]
-        with (
-            closing(
-                Server(
-                    runtime,
-                    board,
-                    members=members,
-                    menu=True,
-                    telnet=True,
-                    language=language,
-                    options=options,
-                )
-            ) as server,
-            closing(Client(server.port)) as client,
-        ):
+        with _station_terminal(runtime, board, members, language, options) as client:
             before = client.until() + client.cmd("LOGIN morning", b"> ")
             assert b"Hour fixture" not in before and b"Legacy hour" not in before, before
             return client.cmd(PASSWORD)
@@ -425,16 +465,14 @@ def check_hourly_greetings(runtime, root):
         packet
     )
 
-    def expected(language, hour):
-        start = 6 if 6 <= hour < 12 else 12 if 12 <= hour < 18 else 18
-        path = defaults / "common" / language / f"greeting-{start:02}.txt"
-        return path.read_text(encoding="utf-8").strip().encode() + b"\r\n"
-
     for language in ("ja", "en"):
         before = time.gmtime().tm_hour
         packet = visit(language, "--display-dir", str(defaults))
         after = time.gmtime().tm_hour
-        assert expected(language, before) in packet or expected(language, after) in packet, packet
+        assert (
+            _stock_greeting(language, before) in packet
+            or _stock_greeting(language, after) in packet
+        ), packet
         assert literal not in packet, packet
     put(legacy, "greeting-23.txt", b"")
     quiet = visit("en")

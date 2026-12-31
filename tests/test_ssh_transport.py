@@ -13,6 +13,8 @@ import sys
 import tempfile
 import time
 import paramiko
+from door_fixture import assert_door_exited, write_python_door
+from member_fixture import register_in_order
 from test_board import Server
 from test_runtime import Client as Raw
 from test_members import auth, PASSWORD
@@ -93,10 +95,9 @@ def check_socket_flags(pid, ports):
 
 def prepare_ssh_doors(root):
     game = root / 'game'
-    game.write_text(
-        '#!'
-        + sys.executable
-        + '''\nimport os,sys
+    write_python_door(
+        game,
+        '''import os,sys
 print('SSH_DOOR_USER='+os.environ['LINER_USER'],flush=True)
 print('SSH_DOOR_PID='+str(os.getpid()),flush=True)
 print('DOOR> ',end='',flush=True)
@@ -107,9 +108,8 @@ for line in sys.stdin:
     tag = line.strip().partition(' ')[2]
     print('%s: PTY %d %d'%(tag,w,h),flush=True)
     print('DOOR> ',end='',flush=True)
-'''
+''',
     )
-    game.chmod(0o700)
     doors = root / 'doors'
     doors.write_text(f'1|0|30|{game}|{root}|SSH PTY test\n2|0|1|{game}|{root}|Timeout test\n')
     return doors
@@ -117,10 +117,7 @@ for line in sys.stdin:
 
 def create_member_accounts(binary, root):
     seed = Server(binary, root / 'notes', members=root / 'members')
-    for name in ('alice', 'bob'):
-        c = Raw(seed.port)
-        auth(c, name, True)
-        c.close()
+    register_in_order(seed, ('alice', 'bob'))
     seed.close()
 
 
@@ -296,14 +293,7 @@ def check_openssh_compatibility(root, private, ssh_port, host):
 
 
 def wait_for_door_exit(pid, reason):
-    for _ in range(50):
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            break
-        time.sleep(0.1)
-    else:
-        raise AssertionError(reason)
+    assert_door_exited(pid, 0.1, reason)
 
 
 def check_door_lifecycle(alice, bob):
@@ -401,6 +391,13 @@ def check_mmm_and_mash(connect, screen):
     assert b'PONG' in screen(connect('bob')).cmd('PING')
 
 
+def enter_member_ui(connect, screen, ui, prompt):
+    profile = screen(connect('bob'))
+    profile.cmd('UI ' + ui, b'UI preference saved.')
+    profile.until(prompt)
+    return profile
+
+
 def return_to_rtbbs_and_close(profile):
     profile.cmd('UI rtbbs', b'UI PREF SAVED rtbbs')
     profile.until()
@@ -408,9 +405,7 @@ def return_to_rtbbs_and_close(profile):
 
 
 def check_ktbbs(connect, screen):
-    kt = screen(connect('bob'))
-    kt.cmd('UI ktbbs', b'UI preference saved.')
-    kt.until(b'MAIN> ')
+    kt = enter_member_ui(connect, screen, 'ktbbs', b'MAIN> ')
     kt.cmd('R 1', b'READ> ')
     assert b'SSH article body' in kt.cmd('I 1', b'ARTICLE> ')
     kt.channel.sendall(b'0')
@@ -420,9 +415,7 @@ def check_ktbbs(connect, screen):
 
 
 def check_big_model(connect, screen):
-    big = screen(connect('bob'))
-    big.cmd('UI big-model', b'UI preference saved.')
-    big.until(b'BIG> ')
+    big = enter_member_ui(connect, screen, 'big-model', b'BIG> ')
     big.cmd('B', b'SIG> ')
     big.cmd('1', b'BOARD> ')
     assert b'NUM ' in big.cmd('R', b'LIST> ')
@@ -433,9 +426,7 @@ def check_big_model(connect, screen):
 
 
 def check_net_cock(connect, screen):
-    net = screen(connect('bob'))
-    net.cmd('UI net-cock', b'UI preference saved.')
-    net.until(b'Menu> ')
+    net = enter_member_ui(connect, screen, 'net-cock', b'Menu> ')
     initial = net.cmd('B #1', b'Read> ')
     assert b'SSH article' in initial and b'SSH article body' not in initial, initial
     assert b'SSH article body' in net.cmd('R', b'Read> ')
@@ -444,9 +435,7 @@ def check_net_cock(connect, screen):
 
 
 def check_vs(connect, screen):
-    vs = screen(connect('bob'))
-    vs.cmd('UI vs', b'UI preference saved.')
-    vs.until(b'VS> ')
+    vs = enter_member_ui(connect, screen, 'vs', b'VS> ')
     vs.cmd('B #1', b'Message> ')
     assert b'SSH article body' in vs.cmd('R 1', b'Read> ')
     vs.cmd('Q', b'Message> ')
@@ -455,10 +444,8 @@ def check_vs(connect, screen):
 
 
 def check_wwiv(connect, screen):
-    wwiv = screen(connect('bob'))
     wwiv_main = b'[1][General]: '
-    wwiv.cmd('UI wwiv', b'UI preference saved.')
-    wwiv.until(wwiv_main)
+    wwiv = enter_member_ui(connect, screen, 'wwiv', wwiv_main)
     assert b'SSH article' in wwiv.cmd('ST', b'Read: ')
     assert b'SSH article body' in wwiv.cmd('1', b'Read: ')
     wwiv.cmd('Q', wwiv_main)
@@ -474,9 +461,7 @@ def check_wwiv(connect, screen):
 
 
 def check_erika_k(connect, screen):
-    erika = screen(connect('bob'))
-    erika.cmd('UI erika-k', b'UI preference saved.')
-    erika.until(b'MAIN> ')
+    erika = enter_member_ui(connect, screen, 'erika-k', b'MAIN> ')
     erika.channel.resize_pty(width=60, height=24)
     assert b'Boards / Forums' in erika.cmd('BM', b'BOARD> ')
     assert b'SSH article body' in erika.cmd('BR 1', b'APPEND> ')
@@ -540,6 +525,87 @@ def close_ssh_server(transports, server):
     return errors
 
 
+def _ssh_connections(ssh_port, host):
+    """Keep each server's endpoint and cleanup list bound to its own connector."""
+    transports = []
+
+    def connect(name='alice', password=PASSWORD, public=None):
+        t = loopback_transport(ssh_port)
+        transports.append(t)
+        t.start_client(timeout=10)
+        # Verify the dedicated host key, never trust arbitrary remote hosts.
+        expected = (host.with_suffix('.pub')).read_text().split()[1]
+        assert t.get_remote_server_key().get_base64() == expected
+        if public is not None:
+            t.auth_publickey(name, public)
+        else:
+            t.auth_password(name, password, fallback=False)
+        assert t.is_authenticated()
+        return t
+
+    def screen(t, marker=b'] > '):
+        ch = t.open_session(timeout=10)
+        ch.get_pty(term='xterm', width=80, height=24)
+        ch.invoke_shell()
+        s = Screen(ch)
+        s.until(marker)
+        return s
+
+    return transports, connect, screen
+
+
+def _check_capped_server(binary, root, admins, options, host, ssh_port, fingerprint):
+    # A small configured cap is shared by Telnet and SSH, including clients
+    # that disconnect mid-handshake. No host-wide connection flood is used.
+    limits = root / 'limits'
+    limits.write_text('connections=4\n')
+    server = Server(
+        binary,
+        root / 'notes',
+        members=root / 'members',
+        telnet=True,
+        menu=True,
+        language='en',
+        admins=admins,
+        options=options + ['--limits', str(limits)],
+    )
+    transports, connect, screen = _ssh_connections(ssh_port, host)
+    telnet = Telnet(server.port)
+    try:
+        telnet.until()
+        survivors = [screen(connect()) for _ in range(3)]
+        check_shared_slots(survivors, connect, telnet, ssh_port)
+        replacement = screen(connect())
+        assert b'PONG' in replacement.cmd('PING')
+        print('PASS shared four-connection cap, aborted handshakes and SSH slot reuse')
+    finally:
+        telnet.close()
+        errors = close_ssh_server(transports, server)
+        assert PASSWORD not in errors and fingerprint not in errors, 'credential leaked'
+
+
+def _check_password_server(binary, root, host):
+    # A dedicated server host key is required, but members need no key file.
+    # Exercise the password-only configuration independently of the mixed suite.
+    ssh_port = port()
+    server = Server(
+        binary,
+        root / 'notes',
+        members=root / 'members',
+        telnet=True,
+        menu=True,
+        language='en',
+        options=['--ssh-port', str(ssh_port), '--ssh-host-key', str(host)],
+    )
+    transports, connect, screen = _ssh_connections(ssh_port, host)
+    try:
+        check_password_only_login(connect, screen, transports)
+    finally:
+        errors = close_ssh_server(transports, server)
+        assert PASSWORD not in errors and 'wrong-password' not in errors, 'credential leaked'
+    print('PASS SSH password-only member login, wrong password rejected, PTY PONG')
+
+
 def run(binary):
     binary = str(Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='ln-ssh-') as tmp:
@@ -578,29 +644,7 @@ def run(binary):
             vault=vault,
             options=options,
         )
-        transports = []
-
-        def connect(name='alice', password=PASSWORD, public=None):
-            t = loopback_transport(ssh_port)
-            transports.append(t)
-            t.start_client(timeout=10)
-            # Verify the dedicated host key, never trust arbitrary remote hosts.
-            expected = (host.with_suffix('.pub')).read_text().split()[1]
-            assert t.get_remote_server_key().get_base64() == expected
-            if public is not None:
-                t.auth_publickey(name, public)
-            else:
-                t.auth_password(name, password, fallback=False)
-            assert t.is_authenticated()
-            return t
-
-        def screen(t, marker=b'] > '):
-            ch = t.open_session(timeout=10)
-            ch.get_pty(term='xterm', width=80, height=24)
-            ch.invoke_shell()
-            s = Screen(ch)
-            s.until(marker)
-            return s
+        transports, connect, screen = _ssh_connections(ssh_port, host)
 
         telnet = Telnet(server.port)
         try:
@@ -644,52 +688,8 @@ def run(binary):
             assert PASSWORD not in errors and fingerprint not in errors, 'credential leaked'
             assert all(line.startswith('SSH auth ') for line in errors.splitlines()), errors
         check_user_log_restart(binary, root)
-        # A small configured cap is shared by Telnet and SSH, including clients
-        # that disconnect mid-handshake. No host-wide connection flood is used.
-        limits = root / 'limits'
-        limits.write_text('connections=4\n')
-        server = Server(
-            binary,
-            root / 'notes',
-            members=root / 'members',
-            telnet=True,
-            menu=True,
-            language='en',
-            admins=admins,
-            options=options + ['--limits', str(limits)],
-        )
-        transports = []
-        telnet = Telnet(server.port)
-        try:
-            telnet.until()
-            survivors = [screen(connect()) for _ in range(3)]
-            check_shared_slots(survivors, connect, telnet, ssh_port)
-            replacement = screen(connect())
-            assert b'PONG' in replacement.cmd('PING')
-            print('PASS shared four-connection cap, aborted handshakes and SSH slot reuse')
-        finally:
-            telnet.close()
-            errors = close_ssh_server(transports, server)
-            assert PASSWORD not in errors and fingerprint not in errors, 'credential leaked'
-        # A dedicated server host key is required, but members need no key file.
-        # Exercise the password-only configuration independently of the mixed suite.
-        ssh_port = port()
-        server = Server(
-            binary,
-            root / 'notes',
-            members=root / 'members',
-            telnet=True,
-            menu=True,
-            language='en',
-            options=['--ssh-port', str(ssh_port), '--ssh-host-key', str(host)],
-        )
-        transports = []
-        try:
-            check_password_only_login(connect, screen, transports)
-        finally:
-            errors = close_ssh_server(transports, server)
-            assert PASSWORD not in errors and 'wrong-password' not in errors, 'credential leaked'
-        print('PASS SSH password-only member login, wrong password rejected, PTY PONG')
+        _check_capped_server(binary, root, admins, options, host, ssh_port, fingerprint)
+        _check_password_server(binary, root, host)
     print('SSH integration passed')
 
 

@@ -11,6 +11,7 @@ from unittest.mock import patch
 from test_board import Server, post, read
 from test_runtime import Client
 from test_telnet import Client as Telnet
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_stage58 import cmd, rows
 
@@ -247,9 +248,7 @@ def check_reader_privacy(binary, base, options):
     )
     reader = Telnet(server.port)
     try:
-        reader.until()
-        reader.cmd('LOGIN bob', b'> ')
-        reader.cmd(PASSWORD)
+        login_member(reader, 'bob', PASSWORD)
         assert b'Body71' in reader.cmd('READ 1')
         text = reader.cmd('s')
         assert b'Alice71' in text and b'private-address-71' not in text, text

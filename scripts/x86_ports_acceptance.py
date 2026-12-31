@@ -111,6 +111,34 @@ def pkg_stream(path, expected):
                     process.kill()
 
 
+def _member_digest(data, name, member_name):
+    """Include the bytes consumed by the ELF check in the streaming digest."""
+    header = data.read(20)
+    if name != "liner-notes" or member_name == BBS_RUNTIME:
+        require(
+            header[:8] == b"\x7fELF\x01\x01\x01\x09" and header[18:20] == b"\x03\x00",
+            f"{member_name} is not a FreeBSD i386 ELF",
+        )
+    return hashlib.file_digest(data, lambda: hashlib.sha256(header)).hexdigest()
+
+
+def _check_pkg_identity(name, version, origin, manifest, members):
+    require(
+        isinstance(manifest, dict) and members.keys() == MEMBERS[name], f"{name} incomplete archive"
+    )
+    require(
+        (
+            manifest["name"],
+            manifest["version"],
+            manifest["origin"],
+            manifest["abi"],
+            manifest["arch"],
+        )
+        == (name, version, origin, ABI, "freebsd:14:x86:32"),
+        f"{name} archive identity mismatch",
+    )
+
+
 def inspect_pkg(path, name, version, origin, expected):
     regular_path(path)
     members = {}
@@ -135,30 +163,8 @@ def inspect_pkg(path, name, version, origin, expected):
                     manifest = json.load(data, object_pairs_hook=unique_object)
                 else:
                     require(member.name not in members, f"{name} duplicate archive member")
-                    header = data.read(20)
-                    if name != "liner-notes" or member.name == BBS_RUNTIME:
-                        require(
-                            header[:8] == b"\x7fELF\x01\x01\x01\x09"
-                            and header[18:20] == b"\x03\x00",
-                            f"{member.name} is not a FreeBSD i386 ELF",
-                        )
-                    members[member.name] = hashlib.file_digest(
-                        data, lambda: hashlib.sha256(header)
-                    ).hexdigest()
-    require(
-        isinstance(manifest, dict) and members.keys() == MEMBERS[name], f"{name} incomplete archive"
-    )
-    require(
-        (
-            manifest["name"],
-            manifest["version"],
-            manifest["origin"],
-            manifest["abi"],
-            manifest["arch"],
-        )
-        == (name, version, origin, ABI, "freebsd:14:x86:32"),
-        f"{name} archive identity mismatch",
-    )
+                    members[member.name] = _member_digest(data, name, member.name)
+    _check_pkg_identity(name, version, origin, manifest, members)
     return manifest, members
 
 
@@ -217,6 +223,87 @@ def check_runtime(link, source_sha):
     return runtime
 
 
+def _check_build_receipt(build, source_sha):
+    require(
+        build["source_sha"] == source_sha
+        and build["ports_commit"] == PORTS_COMMIT
+        and build["freebsd_abi"] == ABI
+        and build["ssl_default"] == "openssl"
+        and build["lease_released"] is True
+        and build["packages"].keys() == PORTS.keys(),
+        "unexpected dependencies build receipt",
+    )
+
+
+def _checked_inventory(folder, runtime):
+    archives = runtime["package_archives"]
+    live_files = runtime["verified_package_files"]
+    require(
+        archives.keys() == MEMBERS.keys() and live_files.keys() == set.union(*MEMBERS.values()),
+        "unexpected live package inventory",
+    )
+    binary_folder = regular_path(folder / "ports-packages", directory=True)
+    require(
+        {entry.name for entry in binary_folder.iterdir()} == {release_filename(n) for n in PORTS},
+        "missing or unexpected Ports package files",
+    )
+    return archives, live_files, binary_folder
+
+
+def _bbs_candidate(measured, bbs_pkg_sha256, bbs_pkg_path):
+    version, origin = measured["version"], "comms/liner-notes"
+    require(
+        re.fullmatch(r"[0-9][A-Za-z0-9.+_~-]*", version)
+        and measured["filename"] == f"liner-notes-{version}-{PLATFORM}.pkg"
+        and measured["sha256"] == bbs_pkg_sha256,
+        "BBS candidate mismatch",
+    )
+    path = Path(bbs_pkg_path).absolute()
+    require(path.name == measured["filename"], "unexpected BBS candidate filename")
+    return version, origin, path
+
+
+def _ports_candidate(name, measured, build, binary_folder):
+    version, origin = PORTS[name]
+    built = build["packages"][name]
+    require(
+        measured["filename"] == name + ".pkg"
+        and all(
+            built[k] == measured[k] for k in ("filename", "origin", "size", "sha256", "version")
+        ),
+        f"{name} installed archive differs from build receipt",
+    )
+    path = binary_folder / release_filename(name)
+    return version, origin, path
+
+
+def _check_installed_files(name, version, members, live_files):
+    for member, digest in members.items():
+        measured_file = live_files[member]
+        require(
+            measured_file["owner_pkg"] == f"{name}-{version}"
+            and measured_file["sha256"] == digest
+            and measured_file["mapped_in_daemon"] is (name != "liner-notes"),
+            f"live owner, digest or mapping differs for {member}",
+        )
+
+
+def _check_port_dependencies(name, manifest, build):
+    deps = manifest.get("deps", {})
+    require(
+        sorted(deps) == sorted(build["packages"][name]["dependencies"]),
+        f"{name} build dependencies differ from archive",
+    )
+    for dep in {
+        "python312": ("openssl",),
+        "py312-cryptography": ("openssl", "python312"),
+    }.get(name, ()):
+        require(
+            (deps[dep]["version"], deps[dep]["origin"]) == PORTS[dep],
+            f"{name} has an inconsistent {dep} package dependency",
+        )
+
+
 def verify_ports_dependencies(folder, source_sha, bbs_pkg_sha256, *, bbs_pkg_path):
     """Return release metadata only after checking both receipts and the four real pkg files."""
     folder = regular_path(Path(folder).absolute(), directory=True)
@@ -228,83 +315,27 @@ def verify_ports_dependencies(folder, source_sha, bbs_pkg_sha256, *, bbs_pkg_pat
         build = receipt(folder / "dependencies.json")
         link = receipt(folder / "SIGNED-LINK.json")
         runtime = check_runtime(link, source_sha)
-        require(
-            build["source_sha"] == source_sha
-            and build["ports_commit"] == PORTS_COMMIT
-            and build["freebsd_abi"] == ABI
-            and build["ssl_default"] == "openssl"
-            and build["lease_released"] is True
-            and build["packages"].keys() == PORTS.keys(),
-            "unexpected dependencies build receipt",
-        )
-        archives = runtime["package_archives"]
-        live_files = runtime["verified_package_files"]
-        require(
-            archives.keys() == MEMBERS.keys() and live_files.keys() == set.union(*MEMBERS.values()),
-            "unexpected live package inventory",
-        )
-        binary_folder = regular_path(folder / "ports-packages", directory=True)
-        require(
-            {entry.name for entry in binary_folder.iterdir()}
-            == {release_filename(n) for n in PORTS},
-            "missing or unexpected Ports package files",
-        )
+        _check_build_receipt(build, source_sha)
+        archives, live_files, binary_folder = _checked_inventory(folder, runtime)
         packages = {}
         for name, measured in archives.items():
             if name == "liner-notes":
-                version, origin = measured["version"], "comms/liner-notes"
-                require(
-                    re.fullmatch(r"[0-9][A-Za-z0-9.+_~-]*", version)
-                    and measured["filename"] == f"liner-notes-{version}-{PLATFORM}.pkg"
-                    and measured["sha256"] == bbs_pkg_sha256,
-                    "BBS candidate mismatch",
-                )
-                path = Path(bbs_pkg_path).absolute()
-                require(path.name == measured["filename"], "unexpected BBS candidate filename")
+                version, origin, path = _bbs_candidate(measured, bbs_pkg_sha256, bbs_pkg_path)
             else:
-                version, origin = PORTS[name]
-                built = build["packages"][name]
-                require(
-                    measured["filename"] == name + ".pkg"
-                    and all(
-                        built[k] == measured[k]
-                        for k in ("filename", "origin", "size", "sha256", "version")
-                    ),
-                    f"{name} installed archive differs from build receipt",
-                )
-                path = binary_folder / release_filename(name)
+                version, origin, path = _ports_candidate(name, measured, build, binary_folder)
             require(
                 measured["version"] == version and measured["origin"] == origin,
                 f"{name} measured identity mismatch",
             )
             manifest, members = inspect_pkg(path, name, version, origin, measured)
-            for member, digest in members.items():
-                measured_file = live_files[member]
-                require(
-                    measured_file["owner_pkg"] == f"{name}-{version}"
-                    and measured_file["sha256"] == digest
-                    and measured_file["mapped_in_daemon"] is (name != "liner-notes"),
-                    f"live owner, digest or mapping differs for {member}",
-                )
+            _check_installed_files(name, version, members, live_files)
             if name == "liner-notes":
                 require(
                     link["freebsd_i386"]["runtime_sha256"] == members[BBS_RUNTIME],
                     "live BBS runtime differs from package",
                 )
                 continue
-            deps = manifest.get("deps", {})
-            require(
-                sorted(deps) == sorted(build["packages"][name]["dependencies"]),
-                f"{name} build dependencies differ from archive",
-            )
-            for dep in {
-                "python312": ("openssl",),
-                "py312-cryptography": ("openssl", "python312"),
-            }.get(name, ()):
-                require(
-                    (deps[dep]["version"], deps[dep]["origin"]) == PORTS[dep],
-                    f"{name} has an inconsistent {dep} package dependency",
-                )
+            _check_port_dependencies(name, manifest, build)
             packages[name] = {
                 "filename": path.name,
                 "binary_path": f"{PLATFORM}/ports-packages/{path.name}",

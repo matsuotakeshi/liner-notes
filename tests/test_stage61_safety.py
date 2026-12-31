@@ -5,13 +5,13 @@ import sys
 import tempfile
 import subprocess
 import os
-import signal
+from member_fixture import login_member, register_in_order
 from test_board import Server, read
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_ui import Menu
 from test_stage58 import cmd, rows
-from test_chat import until, join
+from chat_fixture import join, until
 
 
 def prepare_text_file(ctl, vault_dir, work_dir):
@@ -29,10 +29,7 @@ def prepare_text_file(ctl, vault_dir, work_dir):
 
 def register_members(binary, board, member_path, vault_dir):
     server = Server(binary, board, members=member_path, vault=vault_dir)
-    for name in ('admin', 'alice', 'bob'):
-        client = Client(server.port)
-        auth(client, name, True)
-        client.close()
+    register_in_order(server, ('admin', 'alice', 'bob'))
     server.close()
 
 
@@ -178,9 +175,7 @@ def check_menu_text(binary, board, server_options, all_groups):
     server = Server(binary, board, **server_options, menu=True, language='en')
     client = Menu(server.port)
     try:
-        client.until()
-        client.cmd('LOGIN bob', '> ')
-        client.cmd(PASSWORD)
+        login_member(client, 'bob', PASSWORD, prompt='> ')
         client.cmd('LANG EN')
         assert all_groups in client.cmd('RIGHTS')
         text = client.cmd('FILETYPE 1')
@@ -191,15 +186,17 @@ def check_menu_text(binary, board, server_options, all_groups):
         server.close()
 
 
-def check_partial_profile_write(saved, resource, binary, board, server_options, profile, rejects):
+def check_partial_profile_write(
+    saved, journal_write_limit, binary, board, server_options, profile, rejects
+):
     limit = len(saved) + 100
 
-    def partial_write():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
-
     server = Server(
-        binary, board, **server_options, preexec_fn=partial_write, options=['--user-log', '-']
+        binary,
+        board,
+        **server_options,
+        preexec_fn=journal_write_limit(limit),
+        options=['--user-log', '-'],
     )
     client = Client(server.port)
     try:
@@ -234,10 +231,10 @@ def check_profile_journal(binary, board, member_path, server_options):
     rejects()
     profile.write_bytes(saved)
     if os.name == 'posix':
-        import fault_io as resource
+        from fault_io import journal_write_limit
 
         check_partial_profile_write(
-            saved, resource, binary, board, server_options, profile, rejects
+            saved, journal_write_limit, binary, board, server_options, profile, rejects
         )
 
 

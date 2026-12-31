@@ -7,6 +7,7 @@ import os
 import time
 from test_board import Server, read
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
 from test_stage58 import cmd
@@ -42,9 +43,7 @@ def register_accounts(binary, directory):
 
 def login_terminals(alice, admin):
     for wire, name in [(alice, 'alice'), (admin, 'admin')]:
-        wire.until()
-        wire.cmd('LOGIN ' + name, b'> ')
-        wire.cmd(PASSWORD)
+        login_member(wire, name, PASSWORD)
 
 
 def check_guest_posting(server, admin):

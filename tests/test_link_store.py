@@ -10,9 +10,31 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from link_store import Store, Ed25519PrivateKey, identity, public_bytes
+from link_fixture import board_origins, other_stations, relay_batches, station_keys
 from cryptography.exceptions import InvalidSignature
 from link_bbs import Core, export_board
 from unittest.mock import AsyncMock
+
+
+def _export_source():
+    keys, ids = station_keys(1)
+    board = 'a' * 64
+    return keys[0], board, board_origins(keys, ids, board)
+
+
+def _live_article(ident, title, body):
+    return dict(
+        id=ident,
+        parent=0,
+        created=1,
+        state='LIVE',
+        origin='-',
+        article='-',
+        revision=0,
+        author='alice',
+        title=title,
+        body=body,
+    )
 
 
 class Links(unittest.TestCase):
@@ -26,22 +48,8 @@ class Links(unittest.TestCase):
         self.assertIsNone(asyncio.run(core.snapshot(2, True)))
 
     def test_export_checks_body_snapshot_identity_and_state(self):
-        row = dict(
-            id=1,
-            parent=0,
-            created=1,
-            state='LIVE',
-            origin='-',
-            article='-',
-            revision=0,
-            author='alice',
-            title='article',
-            body='',
-        )
-        key = Ed25519PrivateKey.generate()
-        node = identity(key.public_key())
-        board = 'a' * 64
-        origins = {node: {'public': public_bytes(key.public_key()), 'boards': {board}}}
+        row = _live_article(1, 'article', '')
+        key, board, origins = _export_source()
         for fresh, expected in [
             (None, 0),
             (dict(row, id=2, body='later'), 0),
@@ -118,24 +126,14 @@ class Links(unittest.TestCase):
                     return None
                 if body:
                     self.bodies += 1
-                return dict(
-                    id=cursor,
-                    parent=0,
-                    created=1,
-                    state='LIVE',
-                    origin='-',
-                    article='-',
-                    revision=0,
-                    author='alice',
-                    title=self.title if cursor == 1 else 'article',
-                    body='body\r\n' if body else '',
+                return _live_article(
+                    cursor,
+                    self.title if cursor == 1 else 'article',
+                    'body\r\n' if body else '',
                 )
 
         with tempfile.TemporaryDirectory() as tmp:
-            key = Ed25519PrivateKey.generate()
-            node = identity(key.public_key())
-            board = 'a' * 64
-            origins = {node: {'public': public_bytes(key.public_key()), 'boards': {board}}}
+            key, board, origins = _export_source()
             path = Path(tmp) / 'store'
             core = ExportSource()
             store = Store(path, key, origins, {})
@@ -154,20 +152,16 @@ class Links(unittest.TestCase):
 
     def test_topology(self):
         with tempfile.TemporaryDirectory() as tmp:
-            keys = [Ed25519PrivateKey.generate() for _ in range(3)]
-            ids = [identity(k.public_key()) for k in keys]
+            keys, ids = station_keys(3)
             board = hashlib.sha256(b'shared-board').hexdigest()
-            origins = {
-                n: {'public': public_bytes(k.public_key()), 'boards': {board}}
-                for n, k in zip(ids, keys)
-            }
+            origins = board_origins(keys, ids, board)
 
             def open_node(i):
                 return Store(
                     Path(tmp) / str(i),
                     keys[i],
                     origins,
-                    {n: v for n, v in origins.items() if n != ids[i]},
+                    other_stations(origins, ids[i]),
                 )
 
             stores = [open_node(i) for i in range(len(keys))]
@@ -209,12 +203,7 @@ class Links(unittest.TestCase):
     def check_ring_and_star_replay(self, stores):
         for edges in ([(0, 1), (1, 2), (2, 0)], [(0, 1), (0, 2), (1, 0), (2, 0)]):
             for _ in range(4):
-                for source, target in edges:
-                    a, b = stores[source], stores[target]
-                    batch, cursor = a.batch(b.node, b.cursor(a.node))
-                    for envelope in batch:
-                        b.accept(envelope, a.node)
-                    b.acknowledge(a.node, cursor)
+                relay_batches(stores, edges)
         self.assertEqual(
             [s.db.execute('SELECT count(*) FROM events').fetchone()[0] for s in stores],
             [1, 1, 1],

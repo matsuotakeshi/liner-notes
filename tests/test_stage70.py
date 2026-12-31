@@ -10,6 +10,7 @@ import json
 import hashlib
 from test_board import Server, post, read
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_mail import send
 from test_stage58 import cmd
@@ -223,9 +224,7 @@ def check_saved_editor_settings(binary, station, db_options):
     )
     terminal = Telnet(server.port)
     try:
-        terminal.until()
-        terminal.cmd('LOGIN alice', b'> ')
-        terminal.cmd(PASSWORD)
+        login_member(terminal, 'alice', PASSWORD)
         terminal.cmd('I')
         settings = terminal.cmd('D')
         assert b'LINE NUMBERS ON' in settings and b'PROTOCOL YMODEM' in settings, settings

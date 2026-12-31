@@ -396,7 +396,7 @@ def inspect_archive(path, output=None):
     )
 
 
-def compact_copy(root, manifest, log_paths, keep_days, gather_count, reclaim_withdrawn=False):
+def _drop_rebuildable_indexes(root, manifest):
     result = []
     caches = [
         manifest['board'] + '.article-index.sqlite',
@@ -424,32 +424,71 @@ def compact_copy(root, manifest, log_paths, keep_days, gather_count, reclaim_wit
                         output_bytes=0,
                     )
                 )
+    return result
+
+
+def _compact_board_and_mail(root, manifest, temp, reclaim_withdrawn):
+    result = []
+    for kind, name in [('board', manifest['board']), ('mail', manifest['members'] + '.mail')]:
+        source = root / name
+        if not source.exists() and kind == 'mail':
+            continue
+        destination = temp / kind
+        report = notes_compact.compact(
+            kind, source, destination, reclaim_withdrawn and kind == 'board'
+        )
+        os.replace(destination, source)
+        notes_compact.compact(kind, source)  # Original move sidecar is beside this copy.
+        report.pop('required_sidecar', None)
+        result.append(dict(path=name, **report))
+    return result
+
+
+def _retain_copy_logs(root, manifest, temp, log_paths, keep_days, gather_count):
+    result = []
+    spec = importlib.util.spec_from_file_location(
+        'log_retention', Path(__file__).with_name('log-retain.py')
+    )
+    retention = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(retention)
+    for i, name in enumerate(log_paths):
+        need(name in manifest['files'], 'Log not found in backup: ' + name)
+        source, destination = root / name, temp / ('log-' + str(i))
+        report = retention.run(source, destination, keep_days, gather_count)
+        os.replace(destination / 'retained.dat', source)
+        result.append(dict(path=name, **report))
+    return result
+
+
+def compact_copy(root, manifest, log_paths, keep_days, gather_count, reclaim_withdrawn=False):
+    result = _drop_rebuildable_indexes(root, manifest)
     with tempfile.TemporaryDirectory(prefix='.liner-compact-', dir=root.parent) as temp:
         temp = Path(temp)
-        for kind, name in [('board', manifest['board']), ('mail', manifest['members'] + '.mail')]:
-            source = root / name
-            if not source.exists() and kind == 'mail':
-                continue
-            destination = temp / kind
-            report = notes_compact.compact(
-                kind, source, destination, reclaim_withdrawn and kind == 'board'
-            )
-            os.replace(destination, source)
-            notes_compact.compact(kind, source)  # Original move sidecar is beside this copy.
-            report.pop('required_sidecar', None)
-            result.append(dict(path=name, **report))
-        spec = importlib.util.spec_from_file_location(
-            'log_retention', Path(__file__).with_name('log-retain.py')
-        )
-        retention = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(retention)
-        for i, name in enumerate(log_paths):
-            need(name in manifest['files'], 'Log not found in backup: ' + name)
-            source, destination = root / name, temp / ('log-' + str(i))
-            report = retention.run(source, destination, keep_days, gather_count)
-            os.replace(destination / 'retained.dat', source)
-            result.append(dict(path=name, **report))
+        result.extend(_compact_board_and_mail(root, manifest, temp, reclaim_withdrawn))
+        result.extend(_retain_copy_logs(root, manifest, temp, log_paths, keep_days, gather_count))
     return result
+
+
+def _check_restore_target(destination, log_paths, keep_days, gather_count):
+    need(not destination.exists() and not destination.is_symlink(), 'Restore output must not exist')
+    need(
+        keep_days is None or (type(keep_days) is int and 0 <= keep_days <= 36500),
+        'keep-log-days must be 0..36500',
+    )
+    need(0 <= gather_count <= 1000, 'gather-count must be 0..1000')
+    need(bool(log_paths) == (keep_days is not None), 'Specify --log and --keep-log-days together')
+    for name in log_paths:
+        relative(name)
+    need(len(set(log_paths)) == len(log_paths), 'Duplicate log path')
+
+
+def _finish_restore(destination, marker):
+    """Sync the extracted tree before removing the incomplete marker."""
+    for base, dirs, files in os.walk(destination, topdown=False):
+        sync_directory(base)
+    marker.unlink()
+    sync_directory(destination)
+    sync_directory(destination.parent)
 
 
 def restore(
@@ -464,16 +503,7 @@ def restore(
     reclaim_withdrawn=False,
 ):
     destination = Path(destination).absolute()
-    need(not destination.exists() and not destination.is_symlink(), 'Restore output must not exist')
-    need(
-        keep_days is None or (type(keep_days) is int and 0 <= keep_days <= 36500),
-        'keep-log-days must be 0..36500',
-    )
-    need(0 <= gather_count <= 1000, 'gather-count must be 0..1000')
-    need(bool(log_paths) == (keep_days is not None), 'Specify --log and --keep-log-days together')
-    for name in log_paths:
-        relative(name)
-    need(len(set(log_paths)) == len(log_paths), 'Duplicate log path')
+    _check_restore_target(destination, log_paths, keep_days, gather_count)
     report = inspect_archive(archive)
     destination.mkdir(mode=0o700)  # Exclusive reservation: never replace an existing directory.
     marker = destination / INCOMPLETE
@@ -505,11 +535,7 @@ def restore(
                 or os.environ.get('LINER_NOTES_TOOLS_DIR')
                 or Path(__file__).resolve().parents[1],
             )
-        for base, dirs, files in os.walk(destination, topdown=False):
-            sync_directory(base)
-        marker.unlink()
-        sync_directory(destination)
-        sync_directory(destination.parent)
+        _finish_restore(destination, marker)
     except Exception as error:
         raise ValueError(
             'Incomplete output retained at ' + str(destination) + '; do not start it: ' + str(error)

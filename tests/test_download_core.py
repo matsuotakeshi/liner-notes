@@ -7,7 +7,7 @@ import hashlib
 import subprocess
 import sys
 import tempfile
-from test_board import Server
+from member_fixture import member_server_factory, register_vault_pair
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd, rows
@@ -59,17 +59,6 @@ def import_payload(ctl, vault, root):
         capture_output=True,
     )
     return payload
-
-
-def register_members(start, admins):
-    with (
-        closing(start()) as server,
-        closing(Client(server.port)) as alice,
-        closing(Client(server.port)) as bob,
-    ):
-        auth(alice, 'alice', True)
-        auth(bob, 'bob', True)
-    admins.write_text('1\n', encoding='ascii')
 
 
 def check_aborted_download(alice, bob, payload):
@@ -162,18 +151,16 @@ def run(binary, ctl, sqlite):
         admins = root / 'admins'
         payload = import_payload(ctl, vault, root)
 
-        def start():
-            return Server(
-                binary,
-                root / 'notes',
-                members=root / 'members',
-                vault=vault,
-                language='en',
-                admins=admins if admins.exists() else None,
-                options=['--database', str(root / 'authoritative.sqlite')] if sqlite else [],
-            )
+        start = member_server_factory(
+            binary,
+            root / 'notes',
+            members=root / 'members',
+            admins=admins,
+            vault=vault,
+            database=root / 'authoritative.sqlite' if sqlite else None,
+        )
 
-        register_members(start, admins)
+        register_vault_pair(start, admins)
         token, digest = check_ticket_lifetime(start, payload)
         check_history_after_restart(start, payload, token, digest)
         check_retention_after_restart(start)

@@ -11,7 +11,8 @@ from test_erika_k_ui import FILE, OPTIONS, login, tool
 from test_members import auth
 from test_runtime import Client as Raw
 from test_telnet import Client
-from test_zmodem_menu import install_zmodem_host, transfer
+from test_zmodem_menu import transfer
+from zmodem_host_fixture import install_zmodem_host
 
 
 def prepare_files(vaultctl, vault, source):

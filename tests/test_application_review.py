@@ -6,6 +6,7 @@ import sqlite3
 import sys
 import tempfile
 
+from member_fixture import register_raw_members, send_application_fields
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -15,25 +16,9 @@ from test_stage64_details import until
 
 def apply(client, ident):
     client.send(b"REGISTER\n")
-    fields = [
-        "Jane Doe",
-        "Kana",
-        "Private Street",
-        "012345",
-        "2000-02-29",
-        "X68000",
-        "Handle",
-        "Tokyo",
-        "Coder",
-        "Music",
-        "https://example.org",
-        "Contact",
-        "Other BBS",
-        "Private note",
-    ]
-    for value in fields:
-        until(client, b": ")
-        client.send((value + "\n").encode())
+    send_application_fields(
+        client, until, real_name="Jane Doe", address="Private Street", sysop_note="Private note"
+    )
     review = until(client, b"> ")
     assert b"Private Street" in review and b"Y:confirm" in review
     client.send(b"Y\n")
@@ -44,9 +29,7 @@ def apply(client, ident):
 def register_reviewers(binary, board, members, admins):
     server = Server(binary, board, members=members, language="en")
     try:
-        for name in ("admin", "viewer"):
-            with closing(Client(server.port)) as client:
-                auth(client, name, True)
+        register_raw_members(server, ("admin", "viewer"))
     finally:
         server.close()
     admins.write_text("1\n", encoding="utf-8")

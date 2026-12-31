@@ -7,9 +7,10 @@ import time
 import select
 from test_board import Server
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_mail import send as raw_send
-from test_talk import command
+from chat_fixture import command
 from test_telnet import Client as Telnet
 
 EN = b'new mail message(s) arrived'
@@ -54,9 +55,7 @@ def check_raw_delivery(binary, data, members):
 
 def login_terminals(alice, bob, other_bob, carol):
     for terminal, name in [(alice, 'alice'), (bob, 'bob'), (other_bob, 'bob'), (carol, 'carol')]:
-        terminal.until()
-        terminal.cmd('LOGIN ' + name, b'> ')
-        terminal.cmd(PASSWORD)
+        login_member(terminal, name, PASSWORD)
 
 
 def check_partial_line(alice, bob, other_bob, carol):

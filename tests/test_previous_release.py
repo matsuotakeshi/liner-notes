@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 
+from member_fixture import send_application_fields
 from test_board import Server, post, read
 from test_mail import send, read as read_mail
 from test_members import PASSWORD, auth
@@ -132,25 +133,13 @@ def original_content(client):
 
 def submit_application(client):
     client.send(b"REGISTER\n")
-    fields = [
-        "Fixture Member",
-        "Kana",
-        "Test Street",
-        "012345",
-        "2000-02-29",
-        "X68000",
-        "Handle",
-        "Tokyo",
-        "Coder",
-        "Music",
-        "https://example.org",
-        "Contact",
-        "Other BBS",
-        "Review fixture",
-    ]
-    for value in fields:
-        until(client, b": ")
-        client.send((value + "\n").encode())
+    send_application_fields(
+        client,
+        until,
+        real_name="Fixture Member",
+        address="Test Street",
+        sysop_note="Review fixture",
+    )
     assert b"Y:confirm" in until(client, b"> ")
     client.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 15))
     assert cmd(client, "Y") == b"PASSWORD"

@@ -67,6 +67,16 @@ class ReadOnlyRestoreTests(unittest.TestCase):
         with patch.object(restore.sqlite3, 'connect', side_effect=copied_connection):
             yield seen
 
+    def _assert_committed_copy(self, destination):
+        with contextlib.closing(sqlite3.connect(destination)) as db:
+            self.assertEqual(
+                db.execute('SELECT * FROM records').fetchall(), [(7, 'committed WAL content')]
+            )
+
+    def _assert_wal_source_untouched(self, before):
+        self.assertEqual(before, self.state())
+        self.assertFalse(Path(str(self.database) + '-shm').exists())
+
     def test_wal_without_shm_is_read_only_and_included(self):
         self.create(wal=True)
         before = self.state()
@@ -76,8 +86,7 @@ class ReadOnlyRestoreTests(unittest.TestCase):
                 [(7, 'committed WAL content')],
             )
         self.assertEqual(len(seen), 1)
-        self.assertEqual(before, self.state())
-        self.assertFalse(Path(str(self.database) + '-shm').exists())
+        self._assert_wal_source_untouched(before)
 
     def test_regular_database_is_unchanged(self):
         self.create()
@@ -94,12 +103,8 @@ class ReadOnlyRestoreTests(unittest.TestCase):
         with self.observe_snapshot_connections() as seen:
             restore.backup_database_snapshot(self.database, destination)
         self.assertEqual(len(seen), 2)
-        with contextlib.closing(sqlite3.connect(destination)) as db:
-            self.assertEqual(
-                db.execute('SELECT * FROM records').fetchall(), [(7, 'committed WAL content')]
-            )
-        self.assertEqual(before, self.state())
-        self.assertFalse(Path(str(self.database) + '-shm').exists())
+        self._assert_committed_copy(destination)
+        self._assert_wal_source_untouched(before)
 
     @unittest.skipIf(
         os.name == 'nt' or getattr(os, 'geteuid', lambda: 0)() == 0,
@@ -123,12 +128,8 @@ class ReadOnlyRestoreTests(unittest.TestCase):
                     outgoing.close()
             destination = self.root / 'copied.sqlite'
             restore.backup_database_snapshot(self.database, destination)
-            with contextlib.closing(sqlite3.connect(destination)) as db:
-                self.assertEqual(
-                    db.execute('SELECT * FROM records').fetchall(), [(7, 'committed WAL content')]
-                )
-            self.assertEqual(before, self.state())
-            self.assertFalse(Path(str(self.database) + '-shm').exists())
+            self._assert_committed_copy(destination)
+            self._assert_wal_source_untouched(before)
         finally:
             self.source.chmod(0o700)
             for path in self.source.iterdir():

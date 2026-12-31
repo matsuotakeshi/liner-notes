@@ -8,22 +8,29 @@ import asyncio
 import hashlib
 import json
 import sys
-import socket
 import tempfile
 from pathlib import Path
 
 import aiohttp
-from aiohttp import web
 from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT))
 from link_store import Store, Ed25519PrivateKey, identity, public_bytes
+from link_fixture import (
+    board_origins,
+    close_link_stations,
+    other_stations,
+    relay_batches,
+    seed_link_members,
+    station_keys,
+)
 from link_bbs import Core, export_board, apply_pending
 from link_maintenance import snapshot, bootstrap
 from webui.bridge import Bridge, response_data
 from webui.app import create_app
 from test_board import Server
+from web_http_fixture import loopback_config, loopback_listener, serve_listener
 
 
 def start_moderated_station(binary, directory):
@@ -49,6 +56,53 @@ def start_joining_station(binary, directory, source):
     )
 
 
+async def command(client, text, expected=None):
+    result = (await client.command(text))['text']
+    if expected is not None:
+        assert expected in result, (text, result)
+    return result
+
+
+async def prepare_moderated_station(binary, directory, password):
+    names = ('link', 'admin', 'sigop', 'alice', 'other')
+    await seed_link_members(binary, directory, names, password, command=command)
+    (directory / 'admins').write_text('2\n')
+    (directory / 'catalog').write_text('1|0|all|member|Forum\n2|1|all|member|Shared\n')
+    (directory / 'accounts').write_text('2 1\n')
+    (directory / 'secret').write_text(password + '\n')
+    (directory / 'secret').chmod(0o600)
+
+
+async def prepare_joining_station(binary, directory, password):
+    await seed_link_members(binary, directory, ('link',), password, command=command)
+    (directory / 'accounts').write_text('2 1\n')
+    (directory / 'secret').write_text(password + '\n')
+
+
+async def open_link_core(server, directory):
+    return await Core(
+        dict(port=server.port, login='link', password_file=str(directory / 'secret'))
+    ).open()
+
+
+async def submit_article(author, title, parent):
+    await command(author, f'REPLY {parent} {title}' if parent else 'POST ' + title, 'EDIT ')
+    async with author.lock:
+        await author.literal(title + '-body')
+    text = await command(author, '.', 'SAVED ')
+    import re
+
+    return int(re.search(r'SAVED (\d+)', text)[1])
+
+
+async def sync_round(stores, cores, board, edges, *, reverse):
+    for store, core in zip(stores, cores):
+        await export_board(store, core, board, 2)
+    relay_batches(stores, edges, reverse=reverse, check_duplicates=True)
+    for store, core in zip(stores, cores):
+        await apply_pending(store, core, {board: 2})
+
+
 async def seed_mixed_origin_tree(post, sync, ring, star):
     assert await post(0, 'needle-root') == 1
     await sync(ring)
@@ -58,7 +112,27 @@ async def seed_mixed_origin_tree(post, sync, ring, star):
     await sync(ring)
 
 
-async def check_local_moderation(clients, stores, ids, command, sync, star, concealed):
+def local_event_count_row(store, origin):
+    return store.db.execute('SELECT count(*) FROM events WHERE origin=?', (origin,)).fetchone()
+
+
+async def connect_moderated_clients(server, group, password, *, grant_sigop):
+    async def login(name):
+        client = await Bridge('127.0.0.1', server.port).open()
+        # The station cleanup owns each session as soon as it opens.
+        group[name] = client
+        await command(client, 'LOGIN ' + name)
+        await command(client, password)
+        await command(client, 'BOARD 2', 'BOARD 2')
+
+    await login('admin')
+    if grant_sigop:
+        await command(group['admin'], 'SIGOP 1 3', 'SIGOP SET')
+    for name in ('sigop', 'alice', 'other'):
+        await login(name)
+
+
+async def check_local_moderation(clients, stores, ids, sync, star, concealed):
     for i in range(3):
         await command(clients[i]['other'], 'WITHDRAW 1 CONFIRM', 'ERR article owner')
         await command(clients[i]['other'], 'HIDE 1', 'ERR admin required')
@@ -67,37 +141,30 @@ async def check_local_moderation(clients, stores, ids, command, sync, star, conc
     for role in ('admin', 'sigop'):
         await command(clients[1][role], 'WITHDRAW 1 CONFIRM', 'ERR imported article; use HIDE')
     await command(clients[1]['sigop'], 'HIDE 1', 'HIDDEN SAVED 1')
-    before = (
-        stores[1].db.execute('SELECT count(*) FROM events WHERE origin=?', (ids[1],)).fetchone()
-    )
+    before = local_event_count_row(stores[1], ids[1])
     await sync(star)
-    assert (
-        stores[1].db.execute('SELECT count(*) FROM events WHERE origin=?', (ids[1],)).fetchone()
-        == before
-    )
+    assert local_event_count_row(stores[1], ids[1]) == before
     await concealed(1, (1, 2, 3))
 
 
 async def restart_moderated_station(
-    binary, directories, clients, cores, servers, connect, concealed
+    binary, directories, clients, cores, servers, password, concealed
 ):
     # Persist local-only moderation across an unclean runtime restart.
     for client in clients[1].values():
         await client.close()
+    clients[1].clear()
     await cores[1].close()
     servers[1].close(crash=True)
     d = directories[1]
     servers[1] = start_moderated_station(binary, d)
-    cores[1] = await Core(
-        dict(port=servers[1].port, login='link', password_file=str(d / 'secret'))
-    ).open()
-    clients[1] = {
-        name: await connect(servers[1], name) for name in ('admin', 'sigop', 'alice', 'other')
-    }
+    cores[1] = await open_link_core(servers[1], d)
+    # Reconnect without granting SIGOP again so the restart checks persistence.
+    await connect_moderated_clients(servers[1], clients[1], password, grant_sigop=False)
     await concealed(1, (1, 2, 3))
 
 
-async def check_late_reply(clients, command, post, sync, ring, concealed):
+async def check_late_reply(clients, post, sync, ring, concealed):
     for i in (0, 2):
         assert response_data(await command(clients[i]['alice'], 'READ 3'))['article']['parent'] == 2
     # A reply arriving below a locally hidden parent must still be stored.
@@ -108,32 +175,19 @@ async def check_late_reply(clients, command, post, sync, ring, concealed):
     assert response_data(await command(clients[1]['alice'], 'READ 4'))['article']['parent'] == 3
 
 
-async def check_http_withdrawal(root, servers, clients, command, sync, star, password):
+async def check_http_withdrawal(root, servers, clients, sync, star, password):
     # HTTP uses the same core decision, including the administrator view.
-    listener = socket.socket()
-    listener.bind(('127.0.0.1', 0))
-    port = listener.getsockname()[1]
-    origin = f'http://127.0.0.1:{port}'
-    app = create_app(
-        {
-            'web': {
-                'origin': origin,
-                'secure_cookies': False,
-                'spool': str(root / 'spool'),
-                'messages': str(ROOT / 'webui/messages'),
-            },
-            'bbs': {'host': '127.0.0.1', 'port': servers[1].port, 'telnet': True},
-        }
-    )
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.SockSite(runner, listener)
-    await site.start()
-    try:
-        async with aiohttp.ClientSession(
-            cookie_jar=aiohttp.CookieJar(unsafe=True), headers={'Origin': origin}
-        ) as http:
-            base = f'http://127.0.0.1:{port}/notes/api/'
+    with loopback_listener() as (listener, origin):
+        config = loopback_config(servers[1], root, origin)
+        config['web']['messages'] = str(ROOT / 'webui/messages')
+        app = create_app(config)
+        async with (
+            serve_listener(app, listener),
+            aiohttp.ClientSession(
+                cookie_jar=aiohttp.CookieJar(unsafe=True), headers={'Origin': origin}
+            ) as http,
+        ):
+            base = origin + '/notes/api/'
 
             async def request(route, payload):
                 async with http.post(base + route, json=payload) as r:
@@ -157,11 +211,9 @@ async def check_http_withdrawal(root, servers, clients, command, sync, star, pas
                 ), result
             result = await request('input', dict(line='FIND ALL * needle'))
             assert 'needle-' not in json.dumps(result['data']), result
-    finally:
-        await runner.cleanup()
 
 
-async def check_withdrawal_authority(clients, command, sync, ring, concealed, post):
+async def check_withdrawal_authority(clients, sync, ring, concealed, post):
     for i in range(3):
         await concealed(i, (1, 2, 3, 4))
         await command(clients[i]['admin'], 'RESTORE 1', 'ERR article withdrawn')
@@ -218,80 +270,104 @@ async def check_parent_mapping(cores, items, ids, board):
         )
 
 
+async def _check_replayed_state(fresh, probe, board, old_events, ids):
+    for _ in range(8):
+        await apply_pending(fresh, probe, {board: 2})
+    assert fresh.db.execute('SELECT count(*) FROM events WHERE applied=0').fetchone() == (0,), list(
+        fresh.db.execute('SELECT * FROM retry')
+    )
+    for envelope in old_events:
+        assert fresh.accept(envelope, ids[0]) is False
+    await probe.select(2)
+    items = await probe.page(1)
+    assert len(items) == 6, items
+    assert all(item['state'] != 'LIVE' and not item['title'] for item in items), items
+    return items
+
+
+async def _check_concealed_commands(client, numbers):
+    """Check direct requests, lists, search and new-message views as an ordinary reader."""
+    for number in numbers:
+        text = await command(client, f'READ {number}')
+        assert 'ARTICLE ' not in text and 'needle' not in text, text
+        assert not response_data(text).get('article'), text
+        await command(client, f'REPLY {number} forbidden', 'ERR article hidden')
+        await command(client, f'GET {number}', 'ERR no article')
+    for query in (
+        'LIST',
+        'NOTES',
+        'TREE 1',
+        'SEARCH needle',
+        'FIND HERE * needle',
+        'FIND SUBTREE * needle',
+        'FIND ALL * needle',
+        'UNREAD',
+        'NEWS ALL 2000-01-01',
+    ):
+        text = await command(client, query)
+        assert 'needle-' not in text, (query, text)
+
+
+async def check_snapshot_replay(
+    binary, directory, *, source_dir, source_store, cores, board, origins, ids, old_events
+):
+    key = Ed25519PrivateKey.generate()
+    node = identity(key.public_key())
+    new_origins = dict(
+        origins, **{node: dict(public=public_bytes(key.public_key()), boards={board})}
+    )
+    fresh = Store(directory / 'link.sqlite', key, new_origins, origins)
+    new_server = start_joining_station(binary, directory, source_dir)
+    probe = await open_link_core(new_server, directory)
+    try:
+        envelopes = [
+            json.loads(row[0])
+            for row in source_store.db.execute('SELECT envelope FROM events ORDER BY seq')
+        ]
+        for envelope in reversed(envelopes):
+            fresh.accept(envelope, ids[0])
+        # Exercise the actual portable snapshot importer, retaining the
+        # reversed arrival order and resetting application receipts.
+        assert snapshot(fresh, directory / 'snapshot') == 6
+        fresh.close()
+        assert (
+            bootstrap(directory / 'snapshot', directory / 'boot.sqlite', key, new_origins, origins)
+            == 6
+        )
+        fresh = Store(directory / 'boot.sqlite', key, new_origins, origins)
+        await apply_pending(fresh, probe, {board: 2})
+        await probe.close()
+        new_server.close()
+        fresh.close()
+        fresh = Store(directory / 'boot.sqlite', key, new_origins, origins)
+        new_server = start_joining_station(binary, directory, source_dir)
+        probe = await open_link_core(new_server, directory)
+        items = await _check_replayed_state(fresh, probe, board, old_events, ids)
+        await check_parent_mapping(cores, items, ids, board)
+    finally:
+        await probe.close()
+        new_server.close()
+        fresh.close()
+
+
 async def exercise(binary, root):
-    names = ('link', 'admin', 'sigop', 'alice', 'other')
     password = 'visibility-test-password'
-    keys = [Ed25519PrivateKey.generate() for _ in range(3)]
-    ids = [identity(k.public_key()) for k in keys]
+    keys, ids = station_keys(3)
     board = hashlib.sha256(b'visibility-board').hexdigest()
-    origins = {
-        n: dict(public=public_bytes(k.public_key()), boards={board}) for n, k in zip(ids, keys)
-    }
+    origins = board_origins(keys, ids, board)
     servers, cores, clients, stores, directories = [], [], [], [], []
     ring = [(0, 1), (1, 2), (2, 0)]
     star = [(0, 1), (1, 0), (0, 2), (2, 0)]
 
-    async def command(client, text, expected=None):
-        result = (await client.command(text))['text']
-        if expected is not None:
-            assert expected in result, (text, result)
-        return result
-
-    async def connect(server, name):
-        b = await Bridge('127.0.0.1', server.port).open()
-        await command(b, 'LOGIN ' + name)
-        await command(b, password)
-        await command(b, 'BOARD 2', 'BOARD 2')
-        return b
-
     async def post(node, title, parent=0):
-        b = clients[node]['alice']
-        await command(b, f'REPLY {parent} {title}' if parent else 'POST ' + title, 'EDIT ')
-        async with b.lock:
-            await b.literal(title + '-body')
-        text = await command(b, '.', 'SAVED ')
-        import re
-
-        return int(re.search(r'SAVED (\d+)', text)[1])
-
-    async def deliver(edges, reverse=False):
-        for source, target in edges:
-            a, b = stores[source], stores[target]
-            events, cursor = a.batch(b.node, b.cursor(a.node))
-            for event in reversed(events) if reverse else events:
-                b.accept(event, a.node)
-                assert b.accept(event, a.node) is False  # duplicate delivery
-            b.acknowledge(a.node, cursor)
-        for store, core in zip(stores, cores):
-            await apply_pending(store, core, {board: 2})
+        return await submit_article(clients[node]['alice'], title, parent)
 
     async def sync(edges, reverse=False):
         for _ in range(5):
-            for store, core in zip(stores, cores):
-                await export_board(store, core, board, 2)
-            await deliver(edges, reverse)
+            await sync_round(stores, cores, board, edges, reverse=reverse)
 
     async def concealed(node, numbers):
-        b = clients[node]['other']
-        for number in numbers:
-            text = await command(b, f'READ {number}')
-            assert 'ARTICLE ' not in text and 'needle' not in text, text
-            assert not response_data(text).get('article'), text
-            await command(b, f'REPLY {number} forbidden', 'ERR article hidden')
-            await command(b, f'GET {number}', 'ERR no article')
-        for query in (
-            'LIST',
-            'NOTES',
-            'TREE 1',
-            'SEARCH needle',
-            'FIND HERE * needle',
-            'FIND SUBTREE * needle',
-            'FIND ALL * needle',
-            'UNREAD',
-            'NEWS ALL 2000-01-01',
-        ):
-            text = await command(b, query)
-            assert 'needle-' not in text, (query, text)
+        await _check_concealed_commands(clients[node]['other'], numbers)
         await cores[node].select(2)
         for number in numbers:
             item = await cores[node].snapshot(number, True)
@@ -302,108 +378,46 @@ async def exercise(binary, root):
             d = root / str(i)
             d.mkdir()
             directories.append(d)
-            seed = Server(binary, d / 'notes', members=d / 'members', telnet=True)
-            for name in names:
-                b = await Bridge('127.0.0.1', seed.port).open()
-                await command(b, 'REGISTER ' + name)
-                await command(b, password)
-                await b.close()
-            seed.close()
-            (d / 'admins').write_text('2\n')
-            (d / 'catalog').write_text('1|0|all|member|Forum\n2|1|all|member|Shared\n')
-            (d / 'accounts').write_text('2 1\n')
-            (d / 'secret').write_text(password + '\n')
-            (d / 'secret').chmod(0o600)
+            await prepare_moderated_station(binary, d, password)
             server = start_moderated_station(binary, d)
             servers.append(server)
-            admin = await connect(server, 'admin')
-            await command(admin, 'SIGOP 1 3', 'SIGOP SET')
-            clients.append({'admin': admin})
-            for name in ('sigop', 'alice', 'other'):
-                clients[i][name] = await connect(server, name)
-            cores.append(
-                await Core(
-                    dict(port=server.port, login='link', password_file=str(d / 'secret'))
-                ).open()
-            )
+            clients.append({})
+            await connect_moderated_clients(server, clients[i], password, grant_sigop=True)
+            cores.append(await open_link_core(server, d))
             stores.append(
                 Store(
                     d / 'link.sqlite',
                     keys[i],
                     origins,
-                    {n: v for n, v in origins.items() if n != ids[i]},
+                    other_stations(origins, ids[i]),
                 )
             )
 
         await seed_mixed_origin_tree(post, sync, ring, star)
-        await check_local_moderation(clients, stores, ids, command, sync, star, concealed)
+        await check_local_moderation(clients, stores, ids, sync, star, concealed)
         await restart_moderated_station(
-            binary, directories, clients, cores, servers, connect, concealed
+            binary, directories, clients, cores, servers, password, concealed
         )
-        await check_late_reply(clients, command, post, sync, ring, concealed)
+        await check_late_reply(clients, post, sync, ring, concealed)
 
-        await check_http_withdrawal(root, servers, clients, command, sync, star, password)
-        await check_withdrawal_authority(clients, command, sync, ring, concealed, post)
+        await check_http_withdrawal(root, servers, clients, sync, star, password)
+        await check_withdrawal_authority(clients, sync, ring, concealed, post)
 
         old_events = await prepare_checkpoints(stores, ids, sync, star)
         d = root / 'new'
         d.mkdir()
-        seed = Server(binary, d / 'notes', members=d / 'members', telnet=True)
-        b = await Bridge('127.0.0.1', seed.port).open()
-        await command(b, 'REGISTER link')
-        await command(b, password)
-        await b.close()
-        seed.close()
-        (d / 'accounts').write_text('2 1\n')
-        (d / 'secret').write_text(password + '\n')
-        key = Ed25519PrivateKey.generate()
-        node = identity(key.public_key())
-        new_origins = dict(
-            origins, **{node: dict(public=public_bytes(key.public_key()), boards={board})}
+        await prepare_joining_station(binary, d, password)
+        await check_snapshot_replay(
+            binary,
+            d,
+            source_dir=directories[0],
+            source_store=stores[0],
+            cores=cores,
+            board=board,
+            origins=origins,
+            ids=ids,
+            old_events=old_events,
         )
-        fresh = Store(d / 'link.sqlite', key, new_origins, origins)
-        new_server = start_joining_station(binary, d, directories[0])
-        probe = await Core(
-            dict(port=new_server.port, login='link', password_file=str(d / 'secret'))
-        ).open()
-        try:
-            envelopes = [
-                json.loads(row[0])
-                for row in stores[0].db.execute('SELECT envelope FROM events ORDER BY seq')
-            ]
-            for envelope in reversed(envelopes):
-                fresh.accept(envelope, ids[0])
-            # Exercise the actual portable snapshot importer, retaining the
-            # reversed arrival order and resetting application receipts.
-            assert snapshot(fresh, d / 'snapshot') == 6
-            fresh.close()
-            assert bootstrap(d / 'snapshot', d / 'boot.sqlite', key, new_origins, origins) == 6
-            fresh = Store(d / 'boot.sqlite', key, new_origins, origins)
-            await apply_pending(fresh, probe, {board: 2})
-            await probe.close()
-            new_server.close()
-            fresh.close()
-            fresh = Store(d / 'boot.sqlite', key, new_origins, origins)
-            new_server = start_joining_station(binary, d, directories[0])
-            probe = await Core(
-                dict(port=new_server.port, login='link', password_file=str(d / 'secret'))
-            ).open()
-            for _ in range(8):
-                await apply_pending(fresh, probe, {board: 2})
-            assert fresh.db.execute('SELECT count(*) FROM events WHERE applied=0').fetchone() == (
-                0,
-            ), list(fresh.db.execute('SELECT * FROM retry'))
-            for envelope in old_events:
-                assert fresh.accept(envelope, ids[0]) is False
-            await probe.select(2)
-            items = await probe.page(1)
-            assert len(items) == 6, items
-            assert all(item['state'] != 'LIVE' and not item['title'] for item in items), items
-            await check_parent_mapping(cores, items, ids, board)
-        finally:
-            await probe.close()
-            new_server.close()
-            fresh.close()
         print(
             'PASS mixed-origin 4-level star/ring; origin author/admin/inherited SIGOP; receiver local hide; HTTP redaction; delayed reply; reversed checkpoints; replay and restart'
         )
@@ -411,13 +425,7 @@ async def exercise(binary, root):
         for group in clients:
             for b in group.values():
                 await b.close()
-        for core in cores:
-            await core.close()
-        for server in servers:
-            if server.proc.poll() is None:
-                server.close()
-        for store in stores:
-            store.close()
+        await close_link_stations(cores, servers, stores)
 
 
 if __name__ == '__main__':

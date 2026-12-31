@@ -7,11 +7,12 @@ import subprocess
 import sys
 import tempfile
 
+from member_fixture import register_raw_members
 from test_board import Server
-from test_members import PASSWORD, auth
+from test_members import PASSWORD
 from test_mmm_ui import post
-from test_runtime import Client as Raw
 from test_telnet import Client
+from vault_fixture import stage_legacy_index
 
 ID = b"ID > "
 MAIN = b"BIG> "
@@ -39,13 +40,7 @@ def ids(page):
 
 def import_vault_file(vaultctl, dbconvert, vault, file, root, db):
     file.write_bytes(b"BIG Model fixture\n")
-    subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
-    subprocess.run(
-        [vaultctl, "import", vault, file, "BIG.TXT", "fixture"], check=True, capture_output=True
-    )
-    legacy = root / "legacy"
-    (legacy / "vault").mkdir(parents=True)
-    (vault / "index.dat").rename(legacy / "vault" / "index.dat")
+    legacy = stage_legacy_index(root, vaultctl, vault, file, name="BIG.TXT", description="fixture")
     subprocess.run([dbconvert, db, legacy], input="vault/index.dat\n", text=True, check=True)
 
 
@@ -68,9 +63,7 @@ def write_game_fixture(root):
 
 def register_members(binary, notes, members, catalog, database, admins):
     with closing(Server(binary, notes, members=members, catalog=catalog, options=database)) as seed:
-        for name in ("alice", "bob"):
-            with closing(Raw(seed.port)) as raw:
-                auth(raw, name, True)
+        register_raw_members(seed, ("alice", "bob"))
     admins.write_text("1\n", encoding="ascii")
 
 

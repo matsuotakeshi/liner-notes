@@ -7,10 +7,12 @@ import sys
 import tempfile
 from test_board import Server
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_moderation import expect
 from test_notes import page
-from vault_fixture import read_audit_events, register_members, vault_cli
+from reader_fixture import register_readers
+from vault_fixture import read_audit_events, vault_cli
 from test_telnet import Client as Telnet
 
 
@@ -95,9 +97,7 @@ def check_telnet_catalog(binary, data, args):
     admin, reader = Telnet(bbs.port), Telnet(bbs.port)
     try:
         for client, user in [(admin, 'alice'), (reader, 'bob')]:
-            client.until()
-            client.cmd('LOGIN ' + user, b'> ')
-            client.cmd(PASSWORD)
+            login_member(client, user, PASSWORD)
         admin.cmd('PAGER OFF')
         reader.cmd('PAGER OFF')
         assert b'Vault search' in admin.cmd('FILESEARCH Alpha')
@@ -181,7 +181,7 @@ def run(binary, ctl):
         data = root / 'bbs'
         users = root / 'users'
         admins = root / 'admins'
-        register_members(binary, data, users)
+        register_readers(binary, data, users)
         admins.write_text('1\n')
         args = dict(members=users, admins=admins, vault=vault)
         stores = {

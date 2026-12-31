@@ -1,13 +1,13 @@
 import pathlib
 import sys
 import tempfile
-import subprocess
 import os
-import signal
 import struct
+from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
 from test_board import Server, post, read
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD, unread
 from test_moderation import expect
 from test_preview import preview
@@ -123,9 +123,7 @@ def check_telnet_drafts(binary, board, args):
     server = Server(binary, board, **args, menu=True, telnet=True, language='en')
     alice = TelnetClient(server.port)
     try:
-        alice.until()
-        alice.cmd('LOGIN alice', b'> ')
-        alice.cmd(PASSWORD)
+        login_member(alice, 'alice', PASSWORD)
         alice.cmd('POST empty', b'Body > ')
         assert b'revision 4' in alice.cmd('/SAVE', b'Body > ')
         alice.cmd('/CANCEL')
@@ -142,10 +140,6 @@ def check_telnet_drafts(binary, board, args):
         server.close()
 
 
-def probe_restart(binary, board, users):
-    return subprocess.run([binary, '0', str(board), str(users)], capture_output=True, timeout=10)
-
-
 def check_damaged_records(binary, board, users, raw):
     drows = [(offset, row) for offset, row in records(raw) if row[0] == ord('D')]
     assert len(drows[-1][1]) == 1152
@@ -159,23 +153,21 @@ def check_damaged_records(binary, board, users, raw):
         struct.pack_into('<I', part, 1148, h)
         bad[offset : offset + 1152] = part
         users.write_bytes(bad)
-        result = probe_restart(binary, board, users)
+        result = probe_startup(binary, board, users)
         assert result.returncode and users.read_bytes() == bad
     for cut in [1, 1025]:
         users.write_bytes(raw[:-cut])
-        result = probe_restart(binary, board, users)
+        result = probe_startup(binary, board, users)
         assert result.returncode and users.read_bytes() == raw[:-cut]
     users.write_bytes(raw)
 
 
 def check_partial_write(binary, board, users, args, raw, snapshot):
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
     limit = len(raw) + 576
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     server = Server(binary, board, **args, preexec_fn=size_limit, options=["--user-log", "-"])
     alice, guest = Client(server.port), Client(server.port)
@@ -194,7 +186,7 @@ def check_partial_write(binary, board, users, args, raw, snapshot):
         guest.close()
         server.close()
     assert users.stat().st_size == limit and board.read_bytes() == snapshot
-    result = probe_restart(binary, board, users)
+    result = probe_startup(binary, board, users)
     assert result.returncode and users.stat().st_size == limit
     print(
         'PASS: actual partial draft write never acknowledges success; subsequent member operations/auth stop and restart rejects partial record'

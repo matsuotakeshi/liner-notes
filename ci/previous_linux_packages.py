@@ -144,6 +144,24 @@ def rehearse(args, old, packages):
     return registration_evidence(output)
 
 
+def _fingerprints(directory):
+    return {path.name: fingerprint(path) for path in directory.iterdir()}
+
+
+def _stage_distribution(platform, candidate, files):
+    """Copy only packages for the target and measure the bytes in the clean directory."""
+    files.mkdir()
+    suffix = "*.deb" if platform == "debian13" else "*.rpm"
+    sources = list(candidate.glob(suffix))
+    if platform == "debian13":
+        sources.extend((candidate / "apparmor").glob(suffix))
+    for source in sources:
+        fingerprint(source)
+        with source.open("rb") as src, (files / source.name).open("xb") as dst:
+            shutil.copyfileobj(src, dst)
+    return _fingerprints(files)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("platform", choices=("debian13", "rocky10"))
@@ -155,7 +173,7 @@ def main():
     old, new = args.work / "old", args.work / "next"
     old.mkdir()
     original = baseline(args.platform, old)
-    candidate = {path.name: fingerprint(path) for path in new.iterdir()}
+    candidate = _fingerprints(new)
     require(len(original) == len(candidate), "Incomplete upgrade revision")
     evidence = rehearse(args, old, new)
     distribution = None
@@ -163,16 +181,7 @@ def main():
         # Keep the revision-only rehearsal. Exercise the actual packages in
         # another clean container, never mixing them with the revision fixture.
         files = args.work / "distribution"
-        files.mkdir()
-        suffix = "*.deb" if args.platform == "debian13" else "*.rpm"
-        sources = list(args.candidate.glob(suffix))
-        if args.platform == "debian13":
-            sources.extend((args.candidate / "apparmor").glob(suffix))
-        for source in sources:
-            fingerprint(source)
-            with source.open("rb") as src, (files / source.name).open("xb") as dst:
-                shutil.copyfileobj(src, dst)
-        distribution = {path.name: fingerprint(path) for path in files.iterdir()}
+        distribution = _stage_distribution(args.platform, args.candidate, files)
         require(len(distribution) == len(original), "Incomplete distribution candidate")
         require(rehearse(args, old, files) == evidence, "Distribution registration differs")
     report = dict(

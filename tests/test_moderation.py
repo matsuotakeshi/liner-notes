@@ -2,7 +2,6 @@
 
 import os
 import pathlib
-import signal
 import struct
 import sys
 import tempfile
@@ -10,6 +9,7 @@ from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
 from test_runtime import Client
 from test_board import Server, post, read
+from member_fixture import login_member
 from test_members import auth, unread, PASSWORD
 from test_notes import page, navigate
 from test_ui import Menu
@@ -264,9 +264,7 @@ def check_menu_moderation(binary, data, users, catalog, admins):
     bbs = Server(binary, data, members=users, catalog=catalog, admins=admins, menu=True)
     alice = Menu(bbs.port)
     try:
-        alice.until()
-        alice.cmd('LOGIN alice', '> ')
-        alice.cmd(PASSWORD)
+        login_member(alice, 'alice', PASSWORD, prompt='> ')
         assert '管理者' in alice.cmd('ADMIN')
         assert '非表示' in alice.cmd('READ 2')
         assert '管理者確認' in alice.cmd('INSPECT 2')
@@ -292,9 +290,7 @@ def check_telnet_moderation(binary, data, users, catalog, admins):
     )
     alice = TelnetClient(bbs.port)
     try:
-        alice.until()
-        alice.cmd('LOGIN alice', b'> ')
-        alice.cmd(PASSWORD)
+        login_member(alice, 'alice', PASSWORD)
         assert b'Administrator' in alice.cmd('ADMIN')
         assert b'Local hide cleared' in alice.cmd('RESTORE 2')
         assert b'now hidden' in alice.cmd('HIDE 2')
@@ -304,13 +300,11 @@ def check_telnet_moderation(binary, data, users, catalog, admins):
 
 
 def check_restore_short_write(binary, data, users, catalog, admins, journal, before):
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
     limit = journal.stat().st_size + 16
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     bbs = Server(
         binary,

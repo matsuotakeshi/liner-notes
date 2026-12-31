@@ -1,18 +1,20 @@
 """Capture WANI-BBS menus on real Telnet connections with disposable data."""
 
-import argparse
 from contextlib import ExitStack, closing
-import json
 from pathlib import Path
 import subprocess
 import tempfile
 import time
 
-from test_board import Server
-from test_members import PASSWORD, auth
-from test_runtime import Client as Raw
+from menu_capture_fixture import (
+    capture_arguments,
+    register_menu_roles,
+    start_role_server,
+    write_screen_index,
+)
+from test_members import PASSWORD
 from test_telnet import Client
-from test_terminal_menu_layout import cell_count, resize
+from terminal_screen_fixture import cell_count, resize
 from test_wani_bbs_ui import BOARD, EDITOR, INDEX, MAIN, PAGES, READ, PROFILE, post
 
 
@@ -24,15 +26,6 @@ def prepare_site(binary, root):
     )
     subprocess.run([binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True)
     return catalog, admins, vault
-
-
-def register_accounts(server, admins):
-    with closing(server(interactive=False)) as active:
-        for name in ("moderator", "writer"):
-            with closing(Raw(active.port)) as seed:
-                auth(seed, name, True)
-    admins.write_text("1\n", encoding="ascii")
-    time.sleep(1.05)
 
 
 def seed_screens(server, login):
@@ -97,6 +90,27 @@ def capture_topic_and_settings(client, save):
     client.cmd("y", MAIN)
 
 
+def screen_recorder(output, reports, language, width, rows, role, *, baseline):
+    """Bind the menu checks and capture destinations to one connected member."""
+
+    def save(name, result):
+        screen = result.decode("utf8")
+        assert PASSWORD not in screen and "Hidden Board" not in screen
+        lines = screen.splitlines()
+        max_width = max(map(cell_count, lines), default=0)
+        if not baseline and name != "login":
+            assert max_width <= width, (name, width, screen)
+        if not baseline and name == "settings":
+            assert ("manage" in screen) == (role == "moderator"), screen
+        if output:
+            path = f"{name}-{language}-{width}x{rows}-{role}.raw"
+            (output / path).write_bytes(result)
+            reports[path] = {"columns": max_width, "lines": len(lines)}
+        return result
+
+    return save
+
+
 def capture(binary, output, baseline):
     reports = {}
     with tempfile.TemporaryDirectory(prefix="ln-wani-menus-") as temporary:
@@ -104,17 +118,15 @@ def capture(binary, output, baseline):
         catalog, admins, vault = prepare_site(binary, root)
 
         def server(language="en", interactive=True):
-            return Server(
-                str(binary),
-                root / "notes",
-                members=root / "members",
-                catalog=catalog,
-                admins=admins if admins.exists() else None,
-                vault=vault,
+            return start_role_server(
+                binary,
+                root,
+                catalog,
+                admins,
+                vault,
                 language=language,
+                interactive=interactive,
                 options=PROFILE if interactive else [],
-                telnet=interactive,
-                menu=interactive,
             )
 
         def login(stack, active, name, lang="en", width=80, rows=24):
@@ -126,7 +138,7 @@ def capture(binary, output, baseline):
             assert PASSWORD.encode() not in response
             return client, response
 
-        register_accounts(server, admins)
+        register_menu_roles(server, admins)
         seed_screens(server, login)
 
         for lang in ("en", "ja"):
@@ -136,36 +148,18 @@ def capture(binary, output, baseline):
                     for role in ("moderator", "writer"):
                         client, response = login(stack, active, role, lang, width, rows)
 
-                        def save(name, result):
-                            screen = result.decode("utf8")
-                            assert PASSWORD not in screen and "Hidden Board" not in screen
-                            lines = screen.splitlines()
-                            max_width = max(map(cell_count, lines), default=0)
-                            if not baseline and name != "login":
-                                assert max_width <= width, (name, width, screen)
-                            if not baseline and name == "settings":
-                                assert ("manage" in screen) == (role == "moderator"), screen
-                            if output:
-                                path = f"{name}-{lang}-{width}x{rows}-{role}.raw"
-                                (output / path).write_bytes(result)
-                                reports[path] = {"columns": max_width, "lines": len(lines)}
-                            return result
+                        save = screen_recorder(
+                            output, reports, lang, width, rows, role, baseline=baseline
+                        )
 
                         capture_notebook(client, response, save, baseline, lang)
                         capture_flat_board(client, save, baseline, lang)
                         capture_mail_and_pool(client, save)
                         capture_topic_and_settings(client, save)
-    if output:
-        (output / "screens.json").write_text(json.dumps(reports, indent=2) + "\n", encoding="utf8")
+    write_screen_index(output, reports)
     print("PASS WANI-BBS terminal menus: 2 languages, 4 dimensions, 2 roles")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=lambda name: Path(name).resolve())
-    parser.add_argument("--output", type=Path)
-    parser.add_argument("--baseline", action="store_true")
-    args = parser.parse_args()
-    if args.output:
-        args.output.mkdir(parents=True, exist_ok=False)
+    args = capture_arguments(__doc__)
     capture(args.binary, args.output, args.baseline)

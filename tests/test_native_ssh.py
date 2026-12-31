@@ -9,21 +9,18 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'ci'))
+from liner_test_paths import ROOT
+from workflow_fixture import read_workflow
+
+sys.path.insert(0, str(ROOT / 'ci'))
 from native_remote import commands_for, RESULT
 from native_ci import all_passed, parse_result
 import native_ssh
 
-ROOT = Path(__file__).resolve().parents[1]
-
 
 class NativeSsh(unittest.TestCase):
     def test_workflow_keeps_main_only_trust_and_shared_host_lock(self):
-        import yaml
-
-        doc = yaml.load(
-            (ROOT / '.github/workflows/embedded-ssh-native.yml').read_text(), Loader=yaml.BaseLoader
-        )
+        doc = read_workflow('embedded-ssh-native.yml')
         self.assertEqual(set(doc['on']), {'workflow_dispatch'})
         self.assertEqual(doc['concurrency']['group'], 'liner-notes-native-hosts')
         self.assertEqual(doc['concurrency']['cancel-in-progress'], 'false')

@@ -14,6 +14,7 @@ from unittest.mock import patch
 from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'ci'))
+from native_process_fixture import finish_worker
 from native_remote import host_lock
 from freebsd_package_lease import runner
 
@@ -116,22 +117,6 @@ class Lease(unittest.TestCase):
         process.stdin.flush()
         return process
 
-    def finish(self, process, success):
-        try:
-            process.wait(timeout=12)
-            output = process.stdout.read().decode()
-            self.assertEqual(process.returncode == 0, success, output)
-            return output
-        finally:
-            if process.poll() is None:
-                process.kill()
-                process.wait()
-            process.stdout.close()
-            try:
-                process.stdin.close()
-            except BrokenPipeError:
-                pass
-
     def marker_command(self, marker, sleep=0):
         return [
             [
@@ -150,7 +135,7 @@ class Lease(unittest.TestCase):
                 process = self.launch(lock, self.marker_command(marker))
                 time.sleep(0.3)
                 self.assertFalse(marker.exists())
-            self.finish(process, True)
+            finish_worker(self, process, True)
             self.assertTrue(marker.exists())
             with host_lock(lock):
                 pass
@@ -172,7 +157,7 @@ class Lease(unittest.TestCase):
                 self.assertFalse(marker.exists())
             finally:
                 os.close(fd)
-            self.finish(process, True)
+            finish_worker(self, process, True)
             self.assertEqual(lock.read_bytes(), b'unchanged')
             self.assertEqual(lock.stat().st_mtime_ns, before)
 
@@ -187,7 +172,7 @@ class Lease(unittest.TestCase):
                         process.stdin.close()
                     else:
                         process.send_signal(signal.SIGTERM)
-                    self.finish(process, False)
+                    finish_worker(self, process, False)
                     self.assertFalse(marker.exists())
                 with host_lock(lock):
                     pass
@@ -209,7 +194,7 @@ class Lease(unittest.TestCase):
                 pid = int(marker.read_text())
                 if mode == 'disconnect':
                     process.stdin.close()
-                self.finish(process, False)
+                finish_worker(self, process, False)
                 status = subprocess.run(
                     ['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True
                 ).stdout.strip()
@@ -223,7 +208,7 @@ class Lease(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             lock = Path(temporary) / 'shared.lock'
             process = self.launch(lock, [[sys.executable, '-c', 'raise SystemExit(7)']])
-            self.assertIn('command failed', self.finish(process, False))
+            self.assertIn('command failed', finish_worker(self, process, False))
             with host_lock(lock):
                 pass
 

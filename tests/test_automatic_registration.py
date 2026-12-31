@@ -61,6 +61,13 @@ def signup(server, command, gate, marker, capture=None):
         return response
 
 
+def _check_receipt(result, ui, ja, approval):
+    assert ("自動発行".encode() if ja else b"assigned automatically") in result, ui
+    if approval:
+        assert ("申請を受け付けました".encode() if ja else b"Application received") in result
+        assert ("登録完了".encode() if ja else b"Registration complete") not in result
+
+
 def profiles(binary, root, language, output, display=None):
     ja = language == "ja"
     for number, (ui, (command, gate)) in enumerate(UI.items(), 1):
@@ -79,12 +86,7 @@ def profiles(binary, root, language, output, display=None):
             capture = output / f"{ui}-{language}-{mode}.txt" if output else None
             with closing(terminal(binary, root, ui, options, language)) as server:
                 result = signup(server, command, gate, target + login, capture)
-                assert ("自動発行".encode() if ja else b"assigned automatically") in result, ui
-                if approval:
-                    assert (
-                        "申請を受け付けました".encode() if ja else b"Application received"
-                    ) in result
-                    assert ("登録完了".encode() if ja else b"Registration complete") not in result
+                _check_receipt(result, ui, ja, approval)
     print("PASS ten UIs: no requested ID, open and pending receipts", language)
 
 
@@ -142,6 +144,44 @@ def verify_approvals(binary, root, language, display):
     print("PASS ten UIs: pending login denied, approved, restarted, reconnected", language)
 
 
+def _check_account_help(help_text, language, mode, width):
+    ja = language == "ja"
+    choices = {
+        "free": ("REGISTER 名前", "REGISTER name"),
+        "auto": ("自動発行", "assigned automatically"),
+        "closed": ("入会受付を停止", "Registration is closed"),
+    }
+    assert b"u000001" not in help_text
+    for policy, labels in choices.items():
+        label = labels[0 if ja else 1].encode()
+        assert (label in help_text) == (mode == policy), (
+            language,
+            mode,
+            width,
+            policy,
+        )
+    assert ("LOGIN 会員ID".encode() if ja else b"LOGIN ID") in help_text
+
+
+def _check_station_account_help(binary, root, standard, language):
+    legacy = root / "help" / language
+    (legacy / "account.txt").write_text("Station account guide\n", encoding="utf8")
+    with (
+        closing(
+            terminal(
+                binary,
+                root,
+                "rtbbs",
+                [*AUTO, "--display-dir", str(standard), "--help-dir", str(legacy.parent)],
+                language,
+            )
+        ) as server,
+        closing(Client(server.port)) as c,
+    ):
+        c.until()
+        assert b"Station account guide" in c.cmd("HELP ACCOUNT")
+
+
 def station_guides(binary, root):
     standard = Path(__file__).resolve().parents[1] / "resources/default"
     shutil.copytree(standard.parents[1] / "help", root / "help")
@@ -166,42 +206,87 @@ def station_guides(binary, root):
                 for width in (80, 40):
                     c.send(naws_frame(width, 24))  # Telnet NAWS
                     help_text = c.cmd("HELP ACCOUNT")
-                    choices = {
-                        "free": ("REGISTER 名前", "REGISTER name"),
-                        "auto": ("自動発行", "assigned automatically"),
-                        "closed": ("入会受付を停止", "Registration is closed"),
-                    }
-                    assert b"u000001" not in help_text
-                    for policy, labels in choices.items():
-                        label = labels[0 if ja else 1].encode()
-                        assert (label in help_text) == (mode == policy), (
-                            language,
-                            mode,
-                            width,
-                            policy,
-                        )
-                    assert ("LOGIN 会員ID".encode() if ja else b"LOGIN ID") in help_text
+                    _check_account_help(help_text, language, mode, width)
                 if mode == "closed":
                     assert (
                         "入会受付を停止".encode() if ja else b"Registration is closed"
                     ) in c.cmd("A")
-        legacy = root / "help" / language
-        (legacy / "account.txt").write_text("Station account guide\n", encoding="utf8")
-        with (
-            closing(
-                terminal(
-                    binary,
-                    root,
-                    "rtbbs",
-                    [*AUTO, "--display-dir", str(standard), "--help-dir", str(legacy.parent)],
-                    language,
-                )
-            ) as server,
-            closing(Client(server.port)) as c,
-        ):
-            c.until()
-            assert b"Station account guide" in c.cmd("HELP ACCOUNT")
+        _check_station_account_help(binary, root, standard, language)
     print("PASS RTBBS registration guides: free, automatic, closed and explicit station help")
+
+
+def _check_closed_and_cancelled(start, binary, root):
+    with (
+        closing(start([*AUTO, "--registration", "closed"])) as server,
+        closing(Raw(server.port)) as c,
+    ):
+        assert cmd(c, "REGISTER") == b"PASSWORD"
+        assert cmd(c, PASSWORD) == b"ERR registration closed"
+    with (
+        closing(
+            terminal(binary, root, "mmm", [*AUTO, "--registration-form", "detailed"])
+        ) as server,
+        closing(Client(server.port)) as c,
+    ):
+        c.until(b"LOGIN>> ")
+        assert b"assigned automatically" in c.cmd("register", b"REALNAME")
+        c.cmd("/CANCEL", b"LOGIN>> ")
+
+
+def _check_approval_and_login(start, binary, root):
+    with (
+        closing(start([*AUTO, "--registration", "approval"])) as server,
+        closing(Raw(server.port)) as admin,
+        closing(Raw(server.port)) as c,
+    ):
+        auth(admin, "operator")
+        assert cmd(c, "REGISTER oldargument") == b"PASSWORD"
+        assert cmd(c, PASSWORD) == b"APPLICATION SAVED ln00002"
+        assert cmd(c, "ADMIN") == b"ROLE guest"
+        with closing(Raw(server.port)) as pending:
+            assert cmd(pending, "LOGIN ln00002") == b"PASSWORD"
+            assert cmd(pending, PASSWORD) == b"ERR authentication"
+        assert cmd(admin, "APPROVE 2").startswith(b"RIGHTS 2 ")
+    for ui in ("mmm", "mash"):
+        with closing(terminal(binary, root, ui, AUTO)) as server:
+            signup(server, "login ln00002", UI[ui][1], b"MAIN>> ")
+
+
+def _check_retired_id(start):
+    with closing(start(["--id-mode", "free"])) as server, closing(Raw(server.port)) as c:
+        auth(c, "ln00003", create=True)
+        assert cmd(c, "RETIRE CONFIRM").startswith((b"MEMBER REMOVED", b"ERR session revoked"))
+    with closing(start(["--id-mode", "free"])) as server, closing(Raw(server.port)) as c:
+        assert cmd(c, "REGISTER ln00003") == b"PASSWORD"
+        assert cmd(c, PASSWORD) == b"ERR authentication"
+
+
+def _check_concurrent_ids(start):
+    with closing(start(AUTO)) as server:
+
+        def create(i):
+            with closing(Raw(server.port)) as c:
+                c.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 15))
+                assert cmd(c, "REGISTER") == b"PASSWORD"
+                return cmd(c, PASSWORD)
+
+        with ThreadPoolExecutor(4) as pool:
+            assert set(pool.map(create, range(4))) == {
+                f"LOGGED IN ln{i:05d}".encode() for i in range(4, 8)
+            }
+
+
+def _check_prefix_and_charsets(start, binary, root):
+    with (
+        closing(start(["--id-mode", "auto", "--id-prefix", "xy", "--id-digits", "2"])) as server,
+        closing(Raw(server.port)) as c,
+    ):
+        auth(c, "xy08", create=True)
+    for i, codec in enumerate(("UTF-8", "CP932", "Shift_JIS", "EUC-JP"), 9):
+        options = ["--id-mode", "auto", "--id-prefix", "jp", "--id-digits", "1", "--charset", codec]
+        with closing(terminal(binary, root, "mmm", options, "ja")) as server:
+            result = signup(server, "register", b"LOGIN>> ", f"会員IDは jp{i}".encode(codec))
+            assert "自動発行".encode(codec) in result
 
 
 def lifecycle(binary, root):
@@ -223,65 +308,11 @@ def lifecycle(binary, root):
     ):
         auth(admin, "operator", create=True)
     admins.write_text("1\n", encoding="ascii")
-    with (
-        closing(start([*AUTO, "--registration", "closed"])) as server,
-        closing(Raw(server.port)) as c,
-    ):
-        assert cmd(c, "REGISTER") == b"PASSWORD"
-        assert cmd(c, PASSWORD) == b"ERR registration closed"
-    with (
-        closing(
-            terminal(binary, root, "mmm", [*AUTO, "--registration-form", "detailed"])
-        ) as server,
-        closing(Client(server.port)) as c,
-    ):
-        c.until(b"LOGIN>> ")
-        assert b"assigned automatically" in c.cmd("register", b"REALNAME")
-        c.cmd("/CANCEL", b"LOGIN>> ")
-    with (
-        closing(start([*AUTO, "--registration", "approval"])) as server,
-        closing(Raw(server.port)) as admin,
-        closing(Raw(server.port)) as c,
-    ):
-        auth(admin, "operator")
-        assert cmd(c, "REGISTER oldargument") == b"PASSWORD"
-        assert cmd(c, PASSWORD) == b"APPLICATION SAVED ln00002"
-        assert cmd(c, "ADMIN") == b"ROLE guest"
-        with closing(Raw(server.port)) as pending:
-            assert cmd(pending, "LOGIN ln00002") == b"PASSWORD"
-            assert cmd(pending, PASSWORD) == b"ERR authentication"
-        assert cmd(admin, "APPROVE 2").startswith(b"RIGHTS 2 ")
-    for ui in ("mmm", "mash"):
-        with closing(terminal(binary, root, ui, AUTO)) as server:
-            signup(server, "login ln00002", UI[ui][1], b"MAIN>> ")
-    with closing(start(["--id-mode", "free"])) as server, closing(Raw(server.port)) as c:
-        auth(c, "ln00003", create=True)
-        assert cmd(c, "RETIRE CONFIRM").startswith((b"MEMBER REMOVED", b"ERR session revoked"))
-    with closing(start(["--id-mode", "free"])) as server, closing(Raw(server.port)) as c:
-        assert cmd(c, "REGISTER ln00003") == b"PASSWORD"
-        assert cmd(c, PASSWORD) == b"ERR authentication"
-    with closing(start(AUTO)) as server:
-
-        def create(i):
-            with closing(Raw(server.port)) as c:
-                c.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 15))
-                assert cmd(c, "REGISTER") == b"PASSWORD"
-                return cmd(c, PASSWORD)
-
-        with ThreadPoolExecutor(4) as pool:
-            assert set(pool.map(create, range(4))) == {
-                f"LOGGED IN ln{i:05d}".encode() for i in range(4, 8)
-            }
-    with (
-        closing(start(["--id-mode", "auto", "--id-prefix", "xy", "--id-digits", "2"])) as server,
-        closing(Raw(server.port)) as c,
-    ):
-        auth(c, "xy08", create=True)
-    for i, codec in enumerate(("UTF-8", "CP932", "Shift_JIS", "EUC-JP"), 9):
-        options = ["--id-mode", "auto", "--id-prefix", "jp", "--id-digits", "1", "--charset", codec]
-        with closing(terminal(binary, root, "mmm", options, "ja")) as server:
-            result = signup(server, "register", b"LOGIN>> ", f"会員IDは jp{i}".encode(codec))
-            assert "自動発行".encode(codec) in result
+    _check_closed_and_cancelled(start, binary, root)
+    _check_approval_and_login(start, binary, root)
+    _check_retired_id(start)
+    _check_concurrent_ids(start)
+    _check_prefix_and_charsets(start, binary, root)
     print(
         "PASS first ID, cancellation, approval, cross-UI login, retirement, restart and concurrent allocation"
     )

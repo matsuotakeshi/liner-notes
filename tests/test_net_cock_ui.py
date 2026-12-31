@@ -8,11 +8,12 @@ import subprocess
 import sys
 import tempfile
 
+from member_fixture import register_raw_members
 from test_board import Server
-from test_members import PASSWORD, auth
+from test_members import PASSWORD
 from test_mmm_ui import post as mmm_post
-from test_runtime import Client as Raw
 from test_telnet import Client
+from vault_fixture import stage_legacy_index
 
 MENU = b"Menu> "
 COMMAND = b"> "
@@ -59,24 +60,16 @@ def login(stack, server, user, prompt=MENU, expected=None):
 def import_legacy_file(root, vaultctl, dbconvert, db):
     vault, payload = root / "vault", root / "payload"
     payload.write_bytes(b"File body\n")
-    subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
-    subprocess.run(
-        [vaultctl, "import", vault, payload, "DEMO.TXT", "PDS example"],
-        check=True,
-        capture_output=True,
+    legacy = stage_legacy_index(
+        root, vaultctl, vault, payload, name="DEMO.TXT", description="PDS example"
     )
-    legacy = root / "legacy"
-    (legacy / "vault").mkdir(parents=True)
-    (vault / "index.dat").rename(legacy / "vault" / "index.dat")
     subprocess.run([dbconvert, db[1], legacy], input="vault/index.dat\n", text=True, check=True)
     return vault
 
 
 def seed_members(binary, notes, members, catalog, admins, db):
     with closing(Server(binary, notes, members=members, catalog=catalog, options=db)) as seed:
-        for user in ("alice", "bob"):
-            with closing(Raw(seed.port)) as raw:
-                auth(raw, user, True)
+        register_raw_members(seed, ("alice", "bob"))
     admins.write_text("1\n", encoding="ascii")
 
 

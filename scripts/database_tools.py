@@ -494,6 +494,28 @@ def backup(root, database, board, members, archive):
         return result
 
 
+def _restore_structured_mode(destination, override):
+    layout = Path(destination) / LAYOUT
+    if override is not None:
+        return override
+    schema = json.loads(layout.read_text(encoding='utf8'))['schema'] if layout.exists() else 1
+    maintenance.need(schema in (1, 2, 3, 4, 5), 'Unknown backup storage layout')
+    return schema >= 2
+
+
+@contextlib.contextmanager
+def _migration_marker(destination):
+    marker = Path(destination) / maintenance.INCOMPLETE
+    marker.write_text('SQLite migration incomplete\n')
+    try:
+        yield
+    except Exception:
+        marker.write_text('SQLite migration failed: do not start this copy\n')
+        raise
+    marker.unlink()
+    maintenance.sync_directory(destination)
+
+
 def restore(
     archive,
     destination,
@@ -513,16 +535,8 @@ def restore(
         reclaim_withdrawn=reclaim,
     )
     manifest = result['manifest']
-    marker = Path(destination) / maintenance.INCOMPLETE
-    marker.write_text('SQLite migration incomplete\n')
-    try:
-        layout = Path(destination) / LAYOUT
-        if structured is None:
-            schema = (
-                json.loads(layout.read_text(encoding='utf8'))['schema'] if layout.exists() else 1
-            )
-            maintenance.need(schema in (1, 2, 3, 4, 5), 'Unknown backup storage layout')
-            structured = schema >= 2
+    with _migration_marker(destination):
+        structured = _restore_structured_mode(destination, structured)
         result['database'] = import_copy(
             Path(destination).resolve(),
             manifest['board'],
@@ -531,11 +545,6 @@ def restore(
             structured,
             tools_dir,
         )
-    except Exception:
-        marker.write_text('SQLite migration failed: do not start this copy\n')
-        raise
-    marker.unlink()
-    maintenance.sync_directory(destination)
     result['operation'] = 'db-compact' if compact else 'db-restore'
     return result
 

@@ -9,6 +9,7 @@ import sqlite3
 import time
 import os
 import hashlib
+from member_fixture import login_member, register_in_order
 from test_board import Server, post, read
 from test_runtime import Client
 from test_telnet import Client as Telnet
@@ -29,9 +30,7 @@ def create_existing_data(binary, board, members):
     for n in range(4):
         post(client, f'checkpoint {n}', 'body')
     client.close()
-    client = Client(server.port)
-    auth(client, 'bob', True)
-    client.close()
+    register_in_order(server, ('bob',))
     server.close()
 
 
@@ -107,9 +106,7 @@ def check_display_progress(binary, board, members, options, db):
     )
     client = Telnet(server.port)
     try:
-        client.until()
-        client.cmd('LOGIN bob', b'> ')
-        client.cmd(PASSWORD)
+        login_member(client, 'bob', PASSWORD)
         check_cancelled_page(client, db)
         check_full_display(client, db)
     finally:

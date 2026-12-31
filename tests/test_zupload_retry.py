@@ -9,11 +9,12 @@ import hashlib
 import socket
 import select
 import time
-from test_board import Server
-from test_runtime import Client
-from test_members import auth, PASSWORD
+from member_fixture import login_member
+from test_members import PASSWORD
+from zmodem_fixture import UploadStation
 from test_telnet import Client as Telnet
 from test_zmodem_menu import transfer
+from zmodem_host_fixture import write_transfer_helper
 from transfer_connectors import LineConnector
 
 
@@ -73,41 +74,12 @@ def write_transfer_helpers(directory, receiver, sender, root, spool):
         + ' "$@"\n'
     )
     wrapper.chmod(0o700)
-    helper = directory / 'helper'
-    helper.write_text(
-        '#!/bin/sh\nexec '
-        + shlex.join(
-            [
-                sys.executable,
-                str(root / 'scripts/zmodem_host.py'),
-                '--receiver',
-                str(wrapper),
-                '--sender',
-                sender,
-                '--spool-root',
-                str(spool),
-                '--timeout',
-                '5',
-            ]
-        )
-        + ' -- "$@"\n'
-    )
-    helper.chmod(0o700)
+    helper = write_transfer_helper(directory, root, str(wrapper), sender, spool, timeout=5)
     return count, helper
 
 
-def register_uploader(binary, notes, users):
-    server = Server(binary, notes, members=users)
-    member = Client(server.port)
-    auth(member, 'alice', True)
-    member.close()
-    server.close()
-
-
 def login(client):
-    client.until()
-    client.cmd('LOGIN alice', b'> ')
-    client.cmd(PASSWORD)
+    login_member(client, 'alice', PASSWORD)
     client.cmd('PAGER OFF')
 
 
@@ -159,37 +131,21 @@ def run(binary, ctl, receiver, sender, mode='fixed'):
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix='zupload-retry-') as tmp:
         directory = Path(tmp)
-        spool = directory / 'spool'
-        source = directory / 'source'
-        spool.mkdir()
-        source.mkdir()
-        vault = directory / 'vault'
-        notes = directory / 'notes'
-        users = directory / 'users'
-        subprocess.run([ctl, 'init', str(vault)], check=True, capture_output=True)
-        count, helper = write_transfer_helpers(directory, receiver, sender, root, spool)
-        register_uploader(binary, notes, users)
-        server = Server(
-            binary,
-            notes,
-            members=users,
-            vault=vault,
-            zhelper=helper,
-            menu=True,
-            telnet=True,
-            language='en',
-        )
+        station = UploadStation(directory)
+        subprocess.run([ctl, 'init', str(station.vault)], check=True, capture_output=True)
+        count, helper = write_transfer_helpers(directory, receiver, sender, root, station.spool)
+        server = station.start(binary, helper)
         client = Telnet(server.port)
         api = LineConnector('127.0.0.1', server.port, 'alice', PASSWORD)
         try:
             server.expected_errors = ['ZMODEM failure: TIMEOUT']
             login(client)
-            partial, data = interrupt_upload(client, sender, source, spool, count)
+            partial, data = interrupt_upload(client, sender, station.source, station.spool, count)
             client.cmd('ZUPLOAD retry', b'1 GiB.\r\n')
             if mode == 'blocked':
                 check_blocked(client, count, partial, data)
                 return
-            check_fresh_uploads(client, sender, source, api, spool, count, data)
+            check_fresh_uploads(client, sender, station.source, api, station.spool, count, data)
             print(
                 'PASS: real timeout retains partial; next two ZUPLOADs on same Telnet connection start lrz and publish exact payload; original partial preserved'
             )

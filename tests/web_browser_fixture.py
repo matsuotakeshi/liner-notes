@@ -5,25 +5,25 @@ import signal
 import subprocess
 import sys
 import tempfile
+from contextlib import AsyncExitStack
 from pathlib import Path
-from aiohttp import web
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from webui.app import create_app
 from webui.bridge import Bridge
 from test_board import Server
+from web_http_fixture import loopback_config, start_web_app
 
 
 async def bootstrap_member(root, binary, ctl):
     subprocess.run([ctl, 'init', str(root / 'vault')], capture_output=True, check=True)
-    bootstrap = Server(binary, root / 'notes', members=root / 'members', telnet=True)
-    try:
+    async with AsyncExitStack() as cleanup:
+        bootstrap = Server(binary, root / 'notes', members=root / 'members', telnet=True)
+        cleanup.callback(bootstrap.close)
         client = await Bridge('127.0.0.1', bootstrap.port).open()
+        cleanup.push_async_callback(client.close)
         await client.command('REGISTER alice')
         await client.command('browser-test-password')
-        await client.close()
-    finally:
-        bootstrap.close()
 
 
 def start_board_server(root, binary, probe):
@@ -63,19 +63,9 @@ def start_board_server(root, binary, probe):
 
 
 async def start_web(root, bbs, port):
-    config = {
-        'web': {
-            'listen': '127.0.0.1',
-            'origin': f'http://127.0.0.1:{port}',
-            'secure_cookies': False,
-            'spool': str(root / 'spool'),
-        },
-        'bbs': {'host': '127.0.0.1', 'port': bbs.port, 'telnet': True},
-    }
-    runner = web.AppRunner(create_app(config))
-    await runner.setup()
-    await web.TCPSite(runner, '127.0.0.1', port).start()
-    return runner
+    origin = f'http://127.0.0.1:{port}'
+    config = loopback_config(bbs, root, origin, listen='127.0.0.1')
+    return await start_web_app(create_app(config), port)
 
 
 async def check_registration(port):
@@ -90,21 +80,20 @@ async def check_registration(port):
 
 async def serve(root, binary, ctl, port, probe=False):
     await bootstrap_member(root, binary, ctl)
-    bbs = start_board_server(root, binary, probe)
-    runner = await start_web(root, bbs, port)
-    done = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        loop.add_signal_handler(sig, done.set)
-    print(f'BROWSER FIXTURE {port}', flush=True)
-    try:
+    async with AsyncExitStack() as cleanup:
+        bbs = start_board_server(root, binary, probe)
+        cleanup.callback(bbs.close)
+        runner = await start_web(root, bbs, port)
+        cleanup.push_async_callback(runner.cleanup)
+        done = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            loop.add_signal_handler(sig, done.set)
+        print(f'BROWSER FIXTURE {port}', flush=True)
         if probe:
             await check_registration(port)
         else:
             await done.wait()
-    finally:
-        await runner.cleanup()
-        bbs.close()
 
 
 if __name__ == '__main__':

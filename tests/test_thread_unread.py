@@ -3,8 +3,9 @@ import sys
 import tempfile
 import re
 from test_board import Server, post, read
-from test_board_unread import register_readers, store_snapshot
+from reader_fixture import register_readers, store_snapshot
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, mark, PASSWORD
 from test_notes import page
 from test_moderation import expect
@@ -82,9 +83,7 @@ def check_japanese_threads(binary, data, settings):
     server = Server(binary, data, **settings, menu=True)
     terminal = Menu(server.port)
     try:
-        terminal.until()
-        terminal.cmd('LOGIN bob', '> ')
-        terminal.cmd(PASSWORD)
+        login_member(terminal, 'bob', PASSWORD, prompt='> ')
         out = terminal.cmd('NOTES')
         assert '未読: 0' in out and '未読: 1' in out and 'unread=' not in out
         assert 'other-5' in terminal.cmd('+')

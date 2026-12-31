@@ -1,6 +1,7 @@
 """Resource tree, validation, test profiles and socket probes."""
 
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 
@@ -86,3 +87,12 @@ PROMPTS = (
 
 
 defaults = Path(__file__).resolve().parents[1] / "resources" / "default"
+
+
+def stage_stock_display(runtime, root):
+    installed = root / "bin" / Path(runtime).name
+    installed.parent.mkdir()
+    shutil.copy2(runtime, installed)
+    stock = root / "share/liner-notes/display"
+    shutil.copytree(defaults, stock)
+    return installed, stock

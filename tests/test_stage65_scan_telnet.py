@@ -5,6 +5,7 @@ import sys
 import tempfile
 from test_board import Server, post
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_mail import send
 from test_telnet import Client as Telnet
@@ -29,9 +30,7 @@ def seed_scan_data(binary, station):
 
 
 def login_with_pager(client):
-    client.until()
-    client.cmd('LOGIN alice', b'> ')
-    client.cmd(PASSWORD)
+    login_member(client, 'alice', PASSWORD)
     client.cmd('PAGER ON')
     client.cmd('PAGER SIZE 80 12')
 

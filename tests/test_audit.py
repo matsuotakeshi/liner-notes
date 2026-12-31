@@ -8,6 +8,7 @@ import tempfile
 import time
 from test_board import Server, post
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_moderation import expect, checksum, malformed_actions
 from test_notes import page
@@ -189,9 +190,7 @@ def check_localized_history(binary, data, args):
     server = Server(binary, data, **args, menu=True)
     alice = Menu(server.port)
     try:
-        alice.until()
-        alice.cmd('LOGIN alice', '> ')
-        alice.cmd(PASSWORD)
+        login_member(alice, 'alice', PASSWORD, prompt='> ')
         view = alice.cmd('AUDIT')
         assert '管理操作履歴' in view and '操作者 1:alice' in view and '会員の停止解除' in view
         assert 'Hidden secret' not in view and 'private' not in view
@@ -208,9 +207,7 @@ def check_telnet_history(binary, data, args):
     server = Server(binary, data, **args, menu=True, telnet=True, language='en')
     alice = TelnetClient(server.port)
     try:
-        alice.until()
-        alice.cmd('LOGIN alice', b'> ')
-        alice.cmd(PASSWORD)
+        login_member(alice, 'alice', PASSWORD)
         assert b'Moderation history' in alice.cmd('AUDIT') and b'Actor' in alice.cmd('+')
     finally:
         alice.close()
@@ -245,9 +242,7 @@ def check_bounded_pagination(binary, data, args, journal, fixture):
     alice, carol = Menu(server.port), Menu(server.port)
     try:
         for client, name in [(alice, 'alice'), (carol, 'carol')]:
-            client.until()
-            client.cmd('LOGIN ' + name, '> ')
-            client.cmd(PASSWORD)
+            login_member(client, name, PASSWORD, prompt='> ')
             client.cmd('RAW', 'RAW\r\n')
         rows, cursor = history(alice)
         assert rows == [] and cursor == 10020 - 256

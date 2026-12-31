@@ -2,12 +2,11 @@ import pathlib
 import tempfile
 import sys
 import time
-import subprocess
 import concurrent.futures
 import hashlib
 import os
-import signal
 import shutil
+from runtime_startup_fixture import probe_startup
 from test_runtime import Client, test_wait_timeout
 from test_board import Server, post, read
 from test_notes import page, navigate
@@ -211,13 +210,13 @@ def check_truncated_journal(binary, board, members, path):
     raw = members.read_bytes()
     broken = path / 'broken.dat'
     broken.write_bytes(raw[:-5])
-    result = subprocess.run([binary, '0', str(board), str(broken)], capture_output=True, timeout=10)
+    result = probe_startup(binary, board, broken)
     assert result.returncode and b'members:' in result.stderr and broken.read_bytes() == raw[:-5]
     print('PASS: truncated member journal rejected without alteration')
 
 
 def check_short_write(binary, board, members, path):
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
     failed_board = path / 'failure-board.dat'
     failed_members = path / 'failure-members.dat'
@@ -225,9 +224,7 @@ def check_short_write(binary, board, members, path):
     shutil.copyfile(members, failed_members)
     limit = failed_members.stat().st_size + 64
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     server = Server(
         binary,

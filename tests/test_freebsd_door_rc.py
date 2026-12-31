@@ -1,5 +1,6 @@
 """Test rc configuration order and Door flags with isolated shell fixtures."""
 
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import shlex
@@ -156,7 +157,7 @@ liner_notes_start
     def test_dedicated_socket_does_not_need_a_live_service(self):
         endpoint = str(self.directory / 'inactive service.sock')
         for script in SCRIPTS:
-            with self.subTest(script=script):
+            with self.subTest(script=script), ExitStack() as cleanup:
                 result, argv = self.start(script, '', 'YES', endpoint)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(argv[argv.index('--areapc88-isolation-socket') + 1], endpoint)
@@ -168,11 +169,11 @@ liner_notes_start
                 with socket.socket(socket.AF_UNIX) as listener:
                     general = str(self.directory / 'general.sock')
                     listener.bind(general)
+                    cleanup.callback(Path(general).unlink)
                     result, argv = self.start(script, general, 'YES', endpoint)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(argv[argv.index('--door-isolation-socket') + 1], general)
                     self.assertEqual(argv[argv.index('--areapc88-isolation-socket') + 1], endpoint)
-                Path(general).unlink()
 
     def test_configured_socket_is_a_single_argument(self):
         endpoint = self.directory / 'control socket.sock'

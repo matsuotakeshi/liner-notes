@@ -7,6 +7,7 @@ import time
 import sys
 import subprocess
 import hashlib
+from member_fixture import seed_admin_station
 from test_board import Server
 from test_runtime import Client
 from test_members import auth
@@ -38,14 +39,7 @@ def refuses(fn):
 
 def register_members(binary, board, members, admins):
     server = Server(binary, board, members=members)
-    client = Client(server.port)
-    auth(client, 'admin', True)
-    client.close()
-    client = Client(server.port)
-    auth(client, 'bob', True)
-    client.close()
-    server.close()
-    admins.write_text('1\n')
+    seed_admin_station(server, admins, ('admin', 'bob'))
 
 
 def seed_vault(ctl, vault, root):

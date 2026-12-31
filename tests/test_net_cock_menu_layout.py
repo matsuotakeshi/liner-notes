@@ -7,26 +7,21 @@ import re
 import subprocess
 import tempfile
 
+from menu_capture_fixture import register_menu_users, save_menu_frame
 from test_board import Server
-from test_members import PASSWORD, auth
+from test_members import PASSWORD
 from test_net_cock_ui import MENU, PROFILE, READ
-from test_runtime import Client as Raw
 from test_telnet import Client
-from test_terminal_menu_layout import cell_count, resize
+from vault_fixture import stage_legacy_index
+from terminal_screen_fixture import resize
 
 
 def prepare_vault(root, binary, vault, data):
     payload = root / "file"
     payload.write_bytes(b"Fixture payload\n")
-    subprocess.run([binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True)
-    subprocess.run(
-        [binary.with_name("vaultctl"), "import", vault, payload, "DEMO.TXT", "Test file"],
-        check=True,
-        capture_output=True,
+    legacy = stage_legacy_index(
+        root, binary.with_name("vaultctl"), vault, payload, name="DEMO.TXT", description="Test file"
     )
-    legacy = root / "legacy"
-    (legacy / "vault").mkdir(parents=True)
-    (vault / "index.dat").rename(legacy / "vault" / "index.dat")
     subprocess.run(
         [binary.with_name("dbconvert"), data[1], legacy],
         input="vault/index.dat\n",
@@ -34,16 +29,6 @@ def prepare_vault(root, binary, vault, data):
         check=True,
         capture_output=True,
     )
-
-
-def register_members(binary, notes, members, catalog, data, admins):
-    with closing(
-        Server(str(binary), notes, members=members, catalog=catalog, options=data)
-    ) as seed:
-        for user in ("alice", "bob", "observer"):
-            with closing(Raw(seed.port)) as raw:
-                auth(raw, user, True)
-    admins.write_text("1\n", encoding="ascii")
 
 
 def login_observer(observer):
@@ -140,17 +125,14 @@ def capture_session(server, width, role, user, language, destination, baseline, 
     with closing(Client(server.port)) as client:
 
         def save(name, payload, check=True):
-            output = payload.decode("utf-8")
-            assert PASSWORD not in output
-            if not baseline and check:
-                assert max(map(cell_count, output.splitlines())) <= width, (
-                    language,
-                    width,
-                    role,
-                    name,
-                    output,
-                )
-            (destination / f"{name}-{language}-{width}-{role}.raw").write_bytes(payload)
+            save_menu_frame(
+                destination / f"{name}-{language}-{width}-{role}.raw",
+                payload,
+                password=PASSWORD,
+                width=width,
+                check_width=not baseline and check,
+                context=(language, width, role, name),
+            )
 
         capture_login(client, save, user, width, role, baseline)
         open_boards(client, save, role)
@@ -176,7 +158,7 @@ def capture(binary, destination, baseline):
             )
             data = ["--database-structured", str(root / "state.sqlite")]
             prepare_vault(root, binary, vault, data)
-            register_members(binary, notes, members, catalog, data, admins)
+            register_menu_users(binary, notes, members, catalog, data, admins)
             write = (
                 b"Write (Y/N/T/E/C/Q)> " if language == "en" else "書込 (Y/N/T/E/C/Q)> ".encode()
             )

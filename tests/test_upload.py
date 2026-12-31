@@ -6,6 +6,7 @@ import pathlib
 import struct
 import sys
 import tempfile
+from member_fixture import login_member, register_alice
 from test_board import Server
 from test_runtime import Client
 from test_members import auth
@@ -29,13 +30,7 @@ def reserve(cli, vault, payload, name='staged.bin', hash_=None):
 
 
 def register_and_snapshot(binary, data, users, root):
-    server = Server(binary, data, members=users)
-    client = Client(server.port)
-    try:
-        auth(client, 'alice', True)
-    finally:
-        client.close()
-        server.close()
+    register_alice(binary, data, users)
     stores = {
         f: f.read_bytes()
         for f in root.iterdir()
@@ -114,9 +109,7 @@ def check_bilingual_audit(binary, data, args):
     server = Server(binary, data, **args, menu=True, telnet=True, language='en')
     client = Telnet(server.port)
     try:
-        client.until()
-        client.cmd('LOGIN alice', b'> ')
-        client.cmd(PASSWORD)
+        login_member(client, 'alice', PASSWORD)
         client.cmd('PAGER OFF')
         assert b'Upload reserved' in client.cmd('FILEAUDIT')
         assert b'Upload published' in client.cmd('+')
@@ -172,8 +165,7 @@ def check_staging_symlink(cli, root, vault, chunk):
 
 
 def check_posix_staging_failures(cli, root, vault, chunk):
-    import fault_io as resource
-    import signal
+    from fault_io import journal_write_limit
 
     check_staging_symlink(cli, root, vault, chunk)
     # OS-level partial journal write: do not acknowledge or silently repair.
@@ -181,11 +173,7 @@ def check_posix_staging_failures(cli, root, vault, chunk):
     journal = vault / 'index.dat'
     before = journal.read_bytes()
 
-    def limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (len(before) + 32, len(before) + 32))
-
-    cli('upload-finish', vault, short, ok=False, preexec_fn=limit)
+    cli('upload-finish', vault, short, ok=False, preexec_fn=journal_write_limit(len(before) + 32))
     assert journal.stat().st_size == len(before) + 32
     damaged = journal.read_bytes()
     cli('list', vault, ok=False)

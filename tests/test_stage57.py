@@ -6,6 +6,7 @@ import tempfile
 import subprocess
 from contextlib import closing
 from test_runtime import Client
+from reader_fixture import register_readers
 from test_board import Server
 from test_members import auth, PASSWORD
 from test_mail import send, read as mail_read
@@ -38,19 +39,6 @@ def gather(c, text):
     assert b'70 characters' in c.line()
     c.send((text + '\n//\n').encode())
     c.expect(b'GATHER SAVED')
-
-
-def register_members(binary, board, users):
-    server = Server(binary, board, members=users, language='en')
-    alice = Client(server.port)
-    bob = Client(server.port)
-    try:
-        auth(alice, 'alice', True)
-        auth(bob, 'bob', True)
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
 
 
 def prepare_file(ctl, vault, work_dir):
@@ -263,7 +251,7 @@ def run(binary, ctl):
         users = work_dir / 'users'
         admins = work_dir / 'admins'
         vault = work_dir / 'vault'
-        register_members(binary, board, users)
+        register_readers(binary, board, users, language='en')
         admins.write_text('1\n')
         prepare_file(ctl, vault, work_dir)
         opts = ['--gather-count', '2']

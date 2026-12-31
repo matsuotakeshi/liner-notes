@@ -2,8 +2,9 @@ import pathlib
 import sys
 import tempfile
 from test_board import Server, post, read
-from test_board_unread import register_readers, store_snapshot
+from reader_fixture import prepare_reader_boards, store_snapshot
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, mark, PASSWORD
 from test_catalog import switch
 from test_moderation import expect
@@ -11,12 +12,11 @@ from test_ui import Menu
 from test_telnet import Client as TelnetClient
 
 
-def prepare_catalog(config, admins):
+def write_catalog(config):
     # Display order is 1,2,5,3,4, not numeric ID order.
     config.write_text(
         '1|0|all|member|Main\n2|1|all|member|Second\n3|1|all|u1|Read only for bob\n4|1|u1|u1|Private\n5|2|all|member|Child\n'
     )
-    admins.write_text('1\n')
 
 
 def check_board_order(alice, bob):
@@ -97,9 +97,7 @@ def check_telnet_navigation(binary, data, settings):
     server = Server(binary, data, **settings, menu=True, telnet=True, language='en')
     terminal = TelnetClient(server.port)
     try:
-        terminal.until()
-        terminal.cmd('LOGIN bob', b'> ')
-        terminal.cmd(PASSWORD)
+        login_member(terminal, 'bob', PASSWORD)
         out = terminal.cmd('NEXTBOARD')
         assert b'Second' in out and b'note-2' in out
         assert b'No other board has unread articles' in terminal.cmd('NEXTBOARD')
@@ -112,13 +110,7 @@ def run(binary):
     binary = str(pathlib.Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='next-board-') as d:
         directory = pathlib.Path(d)
-        data = directory / 'data'
-        users = directory / 'users'
-        config = directory / 'boards'
-        admins = directory / 'admins'
-        register_readers(binary, data, users)
-        prepare_catalog(config, admins)
-        settings = dict(members=users, catalog=config, admins=admins)
+        data, users, settings = prepare_reader_boards(binary, directory, write_catalog)
         check_raw_navigation(binary, data, settings)
         snapshot = store_snapshot(data, users)
         check_japanese_navigation(binary, data, settings)

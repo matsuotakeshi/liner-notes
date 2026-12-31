@@ -20,6 +20,7 @@ from unittest.mock import Mock, patch
 
 import yaml
 from liner_test_paths import ROOT
+from workflow_fixture import read_workflow
 
 sys.path.insert(0, str(ROOT / "ci"))
 from native_ci import (
@@ -47,10 +48,29 @@ from native_receipts import (
 )
 import x86_package
 import test_x86_installed_link as installed_link
+from native_process_fixture import finish_worker
 from native_remote import RESULT, commands_for, host_lock, unpack
 from solaris_package import write_manifest
 
 SHA = "a" * 40
+
+
+def _passing_rows(suites):
+    """Build a fresh set of per-target results for aggregation and missing-target tests."""
+    return {
+        target: dict(target=target, suite=suite, source_sha=SHA, status="passed")
+        for target, suite in suites.items()
+    }
+
+
+def _write_release_artifacts(root):
+    """Stage independent worker outputs for the CLI collection test."""
+    for target, suite in suites_for("release").items():
+        folder = root / ("native-ci-os-" + target)
+        folder.mkdir()
+        row = dict(target=target, source_sha=SHA, suite=suite, status="passed")
+        evidence = dict(ok=True, targets=[target], source_sha=SHA, suite=suite, results=[row])
+        (folder / "results.json").write_text(json.dumps(evidence), encoding="utf8")
 
 
 class PolicyTests(unittest.TestCase):
@@ -58,14 +78,7 @@ class PolicyTests(unittest.TestCase):
         tool = [sys.executable, str(ROOT / "ci/native_receipts.py")]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for target, suite in suites_for("release").items():
-                folder = root / ("native-ci-os-" + target)
-                folder.mkdir()
-                row = dict(target=target, source_sha=SHA, suite=suite, status="passed")
-                evidence = dict(
-                    ok=True, targets=[target], source_sha=SHA, suite=suite, results=[row]
-                )
-                (folder / "results.json").write_text(json.dumps(evidence), encoding="utf8")
+            _write_release_artifacts(root)
             env = dict(
                 os.environ,
                 GITHUB_EVENT_NAME="push",
@@ -87,10 +100,7 @@ class PolicyTests(unittest.TestCase):
             self.assertIn(b"does not match the selected run", rejected.stderr)
 
     def test_release_fleet_is_bound_to_the_selected_aggregation(self):
-        rows = {
-            target: dict(target=target, suite=suite, source_sha=SHA, status="passed")
-            for target, suite in suites_for("release").items()
-        }
+        rows = _passing_rows(suites_for("release"))
         self.assertEqual(len(rows), 17)
         gate = release_gate("push", "true", 301, 2)
         receipt = dict(profile="release", source_sha=SHA, results=rows, gate=gate)
@@ -322,9 +332,7 @@ class PolicyTests(unittest.TestCase):
                 self.assertEqual(rejected.exception.code, 2)
 
     def check_merge_matrix(self):
-        workflow = yaml.load(
-            (ROOT / ".github/workflows/multi-os-ci.yml").read_text(), Loader=yaml.BaseLoader
-        )
+        workflow = read_workflow('multi-os-ci.yml')
         strategy = workflow["jobs"]["native"]["strategy"]
         self.assertEqual(strategy["max-parallel"], "4")
         self.assertEqual(strategy["matrix"], "${{ fromJSON(needs.plan.outputs.matrix) }}")
@@ -333,18 +341,13 @@ class PolicyTests(unittest.TestCase):
         )
 
     def check_release_coverage(self):
-        fleet = yaml.load(
-            (ROOT / ".github/workflows/ci-vm-fleet.yml").read_text(), Loader=yaml.BaseLoader
-        )
+        fleet = read_workflow('ci-vm-fleet.yml')
         registered = set(fleet["on"]["workflow_dispatch"]["inputs"]["target"]["options"]) - {"all"}
         release = suites_for("release")
         self.assertEqual(release["openbsd8-i386"], "compiler-smoke")
         self.assertNotIn("openbsd8-i386", suites_for("merge"))
         self.assertEqual((set(release) - {"opensuse-i586"}) | {"opensuse-i386"}, registered)
-        rows = {
-            target: dict(target=target, suite=suite, source_sha=SHA, status="passed")
-            for target, suite in release.items()
-        }
+        rows = _passing_rows(release)
         evidence = dict(profile="release", source_sha=SHA, results=rows)
         verify_release(evidence, SHA)
         summary = coverage_summary(rows)
@@ -383,8 +386,7 @@ class PolicyTests(unittest.TestCase):
         self.check_collected_receipts()
 
     def test_gate_uses_a_dedicated_directory_outside_repository_evidence(self):
-        path = ROOT / ".github/workflows/multi-os-ci.yml"
-        workflow = yaml.load(path.read_text(encoding="utf8"), Loader=yaml.BaseLoader)
+        workflow = read_workflow('multi-os-ci.yml')
         steps = workflow["jobs"]["release-gate"]["steps"]
         download = next(
             step for step in steps if step.get("uses") == "actions/download-artifact@v4"
@@ -477,10 +479,7 @@ class PolicyTests(unittest.TestCase):
                 self.assertEqual(
                     native_remote.effective_telnet_start_timeout(target, suite, override), expected
                 )
-        workflow = yaml.load(
-            (ROOT / ".github/workflows/debian-build-test.yml").read_text(encoding="utf8"),
-            Loader=yaml.BaseLoader,
-        )
+        workflow = read_workflow('debian-build-test.yml')
         self.assertEqual(
             workflow["on"]["workflow_dispatch"]["inputs"]["telnet_start_timeout_seconds"][
                 "default"
@@ -740,7 +739,6 @@ class PolicyTests(unittest.TestCase):
                     parse_result(log, "freebsd", SHA)
 
     def test_workflows_keep_lan_on_main_and_share_exclusion(self):
-        folder = ROOT / ".github/workflows"
         names = [
             "multi-os-ci.yml",
             "freebsd-build-test.yml",
@@ -748,7 +746,7 @@ class PolicyTests(unittest.TestCase):
             "debian-build-test.yml",
         ]
         for name in names:
-            doc = yaml.load((folder / name).read_text(), Loader=yaml.BaseLoader)
+            doc = read_workflow(name)
             self.assertNotIn("pull_request", doc["on"])
             self.assertEqual(
                 doc["concurrency"],
@@ -762,12 +760,12 @@ class PolicyTests(unittest.TestCase):
             self.assertEqual(artifact["if"], "${{ always() }}")
             self.assertIn("*.log", artifact["with"]["path"])
             self.assertIn("results.json", artifact["with"]["path"])
-        doc = yaml.load((folder / names[0]).read_text(), Loader=yaml.BaseLoader)
+        doc = read_workflow(names[0])
         gate = doc["jobs"]["release-gate"]
         self.assertEqual(gate["needs"], ["changes", "plan", "native"])
         self.assertEqual(gate["if"], "${{ always() }}")
         self.assertIn('test "$NATIVE_RESULT" = success', gate["steps"][0]["run"])
-        lint = yaml.load((folder / "native-ci-lint.yml").read_text(), Loader=yaml.BaseLoader)
+        lint = read_workflow("native-ci-lint.yml")
         self.assertEqual(lint["jobs"]["native-source-tests"]["runs-on"], "ubuntu-24.04")
 
 
@@ -841,22 +839,6 @@ class ProcessTests(unittest.TestCase):
             stderr=subprocess.STDOUT,
         )
 
-    def finish(self, process, expected):
-        try:
-            process.wait(timeout=12)
-            output = process.stdout.read().decode()
-            self.assertEqual(process.returncode == 0, expected, output)
-            return output
-        finally:
-            if process.poll() is None:
-                process.kill()
-                process.wait()
-            process.stdout.close()
-            try:
-                process.stdin.close()
-            except BrokenPipeError:
-                pass
-
     def test_success_failure_and_split_heartbeat(self):
         for command, expected in (
             ("import time; time.sleep(.5)", True),
@@ -868,7 +850,7 @@ class ProcessTests(unittest.TestCase):
             time.sleep(0.1)
             process.stdin.write(b"ive\n")
             process.stdin.flush()
-            self.finish(process, expected)
+            finish_worker(self, process, expected)
 
     def test_timeout_and_lost_heartbeat_stop_work(self):
         command = [[sys.executable, "-c", "import time; time.sleep(30)"]]
@@ -876,7 +858,7 @@ class ProcessTests(unittest.TestCase):
             process = self.launch(command, timeout, lease)
             process.stdin.write(b"alive\n")
             process.stdin.flush()
-            self.assertIn(message, self.finish(process, False))
+            self.assertIn(message, finish_worker(self, process, False))
 
     def test_disconnect_reaps_child_process_group(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -895,7 +877,7 @@ class ProcessTests(unittest.TestCase):
             self.assertTrue(marker.exists())
             child = int(marker.read_text())
             process.stdin.close()
-            self.assertIn("Runner disconnected", self.finish(process, False))
+            self.assertIn("Runner disconnected", finish_worker(self, process, False))
             status = subprocess.run(
                 ["ps", "-o", "stat=", "-p", str(child)], capture_output=True, text=True
             ).stdout.strip()

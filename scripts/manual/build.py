@@ -45,9 +45,7 @@ def plain(s):
     return html.unescape(re.sub(r'<[^>]+>', ' ', s))
 
 
-def build(out):
-    if out.exists():
-        raise SystemExit('Output must be a new directory: ' + str(out))
+def _load_publication():
     m = json.loads((DOC / 'manifest.json').read_text(encoding='utf8'))
     pages = m['pages']
     ids = [p['id'] for p in pages]
@@ -58,6 +56,10 @@ def build(out):
     expected = {i + '.md' for i in ids}
     if {p.name for p in DOC.glob('*.md')} != expected:
         raise SystemExit('Unmanifested/missing canonical Markdown')
+    return m, pages, ids
+
+
+def _prepare_book(out):
     out.mkdir(parents=True)
     book = out / 'manual'
     book.mkdir()
@@ -65,34 +67,38 @@ def build(out):
     for p in (DOC / 'assets').iterdir():
         shutil.copyfile(p, out / 'assets' / p.name)
     shutil.copyfile(ROOT / 'LICENSE', book / 'LICENSE')
+    return book
 
-    def nav(current):
-        s = (
-            '<a class="manual-back" href="index.html">統合目次</a><p class="manual-version">Liner Notes '
-            + html.escape(m['version'])
-            + '<br>文書改訂 '
-            + m['revision']
-            + '</p>'
-        )
-        for no, title in enumerate(m['chapters'], 1):
-            subset = [p for p in pages if p['chapter'] == no]
-            opened = ' open' if any(p['id'] == current for p in subset) else ''
-            s += f'<details{opened}><summary>第{no}章 {html.escape(title)}</summary><ol>'
-            for p in subset:
-                attr = ' aria-current="page"' if p['id'] == current else ''
-                s += f'<li><a{attr} href="{p["id"]}.html">{html.escape(p["title"])}</a></li>'
-            s += '</ol></details>'
-        return s
 
+def _render_sidebar(m, pages, current, depth):
+    sidebar = (
+        '<a class="manual-back" href="index.html">統合目次</a><p class="manual-version">Liner Notes '
+        + html.escape(m['version'])
+        + '<br>文書改訂 '
+        + m['revision']
+        + '</p>'
+    )
+    for no, title in enumerate(m['chapters'], 1):
+        subset = [p for p in pages if p['chapter'] == no]
+        opened = ' open' if any(p['id'] == current for p in subset) else ''
+        sidebar += f'<details{opened}><summary>第{no}章 {html.escape(title)}</summary><ol>'
+        for p in subset:
+            attr = ' aria-current="page"' if p['id'] == current else ''
+            sidebar += f'<li><a{attr} href="{p["id"]}.html">{html.escape(p["title"])}</a></li>'
+        sidebar += '</ol></details>'
+    if depth:
+        sidebar = re.sub('href="(?!https)', 'href="../', sidebar)
+    return sidebar
+
+
+def _page_renderer(m, pages):
     search = '<div class="manual-filter"><label for="manual-search">このマニュアルを検索</label><input id="manual-search" type="search" placeholder="例：添付 再開、SIGOP、port 23" autocomplete="off"><p id="manual-search-result" role="status" aria-live="polite"></p><ol id="manual-search-results" hidden></ol></div>'
 
     def shell(title, body, current='', toc='', lang='ja', depth=''):
         # All book links and search data remain file:// compatible.
         prefix = '../' if not depth else '../../'
         bookprefix = '' if not depth else '../'
-        sidebar = nav(current)
-        if depth:
-            sidebar = re.sub('href="(?!https)', 'href="../', sidebar)
+        sidebar = _render_sidebar(m, pages, current, depth)
         return (
             '<!doctype html>\n<html lang="'
             + lang
@@ -142,56 +148,77 @@ def build(out):
             + '</body></html>\n'
         )
 
+    return shell
+
+
+def _page_toc(body):
+    headings = re.findall(r'<h([23]) id="([^"]+)">(.*?)</h\1>', body, re.S)
+    return (
+        '<details class="page-toc"><summary>このページの目次</summary><ol>'
+        + ''.join('<li><a href="#' + a + '">' + plain(t) + '</a></li>' for _, a, t in headings)
+        + '</ol></details>'
+        if headings
+        else ''
+    )
+
+
+def _page_sequence(pages, index):
+    links = '<nav class="book-sequence" aria-label="前後のページ">'
+    if index:
+        links += (
+            '<a href="'
+            + pages[index - 1]['id']
+            + '.html">← '
+            + html.escape(pages[index - 1]['title'])
+            + '</a>'
+        )
+    if index + 1 < len(pages):
+        links += (
+            '<a href="'
+            + pages[index + 1]['id']
+            + '.html">'
+            + html.escape(pages[index + 1]['title'])
+            + ' →</a>'
+        )
+    links += '</nav>'
+    return links
+
+
+def _index_sections(entries, page, body):
+    # Search per section, with real fragment anchors; scripts/data never contain archives.
+    chunks = re.split(r'(?=<h[23] id=")', body)
+    for chunk in chunks:
+        h = re.search(r'<h[23] id="([^"]+)">(.*?)</h[23]>', chunk, re.S)
+        entries.append(
+            dict(
+                url=page['id'] + '.html' + ('#' + h[1] if h else ''),
+                title=page['title'] + (' / ' + plain(h[2]) if h else ''),
+                text=re.sub(r'\s+', ' ', plain(chunk)).strip(),
+            )
+        )
+
+
+def _write_pages(book, pages, shell):
     entries = []
     hashes = {}
     for n, p in enumerate(pages):
         text = (DOC / (p['id'] + '.md')).read_text(encoding='utf8')
         body = convert(text)
-        headings = re.findall(r'<h([23]) id="([^"]+)">(.*?)</h\1>', body, re.S)
-        toc = (
-            '<details class="page-toc"><summary>このページの目次</summary><ol>'
-            + ''.join('<li><a href="#' + a + '">' + plain(t) + '</a></li>' for _, a, t in headings)
-            + '</ol></details>'
-            if headings
-            else ''
-        )
-        more = '<nav class="book-sequence" aria-label="前後のページ">'
-        if n:
-            more += (
-                '<a href="'
-                + pages[n - 1]['id']
-                + '.html">← '
-                + html.escape(pages[n - 1]['title'])
-                + '</a>'
-            )
-        if n + 1 < len(pages):
-            more += (
-                '<a href="'
-                + pages[n + 1]['id']
-                + '.html">'
-                + html.escape(pages[n + 1]['title'])
-                + ' →</a>'
-            )
-        more += '</nav>'
+        toc = _page_toc(body)
+        more = _page_sequence(pages, n)
         full = shell(
             p['title'], '<article id="manual-content">' + body + '</article>' + more, p['id'], toc
         )
         (book / (p['id'] + '.html')).write_text(full, encoding='utf8', newline='\n')
         shutil.copyfile(DOC / (p['id'] + '.md'), book / (p['id'] + '.md'))
-        # Search per section, with real fragment anchors; scripts/data never contain archives.
-        chunks = re.split(r'(?=<h[23] id=")', body)
-        for chunk in chunks:
-            h = re.search(r'<h[23] id="([^"]+)">(.*?)</h[23]>', chunk, re.S)
-            entries.append(
-                dict(
-                    url=p['id'] + '.html' + ('#' + h[1] if h else ''),
-                    title=p['title'] + (' / ' + plain(h[2]) if h else ''),
-                    text=re.sub(r'\s+', ' ', plain(chunk)).strip(),
-                )
-            )
+        _index_sections(entries, p, body)
         hashes[p['id']] = dict(
             markdown=sha(book / (p['id'] + '.md')), html=sha(book / (p['id'] + '.html'))
         )
+    return entries, hashes
+
+
+def _write_contents(book, m, pages, shell):
     home = (
         '<h1>Liner Notes 統合マニュアル</h1><p>対象バージョン '
         + m['version']
@@ -221,6 +248,9 @@ def build(out):
     # Offline ZIP cannot contain itself; replace this one external-only download link.
     home = home.replace('../downloads/', 'https://linernotes.site/downloads/')
     (book / 'index.html').write_text(shell('統合目次', home), encoding='utf8', newline='\n')
+
+
+def _write_english_guide(book, m, pages, ids, shell):
     (book / 'en').mkdir()
     eng = (
         '<h1>Liner Notes manual</h1><p>This is the canonical manual for version '
@@ -254,6 +284,9 @@ def build(out):
     (book / 'en/index.html').write_text(
         shell('English guide', eng, lang='en', depth='en/'), encoding='utf8', newline='\n'
     )
+
+
+def _write_search_index(book, entries):
     (book / 'search-data.js').write_text(
         'window.LINER_MANUAL_SEARCH='
         + json.dumps(entries, ensure_ascii=False).replace('<', '\\u003c')
@@ -261,6 +294,44 @@ def build(out):
         encoding='utf8',
         newline='\n',
     )
+
+
+def _legacy_html(dest, title, mapping):
+    return (
+        '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="robots" content="noindex,follow"><meta http-equiv="refresh" content="0;url='
+        + dest
+        + '"><link rel="canonical" href="https://linernotes.site/manual/'
+        + dest
+        + '"><title>マニュアルの移転</title></head><body><p>説明は機能別マニュアルへ統合しました。<a href="'
+        + dest
+        + '">'
+        + html.escape(title)
+        + '</a>を開いてください。</p><script>const routes='
+        + json.dumps(mapping, ensure_ascii=False).replace('<', '\\u003c')
+        + ';let key;try{key=decodeURIComponent(location.hash.slice(1))}catch(e){key=""}location.replace(routes[key]||'
+        + json.dumps(dest)
+        + ');</script></body></html>\n'
+    )
+
+
+def _write_markdown_redirect_rules(out, documents):
+    # Use static fragment-aware redirects for HTML. Apache rules only redirect raw MD.
+    rules = '# Optional: merge into existing Apache configuration; do not replace server rules.\n'
+    rules += (
+        '\n'.join(
+            'RedirectMatch 301 ^/manual/'
+            + re.escape(Path(old).stem)
+            + r'\.md$ /manual/'
+            + target
+            + '.md'
+            for old, target in sorted(documents.items())
+        )
+        + '\n'
+    )
+    (out / 'apache-legacy-redirects.conf').write_text(rules, encoding='utf8', newline='\n')
+
+
+def _write_legacy_redirects(out, book, pages):
     legacy = json.loads((DOC / 'legacy-urls.json').read_text(encoding='utf8'))
     redirects = []
     anchor_map = legacy.get('anchors', {})
@@ -273,21 +344,8 @@ def build(out):
                 **{a: p + '.html#' + a for a, p in legacy['install_anchors'].items()},
                 **mapping,
             }
-        content = (
-            '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="robots" content="noindex,follow"><meta http-equiv="refresh" content="0;url='
-            + dest
-            + '"><link rel="canonical" href="https://linernotes.site/manual/'
-            + dest
-            + '"><title>マニュアルの移転</title></head><body><p>説明は機能別マニュアルへ統合しました。<a href="'
-            + dest
-            + '">'
-            + html.escape(next(p['title'] for p in pages if p['id'] == target))
-            + '</a>を開いてください。</p><script>const routes='
-            + json.dumps(mapping, ensure_ascii=False).replace('<', '\\u003c')
-            + ';let key;try{key=decodeURIComponent(location.hash.slice(1))}catch(e){key=""}location.replace(routes[key]||'
-            + json.dumps(dest)
-            + ');</script></body></html>\n'
-        )
+        title = next(p['title'] for p in pages if p['id'] == target)
+        content = _legacy_html(dest, title, mapping)
         (book / (stem + '.html')).write_text(content, encoding='utf8', newline='\n')
         # Static hosts cannot redirect raw Markdown with HTML. Replace obsolete content with a pointer.
         (book / old).write_text(
@@ -300,20 +358,11 @@ def build(out):
     (book / 'redirects.json').write_text(
         json.dumps(redirects, ensure_ascii=False, indent=2) + '\n', encoding='utf8', newline='\n'
     )
-    # Use static fragment-aware redirects for HTML. Apache rules only redirect raw MD.
-    rules = '# Optional: merge into existing Apache configuration; do not replace server rules.\n'
-    rules += (
-        '\n'.join(
-            'RedirectMatch 301 ^/manual/'
-            + re.escape(Path(old).stem)
-            + r'\.md$ /manual/'
-            + target
-            + '.md'
-            for old, target in sorted(legacy['documents'].items())
-        )
-        + '\n'
-    )
-    (out / 'apache-legacy-redirects.conf').write_text(rules, encoding='utf8', newline='\n')
+    _write_markdown_redirect_rules(out, legacy['documents'])
+    return legacy
+
+
+def _write_book_metadata(out, book, m, hashes):
     (book / 'book.json').write_text(
         json.dumps({**m, 'hashes': hashes}, ensure_ascii=False, indent=2) + '\n',
         encoding='utf8',
@@ -324,10 +373,30 @@ def build(out):
         encoding='utf8',
         newline='\n',
     )
+
+
+def _write_bundle_hashes(out):
     hashes = {p.relative_to(out).as_posix(): sha(p) for p in sorted(out.rglob('*')) if p.is_file()}
     (out / 'bundle-hashes.json').write_text(
         json.dumps(hashes, ensure_ascii=False, indent=2) + '\n', encoding='utf8', newline='\n'
     )
+
+
+def build(out):
+    if out.exists():
+        raise SystemExit('Output must be a new directory: ' + str(out))
+    m, pages, ids = _load_publication()
+    book = _prepare_book(out)
+
+    shell = _page_renderer(m, pages)
+
+    entries, hashes = _write_pages(book, pages, shell)
+    _write_contents(book, m, pages, shell)
+    _write_english_guide(book, m, pages, ids, shell)
+    _write_search_index(book, entries)
+    legacy = _write_legacy_redirects(out, book, pages)
+    _write_book_metadata(out, book, m, hashes)
+    _write_bundle_hashes(out)
     print(
         json.dumps(
             {

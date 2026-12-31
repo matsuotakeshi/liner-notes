@@ -5,7 +5,20 @@ import json
 import os
 import stat
 import sqlite3
+from contextlib import closing
 from pathlib import Path
+
+
+def _asset_status(installed, sample):
+    if sample.is_symlink() or not sample.is_file():
+        raise ValueError('Unsafe sample: ' + str(sample))
+    if not (installed.exists() or installed.is_symlink()):
+        return 'missing'
+    if installed.is_symlink() or not installed.is_file():
+        return 'unsafe'
+    if installed.read_bytes() == sample.read_bytes():
+        return 'matches-sample'
+    return 'review-required'
 
 
 def assets(roots):
@@ -21,18 +34,21 @@ def assets(roots):
                     continue
                 sample = Path(directory) / name
                 installed = sample.with_name(name[:-7])
-                if sample.is_symlink() or not sample.is_file():
-                    raise ValueError('Unsafe sample: ' + str(sample))
-                state = 'missing'
-                if installed.exists() or installed.is_symlink():
-                    if installed.is_symlink() or not installed.is_file():
-                        state = 'unsafe'
-                    elif installed.read_bytes() == sample.read_bytes():
-                        state = 'matches-sample'
-                    else:
-                        state = 'review-required'
+                state = _asset_status(installed, sample)
                 result.append(dict(file=str(installed), sample=str(sample), status=state))
     return result
+
+
+def _database_status(database):
+    path = Path(database).absolute()
+    st = path.lstat()
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+        raise ValueError('Unsafe database')
+    with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db, db:
+        version = db.execute('SELECT version FROM storage_meta WHERE id=1').fetchone()
+        if version not in ((1,), (2,), (3,), (4,), (5,)):
+            raise ValueError('Unsupported database schema')
+        return dict(schema=version[0], supported=True, automatic_conversion=False)
 
 
 def main(argv=None):
@@ -45,17 +61,7 @@ def main(argv=None):
     try:
         result = dict(operation='upgrade-check', read_only=True, assets=assets(a.assets))
         if a.database:
-            path = Path(a.database).absolute()
-            st = path.lstat()
-            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
-                raise ValueError('Unsafe database')
-            with sqlite3.connect(path.as_uri() + '?mode=ro', uri=True) as db:
-                version = db.execute('SELECT version FROM storage_meta WHERE id=1').fetchone()
-                if version not in ((1,), (2,), (3,), (4,), (5,)):
-                    raise ValueError('Unsupported database schema')
-                result['database'] = dict(
-                    schema=version[0], supported=True, automatic_conversion=False
-                )
+            result['database'] = _database_status(a.database)
         print(json.dumps(result, ensure_ascii=True, indent=2))
     except (OSError, ValueError, sqlite3.Error) as error:
         p.exit(1, str(error) + '\n')

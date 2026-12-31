@@ -3,6 +3,7 @@ import sys
 import tempfile
 from test_board import Server, post
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_ui import Menu
 
@@ -23,9 +24,7 @@ def run(binary):
         s = Server(binary, p / 'notes', members=p / 'members', language='en', menu=True)
         a = Menu(s.port)
         try:
-            a.until()
-            a.cmd('LOGIN alice', '> ')
-            a.cmd(PASSWORD)
+            login_member(a, 'alice', PASSWORD, prompt='> ')
             assert '[Read and search]' in a.cmd('MENUMODE BEGINNER')
             assert '[Read and search]' in a.cmd('PING')
             a.cmd('MENUMODE STANDARD')

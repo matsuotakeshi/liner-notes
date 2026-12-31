@@ -7,26 +7,17 @@ import subprocess
 import struct
 import hashlib
 import socket
+from member_fixture import register_alice
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth
 from test_limits import checksum
 from test_mail import send, read as mail_read
-from test_talk import command
+from chat_fixture import command
 from test_members import PASSWORD
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts"))
 from transfer_connectors import MailConnector
-
-
-def register_alice(binary, board, users):
-    server = Server(binary, board, members=users)
-    member = Client(server.port)
-    try:
-        auth(member, 'alice', True)
-    finally:
-        member.close()
-        server.close()
 
 
 def seed_accounts_and_boards(users, catalog, admins):

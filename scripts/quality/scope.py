@@ -96,6 +96,18 @@ def inventory(root):
     return files
 
 
+def materialize(directory, files, *, names=None, error_prefix="Unsafe path "):
+    """Write a byte-for-byte copy of the selected snapshot inside a private directory."""
+    if names is None:
+        names = files
+    for name in names:
+        path = directory / name
+        if not path.resolve().is_relative_to(directory):
+            raise ValueError(f"{error_prefix}{name}")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(files[name])
+
+
 def build_inputs(files):
     """Separate Makefile references from quoted includes. Never infer reachability from a suffix."""
     make = files["Makefile"].decode("utf-8")

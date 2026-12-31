@@ -6,7 +6,8 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-from test_board import Server, post
+from member_fixture import member_server_factory, register_with_admin
+from test_board import post
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd
@@ -22,14 +23,6 @@ def check(client, command):
         if line.startswith(b"CHECK NEXT /"):
             return response
     raise AssertionError(response)
-
-
-def register_readers(start, admins):
-    with closing(start()) as server:
-        for name in ("admin", "alice", "bob"):
-            with closing(Client(server.port)) as client:
-                auth(client, name, True)
-    admins.write_text("1\n", encoding="utf-8")
 
 
 def check_member_modes(guest, alice, bob, sql):
@@ -158,16 +151,14 @@ def run(binary, vaultctl):
         # Runtime deliberately refuses a missing/uninitialized vault.
         subprocess.run([vaultctl, "init", str(root / "vault")], check=True, capture_output=True)
 
-        def start():
-            return Server(
-                binary,
-                root / "notes",
-                members=root / "members",
-                language="en",
-                vault=root / "vault",
-                admins=admins if admins.exists() else None,
-                options=["--database", str(database)],
-            )
+        start = member_server_factory(
+            binary,
+            root / "notes",
+            members=root / "members",
+            admins=admins,
+            database=database,
+            vault=root / "vault",
+        )
 
         def sql(statement, params=()):
             with closing(sqlite3.connect(database)) as db:
@@ -175,7 +166,7 @@ def run(binary, vaultctl):
                 db.commit()
                 return result
 
-        register_readers(start, admins)
+        register_with_admin(start, admins, ('admin', 'alice', 'bob'), encoding='utf-8')
         snapshots, scoped = check_reading_preferences(start, sql)
         check_reading_restart(start, sql, snapshots, scoped)
     print(

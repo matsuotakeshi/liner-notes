@@ -6,19 +6,24 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import socket
 import subprocess
 import sys
 import tempfile
 import aiohttp
-from aiohttp import web
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 if os.environ.get('LINER_TEST_WEB_ROOT'):
     sys.path.insert(0, os.environ['LINER_TEST_WEB_ROOT'])
 from webui.app import create_app
-from webui.bridge import Bridge
 from test_board import Server
+from web_http_fixture import (
+    encode_file_field,
+    loopback_config,
+    register_first_member,
+    resume_upload,
+    start_web_app,
+    web_endpoint,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -47,13 +52,16 @@ async def check_link_control_and_assets(a, b, base, origin, controls):
         assert asset.status == 200, name
 
 
-async def check_reports_and_board_access(a, b, post, base):
+async def _check_admin_reports(a, post):
     r = await post(a, 'action', {'action': 'admin.connections', 'values': {}})
     assert (
         r['data']['report']['title'] == 'CONNECTIONS' and len(r['data']['report']['rows']) >= 3
     ), r
     r = await post(a, 'action', {'action': 'admin.members', 'values': {}})
     assert r['data']['report']['title'] == 'MEMBERS' and len(r['data']['report']['rows']) == 3, r
+
+
+async def _check_member_report_scope(b, post):
     r = await post(b, 'action', {'action': 'userstats', 'values': {}})
     assert not r['text'] and r['data']['report']['title'] == 'USERSTATS', r
     r = await post(b, 'action', {'action': 'userlog'})
@@ -70,6 +78,11 @@ async def check_reports_and_board_access(a, b, post, base):
     ), r
     assert report['rows'] and all(row[1] == '2' and row[2].isdigit() for row in report['rows']), r
     assert not any(x['id'] == 'admin.connections' for x in r['actions']), r
+
+
+async def check_reports_and_board_access(a, b, post, base):
+    await _check_admin_reports(a, post)
+    await _check_member_report_scope(b, post)
     info = await post(a, 'query', {'kind': 'boards'})
     assert info['state']['games'] == [{'id': 1, 'title': 'Web test game'}], info
     visible = await post(b, 'query', {'kind': 'boards'})
@@ -268,7 +281,7 @@ async def check_gather(a, b, post):
     assert not r['text'] and r['data']['gather'][0]['body'] == 'Web Gather\r\n日本語の伝言\r\n', r
 
 
-async def check_vault_queries_and_metadata(a, b, outsider, post, fid, digest):
+async def _check_vault_search_scope(a, b, post, fid):
     r = await post(a, 'query', {'kind': 'files'})
     assert r['data']['files'][0]['name'] == '日本語.bin', r
     for action, values in (
@@ -295,6 +308,9 @@ async def check_vault_queries_and_metadata(a, b, outsider, post, fid, digest):
         b, 'action', {'action': 'file.news', 'values': {'path': '-', 'date': '2001-02-29'}}
     )
     assert r['text'].startswith('ERR ') and not r['data']['files'], r
+
+
+async def _check_vault_details(b, post, fid, digest):
     r = await post(b, 'action', {'action': 'file.detail', 'values': {'id': str(fid)}})
     assert not r['text'] and dict(r['data']['report']['fields'])['sha256'] == digest, r
     r = await post(b, 'action', {'action': 'file.text', 'values': {'id': str(fid)}})
@@ -303,6 +319,9 @@ async def check_vault_queries_and_metadata(a, b, outsider, post, fid, digest):
     assert not r['text'] and r['data']['file_boards'] == [
         {'path': 'games/child', 'title': 'Child files'}
     ], r
+
+
+async def _check_vault_description_access(a, outsider, post, fid):
     r = await post(
         a, 'action', {'action': 'file.desc', 'values': {'id': str(fid), 'text': '更新した説明'}}
     )
@@ -315,6 +334,12 @@ async def check_vault_queries_and_metadata(a, b, outsider, post, fid, digest):
         {'action': 'file.desc', 'values': {'id': str(fid), 'text': 'Unauthorized'}},
     )
     assert not r['mutation']['ok'], r
+
+
+async def check_vault_queries_and_metadata(a, b, outsider, post, fid, digest):
+    await _check_vault_search_scope(a, b, post, fid)
+    await _check_vault_details(b, post, fid, digest)
+    await _check_vault_description_access(a, outsider, post, fid)
 
 
 async def check_download_history_and_batches(a, b, post, base, fid, payload):
@@ -363,7 +388,7 @@ async def check_single_use_ticket(a, outsider, post, origin, fid, payload):
     assert again.status == 404
 
 
-async def check_mail_visibility(a, b, outsider, post, base, attachment, payload):
+async def _check_unsent_attachment_access(a, b, outsider, post, base, attachment):
     for client, expected in ((a, [str(attachment)]), (b, [])):
         r = await post(client, 'action', {'action': 'mail.attachments'})
         assert not r['text'] and [row[0] for row in r['data']['report']['rows']] == expected, r
@@ -381,18 +406,9 @@ async def check_mail_visibility(a, b, outsider, post, base, attachment, payload)
         },
     )
     assert not r['mutation']['ok'], r
-    r = await post(
-        a,
-        'compose',
-        {
-            'kind': 'mail',
-            'title': 'private',
-            'recipient': 'bob',
-            'body': '私信本文',
-            'attachments': [attachment],
-        },
-    )
-    assert r['mutation']['ok'] and r['mutation']['id'] == 1, r
+
+
+async def _check_private_mail_lists(a, b, outsider, post):
     r = await post(b, 'query', {'kind': 'mail'})
     assert r['data']['mail'][0]['title'] == 'private', r
     filters = (('mail.inbox', {}), ('mail.unread', {}), ('mail.news', {'date': '2000-01-01'}))
@@ -408,6 +424,9 @@ async def check_mail_visibility(a, b, outsider, post, base, attachment, payload)
     assert not r['text'] and [m['id'] for m in r['data']['mail']] == ['1'], r
     r = await post(outsider, 'action', search)
     assert not r['text'] and not r['data']['mail'], r
+
+
+async def _check_private_mail_content(b, outsider, post, attachment, payload):
     r = await post(b, 'query', {'kind': 'mail_read', 'id': 1})
     assert r['data']['message']['body'] == '私信本文\r\n', r
     assert r['data']['message']['attachments'] == [
@@ -415,6 +434,24 @@ async def check_mail_visibility(a, b, outsider, post, base, attachment, payload)
     ], r
     denied = await post(outsider, 'query', {'kind': 'mail_read', 'id': 1})
     assert 'message' not in denied['data'] and '私信本文' not in denied['text'], denied
+
+
+async def check_mail_visibility(a, b, outsider, post, base, attachment, payload):
+    await _check_unsent_attachment_access(a, b, outsider, post, base, attachment)
+    r = await post(
+        a,
+        'compose',
+        {
+            'kind': 'mail',
+            'title': 'private',
+            'recipient': 'bob',
+            'body': '私信本文',
+            'attachments': [attachment],
+        },
+    )
+    assert r['mutation']['ok'] and r['mutation']['id'] == 1, r
+    await _check_private_mail_lists(a, b, outsider, post)
+    await _check_private_mail_content(b, outsider, post, attachment, payload)
 
 
 async def check_mail_reply_and_deletion(a, b, outsider, post):
@@ -506,29 +543,27 @@ async def check_upload_resume_and_retry(a, b, post, base, payload, digest, heade
     ), r
     r = await post(b, 'action', upload_query)
     assert r['text'].startswith('ERR ') and 'upload' not in r['data'], r
-    r = await a.post(
-        base + 'upload', data=b'changed', headers={**headers, 'X-Upload-Resume': str(ident)}
-    )
+    r = await resume_upload(a, base, headers, ident, b'changed')
     assert r.status == 409
-    r = await a.post(
-        base + 'upload', data=payload, headers={**headers, 'X-Upload-Resume': str(ident)}
-    )
+    r = await resume_upload(a, base, headers, ident, payload)
     assert r.status == 200, await r.text()
     assert (await r.json())['id'] == ident
-    r = await a.post(
-        base + 'upload', data=payload, headers={**headers, 'X-Upload-Resume': str(ident)}
-    )
+    r = await resume_upload(a, base, headers, ident, payload)
     assert r.status == 200
     assert (await r.json())['already_committed']
 
 
-async def check_upload_cancellation(a, b, post, payload, digest, enc):
+async def check_upload_cancellation(a, b, post, payload, digest):
     # Both stores enforce ownership and confirmed cancellation through the typed connector.
     for prefix, area in (('FILE', 'file'), ('MFILE', 'mail')):
         raw = await post(
             a,
             'input',
-            {'line': f'{prefix}START {len(payload)} {digest} ' + enc('cancel.bin') + ' -'},
+            {
+                'line': f'{prefix}START {len(payload)} {digest} '
+                + encode_file_field('cancel.bin')
+                + ' -'
+            },
         )
         cancel_id = str(int(raw['text'].split()[1]))
         status = {'action': area + '.upload_status', 'values': {'id': cancel_id}}
@@ -599,12 +634,12 @@ async def check_search_pagination(a, b, post):
     return searchable
 
 
-async def check_file_text_pagination(a, b, post, base, headers, enc):
+async def check_file_text_pagination(a, b, post, base, headers):
     plain = 'visible line\n' * 700
     r = await a.post(
         base + 'upload',
         data=plain.encode(),
-        headers={**headers, 'X-File-Name': enc('view.txt')},
+        headers={**headers, 'X-File-Name': encode_file_field('view.txt')},
     )
     assert r.status == 200, await r.text()
     text_id = str((await r.json())['id'])
@@ -700,34 +735,57 @@ async def check_all_boards_checkpoint(b, post):
     assert r['text'].startswith('CHECKPOINT SAVED'), r
 
 
-async def check_password_challenges(b, outsider, post, base, password_prompt):
+async def _password_prompt(c, post):
+    # Registration and login impose a one-second BBS cooldown. Retry only
+    # the explicit rejection, which has not opened a password prompt.
+    deadline = asyncio.get_running_loop().time() + 3
+    while True:
+        r = await post(c, 'action', {'action': 'settings.password'})
+        if r['text'].strip() != 'ERR try later':
+            return r
+        assert not r['state']['secret'] and not r['secret_challenge'], r
+        assert asyncio.get_running_loop().time() < deadline, r['text']
+        await asyncio.sleep(0.1)
+
+
+async def expect_refusal(request, status):
+    async with request as response:
+        assert response.status == status, await response.text()
+
+
+async def _check_password_refusals(b, outsider, base, challenge):
     # The same-session challenge must never be sent as a line command or
     # accepted for a different prompt, account, or missing CSRF token.
-    r = await password_prompt(outsider)
+    await expect_refusal(outsider.post(base + 'input', json={'line': 'web-test-password'}), 409)
+    await expect_refusal(outsider.post(base + 'action', json={'action': 'settings.prefs'}), 409)
+    await expect_refusal(
+        outsider.post(
+            base + 'secret',
+            json={'challenge': challenge, 'cancel': True},
+            headers={'X-CSRF-Token': 'wrong'},
+        ),
+        403,
+    )
+    await expect_refusal(
+        b.post(base + 'secret', json={'challenge': challenge, 'password': 'web-test-password'}), 409
+    )
+
+
+async def check_password_change(b, outsider, post, base):
+    r = await _password_prompt(outsider, post)
     challenge = r['secret_challenge']
     assert r['state']['secret'] and challenge and 'CURRENT PASSWORD' in r['text'], r
-    async with outsider.post(base + 'input', json={'line': 'web-test-password'}) as refused:
-        assert refused.status == 409, await refused.text()
-    async with outsider.post(base + 'action', json={'action': 'settings.prefs'}) as refused:
-        assert refused.status == 409, await refused.text()
-    async with outsider.post(
-        base + 'secret',
-        json={'challenge': challenge, 'cancel': True},
-        headers={'X-CSRF-Token': 'wrong'},
-    ) as refused:
-        assert refused.status == 403, await refused.text()
-    async with b.post(
-        base + 'secret', json={'challenge': challenge, 'password': 'web-test-password'}
-    ) as refused:
-        assert refused.status == 409, await refused.text()
+    await _check_password_refusals(b, outsider, base, challenge)
     r = await post(outsider, 'secret', {'challenge': challenge, 'password': 'web-test-password'})
     next_challenge = r['secret_challenge']
     assert r['state']['secret'] and next_challenge != challenge and 'NEW PASSWORD' in r['text'], r
     assert 'web-test-password' not in json.dumps(r), r
-    async with outsider.post(
-        base + 'secret', json={'challenge': challenge, 'password': 'web-other-password'}
-    ) as refused:
-        assert refused.status == 409, await refused.text()
+    await expect_refusal(
+        outsider.post(
+            base + 'secret', json={'challenge': challenge, 'password': 'web-other-password'}
+        ),
+        409,
+    )
     r = await post(
         outsider, 'secret', {'challenge': next_challenge, 'password': 'web-other-password'}
     )
@@ -738,7 +796,10 @@ async def check_password_challenges(b, outsider, post, base, password_prompt):
         not r['state']['secret'] and not r['secret_challenge'] and 'PASSWORD CHANGED' in r['text']
     ), r
     assert 'web-other-password' not in json.dumps(r), r
-    r = await password_prompt(b)
+
+
+async def check_password_cancel(b, post, base):
+    r = await _password_prompt(b, post)
     assert r['state']['secret'] and r['secret_challenge'] and 'CURRENT PASSWORD' in r['text'], r
     async with b.get(base + 'session') as pending:
         assert (
@@ -754,35 +815,15 @@ async def check_shutdown_confirmation(a, b, post, base):
         'action': 'admin.shutdown',
         'values': {'seconds': '300', 'text': 'HTTP test maintenance'},
     }
-    async with b.post(base + 'action', json={**action, 'confirmed': True}) as denied:
-        assert denied.status == 409, await denied.text()
-    async with a.post(base + 'action', json=action) as denied:
-        assert denied.status == 409, await denied.text()
+    await expect_refusal(b.post(base + 'action', json={**action, 'confirmed': True}), 409)
+    await expect_refusal(a.post(base + 'action', json=action), 409)
     r = await post(a, 'action', {**action, 'confirmed': True})
     assert r['mutation']['ok'] and 'SHUTDOWN SCHEDULED 300' in r['text'], r
     r = await post(a, 'action', {'action': 'admin.shutdown_cancel', 'confirmed': True})
     assert r['mutation']['ok'] and 'SHUTDOWN CANCELLED' in r['text'], r
 
 
-async def exercise(bbs, tmp):
-    sock = socket.socket()
-    sock.bind(('127.0.0.1', 0))
-    port = sock.getsockname()[1]
-    sock.close()
-    origin = f'http://127.0.0.1:{port}'
-    base = origin + '/notes/api/'
-    config = {
-        'web': {
-            'listen': '127.0.0.1',
-            'origin': origin,
-            'secure_cookies': False,
-            'spool': str(tmp / 'spool'),
-            'messages': str(ROOT / 'webui/messages'),
-        },
-        'bbs': {'host': '127.0.0.1', 'port': bbs.port, 'telnet': True},
-    }
-    controls = []
-
+async def _start_link_controller(controls, config, tmp):
     async def control(reader, writer):
         controls.append(json.loads(await reader.readline()))
         writer.write(
@@ -806,10 +847,99 @@ async def exercise(bbs, tmp):
 
     config['web']['link_control_socket'] = str(tmp / 'control.sock')
     controller = await asyncio.start_unix_server(control, str(tmp / 'control.sock'))
-    app = create_app(config)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    await web.TCPSite(runner, '127.0.0.1', port).start()
+    return controller
+
+
+async def _check_article_flow(a, b, outsider, post, base):
+    content = '/CANCEL\n.\n<script>alert(1)</script>\n日本語の本文'
+    await check_article_and_profile_search(a, b, post, base, content)
+    await check_unread_checkpoint(b, post, content)
+    await check_large_draft_recovery(a, post)
+    await check_reply_and_scan(b, outsider, post)
+    await check_gather(a, b, post)
+
+
+async def _upload_verified_file(a, base, payload, headers, digest):
+    r = await a.post(base + 'upload', data=payload, headers=headers)
+    assert r.status == 200, await r.text()
+    v = await r.json()
+    fid = v['id']
+    assert v['sha256'] == digest
+    return fid
+
+
+async def _check_mail_upload(a, b, outsider, post, base, payload, headers):
+    r = await a.post(base + 'upload?kind=mail', data=payload, headers=headers)
+    assert r.status == 200, await r.text()
+    attachment = (await r.json())['id']
+
+    await check_mail_visibility(a, b, outsider, post, base, attachment, payload)
+    await check_mail_reply_and_deletion(a, b, outsider, post)
+    await check_chat_preferences(a, post)
+    await check_attachment_downloads(b, outsider, base, attachment, payload)
+
+
+async def _check_terminal_flow(a, b, post, base, payload, digest):
+    # WebSocket Origin and CSRF are checked before connecting a terminal.
+    try:
+        await a.ws_connect(
+            base + 'terminal',
+            headers={'Origin': 'https://attacker.invalid'},
+            protocols=['liner-notes-v1', 'csrf.' + a.headers['X-CSRF-Token']],
+        )
+    except aiohttp.WSServerHandshakeError as e:
+        assert e.status == 403
+    else:
+        raise AssertionError('Cross-origin terminal allowed')
+    ws = await a.ws_connect(
+        base + 'terminal', protocols=['liner-notes-v1', 'csrf.' + a.headers['X-CSRF-Token']]
+    )
+
+    async def terminal_until(marker):
+        data = b''
+        while marker not in data:
+            msg = await ws.receive(timeout=10)
+            assert msg.type == aiohttp.WSMsgType.BINARY, msg
+            data += msg.data
+        return data
+
+    await check_upload_cancellation(a, b, post, payload, digest)
+    await check_terminal_door_return(ws, terminal_until)
+    await ws.close()
+
+
+async def _login_or_register(client, base, name):
+    response = await client.post(base + 'session', json={})
+    assert response.status == 200, await response.text()
+    result = await response.json()
+    client.headers['X-CSRF-Token'] = result['csrf']
+    response = await client.post(
+        base + 'auth',
+        json={'login': name, 'password': 'web-test-password', 'register': name != 'alice'},
+    )
+    assert response.status == 200, await response.text()
+    result = await response.json()
+    assert result['state']['user'], result
+    client.headers['X-CSRF-Token'] = result['csrf']
+
+
+async def exercise(bbs, tmp):
+    port, origin, base = web_endpoint()
+    config = loopback_config(bbs, tmp, origin, listen='127.0.0.1')
+    config['web']['messages'] = str(ROOT / 'webui/messages')
+    controls = []
+
+    controller = await _start_link_controller(controls, config, tmp)
+    async with controller:
+        app = create_app(config)
+        runner = await start_web_app(app, port)
+        try:
+            await _exercise_clients(origin, base, controls)
+        finally:
+            await runner.cleanup()
+
+
+async def _exercise_clients(origin, base, controls):
     clients = []
 
     async def client(name):
@@ -817,36 +947,13 @@ async def exercise(bbs, tmp):
             cookie_jar=aiohttp.CookieJar(unsafe=True), headers={'Origin': origin}
         )
         clients.append(c)
-        r = await c.post(base + 'session', json={})
-        assert r.status == 200, await r.text()
-        v = await r.json()
-        c.headers['X-CSRF-Token'] = v['csrf']
-        r = await c.post(
-            base + 'auth',
-            json={'login': name, 'password': 'web-test-password', 'register': name != 'alice'},
-        )
-        assert r.status == 200, await r.text()
-        v = await r.json()
-        assert v['state']['user'], v
-        c.headers['X-CSRF-Token'] = v['csrf']
+        await _login_or_register(c, base, name)
         return c
 
     async def post(c, path, payload):
         r = await c.post(base + path, json=payload)
         assert r.status == 200, (r.status, await r.text())
         return await r.json()
-
-    async def password_prompt(c):
-        # Registration and login impose a one-second BBS cooldown. Retry only
-        # the explicit rejection, which has not opened a password prompt.
-        deadline = asyncio.get_running_loop().time() + 3
-        while True:
-            r = await post(c, 'action', {'action': 'settings.password'})
-            if r['text'].strip() != 'ERR try later':
-                return r
-            assert not r['state']['secret'] and not r['secret_challenge'], r
-            assert asyncio.get_running_loop().time() < deadline, r['text']
-            await asyncio.sleep(0.1)
 
     try:
         a = await client('alice')
@@ -857,79 +964,36 @@ async def exercise(bbs, tmp):
         await check_delegated_vault_access(a, b, outsider, post)
         await check_rejected_commands(a, outsider, base)
 
-        content = '/CANCEL\n.\n<script>alert(1)</script>\n日本語の本文'
-        await check_article_and_profile_search(a, b, post, base, content)
-        await check_unread_checkpoint(b, post, content)
-        await check_large_draft_recovery(a, post)
-        await check_reply_and_scan(b, outsider, post)
-        await check_gather(a, b, post)
+        await _check_article_flow(a, b, outsider, post, base)
 
         payload = bytes(range(256)) * 13 + b'\x00\xff'
         digest = hashlib.sha256(payload).hexdigest()
 
-        def enc(x):
-            return base64.b64encode(x.encode()).decode()
-
         headers = {
-            'X-File-Name': enc('日本語.bin'),
-            'X-File-Description': enc('Web test'),
+            'X-File-Name': encode_file_field('日本語.bin'),
+            'X-File-Description': encode_file_field('Web test'),
             'X-File-Board': '-',
         }
-        r = await a.post(base + 'upload', data=payload, headers=headers)
-        assert r.status == 200, await r.text()
-        v = await r.json()
-        fid = v['id']
-        assert v['sha256'] == digest
+        fid = await _upload_verified_file(a, base, payload, headers, digest)
         await check_vault_queries_and_metadata(a, b, outsider, post, fid, digest)
         await check_download_history_and_batches(a, b, post, base, fid, payload)
         await check_single_use_ticket(a, outsider, post, origin, fid, payload)
 
-        r = await a.post(base + 'upload?kind=mail', data=payload, headers=headers)
-        assert r.status == 200, await r.text()
-        attachment = (await r.json())['id']
-
-        await check_mail_visibility(a, b, outsider, post, base, attachment, payload)
-        await check_mail_reply_and_deletion(a, b, outsider, post)
-        await check_chat_preferences(a, post)
-        await check_attachment_downloads(b, outsider, base, attachment, payload)
+        await _check_mail_upload(a, b, outsider, post, base, payload, headers)
         await check_upload_resume_and_retry(a, b, post, base, payload, digest, headers)
 
-        # WebSocket Origin and CSRF are checked before connecting a terminal.
-        try:
-            await a.ws_connect(
-                base + 'terminal',
-                headers={'Origin': 'https://attacker.invalid'},
-                protocols=['liner-notes-v1', 'csrf.' + a.headers['X-CSRF-Token']],
-            )
-        except aiohttp.WSServerHandshakeError as e:
-            assert e.status == 403
-        else:
-            raise AssertionError('Cross-origin terminal allowed')
-        ws = await a.ws_connect(
-            base + 'terminal', protocols=['liner-notes-v1', 'csrf.' + a.headers['X-CSRF-Token']]
-        )
-
-        async def terminal_until(marker):
-            data = b''
-            while marker not in data:
-                msg = await ws.receive(timeout=10)
-                assert msg.type == aiohttp.WSMsgType.BINARY, msg
-                data += msg.data
-            return data
-
-        await check_upload_cancellation(a, b, post, payload, digest, enc)
-        await check_terminal_door_return(ws, terminal_until)
-        await ws.close()
+        await _check_terminal_flow(a, b, post, base, payload, digest)
 
         searchable = await check_search_pagination(a, b, post)
-        await check_file_text_pagination(a, b, post, base, headers, enc)
+        await check_file_text_pagination(a, b, post, base, headers)
         await check_batch_copy_recovery(a, post, fid)
 
         await check_admin_reports(a, post, searchable)
         await check_saved_preferences(outsider, post)
         await check_all_boards_checkpoint(b, post)
 
-        await check_password_challenges(b, outsider, post, base, password_prompt)
+        await check_password_change(b, outsider, post, base)
+        await check_password_cancel(b, post, base)
         await check_shutdown_confirmation(a, b, post, base)
 
         print(
@@ -937,19 +1001,13 @@ async def exercise(bbs, tmp):
         )
     finally:
         await asyncio.gather(*(c.close() for c in clients))
-        await runner.cleanup()
-        controller.close()
-        await controller.wait_closed()
 
 
 async def automatic_registration(bbs, folder, mode, detailed=False):
     from aiohttp.test_utils import TestClient, TestServer
 
     origin = 'http://example.test'
-    cfg = {
-        'web': {'origin': origin, 'secure_cookies': False, 'spool': str(folder / 'spool')},
-        'bbs': {'host': '127.0.0.1', 'port': bbs.port, 'telnet': True},
-    }
+    cfg = loopback_config(bbs, folder, origin)
     async with TestClient(
         TestServer(create_app(cfg)), cookie_jar=aiohttp.CookieJar(unsafe=True)
     ) as client:
@@ -993,60 +1051,58 @@ async def automatic_registration(bbs, folder, mode, detailed=False):
         assert 'registration' not in again and 'issued_id' not in again['state']
 
 
-if __name__ == '__main__':
+def _prepare_http_site(root, vaultctl):
+    subprocess.run(
+        [str(Path(vaultctl).resolve()), 'init', str(root / 'vault')],
+        check=True,
+        capture_output=True,
+    )
+    game = root / 'door'
+    game.write_text(
+        '#!/bin/sh\nprintf "WEB DOOR READY\\n"\nIFS= read -r answer\nprintf "WEB DOOR DONE\\n"\n'
+    )
+    game.chmod(0o700)
+    conf = root / 'doors'
+    conf.write_text(f'1|0|15|{game}|{root}|Web test game\n')
+    admins = root / 'admins'
+    admins.write_text('1\n')
+    catalog = root / 'boards'
+    catalog.write_text(
+        '1|0|all|member|General\n2|1|all|member|Shared board\n3|1|u1|u1|Private child\n'
+    )
+    return conf, admins, catalog
+
+
+def check_http_station(runtime, vaultctl):
     with tempfile.TemporaryDirectory(prefix='ln-http-test-') as directory:
-        p = Path(directory)
-        subprocess.run(
-            [str(Path(sys.argv[2]).resolve()), 'init', str(p / 'vault')],
-            check=True,
-            capture_output=True,
-        )
-        game = p / 'door'
-        game.write_text(
-            '#!/bin/sh\nprintf "WEB DOOR READY\\n"\nIFS= read -r answer\nprintf "WEB DOOR DONE\\n"\n'
-        )
-        game.chmod(0o700)
-        conf = p / 'doors'
-        conf.write_text(f'1|0|15|{game}|{p}|Web test game\n')
-        admins = p / 'admins'
-        admins.write_text('1\n')
-        catalog = p / 'boards'
-        catalog.write_text(
-            '1|0|all|member|General\n2|1|all|member|Shared board\n3|1|u1|u1|Private child\n'
-        )
+        root = Path(directory)
+        conf, admins, catalog = _prepare_http_site(root, vaultctl)
         bootstrap = Server(
-            str(Path(sys.argv[1]).resolve()), p / 'notes', members=p / 'members', telnet=True
+            str(Path(runtime).resolve()), root / 'notes', members=root / 'members', telnet=True
         )
-
-        async def seed():
-            bridge = await Bridge('127.0.0.1', bootstrap.port).open()
-            try:
-                await bridge.command('REGISTER alice')
-                r = await bridge.command('web-test-password')
-                assert r['state']['user'] == 1, r
-            finally:
-                await bridge.close()
-
         try:
-            asyncio.run(seed())
+            asyncio.run(register_first_member(bootstrap, 'web-test-password'))
         finally:
             bootstrap.close()
         bbs = Server(
-            str(Path(sys.argv[1]).resolve()),
-            p / 'notes',
-            members=p / 'members',
+            str(Path(runtime).resolve()),
+            root / 'notes',
+            members=root / 'members',
             catalog=catalog,
             admins=admins,
             menu=True,
             telnet=True,
-            vault=p / 'vault',
+            vault=root / 'vault',
             language='en',
             options=['--doors', str(conf)],
         )
         try:
-            asyncio.run(exercise(bbs, p))
+            asyncio.run(exercise(bbs, root))
         finally:
             bbs.close()
+
+
+def check_registration_modes(runtime):
     for mode, detailed in [
         ('open', False),
         ('approval', False),
@@ -1056,7 +1112,7 @@ if __name__ == '__main__':
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             bbs = Server(
-                str(Path(sys.argv[1]).resolve()),
+                str(Path(runtime).resolve()),
                 root / 'board',
                 members=root / 'members',
                 telnet=True,
@@ -1080,3 +1136,8 @@ if __name__ == '__main__':
     print(
         'PASS Web automatic registration: immediate, approval, closed, detailed and one-shot receipt'
     )
+
+
+if __name__ == '__main__':
+    check_http_station(sys.argv[1], sys.argv[2])
+    check_registration_modes(sys.argv[1])

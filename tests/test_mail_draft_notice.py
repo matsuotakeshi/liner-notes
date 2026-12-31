@@ -4,10 +4,11 @@ import pathlib
 import sys
 import tempfile
 import time
+from member_fixture import login_with_hidden_notice, retry_telnet_login
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
-from test_talk import command
+from chat_fixture import command
 from test_ui import Menu
 from test_telnet import Client as Telnet
 
@@ -41,9 +42,7 @@ def check_saved_english(binary, data, members):
     server = Server(binary, data, members=members, menu=True, language='ja')
     alice = Menu(server.port)
     try:
-        assert EN not in alice.until()
-        assert EN not in alice.cmd('LOGIN alice', '> ')
-        out = alice.cmd(PASSWORD)
+        out = login_with_hidden_notice(alice, 'alice', PASSWORD, EN)
         assert (
             out.count(EN) == 1 and JA not in out and 'MAIL RESUME' in out and 'MAIL DRAFT' in out
         ), out
@@ -75,13 +74,7 @@ def check_telnet_owner_notice(binary, data, members):
     server = Server(binary, data, members=members, menu=True, telnet=True, language='en')
     session = Telnet(server.port)
     try:
-        session.until()
-        session.cmd('LOGIN alice', b'> ')
-        out = session.cmd('wrong-password')
-        assert JA.encode() not in out and EN.encode() not in out
-        time.sleep(1.05)
-        session.cmd('LOGIN alice', b'> ')
-        out = session.cmd(PASSWORD)
+        out = retry_telnet_login(session, 'alice', PASSWORD, hidden_notices=(JA, EN))
         assert out.count(JA.encode()) == 1 and EN.encode() not in out
         session.cmd('LOGOUT')
         time.sleep(1.05)

@@ -2,7 +2,6 @@ import pathlib
 import tempfile
 import sys
 import os
-import signal
 import struct
 from contextlib import closing
 from journal_fixture import journal_checksum
@@ -117,20 +116,23 @@ def check_live_rights(server, users):
     bbs = server()
     alice = Client(bbs.port)
     bob = Client(bbs.port)
+
+    def reconnect_bob():
+        nonlocal bob
+        bob.close()
+        bob = Client(bbs.port)
+        auth(bob, 'bob')
+
     try:
         auth(alice, 'alice')
         auth(bob, 'bob')
         cmd(bob, 'BOARD 2', b'ERR board unavailable')
         cmd(bob, 'BOARD 5', b'BOARD 5')
         cmd(alice, 'LEVEL 2 3', b'RIGHTS 2 LEVEL 3')
-        bob.close()
-        bob = Client(bbs.port)
-        auth(bob, 'bob')
+        reconnect_bob()
         cmd(bob, 'BOARD 2', b'ERR board unavailable')
         cmd(alice, 'GROUP 2 1', b'RIGHTS 2 LEVEL 3 GROUPS 1')
-        bob.close()
-        bob = Client(bbs.port)
-        auth(bob, 'bob')
+        reconnect_bob()
         cmd(bob, 'BOARD 2', b'BOARD 2')
         cmd(bob, 'POST denied', b'ERR posting denied')
         same_level_size = users.stat().st_size
@@ -139,39 +141,27 @@ def check_live_rights(server, users):
         cmd(bob, 'RIGHTS', b'RIGHTS 2 LEVEL 3 GROUPS 1')  # no-op keeps the live session
 
         cmd(alice, 'LEVEL 2 4', b'RIGHTS 2 LEVEL 4')
-        bob.close()
-        bob = Client(bbs.port)
-        auth(bob, 'bob')
+        reconnect_bob()
         cmd(bob, 'BOARD 2', b'BOARD 2')
         article = post(bob, 'private', 'private text')
         cmd(alice, 'GROUP 2 32', b'RIGHTS 2 LEVEL 4 GROUPS 1,32')
-        bob.close()
-        bob = Client(bbs.port)
-        auth(bob, 'bob')
+        reconnect_bob()
         cmd(bob, 'BOARD 4', b'BOARD 4')
         check_group_boundaries(alice, users)
-        bob.close()
-        bob = Client(bbs.port)
-        auth(bob, 'bob')
+        reconnect_bob()
 
         cmd(alice, 'UNGROUP 2 1', b'RIGHTS 2 LEVEL 4 GROUPS 32')
         assert b'ERR session revoked' in bob.line()
-        bob.close()
-        bob = Client(bbs.port)
-        auth(bob, 'bob')
+        reconnect_bob()
         cmd(bob, 'BOARD 2', b'ERR board unavailable')
         cmd(bob, 'BOARD 3', b'ERR board unavailable')
         cmd(bob, f'READ {article}', b'ERR no article')
         cmd(alice, 'LEVEL 2 0', b'RIGHTS 2 LEVEL 0')
-        bob.close()
-        bob = Client(bbs.port)
-        auth(bob, 'bob')
+        reconnect_bob()
         cmd(bob, 'BOARD 5', b'BOARD 5')
         check_invalid_rights(alice)
         cmd(alice, 'LEVEL 2 5', b'RIGHTS 2 LEVEL 5')
-        bob.close()
-        bob = Client(bbs.port)
-        auth(bob, 'bob')
+        reconnect_bob()
         cmd(bob, 'LEVEL 2 1', b'ERR admin required')
     finally:
         alice.close()
@@ -330,13 +320,11 @@ def check_invalid_records(binary, data, users, catalog):
 
 
 def check_short_write(binary, data, users, admins, catalog, original):
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
     limit = len(original) + 64
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     bbs = Server(
         binary,

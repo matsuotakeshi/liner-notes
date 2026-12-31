@@ -12,6 +12,24 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def expected_launcher_frame(length, slots):
+    frame = {
+        'door': 7,
+        'user': 9,
+        'level': 2,
+        'columns': 80,
+        'rows': 24,
+        'namehex': 'ff' * length,
+        'session': '00abff01' + '00' * 12 + '.123',
+        'generation': 42,
+    }
+    if slots:
+        frame.update(route='areapc88', seconds=3600, minimum_level=1)
+    if slots == 256:
+        frame['slots'] = slots
+    return json.dumps(frame, separators=(',', ':')) + '\n'
+
+
 class Diagnostics(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -65,6 +83,15 @@ int main(int argc,char **argv) {
             check=True,
         )
         return binary
+
+    def compile_unix_probe(self, name, source):
+        extensions = """
+#define _GNU_SOURCE
+#ifdef __FreeBSD__
+#define __BSD_VISIBLE 1
+#endif
+"""
+        return self.compile(name, extensions + source.lstrip("\n"), ('-lcrypto',))
 
     def execute(self, binary, enabled, *args):
         env = os.environ.copy()
@@ -126,13 +153,9 @@ int main(int argc,char **argv) {
         sys.platform.startswith(('linux', 'freebsd')), 'Unix isolation client only'
     )
     def test_launcher_frames_preserve_route_and_byte_encoding(self):
-        binary = self.compile(
+        binary = self.compile_unix_probe(
             'door-frames',
             '''
-#define _GNU_SOURCE
-#ifdef __FreeBSD__
-#define __BSD_VISIBLE 1
-#endif
 #include "door_service_client.inc"
 
 int main(void) {
@@ -165,41 +188,22 @@ int main(void) {
     return door_service_frame(data, sizeof(data), &request, nonce) < 0 ? 0 : 3;
 }
 ''',
-            ('-lcrypto',),
         )
         result = self.execute(binary, None)
         self.assertEqual(result.stderr, '')
         expected = []
         for length in range(33):
             for slots in (0, 2, 256):
-                frame = {
-                    'door': 7,
-                    'user': 9,
-                    'level': 2,
-                    'columns': 80,
-                    'rows': 24,
-                    'namehex': 'ff' * length,
-                    'session': '00abff01' + '00' * 12 + '.123',
-                    'generation': 42,
-                }
-                if slots:
-                    frame.update(route='areapc88', seconds=3600, minimum_level=1)
-                if slots == 256:
-                    frame['slots'] = slots
-                expected.append(json.dumps(frame, separators=(',', ':')) + '\n')
+                expected.append(expected_launcher_frame(length, slots))
         self.assertEqual(result.stdout, ''.join(expected))
 
     @unittest.skipUnless(
         sys.platform.startswith(('linux', 'freebsd')), 'Unix isolation client only'
     )
     def test_handoff_wait_has_its_own_bounded_receive_timeout(self):
-        binary = self.compile(
+        binary = self.compile_unix_probe(
             'door-timeouts',
             '''
-#define _GNU_SOURCE
-#ifdef __FreeBSD__
-#define __BSD_VISIBLE 1
-#endif
 #include "door_service_client.inc"
 
 static int check_timeout(int fd, int option, long seconds) {
@@ -221,7 +225,6 @@ int main(void) {
     return door_service_deadlines(-1)==-1 && errno==EBADF?0:5;
 }
 ''',
-            ('-lcrypto',),
         )
         self.assertEqual(self.execute(binary, None).stderr, '')
 
@@ -229,13 +232,9 @@ int main(void) {
         sys.platform.startswith(('linux', 'freebsd')), 'Unix isolation client only'
     )
     def test_real_isolation_connect_failure_is_private_and_default_silent(self):
-        binary = self.compile(
+        binary = self.compile_unix_probe(
             'isolation',
             '''
-#define _GNU_SOURCE
-#ifdef __FreeBSD__
-#define __BSD_VISIBLE 1
-#endif
 #include <stdint.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -250,7 +249,6 @@ int main(int argc,char **argv) {
     return isolated_start(&spec,0,123,"private-member",80,24,0,1,1)?3:0;
 }
 ''',
-            ('-lcrypto',),
         )
         endpoint = self.base / 'private-socket'
         result = self.execute(binary, '1', endpoint)

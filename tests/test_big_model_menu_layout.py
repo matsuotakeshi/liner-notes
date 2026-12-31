@@ -1,21 +1,23 @@
 """Capture BIG-Model's menus over Telnet in a disposable BBS."""
 
-import argparse
 from contextlib import ExitStack, closing
-import json
 from pathlib import Path
 import re
 import subprocess
 import tempfile
 import time
 
+from menu_capture_fixture import (
+    capture_arguments,
+    register_menu_roles,
+    start_role_server,
+    write_screen_index,
+)
 from test_big_model_ui import ARTICLE, BOARD, ID, INDEX, MAIN, ids
-from test_board import Server
-from test_members import PASSWORD, auth
+from test_members import PASSWORD
 from test_mmm_ui import post
-from test_runtime import Client as Raw
 from test_telnet import Client
-from test_terminal_menu_layout import cell_count, resize
+from terminal_screen_fixture import cell_count, resize
 
 
 def login(stack, server, name, width=80, rows=24, language="en"):
@@ -48,12 +50,7 @@ def prepare_storage(binary, catalog, vault):
 
 
 def seed_article(server, admins):
-    with closing(server(interactive=False)) as raw_server:
-        for name in ("moderator", "writer"):
-            with closing(Raw(raw_server.port)) as raw:
-                auth(raw, name, True)
-    admins.write_text("1\n", encoding="ascii")
-    time.sleep(1.05)
+    register_menu_roles(server, admins)
     with ExitStack() as stack:
         starter = stack.enter_context(closing(server()))
         writer = login(stack, starter, "writer")
@@ -136,6 +133,37 @@ def capture_expert_mode(client, capture):
     toggle_expert(client)
 
 
+def screen_recorder(output, records, language, width, rows, role, *, baseline):
+    """Bind the menu checks and capture destinations to one connected member."""
+
+    def capture(scene, payload):
+        screen = payload.decode("utf-8")
+        assert PASSWORD not in screen and "Hidden SIG" not in screen, (
+            scene,
+            screen,
+        )
+        widths = [cell_count(row) for row in screen.splitlines()]
+        if not baseline and scene in (
+            "main",
+            "list",
+            "article",
+            "news",
+            "telegram",
+        ):
+            assert max(widths) <= width, (scene, width, screen)
+        if not baseline and scene == "main":
+            check_main_layout(screen, width, widths)
+        if not baseline and scene == "extensions":
+            assert ("MANAGE" in screen) == (role == "moderator"), screen
+        if output:
+            path = f"{scene}-{language}-{width}x{rows}-{role}.raw"
+            (output / path).write_bytes(payload)
+            records.append({"screen": path, "max_width": max(widths), "lines": len(widths)})
+        return payload
+
+    return capture
+
+
 def capture_pair(server, language, width, rows, baseline, output, records):
     with ExitStack() as stack:
         bbs = stack.enter_context(closing(server(language)))
@@ -146,30 +174,9 @@ def capture_pair(server, language, width, rows, baseline, output, records):
         for name, client in peers.items():
             other = "writer" if name == "moderator" else "moderator"
 
-            def capture(scene, payload):
-                screen = payload.decode("utf-8")
-                assert PASSWORD not in screen and "Hidden SIG" not in screen, (
-                    scene,
-                    screen,
-                )
-                widths = [cell_count(row) for row in screen.splitlines()]
-                if not baseline and scene in (
-                    "main",
-                    "list",
-                    "article",
-                    "news",
-                    "telegram",
-                ):
-                    assert max(widths) <= width, (scene, width, screen)
-                if not baseline and scene == "main":
-                    check_main_layout(screen, width, widths)
-                if not baseline and scene == "extensions":
-                    assert ("MANAGE" in screen) == (name == "moderator"), screen
-                if output:
-                    path = f"{scene}-{language}-{width}x{rows}-{name}.raw"
-                    (output / path).write_bytes(payload)
-                    records.append({"screen": path, "max_width": max(widths), "lines": len(widths)})
-                return payload
+            capture = screen_recorder(
+                output, records, language, width, rows, name, baseline=baseline
+            )
 
             capture_board(client, capture)
             capture_mail_and_files(client, capture)
@@ -186,16 +193,14 @@ def run(binary, output, baseline):
         prepare_storage(binary, catalog, vault)
 
         def server(language="en", interactive=True):
-            return Server(
-                str(binary),
-                root / "notes",
-                members=root / "members",
-                catalog=catalog,
-                admins=admins if admins.exists() else None,
-                vault=vault,
+            return start_role_server(
+                binary,
+                root,
+                catalog,
+                admins,
+                vault,
                 language=language,
-                menu=interactive,
-                telnet=interactive,
+                interactive=interactive,
                 options=[
                     "--ui-default",
                     "big-model" if interactive else "rtbbs",
@@ -212,17 +217,10 @@ def run(binary, output, baseline):
             for width, rows in ((40, 24), (60, 24), (80, 24), (120, 40)):
                 capture_pair(server, language, width, rows, baseline, output, records)
 
-    if output:
-        (output / "screens.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf8")
+    write_screen_index(output, records)
     print("PASS BIG-Model Telnet screens: 2 languages, 4 sizes, 2 roles, standard/expert")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=lambda name: Path(name).resolve())
-    parser.add_argument("--output", type=Path)
-    parser.add_argument("--baseline", action="store_true")
-    args = parser.parse_args()
-    if args.output:
-        args.output.mkdir(parents=True, exist_ok=False)
+    args = capture_arguments(__doc__)
     run(args.binary, args.output, args.baseline)

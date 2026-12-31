@@ -2,10 +2,11 @@
 
 from contextlib import closing, ExitStack
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
-from test_board import Server, post, read
+from runtime_startup_fixture import probe_startup
+from member_fixture import prepare_board_station
+from test_board import post, read
 from test_log_retention import data, record
 from test_runtime import Client
 from test_members import auth, unread
@@ -64,21 +65,11 @@ def reject_early_location(binary, store, members, branch, nested, late):
         for events in ([missing], [*visited, missing], [*visited, wrong_board]):
             invalid = data(b'LNBACC01', events)
             path.write_bytes(invalid)
-            result = subprocess.run(
-                [binary, '0', str(store), str(members)], capture_output=True, timeout=10
-            )
+            result = probe_startup(binary, store, members)
             assert result.returncode and b'board access: unknown article/location' in result.stderr
             assert path.read_bytes() == invalid
     finally:
         path.write_bytes(saved)
-
-
-def register_members(start, admins):
-    with closing(start()) as server:
-        for name in ('admin', 'sigop', 'member'):
-            with closing(Client(server.port)) as c:
-                auth(c, name, True)
-    admins.write_text('1\n', encoding='ascii')
 
 
 def configure_boards(admin):
@@ -255,20 +246,9 @@ def check_detached_history(start, branch, nested, late, recent):
 def run(binary, sqlite):
     with tempfile.TemporaryDirectory(prefix='topology-core-') as directory:
         root = Path(directory)
-        store = root / 'notes'
-        admins = root / 'admins'
-
-        def start():
-            return Server(
-                binary,
-                store,
-                members=root / 'members',
-                language='en',
-                admins=admins if admins.exists() else None,
-                options=['--database', str(root / 'database.sqlite')] if sqlite else [],
-            )
-
-        register_members(start, admins)
+        store, start = prepare_board_station(
+            binary, root, sqlite=sqlite, names=('admin', 'sigop', 'member')
+        )
         with closing(start()) as server, ExitStack() as stack:
 
             def login(name):

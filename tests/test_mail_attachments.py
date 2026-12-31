@@ -4,11 +4,12 @@ import hashlib
 import pathlib
 import sys
 import tempfile
-import subprocess
+from runtime_startup_fixture import probe_startup
 from test_board import Server
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
-from test_talk import command
+from chat_fixture import command
 from test_mail import check_mail_records, read
 from test_ui import Menu
 
@@ -210,9 +211,7 @@ def check_mail_menus(start):
         server = start(menu=True, language=lang)
         terminal = Menu(server.port)
         try:
-            terminal.until()
-            terminal.cmd('LOGIN alice', '> ')
-            terminal.cmd(PASSWORD)
+            login_member(terminal, 'alice', PASSWORD, prompt='> ')
             terminal.cmd('PAGER OFF')
             assert 'MAIL' in terminal.cmd('HELP MAIL')
             assert ('メール専用' if lang == 'ja' else 'Private mail') in terminal.cmd(
@@ -237,7 +236,7 @@ def check_disabled_mail(start):
 def check_truncated_journal(binary, data, members, journal):
     saved = journal.read_bytes()
     journal.write_bytes(saved[:-1])
-    result = subprocess.run([binary, '0', str(data), str(members)], capture_output=True, timeout=10)
+    result = probe_startup(binary, data, members)
     assert result.returncode
     journal.write_bytes(saved)
 

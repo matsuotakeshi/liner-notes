@@ -2,17 +2,15 @@
 
 import os
 import pathlib
-import signal
 import struct
-import subprocess
 import sys
 import tempfile
+from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
 from test_board import Server
 from test_runtime import Client
 from test_members import auth
-from test_chat import join
-from test_talk import command, roster
+from chat_fixture import command, join, roster
 from test_chat_controls import settings
 
 
@@ -136,11 +134,6 @@ def malformed_record(original, kind, offset, value):
     return row
 
 
-def restart_damaged(binary, data, users):
-    result = subprocess.run([binary, '0', str(data), str(users)], capture_output=True, timeout=10)
-    return result
-
-
 def check_malformed_journal(binary, data, users, original, raw):
     # Valid-checksum malformed records are rejected without rewriting the file.
     for kind, offset, value in [
@@ -155,24 +148,20 @@ def check_malformed_journal(binary, data, users, original, raw):
         row = malformed_record(original, kind, offset, value)
         bad = raw + row
         users.write_bytes(bad)
-        result = restart_damaged(binary, data, users)
+        result = probe_startup(binary, data, users)
         assert result.returncode and users.read_bytes() == bad
     users.write_bytes(raw[:-1])
-    result = restart_damaged(binary, data, users)
+    result = probe_startup(binary, data, users)
     assert result.returncode and users.read_bytes() == raw[:-1]
     users.write_bytes(raw)
 
 
 def check_short_write(binary, data, users, raw):
-    import fault_io as resource
+    from fault_io import limited_journal_server
 
     limit = len(raw) + 64
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
-
-    server = Server(binary, data, members=users, preexec_fn=size_limit, options=["--user-log", "-"])
+    server = limited_journal_server(binary, data, users, limit)
     bob = connect(server, 'bob')
     try:
         command(bob, '/TALK OFF', b'ERR member storage unavailable')
@@ -180,7 +169,7 @@ def check_short_write(binary, data, users, raw):
         bob.close()
         server.close()
     assert users.stat().st_size == limit
-    result = restart_damaged(binary, data, users)
+    result = probe_startup(binary, data, users)
     assert result.returncode and users.stat().st_size == limit
     print(
         'PASS: short write does not acknowledge saved settings; damaged restart rejected unchanged'

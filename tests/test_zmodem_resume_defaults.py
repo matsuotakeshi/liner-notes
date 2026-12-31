@@ -9,11 +9,12 @@ import shlex
 import hashlib
 import time
 import os
-from test_board import Server
-from test_runtime import Client
-from test_members import auth, PASSWORD
+from member_fixture import login_member
+from test_members import PASSWORD
+from zmodem_fixture import UploadStation
 from test_telnet import Client as Telnet
 from test_zmodem_menu import transfer
+from zmodem_host_fixture import zmodem_host_command
 from test_zupload_retry import cut_sender
 from transfer_connectors import LineConnector
 
@@ -39,40 +40,17 @@ def prepare_receiver(station, root, receiver, sender, spool):
         '#!/bin/sh\nexport LINER_NOTES_RESUME_RECEIPT='
         + shlex.quote(str(receipt))
         + '\nexec '
-        + shlex.join(
-            [
-                sys.executable,
-                str(root / 'scripts/zmodem_host.py'),
-                '--receiver',
-                receiver,
-                '--sender',
-                sender,
-                '--spool-root',
-                str(spool),
-                '--timeout',
-                '3',
-            ]
-        )
+        + zmodem_host_command(root / 'scripts/zmodem_host.py', receiver, sender, spool, timeout=3)
         + ' -- "$@"\n'
     )
     helper.chmod(0o700)
     return receipt, helper
 
 
-def register_sender(binary, notes, users):
-    server = Server(binary, notes, members=users)
-    member = Client(server.port)
-    auth(member, 'alice', True)
-    member.close()
-    server.close()
-
-
 def enter_file_board(terminal, payload_file):
     if payload_file:
         terminal.sock.settimeout(1800)
-    terminal.until()
-    terminal.cmd('LOGIN alice', b'> ')
-    terminal.cmd(PASSWORD)
+    login_member(terminal, 'alice', PASSWORD)
     terminal.cmd('PAGER OFF')
     terminal.cmd('FILEBOARD apps')
 
@@ -132,28 +110,11 @@ def run(binary, ctl, receiver, sender, payload_file=None):
     )
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix='zresume-default-') as tmp:
-        station = Path(tmp)
-        spool = station / 'spool'
-        source = station / 'source'
-        spool.mkdir()
-        source.mkdir()
-        vault = station / 'vault'
-        notes = station / 'notes'
-        users = station / 'users'
-        prepare_vault(ctl, vault)
-        receipt, helper = prepare_receiver(station, root, receiver, sender, spool)
-        register_sender(binary, notes, users)
-        server = Server(
-            binary,
-            notes,
-            members=users,
-            vault=vault,
-            zhelper=helper,
-            menu=True,
-            telnet=True,
-            language='en',
-            options=['--display-dir', str(root / 'resources/default')],
-        )
+        directory = Path(tmp)
+        station = UploadStation(directory)
+        prepare_vault(ctl, station.vault)
+        receipt, helper = prepare_receiver(directory, root, receiver, sender, station.spool)
+        server = station.start(binary, helper, display_dir=root / 'resources/default')
         terminal = Telnet(server.port)
         api = LineConnector('127.0.0.1', server.port, 'alice', PASSWORD)
         try:
@@ -165,10 +126,12 @@ def run(binary, ctl, receiver, sender, payload_file=None):
             ]
             enter_file_board(terminal, payload_file)
             name, original = interrupt_upload(
-                terminal, payload_file, source, sender, spool, receipt
+                terminal, payload_file, station.source, sender, station.spool, receipt
             )
-            elapsed = check_resume(terminal, api, sender, name, source, payload_file, original)
-            assert not spool_contents(spool)
+            elapsed = check_resume(
+                terminal, api, sender, name, station.source, payload_file, original
+            )
+            assert not spool_contents(station.spool)
             terminal.cmd('ZRESUME', b'1 GiB.\r\n')
             assert b'No interrupted transfer in this board' in terminal.until()
             print(

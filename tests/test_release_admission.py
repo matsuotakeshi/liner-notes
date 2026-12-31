@@ -77,15 +77,14 @@ class AdmissionTests(unittest.TestCase):
                         verify_gates(SHA, documents)
 
     def test_newer_failed_or_pending_run_must_not_reuse_old_success(self):
-        documents = fixture()
         for state, conclusion in (("completed", "failure"), ("in_progress", None)):
             with self.subTest(state=state):
+                documents = fixture()
                 documents["release_set"]["workflow_runs"].append(
                     run(12, "workflow_run", conclusion=conclusion, status=state)
                 )
                 with self.assertRaises(ValueError):
                     verify_gates(SHA, documents)
-                documents["release_set"]["workflow_runs"].pop()
 
     def test_invalid_ids_or_sha_fail_closed(self):
         documents = fixture()

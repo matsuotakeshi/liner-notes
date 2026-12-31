@@ -4,21 +4,11 @@ import pathlib
 import sys
 import tempfile
 import subprocess
+from member_fixture import login_member, seed_admin_station
 from test_board import Server
-from test_runtime import Client
-from test_members import auth, PASSWORD
+from test_members import PASSWORD
 from contextlib import closing
 from test_stage58 import LineConnector, receive
-
-
-def register_members(binary, data, users, admins):
-    station = Server(binary, data, members=users)
-    for name in ('alice', 'bob'):
-        connection = Client(station.port)
-        auth(connection, name, True)
-        connection.close()
-    station.close()
-    admins.write_text('1\n')
 
 
 def seed_receipts(binary, data, users, admins, vault, ctl, directory):
@@ -103,9 +93,7 @@ def check_history_paging(alice):
 
 def check_custom_receipts(alice, bob):
     for client, user in ((alice, 'alice'), (bob, 'bob')):
-        client.until()
-        client.cmd('LOGIN ' + user, b'> ')
-        client.cmd(PASSWORD)
+        login_member(client, user, PASSWORD)
         client.cmd('LANG en')
         client.cmd('PAGER OFF')
     history = alice.cmd('FILEHISTORY 1')
@@ -126,7 +114,7 @@ def run(binary, ctl):
         users = directory / 'users'
         admins = directory / 'admins'
         vault = directory / 'vault'
-        register_members(binary, data, users, admins)
+        seed_admin_station(Server(binary, data, members=users), admins, ('alice', 'bob'))
         seed_receipts(binary, data, users, admins, vault, ctl, directory)
         defaults = customize_history(directory)
         for lang in ('ja', 'en'):

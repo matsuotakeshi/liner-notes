@@ -1,0 +1,89 @@
+"""Accounts, identities and one-board peer lists for local link tests."""
+
+from contextlib import closing
+
+from link_store import Ed25519PrivateKey, identity, public_bytes
+
+
+def station_keys(count):
+    keys = [Ed25519PrivateKey.generate() for _ in range(count)]
+    ids = [identity(k.public_key()) for k in keys]
+    return keys, ids
+
+
+def board_origins(keys, ids, board):
+    return {
+        n: {'public': public_bytes(k.public_key()), 'boards': {board}} for n, k in zip(ids, keys)
+    }
+
+
+def other_stations(origins, local_id):
+    return {n: v for n, v in origins.items() if n != local_id}
+
+
+def relay_batches(stores, edges, *, reverse=False, check_duplicates=False):
+    """Optionally reverse each batch or verify a second delivery before advancing the cursor."""
+    for source, target in edges:
+        sender, receiver = stores[source], stores[target]
+        events, cursor = sender.batch(receiver.node, receiver.cursor(sender.node))
+        for event in reversed(events) if reverse else events:
+            receiver.accept(event, sender.node)
+            if check_duplicates:
+                assert receiver.accept(event, sender.node) is False
+        receiver.acknowledge(sender.node, cursor)
+
+
+async def close_link_stations(cores, servers, stores):
+    """After all clients disconnect, stop the link cores before their BBS and store."""
+    for core in cores:
+        await core.close()
+    for server in servers:
+        if server.proc.poll() is None:
+            server.close()
+    for store in stores:
+        store.close()
+
+
+async def seed_link_members(binary, directory, names, password, *, command):
+    # Store-only tests also import this module without the web connector.
+    from test_board import Server
+    from webui.bridge import Bridge
+
+    with closing(
+        Server(binary, directory / 'notes', members=directory / 'members', telnet=True)
+    ) as seed:
+        for name in names:
+            client = await Bridge('127.0.0.1', seed.port).open()
+            try:
+                await command(client, 'REGISTER ' + name)
+                await command(client, password)
+            finally:
+                await client.close()
+
+
+async def register_link_member(binary, directory):
+    await seed_link_members(
+        binary,
+        directory,
+        ('link',),
+        'link-test-password',
+        command=lambda client, text: client.command(text),
+    )
+
+
+async def register_local_user(server, users):
+    """Track the session for cleanup even when registration fails."""
+    from webui.bridge import Bridge
+
+    user = await Bridge('127.0.0.1', server.port).open()
+    users.append(user)
+    await user.command('REGISTER alice')
+    await user.command('user-test-password')
+    return user
+
+
+async def register_connector(binary, directory):
+    await register_link_member(binary, directory)
+    (directory / 'accounts').write_text('1 1\n')
+    (directory / 'secret').write_text('link-test-password\n')
+    (directory / 'secret').chmod(0o600)

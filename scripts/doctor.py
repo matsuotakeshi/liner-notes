@@ -361,6 +361,22 @@ def _mode_bits(st, uid, groups):
     return st.st_mode & 7
 
 
+def _elf_requirements(dynamic, prefix):
+    needed = re.findall(r'\(NEEDED\).*?\[([A-Za-z0-9_.+\-]+)\]', dynamic)
+    search = ['/lib', '/lib64', '/usr/lib', '/usr/lib64', prefix + '/lib']
+    for value in re.findall(r'\((?:RPATH|RUNPATH)\).*?\[([^\]]+)\]', dynamic):
+        search += [x for x in value.split(':') if x.startswith('/') and '$' not in x]
+    return needed, search
+
+
+def _elf_library_found(library, search, cache):
+    if any((Path(folder) / library).is_file() for folder in search):
+        return True
+    if cache and cache[0] == 0:
+        return bool(re.search(r'(?<![\w.])' + re.escape(library) + r'(?![\w.])', cache[1]))
+    return False
+
+
 class Doctor:
     def __init__(self, args):
         self.args = args
@@ -820,21 +836,14 @@ class Doctor:
         """Report dependencies from the dynamic section and loader cache without ldd."""
         result = self.command('readelf', ['-d', str(binary)]) if binary.is_file() else None
         if result and result[0] == 0:
-            needed = re.findall(r'\(NEEDED\).*?\[([A-Za-z0-9_.+\-]+)\]', result[1])
-            search = ['/lib', '/lib64', '/usr/lib', '/usr/lib64', self.prefix + '/lib']
-            for value in re.findall(r'\((?:RPATH|RUNPATH)\).*?\[([^\]]+)\]', result[1]):
-                search += [x for x in value.split(':') if x.startswith('/') and '$' not in x]
+            needed, search = _elf_requirements(result[1], self.prefix)
             cache = (
                 self.command('ldconfig', ['-p'] if self.system == 'Linux' else ['-r'])
                 if self.system in {'Linux', 'FreeBSD'}
                 else None
             )
             for library in needed:
-                found = any((Path(folder) / library).is_file() for folder in search)
-                if not found and cache and cache[0] == 0:
-                    found = bool(
-                        re.search(r'(?<![\w.])' + re.escape(library) + r'(?![\w.])', cache[1])
-                    )
+                found = _elf_library_found(library, search, cache)
                 self.add(
                     'config',
                     'ok' if found else 'library',
@@ -2084,34 +2093,25 @@ def parser():
     return p
 
 
-def main():
-    p = parser()
-    a = p.parse_args()
-    selected = a.check_all or any(getattr(a, 'check_' + x) for x in CHECKS)
-    if a.capabilities:
-        if selected or a.require_selinux:
-            p.error('--capabilities cannot be combined with diagnostic checks')
-        report = capabilities(
-            a.os or platform.system(), os.path.abspath(a.root) != os.path.abspath('/')
+def _show_capabilities(args):
+    report = capabilities(
+        args.os or platform.system(), os.path.abspath(args.root) != os.path.abspath('/')
+    )
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print(
+            '検査範囲のみ（診断未実行）'
+            if args.lang == 'ja'
+            else 'Capabilities only (no inspection)'
         )
-        if a.json:
-            print(json.dumps(report, ensure_ascii=False, indent=2))
-        else:
-            print(
-                '検査範囲のみ（診断未実行）'
-                if a.lang == 'ja'
-                else 'Capabilities only (no inspection)'
-            )
-            for key, value in report.items():
-                if key not in ('schema', 'kind', 'inspected'):
-                    print(key, ', '.join(value) if isinstance(value, list) else value)
-        return 0
-    if not selected:
-        p.error('select --check-all or at least one --check-*')
-    if a.max_database_bytes < 1 or not 1 <= a.database_timeout <= 3600:
-        p.error('invalid diagnostic resource limits')
-    report = Doctor(a).run()
-    if a.json:
+        for key, value in report.items():
+            if key not in ('schema', 'kind', 'inspected'):
+                print(key, ', '.join(value) if isinstance(value, list) else value)
+
+
+def _show_results(report, *, as_json):
+    if as_json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:
         for r in report['results']:
@@ -2120,6 +2120,23 @@ def main():
             )
             if r['status'] != 'ok':
                 print('  ' + r['remedy'])
+
+
+def main():
+    p = parser()
+    a = p.parse_args()
+    selected = a.check_all or any(getattr(a, 'check_' + x) for x in CHECKS)
+    if a.capabilities:
+        if selected or a.require_selinux:
+            p.error('--capabilities cannot be combined with diagnostic checks')
+        _show_capabilities(a)
+        return 0
+    if not selected:
+        p.error('select --check-all or at least one --check-*')
+    if a.max_database_bytes < 1 or not 1 <= a.database_timeout <= 3600:
+        p.error('invalid diagnostic resource limits')
+    report = Doctor(a).run()
+    _show_results(report, as_json=a.json)
     return report['exit_code']
 
 

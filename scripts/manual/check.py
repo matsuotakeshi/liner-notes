@@ -30,17 +30,7 @@ class Page(HTMLParser):
                 self.links.append(a[key])
 
 
-def check_captures(source, bundle, references, fail):
-    """Match the current manual's actual screenshots to their recorded origins."""
-    manifest = 'ui-capture-provenance.json'
-    if (
-        not (source / manifest).is_file()
-        or not (bundle / manifest).is_file()
-        or sha(source / manifest) != sha(bundle / manifest)
-    ):
-        fail('Missing or stale capture inventory in bundle')
-        return
-    doc = json.loads((source / manifest).read_bytes())
+def _capture_inventory(doc, fail):
     active = {}
     # Previous editions may describe different images with the same filenames.
     groups = [doc] + [group for name, group in doc.items() if name.endswith('_capture')]
@@ -59,26 +49,38 @@ def check_captures(source, bundle, references, fail):
             active[name] = digest
     if not active:
         fail('Empty screenshot inventory')
+    return active
+
+
+def _check_capture_files(folder, active, fail):
+    actual = {path.name for path in folder.glob('ui-*.png')}
+    for name in sorted(actual ^ active.keys()):
+        fail('Screenshot inventory mismatch: ' + name)
+    for name in sorted(actual & active.keys()):
+        if sha(folder / name) != active[name]:
+            fail('Screenshot digest mismatch: ' + name)
+
+
+def check_captures(source, bundle, references, fail):
+    """Match the current manual's actual screenshots to their recorded origins."""
+    manifest = 'ui-capture-provenance.json'
+    if (
+        not (source / manifest).is_file()
+        or not (bundle / manifest).is_file()
+        or sha(source / manifest) != sha(bundle / manifest)
+    ):
+        fail('Missing or stale capture inventory in bundle')
+        return
+    doc = json.loads((source / manifest).read_bytes())
+    active = _capture_inventory(doc, fail)
     for folder in (source, bundle):
-        actual = {path.name for path in folder.glob('ui-*.png')}
-        for name in sorted(actual ^ active.keys()):
-            fail('Screenshot inventory mismatch: ' + name)
-        for name in sorted(actual & active.keys()):
-            if sha(folder / name) != active[name]:
-                fail('Screenshot digest mismatch: ' + name)
+        _check_capture_files(folder, active, fail)
     for name in sorted(active.keys() ^ references):
         fail('Screenshot reference mismatch: ' + name)
     return len(active)
 
 
-def check(out):
-    errors = []
-    m = json.loads((DOC / 'manifest.json').read_text(encoding='utf8'))
-    book = out / 'manual'
-
-    def fail(text):
-        errors.append(text)
-
+def _check_release_metadata(m, fail):
     if (DOC / 'LICENSE').read_bytes() != (ROOT / 'LICENSE').read_bytes():
         fail('Canonical license copy differs')
     if set(p['chapter'] for p in m['pages']) != set(range(1, 8)):
@@ -96,30 +98,40 @@ def check(out):
             fail('Manual version differs from ' + name)
     if m['source_commit'] != 'v' + m['version']:
         fail('Manual target tag differs from version')
+
+
+def _check_migration_document(document, fail):
+    if not document['destinations']:
+        fail('Missing document destination: ' + document['source'])
+    original = ROOT / document['archive']
+    if not original.exists() or sha(original) != document['sha256']:
+        fail('Original archive differs: ' + document['source'])
+    for destination in document['destinations']:
+        if not (DOC / (destination + '.md')).exists():
+            fail('Unknown inventory destination: ' + destination)
+
+
+def _check_migration_inventory(out, fail):
     inventories = ROOT / 'docs/development/manual-consolidation/inventory.json'
-    if inventories.exists():
-        inventory = json.loads(inventories.read_text(encoding='utf8'))
-        known = {x['source'] for x in inventory['documents']}
-        root_only = {'README.md', 'CHANGELOG.md', 'AGENTS.md', 'CODING_STYLE.md'}
-        for p in ROOT.glob('*.md'):
-            if p.name not in known and p.name not in root_only:
-                fail('Unclassified root document: ' + p.name)
-        if any(p.stem.lower() == 'coding_style' for p in out.rglob('*')):
-            fail('Development standard found in public manual')
-        for d in inventory['documents']:
-            if not d['destinations']:
-                fail('Missing document destination: ' + d['source'])
-            original = ROOT / d['archive']
-            if not original.exists() or sha(original) != d['sha256']:
-                fail('Original archive differs: ' + d['source'])
-            for x in d['destinations']:
-                if not (DOC / (x + '.md')).exists():
-                    fail('Unknown inventory destination: ' + x)
-        for p in (ROOT / 'help/ja').glob('*.txt'):
-            if p.as_posix().removeprefix(ROOT.as_posix() + '/') not in inventory['help_topics']:
-                fail('Unclassified HELP topic: ' + p.name)
-    else:
+    if not inventories.exists():
         fail('Missing migration inventory')
+        return
+    inventory = json.loads(inventories.read_text(encoding='utf8'))
+    known = {document['source'] for document in inventory['documents']}
+    root_only = {'README.md', 'CHANGELOG.md', 'AGENTS.md', 'CODING_STYLE.md'}
+    for p in ROOT.glob('*.md'):
+        if p.name not in known and p.name not in root_only:
+            fail('Unclassified root document: ' + p.name)
+    if any(p.stem.lower() == 'coding_style' for p in out.rglob('*')):
+        fail('Development standard found in public manual')
+    for document in inventory['documents']:
+        _check_migration_document(document, fail)
+    for p in (ROOT / 'help/ja').glob('*.txt'):
+        if p.as_posix().removeprefix(ROOT.as_posix() + '/') not in inventory['help_topics']:
+            fail('Unclassified HELP topic: ' + p.name)
+
+
+def _check_source_lock(fail):
     sources = json.loads(
         (ROOT / 'docs/development/manual-consolidation/source-lock.json').read_text(encoding='utf8')
     )
@@ -127,6 +139,9 @@ def check(out):
         p = ROOT / name
         if not p.exists() or sha(p) != digest:
             fail('Source changed: review manual and refresh source-lock: ' + name)
+
+
+def _check_html_links(out, fail):
     allpages = {p.resolve(): Page(p.read_text(encoding='utf8')) for p in out.rglob('*.html')}
     screenshot_refs = set()
     assets = (out / 'assets').resolve()
@@ -150,15 +165,39 @@ def check(out):
                 fail(str(p) + ': missing ' + href)
             elif u.fragment and q in allpages and unquote(u.fragment) not in allpages[q].ids:
                 fail(str(p) + ': missing anchor ' + href)
+    return allpages, screenshot_refs, linkcount
+
+
+def _check_publication_text(name, text, fail):
+    if re.search(r'(?im)^#+[^\n]*(?:stage\s*\d|第\s*\d+\s*段階)', text):
+        fail('Historical heading in ' + name)
+    if re.search(
+        r'(?im)(?:STAGE\d+\.md|evidence/stage|^#+\s*(?:検証結果|検証記録|開発成果))', text
+    ):
+        fail('Historical publication leak in ' + name)
+
+
+def _check_markdown_links(name, text, fail):
+    for href in re.findall(r'(?<!!)\[[^\]]*\]\(([^\s)]+)\)', text):
+        u = urlsplit(href)
+        if u.scheme or u.netloc:
+            continue
+        q = (DOC / unquote(u.path)).resolve() if u.path else DOC / (name + '.md')
+        if not q.exists():
+            fail('Missing Markdown link in ' + name + ': ' + href)
+        elif (
+            u.fragment
+            and q.suffix == '.md'
+            and unquote(u.fragment) not in Page(convert(q.read_text(encoding='utf8'))).ids
+        ):
+            fail('Missing Markdown anchor in ' + name + ': ' + href)
+
+
+def _check_canonical_pages(book, m, fail):
     for p in m['pages']:
         name = p['id']
         text = (DOC / (name + '.md')).read_text(encoding='utf8')
-        if re.search(r'(?im)^#+[^\n]*(?:stage\s*\d|第\s*\d+\s*段階)', text):
-            fail('Historical heading in ' + name)
-        if re.search(
-            r'(?im)(?:STAGE\d+\.md|evidence/stage|^#+\s*(?:検証結果|検証記録|開発成果))', text
-        ):
-            fail('Historical publication leak in ' + name)
+        _check_publication_text(name, text, fail)
         for s in p['sources']:
             if not (ROOT / s).exists():
                 fail('Missing evidence source ' + s)
@@ -170,19 +209,10 @@ def check(out):
             fail('Rendered content mismatch ' + name)
         if '文書改訂 ' + m['revision'] not in content:
             fail('Wrong revision ' + name)
-        for href in re.findall(r'(?<!!)\[[^\]]*\]\(([^\s)]+)\)', text):
-            u = urlsplit(href)
-            if u.scheme or u.netloc:
-                continue
-            q = (DOC / unquote(u.path)).resolve() if u.path else DOC / (name + '.md')
-            if not q.exists():
-                fail('Missing Markdown link in ' + name + ': ' + href)
-            elif (
-                u.fragment
-                and q.suffix == '.md'
-                and unquote(u.fragment) not in Page(convert(q.read_text(encoding='utf8'))).ids
-            ):
-                fail('Missing Markdown anchor in ' + name + ': ' + href)
+        _check_markdown_links(name, text, fail)
+
+
+def _check_search_index(book, m, allpages, fail):
     search = (book / 'search-data.js').read_text(encoding='utf8')
     entries = json.loads(search.removeprefix('window.LINER_MANUAL_SEARCH=').rstrip('\n;'))
     current = {p['id'] + '.html' for p in m['pages']}
@@ -193,6 +223,10 @@ def check(out):
             fail('Non-current search result ' + x['url'])
         elif u.fragment and u.fragment not in allpages[p].ids:
             fail('Search anchor missing ' + x['url'])
+    return entries
+
+
+def _check_legacy_redirects(book, allpages, fail):
     redirects = json.loads((book / 'redirects.json').read_text(encoding='utf8'))
     fragments = 0
     legacy_anchor_entries = 0
@@ -208,6 +242,10 @@ def check(out):
                 fail('Broken redirect ' + dest)
             elif u.fragment and q in allpages and u.fragment not in allpages[q].ids:
                 fail('Broken redirect anchor ' + dest)
+    return redirects, fragments, legacy_anchor_entries
+
+
+def _check_obsolete_claims(m, fail):
     # Historical claims must not regress into current instructions.
     combined = '\n'.join((DOC / (p['id'] + '.md')).read_text(encoding='utf8') for p in m['pages'])
     for forbidden in (
@@ -220,6 +258,9 @@ def check(out):
     ):
         if forbidden in combined:
             fail('Obsolete/invalid claim: ' + forbidden)
+
+
+def _check_bundle_hashes(out, fail):
     lock = json.loads((out / 'bundle-hashes.json').read_text(encoding='utf8'))
     actual = {
         p.relative_to(out).as_posix(): sha(p)
@@ -228,6 +269,25 @@ def check(out):
     }
     if actual != lock:
         fail('Bundle hashes differ')
+
+
+def check(out):
+    errors = []
+    m = json.loads((DOC / 'manifest.json').read_text(encoding='utf8'))
+    book = out / 'manual'
+
+    def fail(text):
+        errors.append(text)
+
+    _check_release_metadata(m, fail)
+    _check_migration_inventory(out, fail)
+    _check_source_lock(fail)
+    allpages, screenshot_refs, linkcount = _check_html_links(out, fail)
+    _check_canonical_pages(book, m, fail)
+    entries = _check_search_index(book, m, allpages, fail)
+    redirects, fragments, legacy_anchor_entries = _check_legacy_redirects(book, allpages, fail)
+    _check_obsolete_claims(m, fail)
+    _check_bundle_hashes(out, fail)
     captures = check_captures(DOC / 'assets', out / 'assets', screenshot_refs, fail)
     report = dict(
         ui_screenshots=captures,

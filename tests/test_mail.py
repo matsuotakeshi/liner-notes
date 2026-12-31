@@ -3,17 +3,16 @@
 import pathlib
 import sys
 import tempfile
-import subprocess
 import struct
 import os
-import signal
 import sqlite3
 from contextlib import closing
+from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD
-from test_talk import command
+from chat_fixture import command
 from test_telnet import Client as Telnet
 
 
@@ -199,7 +198,7 @@ def exercise_index_recovery(binary, data, members, root, journal, raw):
 def reject_invalid_records(binary, data, members, journal, raw, invalid_rows, invalid_fields):
     for damaged in invalid_rows + invalid_fields:
         journal.write_bytes(damaged)
-        r = subprocess.run([binary, '0', str(data), str(members)], capture_output=True, timeout=10)
+        r = probe_startup(binary, data, members)
         assert r.returncode and journal.read_bytes() == damaged
     journal.write_bytes(raw)
 
@@ -256,17 +255,11 @@ def check_damaged_journals(binary, data, members, journal, raw):
 
 
 def check_partial_write(binary, data, members, journal, raw):
-    import fault_io as resource
+    from fault_io import limited_journal_server
 
     limit = len(raw) + 100
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
-
-    server = Server(
-        binary, data, members=members, preexec_fn=size_limit, options=["--user-log", "-"]
-    )
+    server = limited_journal_server(binary, data, members, limit)
     alice = Client(server.port)
     try:
         auth(alice, 'alice')

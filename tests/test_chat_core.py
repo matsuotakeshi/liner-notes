@@ -7,8 +7,7 @@ import tempfile
 from test_board import Server
 from test_runtime import Client
 from test_members import auth
-from test_chat import until
-from test_talk import command
+from chat_fixture import command, until
 
 
 def enter(client):

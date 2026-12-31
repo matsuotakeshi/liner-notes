@@ -1,5 +1,6 @@
 """Cross-OS release-candidate set regression tests using synthetic artifacts."""
 
+from contextlib import contextmanager
 import hashlib
 import io
 import os
@@ -80,9 +81,133 @@ def fixture(root, platform, source_sha=SHA, product_version="0.74"):
     return folder
 
 
-def prepare_base_packages(root):
-    for platform in SPECS:
-        fixture(root, platform)
+@contextmanager
+def base_release_set():
+    with tempfile.TemporaryDirectory() as path:
+        root = Path(path)
+        for platform in SPECS:
+            fixture(root, platform)
+        yield root
+
+
+def x86_fixture(root, target):
+    folder = root / target
+    folder.mkdir()
+    version, architecture, operating_system = {
+        'freebsd14-i386': ('0.74', 'i386', '14.5-RELEASE'),
+        'debian12-i386': (
+            '0.74-1~deb12',
+            'i386',
+            'Debian GNU/Linux 12 (bookworm) (12)',
+        ),
+        'opensuse-tumbleweed-i586': (
+            '0.74-1.suse',
+            'i586',
+            'openSUSE Tumbleweed (20261204)',
+        ),
+    }[target]
+    names, sums, hashes = [], [], {}
+    for name in release_manifest.PLATFORMS[target]:
+        core = name == 'liner-notes'
+        if target == 'freebsd14-i386':
+            filename = f'{name}-{version}-freebsd14-i386.pkg'
+        elif target == 'debian12-i386':
+            filename = f'{name}_{version}_{architecture if core else "all"}.deb'
+        else:
+            filename = f'{name}-{version}.{architecture if core else "noarch"}.rpm'
+        data = (target + '/' + name).encode()
+        (folder / filename).write_bytes(data)
+        names.append(f'{name}={filename}')
+        hashes[name] = hashlib.sha256(data).hexdigest()
+        sums.append(f'{hashes[name]}  {filename}\n')
+    create(
+        SimpleNamespace(
+            platform=target,
+            source_sha=SHA,
+            version=version,
+            directory=str(folder),
+            package=names,
+        )
+    )
+    (folder / 'SHA256SUMS').write_text(''.join(sums), encoding='ascii')
+    (folder / 'BUILD-INFO.txt').write_text(
+        f'source_sha={SHA}\nplatform={target}\narchitecture={architecture}\nversion={version}\n',
+        encoding='ascii',
+    )
+    receipt = folder / 'X86-ACCEPTANCE.json'
+    record = {
+        'schema': 1,
+        'source_sha': SHA,
+        'platform': target,
+        'version': version,
+        'packages': hashes,
+        'checks': dict.fromkeys(X86_CHECKS, 'passed'),
+        'architecture': architecture,
+        'os_version': operating_system,
+    }
+    receipt.write_text(json.dumps(record), encoding='ascii')
+    return receipt, record
+
+
+class ReuseArtifacts:
+    """In-memory workflow runs and downloads for the two-generation reuse test."""
+
+    def __init__(self, origin_sha):
+        account = {'id': package_reuse.REPOSITORY_ID}
+        old_run = {
+            'id': 10,
+            'head_sha': origin_sha,
+            'run_attempt': 1,
+            'run_number': 10,
+            'workflow_id': 5,
+            'head_branch': 'main',
+            'event': 'push',
+            'repository': account,
+            'head_repository': account,
+            'status': 'completed',
+            'conclusion': 'success',
+        }
+        current = dict(old_run, id=11, head_sha=SHA, run_number=11)
+        self.origin_sha = origin_sha
+        self.account = account
+        self.old_run = old_run
+        self.current = current
+        self.artifacts = {}
+        self.archives = {}
+
+    def archive(self, run, name, artifact_id, files):
+        memory = io.BytesIO()
+        with zipfile.ZipFile(memory, 'w') as bundle:
+            for path in files:
+                bundle.write(path, path.name)
+        data = memory.getvalue()
+        self.artifacts[run['id']] = {
+            'name': name,
+            'id': artifact_id,
+            'expired': False,
+            'size_in_bytes': len(data),
+            'digest': 'sha256:' + hashlib.sha256(data).hexdigest(),
+            'workflow_run': {
+                'id': run['id'],
+                'head_sha': run['head_sha'],
+                'head_branch': 'main',
+                'repository_id': self.account['id'],
+                'head_repository_id': self.account['id'],
+            },
+        }
+        self.archives[artifact_id] = data
+
+    def github(self, path, stdout=None):
+        if stdout is not None:
+            stdout.write(self.archives[int(path.split('/')[2])])
+        elif '/runs?branch=' in path:
+            record = self.old_run if f'head_sha={self.origin_sha}' in path else self.current
+            return {'total_count': 1, 'workflow_runs': [record]}
+        elif path.endswith('/artifacts?per_page=100'):
+            artifact = self.artifacts[int(path.split('/')[2])]
+            return {'total_count': 1, 'artifacts': [artifact]}
+        else:
+            return {'id': 5}
 
 
 class ReleaseSetTests(unittest.TestCase):
@@ -173,24 +298,6 @@ class ReleaseSetTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'failed checksum'):
                 verify_set(root, SHA, incremental=True)
 
-    def reuse_workflow_runs(self, origin_sha):
-        account = {'id': package_reuse.REPOSITORY_ID}
-        old_run = {
-            'id': 10,
-            'head_sha': origin_sha,
-            'run_attempt': 1,
-            'run_number': 10,
-            'workflow_id': 5,
-            'head_branch': 'main',
-            'event': 'push',
-            'repository': account,
-            'head_repository': account,
-            'status': 'completed',
-            'conclusion': 'success',
-        }
-        current = dict(old_run, id=11, head_sha=SHA, run_number=11)
-        return account, old_run, current
-
     def prepare_candidate(self, root, platform, origin_sha, archive, old_run):
         source = fixture(root, platform, source_sha=origin_sha)
         package_reuse.write_json(
@@ -225,48 +332,14 @@ class ReleaseSetTests(unittest.TestCase):
     def test_verified_package_is_carried_through_the_next_release_set(self):
         platform = 'debian13'
         origin_sha = 'b' * 40
-        account, old_run, current = self.reuse_workflow_runs(origin_sha)
-
-        def archive(run, name, artifact_id, files):
-            memory = io.BytesIO()
-            with zipfile.ZipFile(memory, 'w') as bundle:
-                for path in files:
-                    bundle.write(path, path.name)
-            data = memory.getvalue()
-            artifacts[run['id']] = {
-                'name': name,
-                'id': artifact_id,
-                'expired': False,
-                'size_in_bytes': len(data),
-                'digest': 'sha256:' + hashlib.sha256(data).hexdigest(),
-                'workflow_run': {
-                    'id': run['id'],
-                    'head_sha': run['head_sha'],
-                    'head_branch': 'main',
-                    'repository_id': account['id'],
-                    'head_repository_id': account['id'],
-                },
-            }
-            archives[artifact_id] = data
-
-        def github(path, stdout=None):
-            if stdout is not None:
-                stdout.write(archives[int(path.split('/')[2])])
-            elif '/runs?branch=' in path:
-                record = old_run if f'head_sha={origin_sha}' in path else current
-                return {'total_count': 1, 'workflow_runs': [record]}
-            elif path.endswith('/artifacts?per_page=100'):
-                artifact = artifacts[int(path.split('/')[2])]
-                return {'total_count': 1, 'artifacts': [artifact]}
-            else:
-                return {'id': 5}
-
-        artifacts, archives = {}, {}
+        runs = ReuseArtifacts(origin_sha)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            candidate = self.prepare_candidate(root, platform, origin_sha, archive, old_run)
+            candidate = self.prepare_candidate(
+                root, platform, origin_sha, runs.archive, runs.old_run
+            )
             with (
-                patch.object(package_reuse, 'api', side_effect=github),
+                patch.object(package_reuse, 'api', side_effect=runs.github),
                 patch.object(
                     package_reuse.subprocess, 'run', return_value=SimpleNamespace(returncode=0)
                 ),
@@ -274,7 +347,9 @@ class ReleaseSetTests(unittest.TestCase):
             ):
                 package_reuse.previous(platform, origin_sha, SHA, root / 'reference.json')
                 package_reuse.reuse(platform, root / 'reference.json', candidate)
-                archive(current, 'incremental-origin-debian13', 21, [candidate / 'REUSED.json'])
+                runs.archive(
+                    runs.current, 'incremental-origin-debian13', 21, [candidate / 'REUSED.json']
+                )
                 result = root / 'result'
                 result.mkdir()
                 package_reuse.collect(platform, SHA, result)
@@ -282,78 +357,21 @@ class ReleaseSetTests(unittest.TestCase):
                 self.assertEqual(verified['source_sha'], origin_sha)
                 self.assertEqual(verified['artifact_id'], 20)
                 self.assertEqual(verified, package_reuse.read_json(root / 'reference.json'))
-                self.check_collected_origin(root, result, platform, verified, artifacts)
-                old_run['conclusion'] = 'failure'
+                self.check_collected_origin(root, result, platform, verified, runs.artifacts)
+                runs.old_run['conclusion'] = 'failure'
                 with self.assertRaisesRegex(ValueError, 'Latest run'):
                     package_reuse.previous(platform, origin_sha, SHA, root / 'absent.json')
 
     def test_x86_opt_in_requires_all_os_and_complete_exact_receipts(self):
-        with tempfile.TemporaryDirectory() as path:
-            root = Path(path)
-            for target in SPECS:
-                fixture(root, target)
+        with base_release_set() as root:
             self.assertEqual(verify_set(root, SHA)['components'], {})
             with self.assertRaisesRegex(ValueError, 'Missing or unsafe 32-bit candidate'):
                 verify_set(root, SHA, require_x86=True)
-            for target in X86_PLATFORMS:
-                folder = root / target
-                folder.mkdir()
-                version, architecture, operating_system = {
-                    'freebsd14-i386': ('0.74', 'i386', '14.5-RELEASE'),
-                    'debian12-i386': (
-                        '0.74-1~deb12',
-                        'i386',
-                        'Debian GNU/Linux 12 (bookworm) (12)',
-                    ),
-                    'opensuse-tumbleweed-i586': (
-                        '0.74-1.suse',
-                        'i586',
-                        'openSUSE Tumbleweed (20261204)',
-                    ),
-                }[target]
-                names, sums, hashes = [], [], {}
-                for name in release_manifest.PLATFORMS[target]:
-                    core = name == 'liner-notes'
-                    if target == 'freebsd14-i386':
-                        filename = f'{name}-{version}-freebsd14-i386.pkg'
-                    elif target == 'debian12-i386':
-                        filename = f'{name}_{version}_{architecture if core else "all"}.deb'
-                    else:
-                        filename = f'{name}-{version}.{architecture if core else "noarch"}.rpm'
-                    data = (target + '/' + name).encode()
-                    (folder / filename).write_bytes(data)
-                    names.append(f'{name}={filename}')
-                    hashes[name] = hashlib.sha256(data).hexdigest()
-                    sums.append(f'{hashes[name]}  {filename}\n')
-                create(
-                    SimpleNamespace(
-                        platform=target,
-                        source_sha=SHA,
-                        version=version,
-                        directory=str(folder),
-                        package=names,
-                    )
-                )
-                (folder / 'SHA256SUMS').write_text(''.join(sums), encoding='ascii')
-                (folder / 'BUILD-INFO.txt').write_text(
-                    f'source_sha={SHA}\nplatform={target}\narchitecture={architecture}\nversion={version}\n',
-                    encoding='ascii',
-                )
-                receipt = folder / 'X86-ACCEPTANCE.json'
-                record = {
-                    'schema': 1,
-                    'source_sha': SHA,
-                    'platform': target,
-                    'version': version,
-                    'packages': hashes,
-                    'checks': dict.fromkeys(X86_CHECKS, 'passed'),
-                    'architecture': architecture,
-                    'os_version': operating_system,
-                }
-                receipt.write_text(json.dumps(record), encoding='ascii')
+            receipts = [x86_fixture(root, target) for target in X86_PLATFORMS]
             self.assertEqual(
                 set(verify_set(root, SHA, require_x86=True)['components']), set(X86_PLATFORMS)
             )
+            receipt, record = receipts[-1]
             record['checks']['remove'] = 'pending'
             receipt.write_text(json.dumps(record), encoding='ascii')
             with self.assertRaisesRegex(ValueError, '32-bit acceptance is incomplete'):
@@ -361,9 +379,7 @@ class ReleaseSetTests(unittest.TestCase):
             self.assertNotIn(X86_PLATFORMS[-1], verify_set(root, SHA)['components'])
 
     def test_apparmor_must_match_debian_version_source_and_checksums(self):
-        with tempfile.TemporaryDirectory() as path:
-            root = Path(path)
-            prepare_base_packages(root)
+        with base_release_set() as root:
             self.assertNotIn(APPARMOR_PLATFORM, verify_set(root, SHA)["components"])
             with self.assertRaisesRegex(ValueError, "Missing or unsafe AppArmor"):
                 verify_set(root, SHA, require_apparmor=True)
@@ -401,9 +417,7 @@ class ReleaseSetTests(unittest.TestCase):
                 verify_set(root, SHA, require_apparmor=True)
 
     def test_solaris_optional_and_required_receipt(self):
-        with tempfile.TemporaryDirectory() as path:
-            root = Path(path)
-            prepare_base_packages(root)
+        with base_release_set() as root:
             self.assertNotIn(SOLARIS_PLATFORM, verify_set(root, SHA)["components"])
             with self.assertRaisesRegex(ValueError, "Solaris IPS candidate directory"):
                 verify_set(root, SHA, require_solaris=True)
@@ -618,9 +632,7 @@ class ReleaseSetTests(unittest.TestCase):
                 verify_set(root, SHA)
 
     def test_optional_policy_missing_is_not_verified_and_required_is_rejected(self):
-        with tempfile.TemporaryDirectory() as path:
-            root = Path(path)
-            prepare_base_packages(root)
+        with base_release_set() as root:
             self.assertEqual(verify_set(root, SHA)["components"], {})
             with self.assertRaisesRegex(ValueError, "Required SELinux"):
                 verify_set(root, SHA, require_selinux=True)
@@ -649,9 +661,7 @@ class ReleaseSetTests(unittest.TestCase):
         ),
     )
     def test_optional_policy_keeps_its_own_version_and_exact_sha(self, query):
-        with tempfile.TemporaryDirectory() as path:
-            root = Path(path)
-            prepare_base_packages(root)
+        with base_release_set() as root:
             folder = self.optional_fixture(root)
             result = verify_set(root, SHA, require_selinux=True)
             self.assertEqual(result["version"], "0.74")
@@ -676,9 +686,7 @@ class ReleaseSetTests(unittest.TestCase):
     )
     def test_optional_policy_rejects_hash_build_info_or_version_tampering(self, query):
         for tampering in ("hash", "build", "version", "missing"):
-            with self.subTest(tampering=tampering), tempfile.TemporaryDirectory() as path:
-                root = Path(path)
-                prepare_base_packages(root)
+            with self.subTest(tampering=tampering), base_release_set() as root:
                 folder = self.optional_fixture(root)
                 if tampering == "hash":
                     next(folder.glob("*.rpm")).write_bytes(b"changed")
@@ -695,9 +703,7 @@ class ReleaseSetTests(unittest.TestCase):
                     verify_set(root, SHA)
 
     def test_valid_three_os_release_set(self):
-        with tempfile.TemporaryDirectory() as path:
-            root = Path(path)
-            prepare_base_packages(root)
+        with base_release_set() as root:
             result = verify_set(root, SHA)
             self.assertEqual(result["version"], "0.74")
             self.assertEqual(set(result["platforms"]), set(SPECS))
@@ -726,9 +732,7 @@ class ReleaseSetTests(unittest.TestCase):
                 verify_set(root, SHA)
 
     def test_tampering_and_missing_platform(self):
-        with tempfile.TemporaryDirectory() as path:
-            root = Path(path)
-            prepare_base_packages(root)
+        with base_release_set() as root:
             (root / "freebsd15" / "liner-notes-0.74.pkg").write_bytes(b"modified")
             with self.assertRaises(ValueError):
                 verify_set(root, SHA)
@@ -740,9 +744,7 @@ class ReleaseSetTests(unittest.TestCase):
                 verify_set(root, SHA)
 
     def test_reject_malformed_or_duplicate_build_info_keys(self):
-        with tempfile.TemporaryDirectory() as path:
-            root = Path(path)
-            prepare_base_packages(root)
+        with base_release_set() as root:
             info = root / "freebsd15" / "BUILD-INFO.txt"
             valid = info.read_text(encoding="utf-8")
             for bad in (
@@ -759,9 +761,7 @@ class ReleaseSetTests(unittest.TestCase):
             self.assertEqual(verify_set(root, SHA)["version"], "0.74")
 
     def test_reject_mismatched_base_versions(self):
-        with tempfile.TemporaryDirectory() as path:
-            root = Path(path)
-            prepare_base_packages(root)
+        with base_release_set() as root:
             folder = root / "freebsd15"
             import json
 
@@ -773,17 +773,13 @@ class ReleaseSetTests(unittest.TestCase):
                 verify_set(root, SHA)
 
     def test_reject_bad_build_commit(self):
-        with tempfile.TemporaryDirectory() as path:
-            root = Path(path)
-            prepare_base_packages(root)
+        with base_release_set() as root:
             (root / "rocky10" / "BUILD-INFO.txt").write_text("source_sha=" + "b" * 40 + "\n")
             with self.assertRaises(ValueError):
                 verify_set(root, SHA)
 
     def test_checksum_and_version_mismatch(self):
-        with tempfile.TemporaryDirectory() as path:
-            root = Path(path)
-            prepare_base_packages(root)
+        with base_release_set() as root:
             (root / "debian13" / "SHA256SUMS").write_text("not-a-hash\n")
             with self.assertRaises(ValueError):
                 verify_set(root, SHA)

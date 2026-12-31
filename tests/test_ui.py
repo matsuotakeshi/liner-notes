@@ -5,9 +5,9 @@ import sys
 import tempfile
 import time
 import os
-import signal
 from test_runtime import Client
 from test_board import Server, post
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 
 
@@ -179,14 +179,12 @@ def prepare_seen_journal(binary, board, members, config, directory):
 
 
 def check_seen_failure(binary, board, members, config, directory):
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
     prepare_seen_journal(binary, board, members, config, directory)
     limit = members.stat().st_size + 64
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     server = Server(
         binary,
@@ -199,9 +197,7 @@ def check_seen_failure(binary, board, members, config, directory):
     )
     member = Menu(server.port)
     try:
-        member.until()
-        member.cmd('LOGIN alice', '> ')
-        member.cmd(PASSWORD)
+        login_member(member, 'alice', PASSWORD, prompt='> ')
         member.cmd('3')
         reply = member.cmd('SEEN NEXT')
         assert '未読巡回は進めていません' in reply and '記事 3]' in reply

@@ -8,12 +8,13 @@ import re
 import subprocess
 import tempfile
 
+from member_fixture import register_raw_members
 from test_board import Server, post as raw_post, read
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
 from test_stage58 import cmd
 from test_telnet import Client
-from test_terminal_menu_layout import cell_count, resize
+from terminal_screen_fixture import cell_count, resize
 
 GATE = b"WWIV Login: "
 MAIN = b"[1][General]: "
@@ -140,9 +141,7 @@ def configure_door(root, loopback):
 
 def seed_members_and_articles(binary, notes, members, catalog, admins):
     with closing(Server(str(binary), notes, members=members, catalog=catalog)) as seed:
-        for name in ("alice", "bob", *(f"reader{i}" for i in range(8))):
-            with closing(Raw(seed.port)) as raw:
-                auth(raw, name, True)
+        register_raw_members(seed, ("alice", "bob", *(f"reader{i}" for i in range(8))))
         with closing(Raw(seed.port)) as raw:
             auth(raw, "alice")
             assert raw_post(raw, "General title", "General body") == 1

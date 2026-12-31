@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from test_board import Server
 from webui.bridge import Bridge, response_data
 import link_transport as tls
+from link_fixture import register_connector, register_local_user
 
 
 async def seed_withdrawal_cases(users, post):
@@ -27,6 +28,35 @@ async def seed_withdrawal_cases(users, post):
     await users[0].command('WITHDRAW 1 CONFIRM')
     await post(users[0], 'live parent', 'parent to withdraw')
     await post(users[0], 'old reply', 'retained reply', 2)
+
+
+def peer_config(local_dir, peer_dir, board, *, bbs_port, local_port, peer_port):
+    def q(x):
+        return json.dumps(str(x))
+
+    return f'''[node]
+identity = {q(local_dir / 'identity')}
+database = {q(local_dir / 'link.sqlite')}
+port = {local_port}
+interval = 1
+control_socket = {q(local_dir / 'control.sock')}
+rotate_tls = true
+[bbs]
+port = {bbs_port}
+login = "link"
+password_file = {q(local_dir / 'secret')}
+[[boards]]
+id = "{board}"
+local = 1
+[[origins]]
+certificate = {q(peer_dir / 'identity/identity.crt')}
+boards = ["{board}"]
+[[peers]]
+certificate = {q(peer_dir / 'identity/identity.crt')}
+boards = ["{board}"]
+host = "127.0.0.1"
+port = {peer_port}
+'''
 
 
 def configure_peers(reservations, dirs, configs, board, servers, services):
@@ -44,33 +74,15 @@ def configure_peers(reservations, dirs, configs, board, servers, services):
         configs.append(cfg)
         other = dirs[1 - i]
 
-        def q(x):
-            return json.dumps(str(x))
-
         cfg.write_text(
-            f'''[node]
-identity = {q(d / 'identity')}
-database = {q(d / 'link.sqlite')}
-port = {ports[i]}
-interval = 1
-control_socket = {q(d / 'control.sock')}
-rotate_tls = true
-[bbs]
-port = {servers[i].port}
-login = "link"
-password_file = {q(d / 'secret')}
-[[boards]]
-id = "{board}"
-local = 1
-[[origins]]
-certificate = {q(other / 'identity/identity.crt')}
-boards = ["{board}"]
-[[peers]]
-certificate = {q(other / 'identity/identity.crt')}
-boards = ["{board}"]
-host = "127.0.0.1"
-port = {ports[1 - i]}
-''',
+            peer_config(
+                d,
+                other,
+                board,
+                bbs_port=servers[i].port,
+                local_port=ports[i],
+                peer_port=ports[1 - i],
+            ),
             encoding='utf8',
         )
         subprocess.run(
@@ -99,31 +111,31 @@ async def check_withdrawal_visibility(users, dirs, wait_for):
     assert b'retained reply' in (dirs[1] / 'notes').read_bytes()
 
 
-async def check_persistent_pause(dirs, control, stop, start, wait_for):
-    peer = tls.certificate_node(dirs[0] / 'identity/identity.crt')[0]
-    assert (await control(1, 'pause', [])) == {'error': 'Invalid link control request'}
-    status = await control(1, 'pause', peer)
+async def check_persistent_pause(daemons):
+    peer = tls.certificate_node(daemons.dirs[0] / 'identity/identity.crt')[0]
+    assert (await daemons.control(1, 'pause', [])) == {'error': 'Invalid link control request'}
+    status = await daemons.control(1, 'pause', peer)
     assert status['peers'][0]['paused']
-    stop(1)
-    start(1)
+    daemons.stop(1)
+    daemons.start(1)
 
     async def control_ready():
-        return (dirs[1] / 'control.sock').exists()
+        return (daemons.dirs[1] / 'control.sock').exists()
 
-    await wait_for(control_ready)
-    assert (await control(1, 'status'))['peers'][0]['paused']
-    assert not (await control(1, 'resume', peer))['peers'][0]['paused']
-    assert (await control(1, 'retry', peer))['node']
-    assert b'private withdrawn original' not in (dirs[1] / 'notes').read_bytes()
+    await daemons.wait_for(control_ready)
+    assert (await daemons.control(1, 'status'))['peers'][0]['paused']
+    assert not (await daemons.control(1, 'resume', peer))['peers'][0]['paused']
+    assert (await daemons.control(1, 'retry', peer))['node']
+    assert b'private withdrawn original' not in (daemons.dirs[1] / 'notes').read_bytes()
 
 
-async def check_offline_retitle(users, post, stop, start, wait_for):
+async def check_offline_retitle(users, post, daemons):
     # Peer unavailable: local accepted work persists, then converges on restart.
-    stop(1)
+    daemons.stop(1)
     await post(users[0], 'offline post', 'queued body')
     await users[0].command('RETITLE 4 new title')
     await asyncio.sleep(2)
-    start(1)
+    daemons.start(1)
 
     async def renamed():
         return (
@@ -133,7 +145,7 @@ async def check_offline_retitle(users, post, stop, start, wait_for):
             == 'new title'
         )
 
-    await wait_for(renamed)
+    await daemons.wait_for(renamed)
 
 
 async def check_reverse_withdrawal(users, post, wait_for):
@@ -154,38 +166,89 @@ async def check_reverse_withdrawal(users, post, wait_for):
     await wait_for(removed)
 
 
-async def check_cursor_replay_and_lock(dirs, services, configs, control, stop, start):
-    before = (dirs[1] / 'notes').stat().st_size
-    stop(1)
-    peer = tls.certificate_node(dirs[0] / 'identity/identity.crt')[0]
+async def check_cursor_replay_and_lock(daemons):
+    before = (daemons.dirs[1] / 'notes').stat().st_size
+    daemons.stop(1)
+    peer = tls.certificate_node(daemons.dirs[0] / 'identity/identity.crt')[0]
     result = subprocess.run(
-        [*services[1], 'reset-peer', '--config', str(configs[1]), peer],
+        [*daemons.services[1], 'reset-peer', '--config', str(daemons.configs[1]), peer],
         check=True,
         capture_output=True,
         text=True,
     )
     assert peer not in json.loads(result.stdout)['cursors']
-    start(1)
+    daemons.start(1)
     await asyncio.sleep(3)
-    assert (dirs[1] / 'notes').stat().st_size == before
+    assert (daemons.dirs[1] / 'notes').stat().st_size == before
     status = subprocess.run(
-        [*services[1], 'status', '--config', str(configs[1])],
+        [*daemons.services[1], 'status', '--config', str(daemons.configs[1])],
         check=True,
         capture_output=True,
         text=True,
     )
     health = json.loads(status.stdout)
     assert health['pending'] == 0 and health['protocol'] == 2
-    assert (await control(0, 'status'))['protocol'] == health['protocol']
+    assert (await daemons.control(0, 'status'))['protocol'] == health['protocol']
     # Live daemon owns its lock, so maintenance must not reset its cursor.
     result = subprocess.run(
-        [*services[1], 'reset-peer', '--config', str(configs[1]), peer], capture_output=True
+        [*daemons.services[1], 'reset-peer', '--config', str(daemons.configs[1]), peer],
+        capture_output=True,
     )
     assert result.returncode != 0
     return health
 
 
-async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=None):
+async def _start_station_with_user(binary, d, servers, users):
+    server = Server(
+        binary,
+        d / 'notes',
+        members=d / 'members',
+        telnet=True,
+        options=['--link-accounts', str(d / 'accounts')],
+    )
+    servers.append(server)
+    await register_local_user(server, users)
+
+
+async def _check_sink_recovery(user, daemons, connector_pid, node_before):
+    async def recovered():
+        article = response_data((await user.command('READ 5'))['text']).get('article', {})
+        return (
+            article.get('title') == 'post while BBS is stopped'
+            and (await daemons.control(1, 'status'))['pending'] == 0
+        )
+
+    await daemons.wait_for(recovered)
+    assert daemons.processes[1].pid == connector_pid
+    assert (await daemons.control(1, 'status'))['node'] == node_before
+
+
+async def _check_peer_upgrade(upgraded, daemons, node_before):
+    async def caught_up():
+        article = response_data((await upgraded.command('READ 7'))['text']).get('article', {})
+        return article.get('title') == 'during upgrade'
+
+    await daemons.wait_for(caught_up)
+    assert (await daemons.control(1, 'status'))['node'] == node_before
+    assert 'WITHDRAWN 6' in (await upgraded.command('READ 6'))['text']
+
+
+async def _check_reply_acknowledged(users, daemons):
+    async def acknowledged():
+        article = response_data((await users[0].command('READ 8'))['text']).get('article', {})
+        if article.get('parent') != 7 or article.get('title') != 'after upgrade':
+            return False
+        for i in range(2):
+            final = await daemons.control(i, 'status')
+            assert final['protocol'] == 2
+            if final['pending']:
+                return False
+        return True
+
+    await daemons.wait_for(acknowledged)
+
+
+def _station_commands(binary, peer_binary, link_cli, peer_script):
     service = (
         [str(link_cli)]
         if link_cli is not None
@@ -199,44 +262,128 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
         service if peer_script is None else [sys.executable, '-E', str(peer_script)],
     ]
     binaries = (binary, binary if peer_binary is None else peer_binary)
-    servers = []
-    users = []
-    processes = [None, None]
-    logs = []
-    configs = []
-    dirs = []
-    board = hashlib.sha256(b'link service test').hexdigest()
-    reservations = []
+    return binaries, services
 
-    async def wait_for(test, seconds=45):
+
+async def _reconnect_station(runtime, d, old_port, servers, users):
+    servers.append(
+        Server(
+            runtime,
+            d / 'notes',
+            members=d / 'members',
+            telnet=True,
+            port=old_port,
+            options=['--link-accounts', str(d / 'accounts')],
+        )
+    )
+    user = await Bridge('127.0.0.1', old_port).open()
+    users.append(user)
+    await user.command('LOGIN alice')
+    await user.command('user-test-password')
+    assert user.state['user'] > 0
+    return user
+
+
+class _LinkDaemons:
+    """Run both connectors against the test's current launch settings, including upgrades."""
+
+    def __init__(self, services, dirs, configs, logs):
+        self.services = services
+        self.dirs = dirs
+        self.configs = configs
+        self.logs = logs
+        self.processes = [None, None]
+
+    def start(self, i):
+        self.processes[i] = subprocess.Popen(
+            [*self.services[i], 'serve', '--config', str(self.configs[i])],
+            stdout=self.logs[i],
+            stderr=subprocess.STDOUT,
+        )
+
+    def stop(self, i):
+        if self.processes[i]:
+            self.processes[i].terminate()
+            self.processes[i].wait(timeout=40)
+            self.processes[i] = None
+
+    async def wait_for(self, test, seconds=45):
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             if await test():
                 return
-            for proc in processes:
+            for proc in self.processes:
                 if proc and proc.poll() is not None:
                     raise AssertionError('Link daemon exited')
             await asyncio.sleep(0.25)
         raise AssertionError('Link convergence timeout')
 
-    async def post(user, title, body, parent=0):
-        await user.command(f'REPLY {parent} {title}' if parent else 'POST ' + title)
-        async with user.lock:
-            await user.literal(body)
-        assert 'SAVED' in (await user.command('.'))['text']
+    async def control(self, i, action, peer=None):
+        reader, writer = await asyncio.open_unix_connection(str(self.dirs[i] / 'control.sock'))
+        try:
+            writer.write(json.dumps(dict(action=action, peer=peer)).encode() + b'\n')
+            await writer.drain()
+            return json.loads(await reader.readline())
+        finally:
+            writer.close()
+            await writer.wait_closed()
 
-    def start(i):
-        processes[i] = subprocess.Popen(
-            [*services[i], 'serve', '--config', str(configs[i])],
-            stdout=logs[i],
-            stderr=subprocess.STDOUT,
-        )
 
-    def stop(i):
-        if processes[i]:
-            processes[i].terminate()
-            processes[i].wait(timeout=40)
-            processes[i] = None
+async def _post_article(user, title, body, parent=0):
+    await user.command(f'REPLY {parent} {title}' if parent else 'POST ' + title)
+    async with user.lock:
+        await user.literal(body)
+    assert 'SAVED' in (await user.command('.'))['text']
+
+
+async def _restart_sink_with_pending_post(binary, servers, users, daemons):
+    # Stopping only the sink BBS must not drop a signed event already pulled
+    # from its peer. Restart the BBS on the same local endpoint with its data.
+    old_port = servers[1].port
+    connector_pid = daemons.processes[1].pid
+    node_before = (await daemons.control(1, 'status'))['node']
+    await users.pop().close()
+    servers.pop().close()
+    await _post_article(users[0], 'post while BBS is stopped', 'must survive in the pending queue')
+
+    async def queued():
+        return (await daemons.control(1, 'status'))['pending'] > 0
+
+    await daemons.wait_for(queued)
+    user = await _reconnect_station(binary, daemons.dirs[1], old_port, servers, users)
+
+    await _check_sink_recovery(user, daemons, connector_pid, node_before)
+    return old_port, node_before
+
+
+async def _upgrade_peer_in_place(binary, servers, users, daemons, old_port, node_before):
+    # Upgrade the older station in place, preserving its identity and cursors.
+    # Article 7 arrives during downtime. A return reply must reference that
+    # same article on the original sender after the peer has switched builds.
+    daemons.stop(1)
+    await users.pop().close()
+    servers.pop().close()
+    await _post_article(users[0], 'during upgrade', 'offline payload')
+    daemons.services[1] = daemons.services[0]
+    upgraded = await _reconnect_station(binary, daemons.dirs[1], old_port, servers, users)
+    daemons.start(1)
+
+    await _check_peer_upgrade(upgraded, daemons, node_before)
+    await _post_article(upgraded, 'after upgrade', 'online again', 7)
+
+    await _check_reply_acknowledged(users, daemons)
+
+
+async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=None):
+    binaries, services = _station_commands(binary, peer_binary, link_cli, peer_script)
+    servers = []
+    users = []
+    logs = []
+    configs = []
+    dirs = []
+    board = hashlib.sha256(b'link service test').hexdigest()
+    reservations = []
+    daemons = _LinkDaemons(services, dirs, configs, logs)
 
     try:
         for i in range(2):
@@ -245,97 +392,25 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
             dirs.append(d)
             tls.generate(d / 'identity', 'test ' + str(i))
             logs.append(open(d / 'service.log', 'wb'))
-            seed = Server(binaries[i], d / 'notes', members=d / 'members', telnet=True)
-            b = await Bridge('127.0.0.1', seed.port).open()
-            await b.command('REGISTER link')
-            await b.command('link-test-password')
-            await b.close()
-            seed.close()
-            (d / 'accounts').write_text('1 1\n')
-            (d / 'secret').write_text('link-test-password\n')
-            (d / 'secret').chmod(0o600)
-            server = Server(
-                binaries[i],
-                d / 'notes',
-                members=d / 'members',
-                telnet=True,
-                options=['--link-accounts', str(d / 'accounts')],
-            )
-            servers.append(server)
-            b = await Bridge('127.0.0.1', server.port).open()
-            await b.command('REGISTER alice')
-            await b.command('user-test-password')
-            users.append(b)
+            await register_connector(binaries[i], d)
+            await _start_station_with_user(binaries[i], d, servers, users)
 
-        await seed_withdrawal_cases(users, post)
+        await seed_withdrawal_cases(users, _post_article)
         configure_peers(reservations, dirs, configs, board, servers, services)
         for i, reservation in enumerate(reservations):
             reservation.close()
-            start(i)
+            daemons.start(i)
 
-        await check_withdrawal_visibility(users, dirs, wait_for)
+        await check_withdrawal_visibility(users, dirs, daemons.wait_for)
 
-        async def control(i, action, peer=None):
-            reader, writer = await asyncio.open_unix_connection(str(dirs[i] / 'control.sock'))
-            try:
-                writer.write(json.dumps(dict(action=action, peer=peer)).encode() + b'\n')
-                await writer.drain()
-                return json.loads(await reader.readline())
-            finally:
-                writer.close()
-                await writer.wait_closed()
+        await check_persistent_pause(daemons)
+        await check_offline_retitle(users, _post_article, daemons)
 
-        await check_persistent_pause(dirs, control, stop, start, wait_for)
-        await check_offline_retitle(users, post, stop, start, wait_for)
-
-        # Stopping only the sink BBS must not drop a signed event already pulled
-        # from its peer. Restart the BBS on the same local endpoint with its data.
-        old_port = servers[1].port
-        connector_pid = processes[1].pid
-        node_before = (await control(1, 'status'))['node']
-        await users.pop().close()
-        servers.pop().close()
-        await post(users[0], 'post while BBS is stopped', 'must survive in the pending queue')
-
-        async def queued():
-            return (await control(1, 'status'))['pending'] > 0
-
-        await wait_for(queued)
-        d = dirs[1]
-
-        async def reconnect(runtime):
-            servers.append(
-                Server(
-                    runtime,
-                    d / 'notes',
-                    members=d / 'members',
-                    telnet=True,
-                    port=old_port,
-                    options=['--link-accounts', str(d / 'accounts')],
-                )
-            )
-            user = await Bridge('127.0.0.1', old_port).open()
-            users.append(user)
-            await user.command('LOGIN alice')
-            await user.command('user-test-password')
-            assert user.state['user'] > 0
-            return user
-
-        user = await reconnect(binaries[1])
-
-        async def recovered():
-            article = response_data((await user.command('READ 5'))['text']).get('article', {})
-            return (
-                article.get('title') == 'post while BBS is stopped'
-                and (await control(1, 'status'))['pending'] == 0
-            )
-
-        await wait_for(recovered)
-        assert processes[1].pid == connector_pid
-        assert (await control(1, 'status'))['node'] == node_before
-
-        await check_reverse_withdrawal(users, post, wait_for)
-        health = await check_cursor_replay_and_lock(dirs, services, configs, control, stop, start)
+        old_port, node_before = await _restart_sink_with_pending_post(
+            binaries[1], servers, users, daemons
+        )
+        await check_reverse_withdrawal(users, _post_article, daemons.wait_for)
+        health = await check_cursor_replay_and_lock(daemons)
         print(
             'PASS separate link daemons: real BBS/mTLS with rotated TLS keys, persistent pause/resume/retry control, withdrawn historical parent, outage, restart, cursor reset/replay, maintenance lock'
         )
@@ -347,42 +422,7 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
             restart=True,
         )
         if peer_script is not None:
-            # Upgrade the older station in place, preserving its identity and cursors.
-            # Article 7 arrives during downtime. A return reply must reference that
-            # same article on the original sender after the peer has switched builds.
-            stop(1)
-            await users.pop().close()
-            servers.pop().close()
-            await post(users[0], 'during upgrade', 'offline payload')
-            services[1] = service
-            upgraded = await reconnect(binary)
-            start(1)
-
-            async def caught_up():
-                article = response_data((await upgraded.command('READ 7'))['text']).get(
-                    'article', {}
-                )
-                return article.get('title') == 'during upgrade'
-
-            await wait_for(caught_up)
-            assert (await control(1, 'status'))['node'] == node_before
-            assert 'WITHDRAWN 6' in (await upgraded.command('READ 6'))['text']
-            await post(upgraded, 'after upgrade', 'online again', 7)
-
-            async def acknowledged():
-                article = response_data((await users[0].command('READ 8'))['text']).get(
-                    'article', {}
-                )
-                if article.get('parent') != 7 or article.get('title') != 'after upgrade':
-                    return False
-                for i in range(2):
-                    final = await control(i, 'status')
-                    assert final['protocol'] == 2
-                    if final['pending']:
-                        return False
-                return True
-
-            await wait_for(acknowledged)
+            await _upgrade_peer_in_place(binary, servers, users, daemons, old_port, node_before)
             checks.update(
                 peer_upgraded=True, node_preserved=True, catch_up=True, reply_after_upgrade=True
             )
@@ -392,7 +432,7 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
         for reservation in reservations:
             reservation.close()
         for i in range(2):
-            stop(i)
+            daemons.stop(i)
         for log in logs:
             log.close()
         if sys.exc_info()[0]:

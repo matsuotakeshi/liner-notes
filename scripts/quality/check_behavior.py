@@ -12,7 +12,7 @@ import tempfile
 import time
 
 from audit import BASE, OUTPUT, ROOT, reference
-from scope import inventory
+from scope import inventory, materialize
 
 DRIVER = ROOT / "tests/behavior_capture.py"
 BUILD = ["make", "-j2", "CC=clang", "SQLITE_CFLAGS=", "SQLITE_LIBS=-lsqlite3", "runtime"]
@@ -28,15 +28,6 @@ NUMBER = [
     "-o",
     "numbers",
 ]
-
-
-def materialize(directory, files):
-    for name, data in files.items():
-        path = directory / name
-        if not path.resolve().is_relative_to(directory):
-            raise ValueError(f"Unsafe path {name}")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
 
 
 def observation_timezone(start):

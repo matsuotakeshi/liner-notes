@@ -19,6 +19,10 @@ if os.name == 'posix':
 class Admission(unittest.TestCase):
     def test_dedicated_route_requires_matching_authentication_policy(self):
         slot = dict(door=26, node=1, auth=True, drop=False, exe='/fixed', level=0, seconds=30)
+        self._check_area_slot_policy(slot)
+        self._check_launcher_requests(slot)
+
+    def _check_area_slot_policy(self, slot):
         config = dict(route='areapc88', slots=[slot, dict(slot, node=2)])
         policy = {'consumers': {1006: [26]}}
         with patch.object(isolation.sys, 'platform', 'freebsd15'):
@@ -49,6 +53,7 @@ class Admission(unittest.TestCase):
             with self.assertRaises(isolation.Rejected):
                 isolation.validate_area_policy(config, {'consumers': {1006: [21, 26]}})
 
+    def _check_launcher_requests(self, slot):
         generic = dict(
             door=26,
             user=1,
@@ -320,10 +325,10 @@ class Admission(unittest.TestCase):
 
     def test_fork_failure_preserves_existing_workers_then_recovers(self):
         config = {'bbs_uid': 10, 'slots': [{}]}
-        children = {101}
         connection = Mock()
         listener = Mock()
         for code in (errno.EAGAIN, errno.ENOMEM):
+            children = {101}
             with (
                 self.subTest(errno=code),
                 patch.object(isolation, 'peer_uid', return_value=10),
@@ -338,7 +343,6 @@ class Admission(unittest.TestCase):
                 self.assertNotIn('secret', str(stderr.write.call_args_list))
                 isolation.start_worker(config, connection, listener, 3, 4, children)
                 self.assertEqual(children, {101, 102})
-                children.remove(102)
 
     def test_identity_error_and_worker_capacity_do_not_fork(self):
         config = {'bbs_uid': 10, 'slots': [{}]}

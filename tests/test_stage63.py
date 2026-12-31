@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from member_fixture import login_member, register_in_order
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -24,10 +25,7 @@ import maintenance
 
 def register_accounts(start, root):
     bbs = start(root)
-    for name in ('admin', 'alice', 'bob', 'retiring', 'deleted'):
-        client = Client(bbs.port)
-        auth(client, name, True)
-        client.close()
+    register_in_order(bbs, ('admin', 'alice', 'bob', 'retiring', 'deleted'))
     bbs.close()
     (root / 'admins').write_text('1\n')
 
@@ -327,9 +325,7 @@ def check_admin_menu(start, compacted):
     bbs = start(compacted, menu=True)
     terminal = Menu(bbs.port)
     try:
-        terminal.until()
-        terminal.cmd('LOGIN admin', '> ')
-        terminal.cmd(PASSWORD)
+        login_member(terminal, 'admin', PASSWORD, prompt='> ')
         terminal.cmd('PAGER OFF')
         screen = terminal.cmd('CONNECTIONS')
         assert 'Connected ' in screen and 'RX ' in screen, screen

@@ -3,14 +3,14 @@
 import pathlib
 import sys
 import tempfile
-import subprocess
 import os
-import signal
+from runtime_startup_fixture import probe_startup
 from test_board import Server
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
-from test_talk import command
+from chat_fixture import command
 from test_mail import check_mail_records, read
 
 
@@ -119,9 +119,7 @@ def check_telnet_editor(binary, data, members, lang):
     prompt = b'0 exit)> ' if lang == 'en' else '0終了)> '.encode()
     body_prompt = b'Body > ' if lang == 'en' else '本文 > '.encode()
     try:
-        alice.until()
-        alice.cmd('LOGIN alice', b'> ')
-        alice.cmd(PASSWORD)
+        login_member(alice, 'alice', PASSWORD)
         alice.cmd('MAIL SEND bob subject', body_prompt)
         alice.cmd('hello', body_prompt)
         saved = alice.cmd('/SAVE', prompt)
@@ -137,23 +135,12 @@ def check_telnet_editor(binary, data, members, lang):
         server.close()
 
 
-def restart_incomplete(binary, data, members):
-    result = subprocess.run([binary, '0', str(data), str(members)], capture_output=True, timeout=10)
-    return result
-
-
 def check_partial_save(binary, data, members, directory, raw):
-    import fault_io as resource
+    from fault_io import limited_journal_server
 
     limit = len(raw) + 100
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
-
-    server = Server(
-        binary, data, members=members, preexec_fn=size_limit, options=["--user-log", "-"]
-    )
+    server = limited_journal_server(binary, data, members, limit)
     alice = Client(server.port)
     try:
         auth(alice, 'alice')
@@ -166,14 +153,14 @@ def check_partial_save(binary, data, members, directory, raw):
         alice.close()
         server.close()
     assert (directory / 'members.mail').stat().st_size == limit
-    result = restart_incomplete(binary, data, members)
+    result = probe_startup(binary, data, members)
     assert result.returncode and (directory / 'members.mail').stat().st_size == limit
     (directory / 'members.mail').write_bytes(raw)
 
 
 def check_truncation(binary, data, members, directory, raw):
     (directory / 'members.mail').write_bytes(raw[:-1])
-    result = restart_incomplete(binary, data, members)
+    result = probe_startup(binary, data, members)
     assert result.returncode and (directory / 'members.mail').read_bytes() == raw[:-1]
 
 

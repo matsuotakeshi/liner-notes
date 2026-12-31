@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 from runtime_startup_fixture import probe_startup
+from member_fixture import login_member, seed_admin_station
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import assert_password_record, auth, PASSWORD
@@ -42,13 +43,9 @@ def closed(c):
 
 
 def prepare_accounts_and_vault(binary, board, members, admins, ctl, vault):
-    server = Server(binary, board, members=members)
-    for name in ('admin', 'sigop', 'owner', 'other'):
-        client = Client(server.port)
-        auth(client, name, True)
-        client.close()
-    server.close()
-    admins.write_text('1\n')
+    seed_admin_station(
+        Server(binary, board, members=members), admins, ('admin', 'sigop', 'owner', 'other')
+    )
     subprocess.run([ctl, 'init', str(vault)], check=True, capture_output=True)
 
 
@@ -199,9 +196,7 @@ def check_telnet_reset_and_help(binary, board, options):
     admin, sigop = Telnet(server.port), Telnet(server.port)
     try:
         for peer, name in ((admin, 'admin'), (sigop, 'sigop')):
-            peer.until()
-            peer.cmd('LOGIN ' + name, b'> ')
-            peer.cmd(PASSWORD)
+            login_member(peer, name, PASSWORD)
         sigop.cmd('BOARD 2')
         assert b'Board SIGOP' in sigop.cmd('MENU')
         assert b'HIDE' in sigop.cmd('HELP SIGOP')
@@ -235,15 +230,12 @@ def check_truncated_journals(binary, board, members, admins):
 
 
 def check_reset_write_failure(binary, board, members, admins):
-    import fault_io as resource
-    import signal
+    from fault_io import journal_write_limit
 
     original = members.read_bytes()
     limit = len(original) + 64
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     server = Server(
         binary,

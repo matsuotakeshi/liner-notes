@@ -249,16 +249,7 @@ def check_unsafe_resource_files(runtime, root, local, options):
     assert rejected.returncode == 2 and b"unsafe file" in rejected.stderr, rejected
 
 
-def run(runtime):
-    check_notice_translations()
-    with tempfile.TemporaryDirectory(prefix="ln-classic-reading-guides-") as folder:
-        check_classic_reading_guides(runtime, Path(folder))
-    with tempfile.TemporaryDirectory(prefix="ln-hourly-greetings-") as folder:
-        check_hourly_greetings(runtime, Path(folder))
-    with tempfile.TemporaryDirectory(prefix="ln-station-text-") as folder:
-        check_station_text(runtime, Path(folder))
-    with tempfile.TemporaryDirectory(prefix="ln-panel-override-") as folder:
-        check_custom_panels(runtime, Path(folder))
+def _check_panel_syntax_and_defaults(runtime):
     with tempfile.TemporaryDirectory(prefix="ln-panel-syntax-") as folder:
         site = Path(folder)
         panel = "ui/mmm/en/panels/mail.txt"
@@ -268,18 +259,9 @@ def run(runtime):
             assert result.returncode == 2 and b"panels/mail.txt:2" in result.stderr, result.stderr
     checked = validate(runtime, ["--display-dir", str(defaults)])
     assert checked.returncode == 0, checked.stderr
-    with tempfile.TemporaryDirectory(prefix="ln-display-activity-reading-") as folder:
-        check_activity_and_reading(runtime, Path(folder))
 
-    with tempfile.TemporaryDirectory(prefix="ln-display-categories-reports-") as folder:
-        check_numbered_categories_and_reports(runtime, Path(folder))
 
-    with tempfile.TemporaryDirectory(prefix="ln-display-mail-admin-stock-") as folder:
-        check_mail_admin_and_stock(runtime, Path(folder))
-
-    with tempfile.TemporaryDirectory(prefix="ln-display-help-conference-") as folder:
-        check_help_and_conference(runtime, Path(folder))
-
+def _check_guest_menus(runtime):
     for language, title in (("ja", "RTBBS 主メニュー"), ("en", "RTBBS-style menu")):
         initial = connect(
             runtime, ["--display-dir", str(defaults), "--menu", "--telnet", "--lang", language]
@@ -287,73 +269,8 @@ def run(runtime):
         assert title.encode() in initial and b"LANG LIST" in initial, initial
         assert b"[ADMIN_MENU]" not in initial and b"DELETEUSER" not in initial, initial
 
-    with tempfile.TemporaryDirectory(prefix="ln-admin-broadcast-") as folder:
-        check_admin_broadcasts(runtime, Path(folder))
 
-    with tempfile.TemporaryDirectory(prefix="ln-call-vault-") as folder:
-        check_call_and_vault_notices(runtime, Path(folder))
-
-    with tempfile.TemporaryDirectory(prefix="ln-legacy-admin-") as folder:
-        check_legacy_admin_reports(runtime, Path(folder))
-    with tempfile.TemporaryDirectory() as folder:
-        check_installed_help_and_selector(runtime, Path(folder))
-
-    with tempfile.TemporaryDirectory(prefix="ln-stock-settings-") as folder:
-        check_stock_settings_and_role_guides(runtime, Path(folder))
-
-    with tempfile.TemporaryDirectory(prefix="ln-rtbbs-replies-") as folder:
-        check_rtbbs_reply_resources(runtime, Path(folder))
-
-    with tempfile.TemporaryDirectory(prefix="ln-rtbbs-three-") as folder:
-        check_rtbbs_three_notices(runtime, Path(folder))
-
-    with tempfile.TemporaryDirectory(prefix="ln-display-charset-") as folder:
-        check_submenu_charset(runtime, Path(folder))
-
-    with tempfile.TemporaryDirectory(prefix="ln-display-board-reader-") as folder:
-        check_board_and_reader_overrides(runtime, Path(folder))
-
-    with tempfile.TemporaryDirectory(prefix="ln-display-special-lists-") as folder:
-        check_special_lists(runtime, Path(folder))
-
-    with tempfile.TemporaryDirectory(prefix="ln-display-service-lists-") as folder:
-        check_service_lists(runtime, Path(folder))
-
-    with tempfile.TemporaryDirectory(prefix="ln-display-rtbbs-audit-scan-") as folder:
-        check_rtbbs_audit_and_scan(runtime, Path(folder))
-
-    with tempfile.TemporaryDirectory(prefix="ln-display-admin-") as folder:
-        check_admin_display(runtime, Path(folder))
-
-    with tempfile.TemporaryDirectory(prefix="ln-display-themes-") as folder:
-        check_themes_and_submenus(runtime, Path(folder))
-    with tempfile.TemporaryDirectory() as folder:
-        check_saved_theme(runtime, Path(folder))
-
-    with tempfile.TemporaryDirectory(prefix="ln-display-transfer-notices-") as folder:
-        check_transfer_notices(runtime, Path(folder))
-
-    with tempfile.TemporaryDirectory(prefix="ln-incoming-telegram-") as folder:
-        check_incoming_telegram(runtime, Path(folder))
-    with tempfile.TemporaryDirectory(prefix="ln-display-connections-") as folder:
-        check_connection_lists(runtime, Path(folder))
-    with tempfile.TemporaryDirectory(prefix="ln-display-menu-recovery-") as folder:
-        check_menu_recovery(runtime, Path(folder))
-    with tempfile.TemporaryDirectory(prefix="ln-display-auth-") as folder:
-        check_auth_resources(runtime, Path(folder))
-
-    with tempfile.TemporaryDirectory(prefix="ln-display-charset-dialog-") as folder:
-        check_charset_resources(runtime, Path(folder))
-
-    with tempfile.TemporaryDirectory(prefix="ln-display-charset-transport-") as folder:
-        check_charset_transport_notices(runtime, Path(folder))
-
-    with tempfile.TemporaryDirectory(prefix="ln-display-runtime-notices-") as folder:
-        check_runtime_guides(runtime, Path(folder))
-
-    with tempfile.TemporaryDirectory(prefix="ln-display-doors-") as folder:
-        check_door_menus(runtime, Path(folder))
-
+def _check_standard_menu_matrix(runtime):
     with tempfile.TemporaryDirectory(prefix="ln-display-standard-") as folder:
         root = Path(folder)
         for language in ("en", "ja"):
@@ -372,6 +289,8 @@ def run(runtime):
                 runtime, root / f"{language}-disabled", language, 40, disabled=True
             )
 
+
+def _check_resource_fallbacks_and_locale(runtime):
     with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
         root = Path(folder)
         standard, local = root / "standard", root / "local"
@@ -405,6 +324,58 @@ def run(runtime):
 
         if os.name == "posix":
             check_unsafe_resource_files(runtime, root, local, options)
+
+
+def _run_isolated(runtime, scenario, prefix=None):
+    """Give each scenario a fresh station and remove it before the next call."""
+    with tempfile.TemporaryDirectory(prefix=prefix) as folder:
+        scenario(runtime, Path(folder))
+
+
+def run(runtime):
+    check_notice_translations()
+    _run_isolated(runtime, check_classic_reading_guides, "ln-classic-reading-guides-")
+    _run_isolated(runtime, check_hourly_greetings, "ln-hourly-greetings-")
+    _run_isolated(runtime, check_station_text, "ln-station-text-")
+    _run_isolated(runtime, check_custom_panels, "ln-panel-override-")
+    _check_panel_syntax_and_defaults(runtime)
+    _run_isolated(runtime, check_activity_and_reading, "ln-display-activity-reading-")
+    _run_isolated(runtime, check_numbered_categories_and_reports, "ln-display-categories-reports-")
+    _run_isolated(runtime, check_mail_admin_and_stock, "ln-display-mail-admin-stock-")
+    _run_isolated(runtime, check_help_and_conference, "ln-display-help-conference-")
+
+    _check_guest_menus(runtime)
+    _run_isolated(runtime, check_admin_broadcasts, "ln-admin-broadcast-")
+    _run_isolated(runtime, check_call_and_vault_notices, "ln-call-vault-")
+    _run_isolated(runtime, check_legacy_admin_reports, "ln-legacy-admin-")
+    _run_isolated(runtime, check_installed_help_and_selector)
+    _run_isolated(runtime, check_stock_settings_and_role_guides, "ln-stock-settings-")
+
+    _run_isolated(runtime, check_rtbbs_reply_resources, "ln-rtbbs-replies-")
+    _run_isolated(runtime, check_rtbbs_three_notices, "ln-rtbbs-three-")
+    _run_isolated(runtime, check_submenu_charset, "ln-display-charset-")
+    _run_isolated(runtime, check_board_and_reader_overrides, "ln-display-board-reader-")
+    _run_isolated(runtime, check_special_lists, "ln-display-special-lists-")
+    _run_isolated(runtime, check_service_lists, "ln-display-service-lists-")
+    _run_isolated(runtime, check_rtbbs_audit_and_scan, "ln-display-rtbbs-audit-scan-")
+
+    _run_isolated(runtime, check_admin_display, "ln-display-admin-")
+    _run_isolated(runtime, check_themes_and_submenus, "ln-display-themes-")
+    _run_isolated(runtime, check_saved_theme)
+
+    _run_isolated(runtime, check_transfer_notices, "ln-display-transfer-notices-")
+    _run_isolated(runtime, check_incoming_telegram, "ln-incoming-telegram-")
+    _run_isolated(runtime, check_connection_lists, "ln-display-connections-")
+    _run_isolated(runtime, check_menu_recovery, "ln-display-menu-recovery-")
+
+    _run_isolated(runtime, check_auth_resources, "ln-display-auth-")
+    _run_isolated(runtime, check_charset_resources, "ln-display-charset-dialog-")
+    _run_isolated(runtime, check_charset_transport_notices, "ln-display-charset-transport-")
+    _run_isolated(runtime, check_runtime_guides, "ln-display-runtime-notices-")
+    _run_isolated(runtime, check_door_menus, "ln-display-doors-")
+
+    _check_standard_menu_matrix(runtime)
+    _check_resource_fallbacks_and_locale(runtime)
 
 
 if __name__ == "__main__":

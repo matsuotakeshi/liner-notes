@@ -7,38 +7,8 @@ import time
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
-from test_chat import join, until
+from chat_fixture import command, join, register_members, roster, until
 from test_telnet import Client as Telnet
-
-
-def command(c, text, prefix):
-    c.send(text.encode() + b'\n')
-    return until(c, prefix)
-
-
-def roster(c, forbidden=b'private-secret'):
-    c.send(b'W\n')
-    lines = []
-    while True:
-        line = c.line()
-        assert forbidden not in line and b'PRIVATE' not in line, line
-        if line == b'CHAT END':
-            return lines
-        lines.append(line)
-
-
-def register_members(binary, data, members, admins):
-    server = Server(binary, data, members=members)
-    try:
-        for name in ('alice', 'bob', 'carol'):
-            client = Client(server.port)
-            try:
-                auth(client, name, True)
-            finally:
-                client.close()
-    finally:
-        server.close()
-    admins.write_text('1\n')
 
 
 def enter_chat(alice, bob, carol, admin):

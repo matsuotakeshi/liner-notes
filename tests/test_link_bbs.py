@@ -13,9 +13,18 @@ from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT))
-from link_store import Store, Ed25519PrivateKey, identity, public_bytes
+from link_store import Store
+from link_fixture import (
+    board_origins,
+    close_link_stations,
+    other_stations,
+    register_connector,
+    register_local_user,
+    relay_batches,
+    station_keys,
+)
 from link_bbs import Core, export_board, apply_pending
-from webui.bridge import Bridge, response_data
+from webui.bridge import response_data
 from test_board import Server
 
 
@@ -62,6 +71,15 @@ def check_recovery_order(binary, directory):
         states = db.execute('SELECT local_id,done FROM link_articles ORDER BY local_id').fetchall()
         assert states == [(1, 1), (2, 1), (3, 1), (4, 0)], states
         db.execute('DROP TRIGGER stop_receipt')
+
+
+async def _post_article(user, title, body, parent=0):
+    await user.command(f'REPLY {parent} {title}' if parent else 'POST ' + title)
+    async with user.lock:
+        for line in body.split('\n'):
+            await user.literal(line)
+    r = await user.command('.')
+    assert 'SAVED ' in r['text'], r
 
 
 async def check_replication(users, post, sync):
@@ -218,18 +236,6 @@ async def check_migrated_snapshot(binary, p, dirs, stores, ids):
         restored.close()
 
 
-async def register_connector(binary, directory):
-    seed = Server(binary, directory / 'notes', members=directory / 'members', telnet=True)
-    client = await Bridge('127.0.0.1', seed.port).open()
-    await client.command('REGISTER link')
-    await client.command('link-test-password')
-    await client.close()
-    seed.close()
-    (directory / 'accounts').write_text('1 1\n')
-    (directory / 'secret').write_text('link-test-password\n')
-    (directory / 'secret').chmod(0o600)
-
-
 async def check_uncommitted_intent(binary, dirs, cores, servers):
     # An intent without a committed article is removed, never mistaken for a
     # later local article that happens to receive the reserved next number.
@@ -259,11 +265,8 @@ async def exercise(binary, p):
     stores = []
     dirs = []
     board = hashlib.sha256(b'shared').hexdigest()
-    keys = [Ed25519PrivateKey.generate() for _ in range(3)]
-    ids = [identity(k.public_key()) for k in keys]
-    origins = {
-        n: {'public': public_bytes(k.public_key()), 'boards': {board}} for n, k in zip(ids, keys)
-    }
+    keys, ids = station_keys(3)
+    origins = board_origins(keys, ids, board)
     try:
         for i in range(3):
             d = p / str(i)
@@ -283,44 +286,28 @@ async def exercise(binary, p):
                 {'port': server.port, 'login': 'link', 'password_file': str(d / 'secret')}
             ).open()
             cores.append(core)
-            user = await Bridge('127.0.0.1', server.port).open()
-            await user.command('REGISTER alice')
-            await user.command('user-test-password')
-            users.append(user)
+            user = await register_local_user(server, users)
             assert 'ERR link denied' in (await user.command('LINKSNAP 1'))['text']
             stores.append(
                 Store(
                     d / 'link.sqlite',
                     keys[i],
                     origins,
-                    {n: v for n, v in origins.items() if n != ids[i]},
+                    other_stations(origins, ids[i]),
                 )
             )
-
-        async def post(user, title, body, parent=0):
-            await user.command(f'REPLY {parent} {title}' if parent else 'POST ' + title)
-            async with user.lock:
-                for line in body.split('\n'):
-                    await user.literal(line)
-            r = await user.command('.')
-            assert 'SAVED ' in r['text'], r
 
         async def sync(edges):
             for _ in range(3):
                 for store, core in zip(stores, cores):
                     await export_board(store, core, board, 1)
-                for source, target in edges:
-                    a, b = stores[source], stores[target]
-                    events, cursor = a.batch(b.node, b.cursor(a.node))
-                    for event in events:
-                        b.accept(event, a.node)
-                    b.acknowledge(a.node, cursor)
+                relay_batches(stores, edges)
                 for store, core in zip(stores, cores):
                     await apply_pending(store, core, {board: 1})
 
-        await check_replication(users, post, sync)
+        await check_replication(users, _post_article, sync)
         await check_idempotent_replay(dirs, stores, cores, board)
-        remote, checkpoint = await apply_checkpoint_and_local_post(cores, ids, post)
+        remote, checkpoint = await apply_checkpoint_and_local_post(cores, ids, _post_article)
         await restart_after_interrupted_receipts(binary, dirs, users, cores, servers)
         await check_recovered_articles(cores, dirs, ids, remote, checkpoint)
 
@@ -333,13 +320,7 @@ async def exercise(binary, p):
     finally:
         for user in users:
             await user.close()
-        for core in cores:
-            await core.close()
-        for server in servers:
-            if server.proc.poll() is None:
-                server.close()
-        for store in stores:
-            store.close()
+        await close_link_stations(cores, servers, stores)
 
 
 if __name__ == '__main__':

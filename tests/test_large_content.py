@@ -11,8 +11,9 @@ import tempfile
 from runtime_startup_fixture import probe_startup
 from test_board import Server, post, read
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
-from test_talk import command
+from chat_fixture import command
 from test_mail import send, read as mail_read
 from test_preview import preview, screen, MORE
 from test_draft_edit import lines
@@ -148,9 +149,7 @@ def check_telnet_paging(binary, compacted):
     )
     alice = Telnet(server.port)
     try:
-        alice.until()
-        alice.cmd('LOGIN alice', b'> ')
-        alice.cmd(PASSWORD)
+        login_member(alice, 'alice', PASSWORD)
         alice.cmd('PAGER OFF')
         assert b'END-LARGE' in alice.cmd('READ 2')
         assert b'END-LARGE' in alice.cmd('MAIL READ 1', b'0 exit)> ')
@@ -193,8 +192,7 @@ def write_until_limit(alice, body, kind):
 
 
 def check_partial_writes(binary, original_dir, root, body):
-    import fault_io as resource
-    import signal
+    from fault_io import journal_write_limit
 
     for kind, target in [('board', 'board'), ('mail', 'users.mail'), ('draft', 'users')]:
         limited = root / ('limited-' + kind)
@@ -202,9 +200,7 @@ def check_partial_writes(binary, original_dir, root, body):
         path = limited / target
         limit = path.stat().st_size + 100
 
-        def constrain():
-            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-            resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+        constrain = journal_write_limit(limit)
 
         server = Server(
             binary,

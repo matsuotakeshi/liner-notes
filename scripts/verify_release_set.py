@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
-from release_manifest import verify
+from release_manifest import verify, write_release_json
 from x86_release_notes import NOTE_PINS, verify_release_notes
 
 PLATFORMS = ("freebsd15", "rocky10", "debian13")
@@ -49,6 +49,17 @@ V077_PREVIOUS_MODULE_SHA256 = "0585e1a07161c71cd9586611fa7e9f7ce3250c46c319e4cb2
 V077_POLICY_VERSION = "0.3.1-2.el10"
 SELINUX_ALLOW_CHECKS = {"bbs", "ssh", "web", "link", "transfer", "backup-restore", "door-broker"}
 SELINUX_DENY_CHECKS = {"web-bbs-data", "door-bbs-data", "door-ssh-key", "ssh-exec"}
+
+
+def _verify_manifest(folder, *, source_sha, platform, version):
+    return verify(
+        SimpleNamespace(
+            manifest=str(folder / "RELEASE-MANIFEST.json"),
+            source_sha=source_sha,
+            platform=platform,
+            version=version,
+        )
+    )
 
 
 def check_sha256sums(root, metadata):
@@ -156,11 +167,7 @@ def selinux_receipt(folder, filename, expected):
     return record, hashlib.sha256(raw).hexdigest()
 
 
-def verify_v077_selinux(folder, source_sha, metadata):
-    if metadata["version"] != V077_POLICY_VERSION:
-        raise ValueError("Unexpected SELinux candidate policy version for v0.77/v0.78")
-    package = metadata["packages"]["liner-notes-selinux"]
-    policy_digest = rpm_policy_sha256(folder / package["filename"])
+def _selinux_install_receipt(folder, source_sha, package, version, policy_digest):
     native, native_digest = selinux_receipt(
         folder,
         "SELINUX-ACCEPTANCE.json",
@@ -177,7 +184,7 @@ def verify_v077_selinux(folder, source_sha, metadata):
             "rpm_filename": package["filename"],
             "rpm_sha256": package["sha256"],
             "rpm_size": package["size"],
-            "policy_version": metadata["version"],
+            "policy_version": version,
             "policy_sha256": policy_digest,
         },
     )
@@ -195,6 +202,10 @@ def verify_v077_selinux(folder, source_sha, metadata):
             or not required.issubset(checks)
         ):
             raise ValueError("Incomplete native SELinux acceptance: " + key)
+    return native, native_digest
+
+
+def _selinux_upgrade_receipt(folder, source_sha, package, version, policy_digest):
     upgrade, upgrade_digest = selinux_receipt(
         folder,
         "SELINUX-UPGRADE.json",
@@ -206,7 +217,7 @@ def verify_v077_selinux(folder, source_sha, metadata):
             "previous_version": "0.3.1-1.el10",
             "previous_rpm_sha256": V077_PREVIOUS_POLICY_SHA256,
             "previous_policy_sha256": V077_PREVIOUS_MODULE_SHA256,
-            "candidate_version": metadata["version"],
+            "candidate_version": version,
             "candidate_rpm_sha256": package["sha256"],
             "candidate_policy_sha256": policy_digest,
         },
@@ -215,6 +226,20 @@ def verify_v077_selinux(folder, source_sha, metadata):
     base_policy = r"selinux-policy-targeted-[0-9][\w.+~]*-[0-9][\w.+~]*\.el10(?:_[0-9]+(?:\.[0-9]+)*)?\.noarch"
     if not isinstance(nevra, str) or not re.fullmatch(base_policy, nevra, re.ASCII):
         raise ValueError("Invalid Rocky 10.3 SELinux upgrade base policy identification")
+    return upgrade, upgrade_digest
+
+
+def verify_v077_selinux(folder, source_sha, metadata):
+    if metadata["version"] != V077_POLICY_VERSION:
+        raise ValueError("Unexpected SELinux candidate policy version for v0.77/v0.78")
+    package = metadata["packages"]["liner-notes-selinux"]
+    policy_digest = rpm_policy_sha256(folder / package["filename"])
+    native, native_digest = _selinux_install_receipt(
+        folder, source_sha, package, metadata["version"], policy_digest
+    )
+    upgrade, upgrade_digest = _selinux_upgrade_receipt(
+        folder, source_sha, package, metadata["version"], policy_digest
+    )
     return {
         "policy_sha256": policy_digest,
         "native": native,
@@ -224,94 +249,74 @@ def verify_v077_selinux(folder, source_sha, metadata):
     }
 
 
-def verify_x86(folder, platform, source_sha, version, evidence=None, notes=None):
-    if folder.is_symlink() or not folder.is_dir():
-        raise ValueError("Missing or unsafe 32-bit candidate: " + platform)
-    metadata = verify(
-        SimpleNamespace(
-            manifest=str(folder / "RELEASE-MANIFEST.json"),
-            platform=platform,
-            source_sha=source_sha,
-            version=None,
-        )
-    )
-    if metadata["version"].split("-", 1)[0] != version:
-        raise ValueError("32-bit candidate version differs from release set: " + platform)
-    check_sha256sums(folder, metadata)
+def _expected_x86_build(platform, source_sha, metadata):
     architecture, os_version = X86_IDENTITY[platform]
-    build = check_build_info(folder, source_sha)
-    if (build.get("platform"), build.get("architecture"), build.get("version")) != (
-        platform,
-        architecture,
-        metadata["version"],
-    ):
-        raise ValueError("32-bit build provenance differs from candidate: " + platform)
-    if version in NOTE_PINS:
-        from x86_ports_acceptance import verify_ports_dependencies
-        from x86_service_acceptance import collect_acceptance
-
-        if evidence is None or notes is None:
-            raise ValueError(
-                "This version requires the original service evidence and public release notes"
-            )
-        service_folder = evidence / platform
-        if service_folder.is_symlink() or not service_folder.is_dir():
-            raise ValueError("Missing or unsafe service evidence: " + platform)
-        record = collect_acceptance(service_folder, folder, platform, source_sha, metadata)
-        expected = {
-            "source_sha": source_sha,
-            "platform": platform,
-            "version": metadata["version"],
-            "architecture": architecture,
-            "packages": {k: v["sha256"] for k, v in metadata["packages"].items()},
-        }
-        checks = dict.fromkeys(X86_CHECKS, "passed")
-        if platform == "opensuse-tumbleweed-i586":
-            checks["upgrade"] = "unverified"
-        if (
-            any(record.get(k) != v for k, v in expected.items())
-            or not re.fullmatch(os_version, record.get("os_version", ""))
-            or record.get("checks") != checks
-        ):
-            raise ValueError(
-                "Service acceptance differs from the candidate or its required checks: " + platform
-            )
-        scope = {
-            "freebsd14-i386": "link-with-tested-ports",
-            "debian12-i386": "bookworm-standard-services",
-            "opensuse-tumbleweed-i586": "fresh-install-only",
-        }[platform]
-        if platform == "freebsd14-i386":
-            pkg = metadata["packages"]["liner-notes"]
-            record["link_dependencies"] = verify_ports_dependencies(
-                service_folder, source_sha, pkg["sha256"], bbs_pkg_path=folder / pkg["filename"]
-            )
-        record["release_scope"] = scope
-        record["release_notes"] = notes
-        return {
-            **expected,
-            "packages": metadata["packages"],
-            "acceptance": scope,
-            "os_version": record["os_version"],
-            "acceptance_record": record,
-            "receipt": {
-                "path": f"x86-acceptance/{platform}/X86-ACCEPTANCE.json",
-                "sha256": hashlib.sha256(record_bytes(record)).hexdigest(),
-            },
-        }
-
-    receipt = folder / "X86-ACCEPTANCE.json"
-    if receipt.is_symlink() or not receipt.is_file():
-        raise ValueError("Missing or unsafe 32-bit acceptance receipt: " + platform)
-    record = json.loads(receipt.read_text(encoding="utf-8"))
     expected = {
-        "schema": 1,
         "source_sha": source_sha,
         "platform": platform,
         "version": metadata["version"],
         "architecture": architecture,
         "packages": {k: v["sha256"] for k, v in metadata["packages"].items()},
     }
+    return expected, os_version
+
+
+def _verify_x86_service(folder, platform, source_sha, metadata, evidence, notes):
+    from x86_ports_acceptance import verify_ports_dependencies
+    from x86_service_acceptance import collect_acceptance
+
+    if evidence is None or notes is None:
+        raise ValueError(
+            "This version requires the original service evidence and public release notes"
+        )
+    service_folder = evidence / platform
+    if service_folder.is_symlink() or not service_folder.is_dir():
+        raise ValueError("Missing or unsafe service evidence: " + platform)
+    record = collect_acceptance(service_folder, folder, platform, source_sha, metadata)
+    expected, os_version = _expected_x86_build(platform, source_sha, metadata)
+    checks = dict.fromkeys(X86_CHECKS, "passed")
+    if platform == "opensuse-tumbleweed-i586":
+        checks["upgrade"] = "unverified"
+    if (
+        any(record.get(k) != v for k, v in expected.items())
+        or not re.fullmatch(os_version, record.get("os_version", ""))
+        or record.get("checks") != checks
+    ):
+        raise ValueError(
+            "Service acceptance differs from the candidate or its required checks: " + platform
+        )
+    scope = {
+        "freebsd14-i386": "link-with-tested-ports",
+        "debian12-i386": "bookworm-standard-services",
+        "opensuse-tumbleweed-i586": "fresh-install-only",
+    }[platform]
+    if platform == "freebsd14-i386":
+        pkg = metadata["packages"]["liner-notes"]
+        record["link_dependencies"] = verify_ports_dependencies(
+            service_folder, source_sha, pkg["sha256"], bbs_pkg_path=folder / pkg["filename"]
+        )
+    record["release_scope"] = scope
+    record["release_notes"] = notes
+    return {
+        **expected,
+        "packages": metadata["packages"],
+        "acceptance": scope,
+        "os_version": record["os_version"],
+        "acceptance_record": record,
+        "receipt": {
+            "path": f"x86-acceptance/{platform}/X86-ACCEPTANCE.json",
+            "sha256": hashlib.sha256(record_bytes(record)).hexdigest(),
+        },
+    }
+
+
+def _verify_x86_receipt(folder, platform, source_sha, metadata):
+    receipt = folder / "X86-ACCEPTANCE.json"
+    if receipt.is_symlink() or not receipt.is_file():
+        raise ValueError("Missing or unsafe 32-bit acceptance receipt: " + platform)
+    record = json.loads(receipt.read_text(encoding="utf-8"))
+    expected, os_version = _expected_x86_build(platform, source_sha, metadata)
+    expected = {"schema": 1, **expected}
     if (
         not isinstance(record, dict)
         or any(record.get(k) != v for k, v in expected.items())
@@ -325,9 +330,46 @@ def verify_x86(folder, platform, source_sha, version, evidence=None, notes=None)
         "version": metadata["version"],
         "packages": metadata["packages"],
         "acceptance": "passed",
-        "architecture": architecture,
+        "architecture": expected["architecture"],
         "os_version": record["os_version"],
     }
+
+
+def verify_x86(folder, platform, source_sha, version, evidence=None, notes=None):
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError("Missing or unsafe 32-bit candidate: " + platform)
+    metadata = _verify_manifest(folder, source_sha=source_sha, platform=platform, version=None)
+    if metadata["version"].split("-", 1)[0] != version:
+        raise ValueError("32-bit candidate version differs from release set: " + platform)
+    check_sha256sums(folder, metadata)
+    architecture, _ = X86_IDENTITY[platform]
+    build = check_build_info(folder, source_sha)
+    if (build.get("platform"), build.get("architecture"), build.get("version")) != (
+        platform,
+        architecture,
+        metadata["version"],
+    ):
+        raise ValueError("32-bit build provenance differs from candidate: " + platform)
+    if version in NOTE_PINS:
+        return _verify_x86_service(folder, platform, source_sha, metadata, evidence, notes)
+    return _verify_x86_receipt(folder, platform, source_sha, metadata)
+
+
+def _check_reuse_reference(record, platform):
+    if (
+        record.get("platform") != platform
+        or not isinstance(record.get("source_sha"), str)
+        or not HEX_SHA.fullmatch(record["source_sha"])
+        or any(
+            type(record.get(key)) is not int or record[key] <= 0
+            for key in ("run_id", "run_attempt", "artifact_id")
+        )
+        or not isinstance(record.get("artifact_digest"), str)
+        or not re.fullmatch(r"sha256:[0-9a-f]{64}", record["artifact_digest"])
+        or not isinstance(record.get("input_sha256"), str)
+        or not re.fullmatch(r"[0-9a-f]{64}", record["input_sha256"])
+    ):
+        raise ValueError("Invalid reuse reference for " + platform)
 
 
 def verify_reuse(folder, platform, source_sha):
@@ -346,20 +388,7 @@ def verify_reuse(folder, platform, source_sha):
     evaluation = read("REUSE-EVALUATION.json")
     inputs = read("BUILD-INPUTS.json")
     for record in (origin, evaluation):
-        if (
-            record.get("platform") != platform
-            or not isinstance(record.get("source_sha"), str)
-            or not HEX_SHA.fullmatch(record["source_sha"])
-            or any(
-                type(record.get(key)) is not int or record[key] <= 0
-                for key in ("run_id", "run_attempt", "artifact_id")
-            )
-            or not isinstance(record.get("artifact_digest"), str)
-            or not re.fullmatch(r"sha256:[0-9a-f]{64}", record["artifact_digest"])
-            or not isinstance(record.get("input_sha256"), str)
-            or not re.fullmatch(r"[0-9a-f]{64}", record["input_sha256"])
-        ):
-            raise ValueError("Invalid reuse reference for " + platform)
+        _check_reuse_reference(record, platform)
     if (
         origin["source_sha"] == source_sha
         or evaluation["source_sha"] != source_sha
@@ -381,24 +410,19 @@ def verify_reuse(folder, platform, source_sha):
     return origin, evaluation
 
 
-def verify_set(
-    root,
-    source_sha,
-    require_selinux=False,
-    *,
-    require_solaris=False,
-    require_apparmor=False,
-    require_x86=False,
-    x86_evidence=None,
-    incremental=False,
-):
-    if not HEX_SHA.fullmatch(source_sha):
-        raise ValueError("A complete lowercase source SHA is required")
-    base = Path(root).resolve(strict=True)
-    if not base.is_dir():
-        raise ValueError("Release set root must be a directory")
-    if incremental and (require_apparmor or require_solaris or require_x86):
-        raise ValueError("Release-only components require an exact source revision")
+def _base_platform_source(folder, platform, source_sha, incremental):
+    """Return the build SHA and the two reuse records, if present."""
+    origin = folder / "VERIFIED-ORIGIN.json"
+    marker = folder / "REUSE-EVALUATION.json"
+    if origin.exists() or origin.is_symlink() or marker.exists() or marker.is_symlink():
+        if not incremental or origin.is_symlink() or platform == "freebsd15":
+            raise ValueError("Unexpected reuse reference for " + platform)
+        reference, evaluation = verify_reuse(folder, platform, source_sha)
+        return reference["source_sha"], reference, evaluation
+    return source_sha, None, None
+
+
+def _verify_base_platforms(base, source_sha, incremental):
     versions = set()
     summary = {"schema": 1, "source_sha": source_sha, "platforms": {}}
     if incremental:
@@ -407,22 +431,11 @@ def verify_set(
         folder = base / platform
         if folder.is_symlink() or not folder.is_dir():
             raise ValueError("Missing/unsafe candidate platform: " + platform)
-        origin = folder / "VERIFIED-ORIGIN.json"
-        platform_sha = source_sha
-        reference = None
-        marker = folder / "REUSE-EVALUATION.json"
-        if origin.exists() or origin.is_symlink() or marker.exists() or marker.is_symlink():
-            if not incremental or origin.is_symlink() or platform == "freebsd15":
-                raise ValueError("Unexpected reuse reference for " + platform)
-            reference, evaluation = verify_reuse(folder, platform, source_sha)
-            platform_sha = reference["source_sha"]
-        metadata = verify(
-            SimpleNamespace(
-                manifest=str(folder / "RELEASE-MANIFEST.json"),
-                source_sha=platform_sha,
-                platform=platform,
-                version=None,
-            )
+        platform_sha, reference, evaluation = _base_platform_source(
+            folder, platform, source_sha, incremental
+        )
+        metadata = _verify_manifest(
+            folder, source_sha=platform_sha, platform=platform, version=None
         )
         versions.add(metadata["version"].split("-", 1)[0])
         check_sha256sums(folder, metadata)
@@ -445,18 +458,16 @@ def verify_set(
     if len(versions) != 1:
         raise ValueError("Incompatible base versions across OS packages")
     summary["version"] = versions.pop()
-    summary["components"] = {}
+    return summary
+
+
+def _verify_and_add_selinux(base, source_sha, summary, require_selinux):
     component = base / "rocky10-selinux"
     if component.exists() or component.is_symlink():
         if component.is_symlink() or not component.is_dir():
             raise ValueError("Unsafe SELinux candidate component")
-        metadata = verify(
-            SimpleNamespace(
-                manifest=str(component / "RELEASE-MANIFEST.json"),
-                source_sha=source_sha,
-                platform="rocky10-selinux",
-                version=None,
-            )
+        metadata = _verify_manifest(
+            component, source_sha=source_sha, platform="rocky10-selinux", version=None
         )
         check_sha256sums(component, metadata)
         check_build_info(component, source_sha)
@@ -470,18 +481,16 @@ def verify_set(
             summary["components"]["rocky10-selinux"]["acceptance"] = acceptance
     elif require_selinux:
         raise ValueError("Required SELinux candidate component was not generated")
+
+
+def _verify_and_add_apparmor(base, source_sha, summary, require_apparmor):
     apparmor = base / APPARMOR_PLATFORM
     if require_apparmor or apparmor.exists() or apparmor.is_symlink():
         if apparmor.is_symlink() or not apparmor.is_dir():
             raise ValueError("Missing or unsafe AppArmor candidate component")
         version = summary["platforms"]["debian13"]["version"]
-        metadata = verify(
-            SimpleNamespace(
-                manifest=str(apparmor / "RELEASE-MANIFEST.json"),
-                source_sha=source_sha,
-                platform=APPARMOR_PLATFORM,
-                version=version,
-            )
+        metadata = _verify_manifest(
+            apparmor, source_sha=source_sha, platform=APPARMOR_PLATFORM, version=version
         )
         check_sha256sums(apparmor, metadata)
         check_build_info(apparmor, source_sha)
@@ -490,11 +499,9 @@ def verify_set(
             "version": version,
             "packages": metadata["packages"],
         }
-    solaris = base / SOLARIS_PLATFORM
-    if require_solaris or solaris.exists() or solaris.is_symlink():
-        summary["components"][SOLARIS_PLATFORM] = verify_solaris(
-            solaris, source_sha, summary["version"]
-        )
+
+
+def _verify_and_add_x86(base, source_sha, summary, require_x86, x86_evidence):
     if x86_evidence is not None and (not require_x86 or summary["version"] not in NOTE_PINS):
         raise ValueError("Supplementary evidence requires a conditional 32-bit release set")
     if require_x86:
@@ -513,6 +520,36 @@ def verify_set(
             summary["components"][platform] = verify_x86(
                 base / platform, platform, source_sha, summary["version"], x86_evidence, notes
             )
+
+
+def verify_set(
+    root,
+    source_sha,
+    require_selinux=False,
+    *,
+    require_solaris=False,
+    require_apparmor=False,
+    require_x86=False,
+    x86_evidence=None,
+    incremental=False,
+):
+    if not HEX_SHA.fullmatch(source_sha):
+        raise ValueError("A complete lowercase source SHA is required")
+    base = Path(root).resolve(strict=True)
+    if not base.is_dir():
+        raise ValueError("Release set root must be a directory")
+    if incremental and (require_apparmor or require_solaris or require_x86):
+        raise ValueError("Release-only components require an exact source revision")
+    summary = _verify_base_platforms(base, source_sha, incremental)
+    summary["components"] = {}
+    _verify_and_add_selinux(base, source_sha, summary, require_selinux)
+    _verify_and_add_apparmor(base, source_sha, summary, require_apparmor)
+    solaris = base / SOLARIS_PLATFORM
+    if require_solaris or solaris.exists() or solaris.is_symlink():
+        summary["components"][SOLARIS_PLATFORM] = verify_solaris(
+            solaris, source_sha, summary["version"]
+        )
+    _verify_and_add_x86(base, source_sha, summary, require_x86, x86_evidence)
     return summary
 
 
@@ -535,7 +572,7 @@ def write_x86_records(destination, result):
             shutil.rmtree(staging)
 
 
-def main():
+def _parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", required=True)
     p.add_argument("--source-sha", required=True)
@@ -571,6 +608,30 @@ def main():
     p.add_argument(
         "--x86-records", type=Path, help="New output directory for the three verified receipts"
     )
+    return p
+
+
+def _print_summary(result):
+    print(
+        "PASS: checked all three OS candidate manifests for "
+        + result["source_sha"]
+        + " version "
+        + result["version"]
+    )
+    print(
+        "SELinux component: "
+        + (
+            "verified " + result["components"]["rocky10-selinux"]["version"]
+            if "rocky10-selinux" in result["components"]
+            else "not included; no policy RPM verified"
+        )
+    )
+    if SOLARIS_PLATFORM in result["components"]:
+        print("Solaris component: verified " + result["components"][SOLARIS_PLATFORM]["version"])
+
+
+def main():
+    p = _parser()
     args = p.parse_args()
     if args.x86_records and not args.x86_evidence:
         p.error("--x86-records requires --x86-evidence")
@@ -588,30 +649,8 @@ def main():
         if args.x86_records:
             write_x86_records(args.x86_records, result)
         if args.output:
-            dest = Path(args.output)
-            if dest.is_symlink() or dest.exists():
-                raise ValueError("Refusing to overwrite release set receipt")
-            with dest.open("x", encoding="utf-8") as stream:
-                json.dump(result, stream, indent=2, sort_keys=True)
-                stream.write("\n")
-        print(
-            "PASS: checked all three OS candidate manifests for "
-            + result["source_sha"]
-            + " version "
-            + result["version"]
-        )
-        print(
-            "SELinux component: "
-            + (
-                "verified " + result["components"]["rocky10-selinux"]["version"]
-                if "rocky10-selinux" in result["components"]
-                else "not included; no policy RPM verified"
-            )
-        )
-        if SOLARIS_PLATFORM in result["components"]:
-            print(
-                "Solaris component: verified " + result["components"][SOLARIS_PLATFORM]["version"]
-            )
+            write_release_json(Path(args.output), result, label="release set receipt")
+        _print_summary(result)
     except (OSError, ValueError, UnicodeError, json.JSONDecodeError) as err:
         p.exit(1, "Release set rejected: " + str(err) + "\n")
 

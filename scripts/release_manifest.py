@@ -72,7 +72,7 @@ def artifact(root, filename):
     return path
 
 
-def schema(doc):
+def _manifest_identity(doc):
     if not isinstance(doc, dict) or set(doc) != {
         "schema",
         "platform",
@@ -93,21 +93,30 @@ def schema(doc):
         raise ValueError("Invalid platform or package version")
     if not isinstance(source, str) or not re.fullmatch(r"[0-9a-f]{40}", source):
         raise ValueError("Invalid full source SHA")
+    return platform, version
+
+
+def _check_package_entry(platform, version, name, item):
+    if not isinstance(item, dict) or set(item) != {"filename", "size", "sha256"}:
+        raise ValueError("Invalid package entry")
+    filename = item["filename"]
+    if not isinstance(filename, str) or not re.fullmatch(PLATFORMS[platform][name], filename):
+        raise ValueError("Unexpected package filename / architecture for " + name)
+    if not filename_matches_version(platform, name, filename, version):
+        raise ValueError("Package filename and manifest version differ for " + name)
+    if type(item["size"]) is not int or item["size"] < 1:
+        raise ValueError("Invalid package size")
+    if not isinstance(item["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", item["sha256"]):
+        raise ValueError("Invalid checksum")
+
+
+def schema(doc):
+    platform, version = _manifest_identity(doc)
     packages = doc["packages"]
     if not isinstance(packages, dict) or set(packages) != set(PLATFORMS[platform]):
         raise ValueError("Missing or unknown binary package")
     for name, item in packages.items():
-        if not isinstance(item, dict) or set(item) != {"filename", "size", "sha256"}:
-            raise ValueError("Invalid package entry")
-        filename = item["filename"]
-        if not isinstance(filename, str) or not re.fullmatch(PLATFORMS[platform][name], filename):
-            raise ValueError("Unexpected package filename / architecture for " + name)
-        if not filename_matches_version(platform, name, filename, version):
-            raise ValueError("Package filename and manifest version differ for " + name)
-        if type(item["size"]) is not int or item["size"] < 1:
-            raise ValueError("Invalid package size")
-        if not isinstance(item["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", item["sha256"]):
-            raise ValueError("Invalid checksum")
+        _check_package_entry(platform, version, name, item)
 
 
 def filename_matches_version(platform, name, filename, version):
@@ -149,10 +158,7 @@ def verify_component_rpm(doc, root):
         raise ValueError("Policy RPM name, version or architecture differs from manifest")
 
 
-def create(args):
-    root = Path(args.directory).resolve(strict=True)
-    if not root.is_dir():
-        raise ValueError("Missing artifact directory")
+def _parse_package_arguments(args):
     names = {}
     for entry in args.package:
         name, delimiter, filename = entry.partition("=")
@@ -161,6 +167,23 @@ def create(args):
         names[name] = filename
     if set(names) != set(PLATFORMS[args.platform]):
         raise ValueError("Incomplete package set")
+    return names
+
+
+def write_release_json(output, doc, *, label):
+    """Create one new manifest or receipt without replacing a previous result."""
+    if output.is_symlink() or output.exists():
+        raise ValueError(f"Refusing to overwrite {label}")
+    with output.open("x", encoding="utf-8") as stream:
+        json.dump(doc, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+
+
+def create(args):
+    root = Path(args.directory).resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("Missing artifact directory")
+    names = _parse_package_arguments(args)
     packages = {}
     for name, filename in sorted(names.items()):
         path = artifact(root, filename)
@@ -175,12 +198,17 @@ def create(args):
     schema(doc)
     verify_component_rpm(doc, root)
     output = root / "RELEASE-MANIFEST.json"
-    if output.is_symlink() or output.exists():
-        raise ValueError("Refusing to overwrite release manifest")
-    with output.open("x", encoding="utf-8") as stream:
-        json.dump(doc, stream, indent=2, sort_keys=True)
-        stream.write("\n")
+    write_release_json(output, doc, label="release manifest")
     return doc
+
+
+def _check_requested_identity(args, doc):
+    if args.platform is not None and doc["platform"] != args.platform:
+        raise ValueError("Platform mismatch")
+    if args.source_sha is not None and doc["source_sha"] != args.source_sha:
+        raise ValueError("Source revision mismatch")
+    if args.version is not None and doc["version"] != args.version:
+        raise ValueError("Release version mismatch")
 
 
 def verify(args):
@@ -191,12 +219,7 @@ def verify(args):
     with path.open(encoding="utf-8") as stream:
         doc = json.load(stream)
     schema(doc)
-    if args.platform is not None and doc["platform"] != args.platform:
-        raise ValueError("Platform mismatch")
-    if args.source_sha is not None and doc["source_sha"] != args.source_sha:
-        raise ValueError("Source revision mismatch")
-    if args.version is not None and doc["version"] != args.version:
-        raise ValueError("Release version mismatch")
+    _check_requested_identity(args, doc)
     for name, info in doc["packages"].items():
         path = artifact(root, info["filename"])
         if path.stat().st_size != info["size"] or sha256(path) != info["sha256"]:

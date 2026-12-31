@@ -4,6 +4,7 @@ import sys
 import tempfile
 from test_board import Server, post
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_ui import Menu
 from test_telnet import Client as TelnetClient
@@ -89,9 +90,7 @@ def check_editor_help(binary, data, users):
     server = Server(binary, data, members=users, menu=True, telnet=True, language='en')
     reader = TelnetClient(server.port)
     try:
-        reader.until()
-        reader.cmd('LOGIN alice', b'> ')
-        reader.cmd(PASSWORD)
+        login_member(reader, 'alice', PASSWORD)
         reader.cmd('LANG en')
         reader.cmd('PAGER OFF')
         assert b'Saving and resuming' in reader.cmd('HELP DRAFT')

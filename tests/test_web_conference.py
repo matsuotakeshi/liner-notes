@@ -3,18 +3,22 @@
 import asyncio
 from contextlib import closing
 from pathlib import Path
-import socket
 import sys
 import tempfile
 
 import aiohttp
-from aiohttp import web
 from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT))
 from test_board import Server
 from webui.app import create_app
 from webui.bridge import Bridge
+from web_http_fixture import (
+    loopback_config,
+    loopback_listener,
+    register_first_member,
+    serve_listener,
+)
 
 
 async def check_room_permissions(first, second, call, conference):
@@ -81,46 +85,36 @@ async def check_topic_visibility_and_deletion(first, second, conference):
 
 
 async def exercise(bbs, directory):
-    listen = socket.socket()
-    listen.bind(("127.0.0.1", 0))
-    origin = "http://127.0.0.1:" + str(listen.getsockname()[1])
-    app = create_app(
-        {
-            "web": {"origin": origin, "secure_cookies": False, "spool": str(directory / "spool")},
-            "bbs": {"host": "127.0.0.1", "port": bbs.port, "telnet": True},
-        }
-    )
-    async with (
-        aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as first,
-        aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as second,
-    ):
-        runner = web.AppRunner(app)
-        await runner.setup()
-        await web.SockSite(runner, listen).start()
-        base = origin + "/notes/api/"
+    with loopback_listener() as (listener, origin):
+        app = create_app(loopback_config(bbs, directory, origin))
+        async with (
+            aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as first,
+            aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as second,
+            serve_listener(app, listener),
+        ):
+            base = origin + "/notes/api/"
 
-        async def call(client, path, payload, status=200):
-            async with client.post(base + path, json=payload) as response:
-                assert response.status == status, (response.status, await response.text())
-                return await response.json() if status == 200 else None
+            async def call(client, path, payload, status=200):
+                async with client.post(base + path, json=payload) as response:
+                    assert response.status == status, (response.status, await response.text())
+                    return await response.json() if status == 200 else None
 
-        async def login(client, name):
-            info = await call(
-                client,
-                "auth",
-                {
-                    "login": name,
-                    "password": "test-conference-pass",
-                    "register": name != "alice",
-                },
-            )
-            assert info["state"]["user"] and info["state"]["core_conference"] == 1, info
-            client.headers["X-CSRF-Token"] = info["csrf"]
+            async def login(client, name):
+                info = await call(
+                    client,
+                    "auth",
+                    {
+                        "login": name,
+                        "password": "test-conference-pass",
+                        "register": name != "alice",
+                    },
+                )
+                assert info["state"]["user"] and info["state"]["core_conference"] == 1, info
+                client.headers["X-CSRF-Token"] = info["csrf"]
 
-        async def conference(client, action, **kwargs):
-            return await call(client, "conference", dict(action=action, **kwargs))
+            async def conference(client, action, **kwargs):
+                return await call(client, "conference", dict(action=action, **kwargs))
 
-        try:
             for client in (first, second):
                 client.headers["Origin"] = origin
                 info = await call(client, "session", {})
@@ -138,18 +132,6 @@ async def exercise(bbs, directory):
             await check_terminal_roundtrip(bbs, first, conference, message)
 
             await check_topic_visibility_and_deletion(first, second, conference)
-        finally:
-            await runner.cleanup()
-
-
-async def seed(bbs):
-    bridge = await Bridge("127.0.0.1", bbs.port).open()
-    try:
-        await bridge.command("REGISTER alice")
-        result = await bridge.command("test-conference-pass")
-        assert result["state"]["user"] == 1, result
-    finally:
-        await bridge.close()
 
 
 if __name__ == "__main__":
@@ -161,7 +143,7 @@ if __name__ == "__main__":
         with closing(
             Server(binary, board, members=members, telnet=True, options=options)
         ) as bootstrap:
-            asyncio.run(seed(bootstrap))
+            asyncio.run(register_first_member(bootstrap, "test-conference-pass"))
         admins.write_text("1\n", encoding="ascii")
         with closing(
             Server(binary, board, members=members, telnet=True, admins=admins, options=options)

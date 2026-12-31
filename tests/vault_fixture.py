@@ -2,10 +2,7 @@
 
 import subprocess
 
-from test_board import Server
-from test_members import auth
 from test_notes import page
-from test_runtime import Client
 
 
 def vault_cli(ctl, *, timeout):
@@ -24,16 +21,16 @@ def vault_cli(ctl, *, timeout):
     return cli
 
 
-def register_members(binary, data, users):
-    server = Server(binary, data, members=users)
-    admin, reader = Client(server.port), Client(server.port)
-    try:
-        auth(admin, 'alice', True)
-        auth(reader, 'bob', True)
-    finally:
-        admin.close()
-        reader.close()
-        server.close()
+def stage_legacy_index(root, vaultctl, vault, payload, *, name, description):
+    """Populate a vault and stage its legacy index for the structured database importer."""
+    subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
+    subprocess.run(
+        [vaultctl, "import", vault, payload, name, description], check=True, capture_output=True
+    )
+    legacy = root / "legacy"
+    (legacy / "vault").mkdir(parents=True)
+    (vault / "index.dat").rename(legacy / "vault" / "index.dat")
+    return legacy
 
 
 def read_audit_events(admin):

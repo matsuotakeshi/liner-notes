@@ -48,23 +48,7 @@ def write_manifest(stage, output, version, sha):
     output.write_text("\n".join(lines) + "\n", encoding="ascii")
 
 
-def build():
-    if platform.system() != "SunOS" or os.geteuid() == 0:
-        raise ValueError("Use the non-root Solaris test account")
-    from native_remote import verify_os
-
-    verify_os("solaris")
-    manifest_info = json.loads((ROOT / "docs/manual/manifest.json").read_text(encoding="utf8"))
-    version = manifest_info["version"]
-    sha = (ROOT / ".ci-source-sha").read_text(encoding="ascii").strip()
-    work = ROOT / "build/solaris-package"
-    work.mkdir(mode=0o700, parents=True)
-    stage = work / "proto"
-    image = work / "image"
-    repo = work / "repo"
-    manifest = work / "liner-notes.p5m"
-    archive = work / ARCHIVE
-
+def stage_payload(stage, manifest, version, sha):
     run(configure_native_build(package=True) + ["-j2", "all"])
     run(
         [
@@ -84,6 +68,9 @@ def build():
         shutil.move(sample, defaults / sample.name)
     shutil.rmtree(stage / "etc")
     write_manifest(stage, manifest, version, sha)
+
+
+def install_archive(stage, manifest, repo, archive, image, version):
     run(["pkgrepo", "create", str(repo)])
     run(["pkgrepo", "-s", str(repo), "add-publisher", PUBLISHER])
     run(["pkgsend", "-s", str(repo), "publish", "-d", str(stage), str(manifest)])
@@ -91,6 +78,8 @@ def build():
     run(["pkg", "image-create", "-U", "-p", f"{PUBLISHER}={archive.as_uri()}", str(image)])
     run(["pkg", "-R", str(image), "install", f"pkg://{PUBLISHER}/{NAME}@{version}"])
 
+
+def check_installation(image):
     installed = image / "opt/liner-notes"
     runtime = installed / "sbin/liner-notes"
     settings = image / "etc/liner-notes/solaris.json"
@@ -105,6 +94,10 @@ def build():
     run([sys.executable, str(installed / "share/liner-notes/scripts/maintenance.py"), "--help"])
     display = installed / "share/liner-notes/display"
     check_payload(display)
+    return runtime, settings, display
+
+
+def prepare_station_settings(settings, display):
     display_local = settings.parent / "display-local"
     local_menu = display_local / "ui/rtbbs/en/menus/main.txt"
     local_menu.parent.mkdir(parents=True)
@@ -117,6 +110,57 @@ def build():
     local_prompt.write_bytes(b"Solaris fixture password prompt> ")
     settings.write_text("local configuration", encoding="ascii")
     retained = {path: path.read_bytes() for path in (local_menu, local_prompt, settings)}
+    return display_local, default_prompt, retained
+
+
+def check_runtime_display(runtime, display, display_local):
+    for language in ("ja", "en"):
+        run(
+            [
+                str(runtime),
+                "--check-display-resources",
+                "--display-dir",
+                str(display),
+                "--display-local-dir",
+                str(display_local),
+                "--lang",
+                language,
+            ]
+        )
+    run(
+        [
+            sys.executable,
+            "-B",
+            "tests/test_installed_display.py",
+            str(runtime),
+            str(display),
+            str(display_local),
+        ]
+    )
+
+
+def build():
+    if platform.system() != "SunOS" or os.geteuid() == 0:
+        raise ValueError("Use the non-root Solaris test account")
+    from native_remote import verify_os
+
+    verify_os("solaris")
+    manifest_info = json.loads((ROOT / "docs/manual/manifest.json").read_text(encoding="utf8"))
+    version = manifest_info["version"]
+    sha = (ROOT / ".ci-source-sha").read_text(encoding="ascii").strip()
+    work = ROOT / "build/solaris-package"
+    work.mkdir(mode=0o700, parents=True)
+    stage = work / "proto"
+    image = work / "image"
+    repo = work / "repo"
+    manifest = work / "liner-notes.p5m"
+    archive = work / ARCHIVE
+
+    stage_payload(stage, manifest, version, sha)
+    install_archive(stage, manifest, repo, archive, image, version)
+
+    runtime, settings, display = check_installation(image)
+    display_local, default_prompt, retained = prepare_station_settings(settings, display)
 
     def check_local():
         for path, original in retained.items():
@@ -130,29 +174,7 @@ def build():
             run(["pkg", "-R", str(image), "install", f"pkg://{PUBLISHER}/{NAME}@{version}"])
         check_local()
         check_payload(display)
-        for language in ("ja", "en"):
-            run(
-                [
-                    str(runtime),
-                    "--check-display-resources",
-                    "--display-dir",
-                    str(display),
-                    "--display-local-dir",
-                    str(display_local),
-                    "--lang",
-                    language,
-                ]
-            )
-        run(
-            [
-                sys.executable,
-                "-B",
-                "tests/test_installed_display.py",
-                str(runtime),
-                str(display),
-                str(display_local),
-            ]
-        )
+        check_runtime_display(runtime, display, display_local)
         run(["pkg", "-R", str(image), "uninstall", f"pkg://{PUBLISHER}/{NAME}"])
         check_payload(display, removed=True)
         check_local()

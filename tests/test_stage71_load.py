@@ -122,10 +122,30 @@ def report_load(failures, counts, peak, baseline, mode, elapsed):
     )
 
 
-def check_restart(binary, directory, vault, options):
-    server = Server(
+def measure_mixed_load(server, writer, transfer, baseline):
+    peak = baseline
+    start = time.monotonic()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
+        jobs = [pool.submit(writer, i) for i in range(24)] + [
+            pool.submit(transfer, i) for i in range(24, 32)
+        ]
+        while any(not j.done() for j in jobs):
+            peak = max(peak, rss(server.proc))
+            time.sleep(1)
+        for j in jobs:
+            j.result()
+    elapsed = time.monotonic() - start
+    return peak, elapsed
+
+
+def start_load_server(binary, directory, vault, options):
+    return Server(
         binary, directory / 'notes', members=directory / 'members', vault=vault, options=options
     )
+
+
+def check_restart(binary, directory, vault, options):
+    server = start_load_server(binary, directory, vault, options)
     client = Client(server.port)
     try:
         auth(client, 'load0')
@@ -140,9 +160,7 @@ def run(binary, ctl, seconds, mode):
     with tempfile.TemporaryDirectory(prefix='mixed71-') as tmp:
         directory = Path(tmp)
         vault, options = prepare_vault(directory, ctl, mode)
-        server = Server(
-            binary, directory / 'notes', members=directory / 'members', vault=vault, options=options
-        )
+        server = start_load_server(binary, directory, vault, options)
         clients = []
         idle = []
         failures = []
@@ -154,7 +172,6 @@ def run(binary, ctl, seconds, mode):
             clients = []
             open_mixed_clients(server, clients, idle)
             baseline = rss(server.proc)
-            peak = baseline
             deadline = time.monotonic() + seconds
 
             def count(key):
@@ -188,17 +205,7 @@ def run(binary, ctl, seconds, mode):
                     if client:
                         client.close()
 
-            start = time.monotonic()
-            with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
-                jobs = [pool.submit(writer, i) for i in range(24)] + [
-                    pool.submit(transfer, i) for i in range(24, 32)
-                ]
-                while any(not j.done() for j in jobs):
-                    peak = max(peak, rss(server.proc))
-                    time.sleep(1)
-                for j in jobs:
-                    j.result()
-            elapsed = time.monotonic() - start
+            peak, elapsed = measure_mixed_load(server, writer, transfer, baseline)
             report_load(failures, counts, peak, baseline, mode, elapsed)
         finally:
             stop.set()

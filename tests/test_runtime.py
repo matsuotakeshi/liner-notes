@@ -357,8 +357,8 @@ def pipelined_reconnect(port):
     print('PASS: multi-read input, ordered replies and fresh identity after pipelined quit')
 
 
-def startup_options(binary):
-    """Reject the first invalid argument, before opening any listeners or stores."""
+def startup_rejection_cases():
+    """Pair each argument list with a stderr prefix. Empty bytes require silent rejection."""
     limits = [
         '--max-articles',
         '2147483646',
@@ -383,7 +383,8 @@ def startup_options(binary):
         '--id-digits',
         '8',
     ]
-    cases = [
+    return [
+        # Count limits and which error wins when several arguments are invalid.
         (['--max-articles', '2147483647', '--id-mode', 'bad'], b'invalid count limit'),
         (['--menu', '--max-mail', '+1'], b'invalid count limit'),
         (['--max-user-posts', '2147483647'], b'invalid count limit'),
@@ -391,6 +392,7 @@ def startup_options(binary):
         (['--max-mail', '0002147483646', '--id-mode', 'bad'], b'id-mode:'),
         (['--max-mail', '4294967297'], b'invalid count limit'),
         (['--max-user-posts', ''], b'invalid count limit'),
+        # Numeric syntax, overflow, timeouts and level-specific limits.
         (['--gather-count', '0001000', '--registration', 'bad'], b'registration:'),
         (['--gather-count', '1 '], b'gather-count:'),
         (['--ssh-timeout', '0' * 80 + '65535', '--registration', 'bad'], b'registration:'),
@@ -412,6 +414,7 @@ def startup_options(binary):
         (['--time-grace', '1000001'], b''),
         (['--ssh-port', '65536'], b''),
         (['--ssh-timeout', '1x'], b''),
+        # ID format and admission policy, including repeated options.
         (['--id-digits', '01'], b''),
         (['--id-digits', '0', '--id-mode', 'bad'], b''),
         (['--id-digits', '9', '--id-mode', 'bad'], b''),
@@ -439,6 +442,7 @@ def startup_options(binary):
             ],
             b'invalid count limit',
         ),
+        # Flags and option values that can themselves look like flags.
         (['--telnet', '--idle-seconds', '+1'], b'idle-seconds:'),
         (['--disable', 'chat', '--disable', 'mail', '--disable', 'x'], b'disable:'),
         (['--disable', 'vault', '--display-theme', ''], b'invalid --display-theme'),
@@ -456,12 +460,17 @@ def startup_options(binary):
         (['--display-theme'], b'invalid option;'),
         (['--display-dir'], b'invalid option;'),
         (['--banner', '--menu', '--unknown'], b'invalid option;'),
+        # Accept the valid boundary values before rejecting the last option.
         (
             [*limits, '--id-mode', 'auto', '--id-mode', 'free', '--registration', 'bad'],
             b'registration:',
         ),
     ]
-    for args, reason in cases:
+
+
+def startup_options(binary):
+    """Reject the first invalid argument, before opening any listeners or stores."""
+    for args, reason in startup_rejection_cases():
         result = subprocess.run(
             [str(pathlib.Path(binary).resolve()), *args], capture_output=True, timeout=10
         )

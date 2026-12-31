@@ -6,6 +6,7 @@ import resource
 import sys
 import tempfile
 import time
+from door_fixture import write_python_door
 from test_board import Server
 from test_telnet import Client
 from test_door_resize import gone
@@ -17,11 +18,9 @@ def prepare_games(p):
     game = p / 'probe'
     other = p / 'other'
     other.mkdir()
-    game.write_text(
-        '#!'
-        + sys.executable
-        + '''
-import os,sys,tty,json,signal,resource
+    write_python_door(
+        game,
+        '''import os,sys,tty,json,signal,resource
 from pathlib import Path
 tty.setraw(0)
 drop=Path(os.environ['LINER_DOOR_DROP_DIR'])
@@ -43,9 +42,8 @@ while True:
             while True:time.sleep(1)
         print('CHILD '+str(child)+'\\r',flush=True)
     print('KEY '+c.hex()+'\\r\\nKEY> ',end='',flush=True)
-'''
+''',
     )
-    game.chmod(0o700)
     conf = p / 'doors'
     conf.write_text(
         f'1|0|30|{game}|{p}|Probe|dorinfo1:1\n2|5|30|{game}|{p}|Restricted|dorinfo1:1\n3|0|30|{game}|{other}|Other|dorinfo1:2\n4|0|1|{game}|{other}|Timed|dorinfo1:2\n5|0|3600|{game}|{other}|Limits|dorinfo1:1\n'

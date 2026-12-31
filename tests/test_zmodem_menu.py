@@ -6,18 +6,21 @@ import hashlib
 import os
 import pathlib
 import select
-import shlex
 import subprocess
 import sys
 import tempfile
 import time
 
+from zmodem_host_fixture import write_transfer_helper
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 from test_board import Server
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
 from transfer_connectors import LineConnector
+from zmodem_fixture import prepare_transfer_dirs, read_download_count
 
 
 MMM_MAIN = b'MAIN>> '
@@ -27,6 +30,69 @@ PERSONAL_READY = b'10240 bytes).\r\n'
 PERSONAL_RECEIVED = b'Personal file received.'
 PERSONAL_PRESERVED = b'Existing text kept.'
 CANCEL_TRANSFER = b'\x18' * 8 + b'\x08' * 8
+
+
+def _drain_peer_output(peer_output, output_open, send):
+    # Drain the final OO/ack bytes emitted immediately before process exit.
+    while output_open and select.select([peer_output], [], [], 0.05)[0]:
+        data = os.read(peer_output, 65536)
+        if not data:
+            break
+        send(data)
+
+
+def _wait_for_transfer_reply(c, prompt, deadline_seconds, publication_seconds):
+    # A successful peer exit precedes hashing, publishing and the
+    # terminal reply. Bound that separate phase even with progress.
+    if isinstance(c, Telnet):
+        previous = c.sock.gettimeout()
+        finish = time.monotonic() + (
+            deadline_seconds if publication_seconds is None else publication_seconds
+        )
+        try:
+            while prompt not in c.buf:
+                remaining = finish - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError('publication deadline')
+                c.sock.settimeout(min(remaining, 120))
+                c.receive()
+        finally:
+            c.sock.settimeout(previous)
+    output = c.until(prompt)
+    return output
+
+
+def _relay_peer(c, proc, peer_input, peer_output, pending, send, *, deadline, send_rate):
+    """Relay bytes until the peer exits and return any unread reply to the terminal."""
+    input_open = output_open = True
+    while proc.poll() is None:
+        if time.monotonic() > deadline:
+            raise AssertionError('peer timed out')
+        readers = [peer_output, c.sock] if output_open else [c.sock]
+        writers = [peer_input] if input_open and pending else []
+        reads, writes, _ = select.select(readers, writers, [], 0.02)
+        if peer_input in writes:
+            try:
+                n = os.write(peer_input, pending)
+                del pending[:n]
+            except BlockingIOError:
+                pass
+            except BrokenPipeError:
+                input_open = False
+        if peer_output in reads:
+            data = os.read(peer_output, 65536)
+            if data:
+                send(data)
+                if send_rate:
+                    time.sleep(len(data) / send_rate)
+            else:
+                output_open = False
+        if c.sock in reads:
+            c.receive()
+            pending.extend(c.buf)
+            c.buf = b''
+    _drain_peer_output(peer_output, output_open, send)
+    c.buf = bytes(pending) + c.buf
 
 
 def transfer(
@@ -66,60 +132,13 @@ def transfer(
     pending = bytearray(c.buf)
     c.buf = b''
     deadline = time.monotonic() + deadline_seconds
-    input_open = output_open = True
     try:
-        while proc.poll() is None:
-            if time.monotonic() > deadline:
-                raise AssertionError('peer timed out')
-            readers = [peer_output, c.sock] if output_open else [c.sock]
-            writers = [peer_input] if input_open and pending else []
-            reads, writes, _ = select.select(readers, writers, [], 0.02)
-            if peer_input in writes:
-                try:
-                    n = os.write(peer_input, pending)
-                    del pending[:n]
-                except BlockingIOError:
-                    pass
-                except BrokenPipeError:
-                    input_open = False
-            if peer_output in reads:
-                data = os.read(peer_output, 65536)
-                if data:
-                    send(data)
-                    if send_rate:
-                        time.sleep(len(data) / send_rate)
-                else:
-                    output_open = False
-            if c.sock in reads:
-                c.receive()
-                pending.extend(c.buf)
-                c.buf = b''
-        # Drain the final OO/ack bytes emitted immediately before process exit.
-        while output_open and select.select([peer_output], [], [], 0.05)[0]:
-            data = os.read(peer_output, 65536)
-            if not data:
-                break
-            send(data)
-        c.buf = bytes(pending) + c.buf
+        _relay_peer(
+            c, proc, peer_input, peer_output, pending, send, deadline=deadline, send_rate=send_rate
+        )
         error = proc.stderr.read()
         try:
-            # A successful peer exit precedes hashing, publishing and the
-            # terminal reply. Bound that separate phase even with progress.
-            if isinstance(c, Telnet):
-                previous = c.sock.gettimeout()
-                finish = time.monotonic() + (
-                    deadline_seconds if publication_seconds is None else publication_seconds
-                )
-                try:
-                    while prompt not in c.buf:
-                        remaining = finish - time.monotonic()
-                        if remaining <= 0:
-                            raise TimeoutError('publication deadline')
-                        c.sock.settimeout(min(remaining, 120))
-                        c.receive()
-                finally:
-                    c.sock.settimeout(previous)
-            output = c.until(prompt)
+            output = _wait_for_transfer_reply(c, prompt, deadline_seconds, publication_seconds)
         except (TimeoutError, AssertionError) as failure:
             raise AssertionError(
                 (
@@ -193,22 +212,23 @@ def check_concurrent_personal_files(alice, bob, receive, view):
     assert b'other member' in view(bob) and b'personal note' not in view(bob)
 
 
-def check_personal_imports(alice):
-    alice.cmd('post #1', b'Title> ')
+def _preview_personal_import(alice):
     alice.cmd('Personal import', b'Text> ')
     alice.cmd('.', MMM_EDITOR)
     alice.cmd('g', MMM_EDITOR)
     assert b'personal note' in alice.cmd('p', MMM_EDITOR)
+
+
+def check_personal_imports(alice):
+    alice.cmd('post #1', b'Title> ')
+    _preview_personal_import(alice)
     saved = alice.cmd('w', b'NOTES>> ')
     assert b'Saved #' in saved, saved
     alice.cmd('/', MMM_MAIN)
 
     alice.cmd('mail', b'MAIL>> ')
     alice.cmd('send bob', b'Title> ')
-    alice.cmd('Personal import', b'Text> ')
-    alice.cmd('.', MMM_EDITOR)
-    alice.cmd('g', MMM_EDITOR)
-    assert b'personal note' in alice.cmd('p', MMM_EDITOR)
+    _preview_personal_import(alice)
     assert b'Mail sent' in alice.cmd('w', b'MAIL>> ')
     alice.cmd('.', MMM_MAIN)
 
@@ -281,9 +301,7 @@ def personal_file_checks(server, bob, sender, source, spool, receiver, target):
         return client.cmd('pfile -t', MMM_MAIN)
 
     def login(client, name):
-        client.until()
-        client.cmd('LOGIN ' + name, b'> ')
-        client.cmd(PASSWORD)
+        login_member(client, name, PASSWORD)
         client.cmd('UI mmm', b'UI preference saved.')
         client.until(MMM_MAIN)
 
@@ -380,37 +398,6 @@ def ssh_personal_check(binary, root, data, members, helper, spool, sender, sourc
         if transport is not None:
             transport.close()
         server.close()
-
-
-def install_zmodem_host(helper, script, receiver, sender, spool, *, encoding):
-    helper.write_text(
-        '#!/bin/sh\nexec '
-        + shlex.join(
-            [
-                sys.executable,
-                str(script),
-                '--receiver',
-                receiver,
-                '--sender',
-                sender,
-                '--spool-root',
-                str(spool),
-                '--timeout',
-                '5',
-            ]
-        )
-        + ' -- "$@"\n',
-        encoding=encoding,
-    )
-    helper.chmod(0o700)
-
-
-def write_transfer_helper(workdir, root, receiver, sender, spool):
-    helper = workdir / 'helper'
-    install_zmodem_host(
-        helper, root / 'scripts/zmodem_host.py', receiver, sender, spool, encoding=None
-    )
-    return helper
 
 
 def register_users(binary, data, members, vault):
@@ -533,9 +520,7 @@ def check_engine_limit(terminal, bbs, failed):
         for _ in range(8):
             peer = Telnet(bbs.port)
             waiting.append(peer)
-            peer.until()
-            peer.cmd('LOGIN bob', b'> ')
-            peer.cmd(PASSWORD)
+            login_member(peer, 'bob', PASSWORD)
         for peer in waiting:
             peer.cmd('ZUPLOAD', b'1 GiB.\r\n')
         begin_menu_upload(terminal, '')
@@ -592,9 +577,7 @@ def check_mmm_transfers(bbs, sender, receiver, source, target, spool, downloaded
     # Exercise the same native helpers with the independent MMM menu.
     mmm = Telnet(bbs.port)
     try:
-        mmm.until()
-        mmm.cmd('LOGIN bob', b'> ')
-        mmm.cmd(PASSWORD)
+        login_member(mmm, 'bob', PASSWORD)
         mmm.cmd('UI mmm', b'UI preference saved.')
         mmm.until(b'MAIN>> ')
         mmm.cmd('filer', b'FILER>> ')
@@ -650,12 +633,7 @@ def run(binary, ctl, receiver, sender, rights=False):
         vault = workdir / 'vault'
         data = workdir / 'bbs'
         members = workdir / 'members'
-        spool = workdir / 'spool'
-        spool.mkdir(mode=0o700)
-        source = workdir / 'source'
-        source.mkdir()
-        target = workdir / 'target'
-        target.mkdir()
+        spool, source, target = prepare_transfer_dirs(workdir, private_spool=True)
         subprocess.run([ctl, 'init', str(vault)], check=True, capture_output=True)
         helper = write_transfer_helper(workdir, root, receiver, sender, spool)
         register_users(binary, data, members, vault)
@@ -679,22 +657,13 @@ def run(binary, ctl, receiver, sender, rights=False):
 
         def downloaded(ident):
             api.protocol.send(f'FILESTATS {ident}')
-            count = None
-            while True:
-                row = api.protocol.line()
-                if row.startswith(b'DOWNLOADCOUNT '):
-                    count = int(row.split()[2])
-                if row.startswith(b'END NEXT '):
-                    break
-            return count
+            return read_download_count(api, end_prefix=b'END NEXT ')
 
         try:
             guest.until()
             assert b'log in' in guest.cmd('ZUPLOAD').lower()
             guest.close()
-            terminal.until()
-            terminal.cmd('LOGIN bob', b'> ')
-            terminal.cmd(PASSWORD)
+            login_member(terminal, 'bob', PASSWORD)
             assert b'Vault (' in terminal.cmd('VAULT')
             check_file_round_trips(
                 terminal, sender, receiver, source, target, api, downloaded, spool

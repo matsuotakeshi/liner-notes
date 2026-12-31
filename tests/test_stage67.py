@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import subprocess
+from member_fixture import register_in_order
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth
@@ -17,10 +18,7 @@ def register_members(binary, directory):
     server = Server(
         binary, directory / 'notes', members=directory / 'members', vault=directory / 'vault'
     )
-    for name in ('admin', 'sigop', 'alice', 'bob'):
-        client = Client(server.port)
-        auth(client, name, True)
-        client.close()
+    register_in_order(server, ('admin', 'sigop', 'alice', 'bob'))
     server.close()
 
 

@@ -1,0 +1,90 @@
+"""Shared ZMODEM test clients, registration and download accounting."""
+
+from member_fixture import register_in_order
+from test_board import Server
+from test_members import auth
+from test_runtime import Client
+
+
+def prepare_transfer_dirs(directory, *, private_spool=False, source_name='source'):
+    spool = directory / 'spool'
+    if private_spool:
+        spool.mkdir(mode=0o700)
+    else:
+        spool.mkdir()
+    source = directory / source_name
+    source.mkdir()
+    target = directory / 'target'
+    target.mkdir()
+    return spool, source, target
+
+
+class MailCommands:
+    def __init__(self, connector):
+        self.connector = connector
+
+    def send(self, data):
+        self.connector.protocol.wire.send_bytes(data)
+
+    def line(self):
+        return self.connector.protocol.line()
+
+    def close(self):
+        self.connector.close()
+
+
+def read_download_count(api, *, end_prefix):
+    """Consume the whole FILESTATS response using the caller's original terminator."""
+    count = None
+    while True:
+        row = api.protocol.line()
+        if row.startswith(b'DOWNLOADCOUNT '):
+            count = int(row.split()[2])
+        if row.startswith(end_prefix):
+            return count
+
+
+def register_mail_users(binary, data, members):
+    server = Server(binary, data, members=members)
+    clients = [Client(server.port) for _ in range(3)]
+    try:
+        for member_client, login in zip(clients, ('alice', 'bob', 'carol')):
+            auth(member_client, login, True)
+    finally:
+        for member_client in clients:
+            member_client.close()
+        server.close()
+
+
+def register_uploader(binary, notes, users):
+    server = Server(binary, notes, members=users)
+    register_in_order(server, ('alice',))
+    server.close()
+
+
+class UploadStation:
+    """Isolated files and English Telnet server for interrupted upload scenarios."""
+
+    def __init__(self, directory):
+        self.spool = directory / 'spool'
+        self.source = directory / 'source'
+        self.spool.mkdir()
+        self.source.mkdir()
+        self.vault = directory / 'vault'
+        self.notes = directory / 'notes'
+        self.users = directory / 'users'
+
+    def start(self, binary, helper, *, display_dir=None):
+        register_uploader(binary, self.notes, self.users)
+        display = {} if display_dir is None else {'options': ['--display-dir', str(display_dir)]}
+        return Server(
+            binary,
+            self.notes,
+            members=self.users,
+            vault=self.vault,
+            zhelper=helper,
+            menu=True,
+            telnet=True,
+            language='en',
+            **display,
+        )

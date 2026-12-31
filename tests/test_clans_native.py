@@ -52,7 +52,8 @@ def run(binary, world):
             decoder.decode(out)  # Clans wrapper explicitly enables CP437UTF8.
             return out
 
-        def intro():
+        def start_game():
+            a.send(b'1\r\n')
             for _ in range(12):
                 out = re.sub(rb'\x1b\[[0-?]*[ -/]*[@-~]', b'', collect())
                 assert b'No dropfile' not in out and b'Back to BBS' not in out, out
@@ -69,55 +70,45 @@ def run(binary, world):
                 )
             )
 
-        try:
+        def enter_as(name, expected_id):
             a.until()
-            a.send(b'REGISTER alice\r\nclans-test-password\r\n')
+            a.send(b'REGISTER ' + name + b'\r\nclans-test-password\r\n')
             assert b'Logged in' in a.until()
             a.cmd('GAME', b'0:main] > ')
-            a.send(b'1\r\n')
-            intro()
+            start_game()
             drops = list(game.glob('.liner-door-run-*/DORINFO1.DEF'))
             assert len(drops) == 1
-            assert drops[0].read_bytes().splitlines()[6] == b'LN000000001'
-            # Declining a new game is a normal Clans exit, not an escape.
+            assert drops[0].read_bytes().splitlines()[6] == expected_id
+
+        def decline_and_quit():
             a.send(b'n')
             collect()
             a.send(b'q')
+
+        try:
+            enter_as(b'alice', b'LN000000001')
+            # Declining a new game is a normal Clans exit, not an escape.
+            decline_and_quit()
             out = a.until(b'0:main] > ')
             transcript += out
             assert b'Back to BBS' in out and b'1: The Clans' in out, out
-            a.send(b'1\r\n')
-            intro()
+            start_game()
             a.send(b'\x1d')
             assert b'1: The Clans' in a.until(b'0:main] > ')
             time.sleep(0.2)
             # Forced exit must not leave a stale Clans node blocking reentry.
-            a.send(b'1\r\n')
-            intro()
-            a.send(b'n')
-            collect()
-            a.send(b'q')
+            start_game()
+            decline_and_quit()
             a.until(b'0:main] > ')
             assert b'MAIN' in a.cmd('0')
             assert b'PONG' in a.cmd('PING')
             a.cmd('GAME', b'0:main] > ')
-            a.send(b'1\r\n')
-            intro()
+            start_game()
             a.close()
             time.sleep(0.5)
             a = Client(s.port)
-            a.until()
-            a.send(b'REGISTER bob\r\nclans-test-password\r\n')
-            assert b'Logged in' in a.until()
-            a.cmd('GAME', b'0:main] > ')
-            a.send(b'1\r\n')
-            intro()
-            drops = list(game.glob('.liner-door-run-*/DORINFO1.DEF'))
-            assert len(drops) == 1
-            assert drops[0].read_bytes().splitlines()[6] == b'LN000000002'
-            a.send(b'n')
-            collect()
-            a.send(b'q')
+            enter_as(b'bob', b'LN000000002')
+            decline_and_quit()
             a.until(b'0:main] > ')
             Path('clans-telnet.log').write_bytes(transcript)
         finally:

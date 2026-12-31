@@ -4,6 +4,7 @@ import pathlib
 import sys
 import tempfile
 import subprocess
+from member_fixture import seed_admin_station
 from test_board import Server, read
 from test_runtime import Client
 from test_members import auth
@@ -19,16 +20,6 @@ def prepare_vault(ctl, vault_path, directory):
         check=True,
         capture_output=True,
     )
-
-
-def register_members(binary, board, members_path, vault_path, admins):
-    server = Server(binary, board, members=members_path, vault=vault_path)
-    for name in ('admin', 'alice', 'bob'):
-        client = Client(server.port)
-        auth(client, name, True)
-        client.close()
-    server.close()
-    admins.write_text('1\n')
 
 
 def check_field_shorthand(alice):
@@ -168,7 +159,11 @@ def run(binary, ctl):
         vault_path = directory / 'vault'
         admins = directory / 'admins'
         prepare_vault(ctl, vault_path, directory)
-        register_members(binary, board, members_path, vault_path, admins)
+        seed_admin_station(
+            Server(binary, board, members=members_path, vault=vault_path),
+            admins,
+            ('admin', 'alice', 'bob'),
+        )
         server_options = dict(members=members_path, admins=admins, vault=vault_path)
         check_member_services(binary, board, members_path, server_options)
 

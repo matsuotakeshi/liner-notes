@@ -4,7 +4,8 @@ from contextlib import closing, ExitStack
 from pathlib import Path
 import sys
 import tempfile
-from test_board import Server, post
+from member_fixture import member_server_factory, register_with_admin
+from test_board import post
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd, rows
@@ -17,14 +18,6 @@ def preview(client, command="BUFFER"):
     result = b"\n".join(rows(client, "/PREVIEW", b"END"))
     assert cmd(client, "/CANCEL") == b"CANCELLED"
     return result
-
-
-def register_members(start, admins):
-    with closing(start()) as server:
-        for name in ("admin", "alice", "bob"):
-            with closing(Client(server.port)) as client:
-                auth(client, name, True)
-    admins.write_text("1\n", encoding="utf-8")
 
 
 def connect_members(stack, server):
@@ -135,17 +128,15 @@ def run(binary):
         root = Path(directory)
         admins = root / "admins"
 
-        def start():
-            return Server(
-                binary,
-                root / "notes",
-                members=root / "members",
-                admins=admins if admins.exists() else None,
-                language="en",
-                options=["--database", str(root / "liner.sqlite")],
-            )
+        start = member_server_factory(
+            binary,
+            root / "notes",
+            members=root / "members",
+            admins=admins,
+            database=root / "liner.sqlite",
+        )
 
-        register_members(start, admins)
+        register_with_admin(start, admins, ('admin', 'alice', 'bob'), encoding='utf-8')
         with closing(start()) as server, ExitStack() as stack:
             admin, alice, bob, guest = connect_members(stack, server)
             check_guest(guest)

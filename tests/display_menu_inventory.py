@@ -89,8 +89,7 @@ def greeting_source(directory, catalog, hour):
     return None
 
 
-def report():
-    profiles, screens = registrations()
+def _screen_references():
     refs = defaultdict(set)
     for path in sorted(SRC.glob("*.c")):
         # Catalog definitions and stock eligibility do not request screen output.
@@ -106,6 +105,27 @@ def report():
     # The session chooses the starting ID from the local hour at login.
     for hour in range(24):
         refs[f"DISPLAY_GREETING_{hour:02}"].update(refs["DISPLAY_GREETING_00"])
+    return refs
+
+
+def _resource_origin(symbol, key, name, lang, scopes, catalogs):
+    if symbol.startswith("DISPLAY_GREETING_"):
+        hour = int(symbol[-2:])
+        for scope, label in ((name, "UI"), ("common", "共通")):
+            source = greeting_source(scopes[scope] / lang, catalogs[scope, lang], hour)
+            if source is not None:
+                return f"{label}({source:02})"
+        return "―"
+    if key in catalogs[name, lang]:
+        return "UI"
+    if key in catalogs["common", lang]:
+        return "共通"
+    return "―"
+
+
+def report():
+    profiles, screens = registrations()
+    refs = _screen_references()
     scopes = {"common": DEFAULTS / "common"}
     scopes.update({name: DEFAULTS / "ui" / name for name in profiles})
     catalogs = {
@@ -123,23 +143,9 @@ def report():
     for symbol, key in sorted(screens.items(), key=lambda item: (item[1], item[0])):
         cells = []
         for name in profiles:
-            origins = []
-            for lang in ("ja", "en"):
-                if symbol.startswith("DISPLAY_GREETING_"):
-                    hour = int(symbol[-2:])
-                    for scope, label in ((name, "UI"), ("common", "共通")):
-                        source = greeting_source(scopes[scope] / lang, catalogs[scope, lang], hour)
-                        if source is not None:
-                            origins.append(f"{label}({source:02})")
-                            break
-                    else:
-                        origins.append("―")
-                elif key in catalogs[name, lang]:
-                    origins.append("UI")
-                elif key in catalogs["common", lang]:
-                    origins.append("共通")
-                else:
-                    origins.append("―")
+            origins = [
+                _resource_origin(symbol, key, name, lang, scopes, catalogs) for lang in ("ja", "en")
+            ]
             cells.append(origins[0] if origins[0] == origins[1] else "/".join(origins))
         writer.writerow([symbol, key, ", ".join(sorted(refs[symbol])), *cells])
     return output.getvalue()

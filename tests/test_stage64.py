@@ -6,7 +6,8 @@ import tempfile
 import subprocess
 import sqlite3
 import contextlib
-from test_board import Server, post
+from member_fixture import member_server_factory, seed_admin_station
+from test_board import post
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd as _cmd, rows
@@ -21,16 +22,6 @@ def cmd(c, text):
     result = _cmd(c, text)
     print(repr(result), flush=True)
     return result
-
-
-def register_members(start, admins):
-    server = start()
-    for name in ('admin', 'sigop', 'alice', 'bob'):
-        client = Client(server.port)
-        auth(client, name, True)
-        client.close()
-    server.close()
-    admins.write_text('1\n')
 
 
 def configure_forums(admin):
@@ -222,18 +213,11 @@ def run(binary, vaultctl):
         subprocess.run([vaultctl, 'init', str(vault)], check=True, capture_output=True)
         (vault / 'limits.conf').write_text('max_files=0\nmax_events=0\nmax_bytes=0\n')
 
-        def start(**extra):
-            return Server(
-                binary,
-                board,
-                members=members,
-                vault=vault,
-                language='en',
-                admins=admins if admins.exists() else None,
-                **extra,
-            )
+        start = member_server_factory(
+            binary, board, members=members, admins=admins, database=None, vault=vault
+        )
 
-        register_members(start, admins)
+        seed_admin_station(start(), admins, ('admin', 'sigop', 'alice', 'bob'))
         exercise_scoped_permissions(start, members, board)
         check_reclaimed_copy(directory, board)
         check_roles_after_restart(start)

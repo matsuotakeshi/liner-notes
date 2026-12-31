@@ -4,6 +4,7 @@ import pathlib
 import sys
 import tempfile
 import time
+from member_fixture import seed_admin_station
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -11,16 +12,6 @@ from test_stage58 import cmd
 from test_telnet import Client as Telnet
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-
-
-def register_members(binary, board, users, admins):
-    server = Server(binary, board, members=users)
-    for name in ('admin', 'alice'):
-        client = Client(server.port)
-        auth(client, name, True)
-        client.close()
-    server.close()
-    admins.write_text('1\n')
 
 
 def check_guest_cutoff(server):
@@ -174,7 +165,7 @@ def run(binary):
         board = directory / 'notes'
         users = directory / 'users'
         admins = directory / 'admins'
-        register_members(binary, board, users, admins)
+        seed_admin_station(Server(binary, board, members=users), admins, ('admin', 'alice'))
         server_options = dict(members=users, admins=admins)
         check_idle_policy(binary, board, server_options)
         for lang in ('en', 'ja'):

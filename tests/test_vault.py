@@ -10,10 +10,11 @@ import sys
 import tempfile
 from test_board import Server
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_moderation import expect
 from test_notes import page
-from vault_fixture import register_members
+from reader_fixture import register_readers
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('vault_download', ROOT / 'scripts/vault-download.py')
@@ -157,9 +158,7 @@ def check_bilingual_telnet(binary, data, args, root):
 
     admin = Telnet(server.port)
     try:
-        admin.until()
-        admin.cmd('LOGIN alice', b'> ')
-        admin.cmd(PASSWORD)
+        login_member(admin, 'alice', PASSWORD)
         assert b'File vault' in admin.cmd('VAULT') and b'file-10' in admin.cmd('+')
         assert b'File #2' in admin.cmd('FILE 2') and b'zero bytes' in admin.cmd('FILE 2')
         assert b'ZUPLOAD' in admin.cmd('HELP FILES')
@@ -265,7 +264,7 @@ def run(binary, ctl):
         empty = check_cli_import_and_export(cli, root, vault, source, payload)
         check_upload_fields(cli, root)
 
-        register_members(binary, data, users)
+        register_readers(binary, data, users)
         admins.write_text('1\n')
         args = dict(members=users, admins=admins, vault=vault)
         server = Server(binary, data, **args)

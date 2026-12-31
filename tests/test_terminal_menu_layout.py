@@ -1,44 +1,20 @@
 """Capture real terminal menus with matching Telnet dimensions and synthetic data."""
 
-import argparse
 from contextlib import closing
-import json
 from pathlib import Path
 import re
-import struct
 import subprocess
 import tempfile
 import time
-import unicodedata
 
+from menu_capture_fixture import capture_arguments, write_screen_index
+from terminal_screen_fixture import PROFILES, TITLES, PREFERENCE_SAVED, cell_count, resize
 from test_board import Server
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
 from test_telnet import Client
 
-PROFILES = {
-    "rtbbs": b"] > ",
-    "mmm": b"MAIN>> ",
-    "mash": b"MAIN>> ",
-    "ktbbs": b"MAIN> ",
-    "big-model": b"BIG> ",
-    "wani-bbs": b"/> ",
-    "net-cock": b"Menu> ",
-    "vs": b"VS> ",
-}
 RESIZES = ((40, 24), (60, 24), (80, 24), (100, 30), (120, 40))
-TITLES = {
-    "mmm": ("Liner Notes / MMM", "Liner Notes / MMM"),
-    "mash": ("MASH | Main", "MASH | 主メニュー"),
-    "big-model": ("BIG-Model | Main", "BIG-Model | 主メニュー"),
-    "wani-bbs": ("WANI-BBS | /", "WANI-BBS | /"),
-    "net-cock": ("NET-COCK | Menu mode", "NET-COCK | メニュー方式"),
-    "vs": ("VS | Main", "VS | 主メニュー"),
-    "ktbbs": ("KTBBS | Main", "KTBBS | 主メニュー"),
-    "ktbbs-read": ("KTBBS | Read", "KTBBS | 読書"),
-    "ktbbs-files": ("KTBBS | Files", "KTBBS | ファイル"),
-    "ktbbs-chat": ("KTBBS | Chat", "KTBBS | チャット"),
-}
 KTBBS_HEADINGS = {
     "ktbbs": ("Messages", "記事・メール"),
     "ktbbs-read": ("Browse", "読む・探す"),
@@ -47,19 +23,6 @@ KTBBS_HEADINGS = {
 }
 MMM_PRIMARY = {"mmm", "mmm-mail", "mmm-notes", "mmm-filer", "mmm-settings", "mmm-editor"}
 MMM_FRAMED = MMM_PRIMARY | {"mmm-extensions", "mmm-selector"}
-SGR = re.compile(r"\x1b\[[0-9:;]*m")
-
-
-def cell_count(text):
-    return sum(
-        2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
-        for ch in SGR.sub("", text)
-        if not unicodedata.combining(ch)
-    )
-
-
-def resize(client, width, height):
-    client.send(b"\xff\xfa\x1f" + struct.pack(">HH", width, height) + b"\xff\xf0")
 
 
 def decode_screen(name, payload, title):
@@ -73,9 +36,7 @@ def decode_screen(name, payload, title):
     screen = "\r\n".join(
         line
         for line in screen.split("\r\n")
-        if not any(
-            message in line for message in ("UI preference saved.", "UIの希望設定を保存しました。")
-        )
+        if not any(message in line for message in PREFERENCE_SAVED)
     )
     assert PASSWORD not in screen
     return screen
@@ -188,6 +149,55 @@ def capture_ktbbs(client, prompt, record, language, index):
     client.cmd("//", prompt)
 
 
+def screen_recorder(output, records, language, index, width, height, *, baseline):
+    """Validate and optionally save screens for one language and terminal size."""
+
+    def record(name, payload, title=None):
+        screen = decode_screen(name, payload, title)
+        widths = [cell_count(line) for line in screen.splitlines()]
+        separators = []
+        if not baseline and (title or name == "rtbbs"):
+            assert max(widths) <= width, (name, width, screen)
+            if width == 80 and name != "rtbbs":
+                assert len(widths) <= height, (name, screen)
+        if not baseline and name in KTBBS_HEADINGS:
+            separators = check_ktbbs_columns(name, screen, width, title, index)
+        if not baseline and name in MMM_FRAMED:
+            check_mmm_frame(name, screen, width, height, widths)
+        if output:
+            stem = f"{name}-{language}-{width}x{height}"
+            (output / f"{stem}.raw").write_bytes(screen.encode("utf-8"))
+            records.append(
+                {
+                    "name": name,
+                    "language": language,
+                    "columns": width,
+                    "rows": height,
+                    "max_width": max(widths),
+                    "lines": len(widths),
+                    "section_dividers": separators,
+                }
+            )
+
+    return record
+
+
+def capture_switched_profiles(client, record, language, index, *, baseline):
+    saved = PREFERENCE_SAVED[index].encode()
+    for profile, prompt in tuple(PROFILES.items())[1:]:
+        payload = client.cmd(f"UI {profile}", saved) + client.until(prompt)
+        titles = TITLES.get(profile)
+        record(
+            profile,
+            payload,
+            titles[index] if titles and (not baseline or profile != "mmm") else None,
+        )
+        if profile == "mmm":
+            capture_mmm(client, prompt, record)
+        if profile == "ktbbs":
+            capture_ktbbs(client, prompt, record, language, index)
+
+
 def run(binary, menu_dir, output=None, *, baseline=False):
     records = []
     for language, index in (("en", 0), ("ja", 1)):
@@ -212,32 +222,9 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                         **kwargs,
                     )
 
-                def record(name, payload, title=None):
-                    screen = decode_screen(name, payload, title)
-                    widths = [cell_count(line) for line in screen.splitlines()]
-                    separators = []
-                    if not baseline and (title or name == "rtbbs"):
-                        assert max(widths) <= width, (name, width, screen)
-                        if width == 80 and name != "rtbbs":
-                            assert len(widths) <= height, (name, screen)
-                    if not baseline and name in KTBBS_HEADINGS:
-                        separators = check_ktbbs_columns(name, screen, width, title, index)
-                    if not baseline and name in MMM_FRAMED:
-                        check_mmm_frame(name, screen, width, height, widths)
-                    if output:
-                        stem = f"{name}-{language}-{width}x{height}"
-                        (output / f"{stem}.raw").write_bytes(screen.encode("utf-8"))
-                        records.append(
-                            {
-                                "name": name,
-                                "language": language,
-                                "columns": width,
-                                "rows": height,
-                                "max_width": max(widths),
-                                "lines": len(widths),
-                                "section_dividers": separators,
-                            }
-                        )
+                record = screen_recorder(
+                    output, records, language, index, width, height, baseline=baseline
+                )
 
                 with closing(start()) as server, closing(Raw(server.port)) as raw:
                     auth(raw, "visitor", True)
@@ -247,39 +234,11 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                     closing(Client(server.port)) as client,
                 ):
                     capture_rtbbs(client, width, height, record)
-                    saved = (
-                        "UI preference saved."
-                        if language == "en"
-                        else "UIの希望設定を保存しました。"
-                    ).encode()
-                    for profile, prompt in tuple(PROFILES.items())[1:]:
-                        payload = client.cmd(f"UI {profile}", saved) + client.until(prompt)
-                        titles = TITLES.get(profile)
-                        record(
-                            profile,
-                            payload,
-                            titles[index]
-                            if titles and (not baseline or profile != "mmm")
-                            else None,
-                        )
-                        if profile == "mmm":
-                            capture_mmm(client, prompt, record)
-                        if profile == "ktbbs":
-                            capture_ktbbs(client, prompt, record, language, index)
-    if output:
-        (output / "screens.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
+                    capture_switched_profiles(client, record, language, index, baseline=baseline)
+    write_screen_index(output, records)
     print("PASS terminal menu capture: 8 profiles, 2 languages and 5 sizes")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=lambda value: Path(value).resolve())
-    parser.add_argument(
-        "--menu-dir", type=lambda value: Path(value).resolve(), default=Path("menus").resolve()
-    )
-    parser.add_argument("--output", type=Path)
-    parser.add_argument("--baseline", action="store_true")
-    args = parser.parse_args()
-    if args.output:
-        args.output.mkdir(parents=True, exist_ok=False)
+    args = capture_arguments(__doc__, allow_menu_dir=True)
     run(args.binary, args.menu_dir, args.output, baseline=args.baseline)

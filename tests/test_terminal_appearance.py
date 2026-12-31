@@ -8,18 +8,10 @@ import tempfile
 from test_board import Server
 from test_members import PASSWORD
 from test_telnet import Client
-from test_terminal_menu_layout import PROFILES, TITLES, SGR, cell_count, resize
+from terminal_screen_fixture import PROFILES, HEADINGS, SGR, cell_count, resize
 
 
 PROMPTS = {**PROFILES, "wwiv": b"][General]: ", "erika-k": b"MAIN> "}
-
-
-HEADINGS = {
-    **TITLES,
-    "rtbbs": ("Liner notes — RTBBS-style menu", "Liner notes — RTBBS 主メニュー"),
-    "wwiv": ("WWIV / Liner Notes  [BBS]",) * 2,
-    "erika-k": ("Liner Notes | ERIKA-K style", "Liner Notes | 絵理香K版風"),
-}
 
 
 def register(client, user, width):

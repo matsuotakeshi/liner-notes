@@ -5,7 +5,7 @@ from pathlib import Path
 import os
 import sys
 import tempfile
-from test_board import Server
+from member_fixture import prepare_board_station
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd, rows
@@ -27,14 +27,6 @@ def history(c):
         if not cursor:
             return result
     raise AssertionError('history cursor did not finish')
-
-
-def register_members(start, admins):
-    with closing(start()) as server:
-        for name in ('admin', 'sigop', 'member'):
-            with closing(Client(server.port)) as client:
-                auth(client, name, True)
-    admins.write_text('1\n', encoding='ascii')
 
 
 def configure_boards(admin):
@@ -144,20 +136,9 @@ def check_restarted_catalog(start, spec, saved, sqlite, store):
 def run(binary, sqlite):
     with tempfile.TemporaryDirectory(prefix='catalog-core-') as directory:
         root = Path(directory)
-        store = root / 'notes'
-        admins = root / 'admins'
-
-        def start():
-            return Server(
-                binary,
-                store,
-                members=root / 'members',
-                language='en',
-                admins=admins if admins.exists() else None,
-                options=['--database', str(root / 'database.sqlite')] if sqlite else [],
-            )
-
-        register_members(start, admins)
+        store, start = prepare_board_station(
+            binary, root, sqlite=sqlite, names=('admin', 'sigop', 'member')
+        )
         with closing(start()) as server, ExitStack() as stack:
 
             def login(name):
