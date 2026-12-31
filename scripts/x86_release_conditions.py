@@ -12,7 +12,7 @@ from x86_release_notes import NOTE_PINS, verify_release_notes
 from verify_release_set import X86_PLATFORMS
 
 
-def build_conditions(summary, source_sha, evidence, notes, receipts, output):
+def _condition_files(summary, source_sha, evidence, notes, receipts):
     if summary.get("version") not in NOTE_PINS or summary.get("source_sha") != source_sha:
         raise ValueError("Wrong release set")
     public_notes = verify_release_notes(notes, summary["version"])
@@ -33,25 +33,38 @@ def build_conditions(summary, source_sha, evidence, notes, receipts, output):
         if item["binary_path"] != path or (evidence / path).stat().st_size != item["size"]:
             raise ValueError("Unexpected Ports package path or size")
         files[path] = (evidence / path, item["sha256"])
+    return files
+
+
+def _write_archive(archive, files, sums):
+    with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+        for name, (source, _) in sorted(files.items()):
+            if source.is_symlink() or not source.is_file():
+                raise ValueError("Missing or unsafe public file: " + name)
+            z.write(source, name)
+        z.writestr("SHA256SUMS", sums)
+
+
+def _verify_archive(archive, files, sums):
+    with zipfile.ZipFile(archive) as z:
+        for name, (_, expected) in files.items():
+            with z.open(name) as member:
+                if hashlib.file_digest(member, "sha256").hexdigest() != expected:
+                    raise ValueError("Public archive checksum mismatch: " + name)
+        if z.read("SHA256SUMS") != sums:
+            raise ValueError("Public archive checksum list differs")
+
+
+def build_conditions(summary, source_sha, evidence, notes, receipts, output):
+    files = _condition_files(summary, source_sha, evidence, notes, receipts)
     sums = "".join(f"{digest}  {name}\n" for name, (_, digest) in sorted(files.items())).encode(
         "ascii"
     )
-    # Verify the bytes inside the archive that the operator will actually attach.
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         archive = Path(tmp) / "bundle.zip"
-        with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as z:
-            for name, (source, _) in sorted(files.items()):
-                if source.is_symlink() or not source.is_file():
-                    raise ValueError("Missing or unsafe public file: " + name)
-                z.write(source, name)
-            z.writestr("SHA256SUMS", sums)
-        with zipfile.ZipFile(archive) as z:
-            for name, (_, expected) in files.items():
-                with z.open(name) as member:
-                    if hashlib.file_digest(member, "sha256").hexdigest() != expected:
-                        raise ValueError("Public archive checksum mismatch: " + name)
-            if z.read("SHA256SUMS") != sums:
-                raise ValueError("Public archive checksum list differs")
+        _write_archive(archive, files, sums)
+        # Verify the bytes inside the archive that the operator will actually attach.
+        _verify_archive(archive, files, sums)
         if output.is_symlink() or output.exists():
             raise ValueError("Refusing to replace the public archive")
         archive.rename(output)
