@@ -557,6 +557,149 @@ def _check_persistent_game(clients, game_socket):
     assert query(game_socket, {})['players'] == [[1, 1], [2, 2]]
 
 
+def _check_broker_recovery(clients, endpoint, services, released, game_socket, start_service, lobby):
+    # Losing the Broker must revoke a live Door, reclaim its descendants,
+    # and deny new launches. Recovery cannot resurrect cached leases.
+    clients[1].send(b'f')
+    clients[1].until(b'KEY> ')
+    broker_inode = endpoint.lstat().st_ino
+    services[0].kill()
+    services[0].wait(timeout=10)
+    clients[1].until(b'0:main] > ')
+    wait_for(released, 'Broker death left live/reserved Door')
+    assert query(game_socket, {}) == {'active': 0, 'players': [[1, 1], [2, 2]]}
+    out = clients[1].cmd('1', b'0:main] > ')
+    assert b'AUTH ' not in out, 'Broker outage bypassed authentication'
+    wait_for(released, 'failed Broker launch retained a clean slot')
+    # SIGKILL leaves a socket. Remove only this dead fixture generation,
+    # after verifying identity and completion; never reset BUSY markers.
+    st = endpoint.lstat()
+    assert stat.S_ISSOCK(st.st_mode) and st.st_ino == broker_inode and st.st_uid == BROKER
+    endpoint.unlink()
+    recovered_broker = start_service(0)
+    ready(endpoint, recovered_broker)
+    assert query(game_socket, {}) == {'active': 0, 'players': [[1, 1], [2, 2]]}
+    lobby()
+    assert query(game_socket, {})['active'] == 1
+    clients[1].send(b'x')
+    assert b'DENIED' in clients[1].until(b'KEY> ')
+    assert query(game_socket, {})['players'] == [[1, 1], [2, 2]]
+    print(
+        'PASS Broker SIGKILL/outage/restart: old leases denied, data retained, fresh login required',
+        flush=True,
+    )
+
+
+def _check_supervisor_shutdown(clients, services, processes, game_socket, state):
+    # Stopping the parent supervisor revokes live workers/leases and reaps
+    # their detached children before the durable slots become reusable.
+    clients[1].send(b'f')
+    clients[1].until(b'KEY> ')
+    services[1].terminate()
+    services[1].wait(timeout=10)
+    clients[1].until(b'0:main] > ')
+    assert not processes(SLOT1) and not processes(SLOT2)
+    assert query(game_socket, {})['active'] == 0
+    assert all(file.stat().st_size == 0 for file in state.glob('slot-*'))
+
+
+def _check_unavailable_slot(state, slots, slot_acquire, Rejected, clients):
+    dirty = state / ('slot-' + str(SLOT1))
+    dirty.write_bytes(b'BUSY\n')
+    try:
+        slot_acquire({'slots': [slots[0]], 'state_dir': str(state)}, 1, 0)
+    except Rejected:
+        pass
+    else:
+        raise AssertionError('uncertain crashed slot was reused')
+    assert dirty.read_bytes() == b'BUSY\n'
+    # No fallback to a same-UID Door when the isolation service is down.
+    out = clients[1].cmd('1', b'0:main] > ')
+    assert b'AUTH ' not in out
+    # The hand-written dirty reservation above has never owned a process.
+    # Restore only that synthetic value before exercising real crashes.
+    with dirty.open('r+b') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        lock.truncate(0)
+
+
+def _check_policy_timeout(slots, launch_conf, start_launcher, lobby, clients, released, game_socket):
+    # A short policy deadline must revoke a live lease and stop detached
+    # descendants even when the BBS listing advertises a longer duration.
+    for slot in slots:
+        slot['seconds'] = 3
+    policy = json.loads(launch_conf.read_text())
+    policy['slots'] = slots
+    launch_conf.write_text(json.dumps(policy))
+    launcher = start_launcher()
+    lobby()
+    clients[1].send(b'f')
+    clients[1].until(b'KEY> ')
+    clients[1].until(b'0:main] > ')
+    wait_for(released, 'policy timeout left reserved/live Door')
+    assert query(game_socket, {})['active'] == 0
+    launcher.terminate()
+    launcher.wait(timeout=10)
+    for slot in slots:
+        slot['seconds'] = 30
+    policy['slots'] = slots
+    launch_conf.write_text(json.dumps(policy))
+
+
+def _check_supervisor_crashes(start_launcher, isolation, lobby, clients, released, game_socket):
+    # SIGKILL bypasses the parent's finally. Its inherited watch pipe
+    # must still revoke worker authority and reclaim detached games.
+    for cycle in range(2):
+        launcher = start_launcher()
+        inode = isolation.lstat().st_ino
+        lobby()
+        clients[1].send(b'f')
+        clients[1].until(b'KEY> ')
+        launcher.kill()
+        launcher.wait(timeout=5)
+        clients[1].until(b'0:main] > ')
+        wait_for(released, 'killed supervisor left live/reserved Door')
+        assert query(game_socket, {})['active'] == 0
+        assert query(game_socket, {})['players'] == [[1, 1], [2, 2]]
+        # Explicit recovery of this fixture's orphan socket only, after
+        # parent death and proven cleanup. Do not reset reservation files.
+        st = isolation.lstat()
+        assert stat.S_ISSOCK(st.st_mode) and st.st_ino == inode
+        isolation.unlink()
+
+
+def _check_worker_loss(start_launcher, lobby, clients, game_socket):
+    # Losing the cleanup worker is different: revoke its lease, retain
+    # BUSY, and refuse reuse while a detached game may still exist.
+    launcher = start_launcher()
+    worker = lobby()
+    clients[1].send(b'f')
+    clients[1].until(b'KEY> ')
+    parent = subprocess.check_output(
+        ['ps', '-p', str(worker), '-o', 'ppid='], text=True
+    ).strip()
+    assert parent == str(launcher.pid), 'fixture worker parent changed'
+    os.kill(worker, signal.SIGKILL)
+    clients[1].until(b'0:main] > ')
+    wait_for(lambda: query(game_socket, {})['active'] == 0, 'dead worker lease survived')
+
+
+def _check_crash_reservation(crash_marker, processes, slot_acquire, slots, state, Rejected):
+    assert crash_marker.read_bytes() == b'BUSY\n', (
+        'worker crash silently released reservation'
+    )
+    assert processes(SLOT1), 'detached fixture did not survive worker loss'
+    with crash_marker.open('rb') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        slot_acquire({'slots': [slots[0]], 'state_dir': str(state)}, 1, 0)
+    except Rejected:
+        pass
+    else:
+        raise AssertionError('real crashed worker slot reused')
+    assert crash_marker.read_bytes() == b'BUSY\n'
+
+
 def run(binary, backend=None, *, dedicated=False):
     door_id = 26 if dedicated else 1
     slot_uids = (SLOT1, SLOT2, 64506, 64507) if dedicated else (SLOT1, SLOT2)
@@ -693,134 +836,19 @@ def run(binary, backend=None, *, dedicated=False):
             game = _new_game(backend, game_socket, endpoint, scripts, door_id, slot_uids)
             _start_and_wait_for_game(game, game_socket, backend)
             _check_persistent_game(clients, game_socket)
-            # Losing the Broker must revoke a live Door, reclaim its descendants,
-            # and deny new launches. Recovery cannot resurrect cached leases.
-            clients[1].send(b'f')
-            clients[1].until(b'KEY> ')
-            broker_inode = endpoint.lstat().st_ino
-            services[0].kill()
-            services[0].wait(timeout=10)
-            clients[1].until(b'0:main] > ')
-            wait_for(released, 'Broker death left live/reserved Door')
-            assert query(game_socket, {}) == {'active': 0, 'players': [[1, 1], [2, 2]]}
-            out = clients[1].cmd('1', b'0:main] > ')
-            assert b'AUTH ' not in out, 'Broker outage bypassed authentication'
-            wait_for(released, 'failed Broker launch retained a clean slot')
-            # SIGKILL leaves a socket. Remove only this dead fixture generation,
-            # after verifying identity and completion; never reset BUSY markers.
-            st = endpoint.lstat()
-            assert stat.S_ISSOCK(st.st_mode) and st.st_ino == broker_inode and st.st_uid == BROKER
-            endpoint.unlink()
-            recovered_broker = start_service(0)
-            ready(endpoint, recovered_broker)
-            assert query(game_socket, {}) == {'active': 0, 'players': [[1, 1], [2, 2]]}
-            lobby()
-            assert query(game_socket, {})['active'] == 1
-            clients[1].send(b'x')
-            assert b'DENIED' in clients[1].until(b'KEY> ')
-            assert query(game_socket, {})['players'] == [[1, 1], [2, 2]]
-            print(
-                'PASS Broker SIGKILL/outage/restart: old leases denied, data retained, fresh login required',
-                flush=True,
-            )
-            # Stopping the parent supervisor revokes live workers/leases and reaps
-            # their detached children before the durable slots become reusable.
-            clients[1].send(b'f')
-            clients[1].until(b'KEY> ')
-            services[1].terminate()
-            services[1].wait(timeout=10)
-            clients[1].until(b'0:main] > ')
-            assert not processes(SLOT1) and not processes(SLOT2)
-            assert query(game_socket, {})['active'] == 0
-            assert all(file.stat().st_size == 0 for file in state.glob('slot-*'))
+            _check_broker_recovery(clients, endpoint, services, released, game_socket, start_service, lobby)
+            _check_supervisor_shutdown(clients, services, processes, game_socket, state)
             from door_isolation import slot_acquire, Rejected
 
-            dirty = state / ('slot-' + str(SLOT1))
-            dirty.write_bytes(b'BUSY\n')
-            try:
-                slot_acquire({'slots': [slots[0]], 'state_dir': str(state)}, 1, 0)
-            except Rejected:
-                pass
-            else:
-                raise AssertionError('uncertain crashed slot was reused')
-            assert dirty.read_bytes() == b'BUSY\n'
-            # No fallback to a same-UID Door when the isolation service is down.
-            out = clients[1].cmd('1', b'0:main] > ')
-            assert b'AUTH ' not in out
-            # The hand-written dirty reservation above has never owned a process.
-            # Restore only that synthetic value before exercising real crashes.
-            with dirty.open('r+b') as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                lock.truncate(0)
+            _check_unavailable_slot(state, slots, slot_acquire, Rejected, clients)
 
-            # A short policy deadline must revoke a live lease and stop detached
-            # descendants even when the BBS listing advertises a longer duration.
-            for slot in slots:
-                slot['seconds'] = 3
-            policy = json.loads(launch_conf.read_text())
-            policy['slots'] = slots
-            launch_conf.write_text(json.dumps(policy))
-            launcher = start_launcher()
-            lobby()
-            clients[1].send(b'f')
-            clients[1].until(b'KEY> ')
-            clients[1].until(b'0:main] > ')
-            wait_for(released, 'policy timeout left reserved/live Door')
-            assert query(game_socket, {})['active'] == 0
-            launcher.terminate()
-            launcher.wait(timeout=10)
-            for slot in slots:
-                slot['seconds'] = 30
-            policy['slots'] = slots
-            launch_conf.write_text(json.dumps(policy))
+            _check_policy_timeout(slots, launch_conf, start_launcher, lobby, clients, released, game_socket)
 
-            # SIGKILL bypasses the parent's finally. Its inherited watch pipe
-            # must still revoke worker authority and reclaim detached games.
-            for cycle in range(2):
-                launcher = start_launcher()
-                inode = isolation.lstat().st_ino
-                lobby()
-                clients[1].send(b'f')
-                clients[1].until(b'KEY> ')
-                launcher.kill()
-                launcher.wait(timeout=5)
-                clients[1].until(b'0:main] > ')
-                wait_for(released, 'killed supervisor left live/reserved Door')
-                assert query(game_socket, {})['active'] == 0
-                assert query(game_socket, {})['players'] == [[1, 1], [2, 2]]
-                # Explicit recovery of this fixture's orphan socket only, after
-                # parent death and proven cleanup. Do not reset reservation files.
-                st = isolation.lstat()
-                assert stat.S_ISSOCK(st.st_mode) and st.st_ino == inode
-                isolation.unlink()
+            _check_supervisor_crashes(start_launcher, isolation, lobby, clients, released, game_socket)
 
-            # Losing the cleanup worker is different: revoke its lease, retain
-            # BUSY, and refuse reuse while a detached game may still exist.
-            launcher = start_launcher()
-            worker = lobby()
-            clients[1].send(b'f')
-            clients[1].until(b'KEY> ')
-            parent = subprocess.check_output(
-                ['ps', '-p', str(worker), '-o', 'ppid='], text=True
-            ).strip()
-            assert parent == str(launcher.pid), 'fixture worker parent changed'
-            os.kill(worker, signal.SIGKILL)
-            clients[1].until(b'0:main] > ')
-            wait_for(lambda: query(game_socket, {})['active'] == 0, 'dead worker lease survived')
+            _check_worker_loss(start_launcher, lobby, clients, game_socket)
             crash_marker = state / ('slot-' + str(SLOT1))
-            assert crash_marker.read_bytes() == b'BUSY\n', (
-                'worker crash silently released reservation'
-            )
-            assert processes(SLOT1), 'detached fixture did not survive worker loss'
-            with crash_marker.open('rb') as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            try:
-                slot_acquire({'slots': [slots[0]], 'state_dir': str(state)}, 1, 0)
-            except Rejected:
-                pass
-            else:
-                raise AssertionError('real crashed worker slot reused')
-            assert crash_marker.read_bytes() == b'BUSY\n'
+            _check_crash_reservation(crash_marker, processes, slot_acquire, slots, state, Rejected)
         finally:
             cleanup_errors = []
             _fixture_close_sessions(clients, bbs, cleanup_errors)
