@@ -40,9 +40,7 @@ def ids(page):
 
 def import_vault_file(vaultctl, dbconvert, vault, file, root, db):
     file.write_bytes(b"BIG Model fixture\n")
-    legacy = stage_legacy_index(
-        root, vaultctl, vault, file, name="BIG.TXT", description="fixture"
-    )
+    legacy = stage_legacy_index(root, vaultctl, vault, file, name="BIG.TXT", description="fixture")
     subprocess.run([dbconvert, db, legacy], input="vault/index.dat\n", text=True, check=True)
 
 
