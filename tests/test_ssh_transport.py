@@ -3,7 +3,7 @@
 Run in existing Hosted Linux CI with libssh enabled. No LAN or production access.
 """
 
-from contextlib import ExitStack, closing, contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 import hashlib
 import os
@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import paramiko
+from connection_fixture import close_in_order
 from door_fixture import assert_door_exited, write_python_door
 from member_fixture import register_in_order
 from test_board import Server
@@ -520,9 +521,7 @@ def check_password_only_login(connect, screen, transports):
 def _close_ssh_server(transports, server, forbidden, auth_log_only):
     # Preserve connection order and still reap the runtime if a client close fails.
     try:
-        with ExitStack() as pending:
-            for transport in reversed(transports):
-                pending.callback(transport.close)
+        close_in_order(transports)
     finally:
         server.proc.terminate()
         _, errors = server.proc.communicate(timeout=10)

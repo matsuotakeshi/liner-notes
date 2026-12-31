@@ -1,10 +1,11 @@
 """Actual selected-protocol mail payloads, with public vault disabled."""
 
-from contextlib import ExitStack, closing, contextmanager
+from contextlib import closing, contextmanager
 import pathlib
 import sys
 import tempfile
 import hashlib
+from connection_fixture import close_in_order
 from member_fixture import login_member, register_station_members
 from test_board import Server
 from test_telnet import Client as Telnet
@@ -99,9 +100,7 @@ def _attachment_clients(port):
         yield sender, recipient, api, raw, admin
     finally:
         # Close the terminals before the connectors, also on partial setup.
-        with ExitStack() as pending:
-            for client in reversed(clients):
-                pending.callback(client.close)
+        close_in_order(clients)
 
 
 def run(binary, receiver, sender):

@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+from connection_fixture import close_in_order
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -221,8 +222,7 @@ def run(binary, ctl, seconds, mode):
                 workers.measure(seconds, mode)
             finally:
                 workers.stop.set()
-                for client in clients + idle:
-                    client.close()
+                close_in_order(clients + idle)
         check_restart(binary, directory, vault, options)
     print(
         'PASS mixed post/read/search/mail/upload/download, 128 connection admission, bounded memory and clean restart'
