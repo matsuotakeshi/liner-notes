@@ -60,6 +60,22 @@ async def seed_accounts(binary, directory, names, command, password):
     seed.close()
 
 
+async def prepare_moderated_station(binary, directory, command, password):
+    names = ('link', 'admin', 'sigop', 'alice', 'other')
+    await seed_accounts(binary, directory, names, command, password)
+    (directory / 'admins').write_text('2\n')
+    (directory / 'catalog').write_text('1|0|all|member|Forum\n2|1|all|member|Shared\n')
+    (directory / 'accounts').write_text('2 1\n')
+    (directory / 'secret').write_text(password + '\n')
+    (directory / 'secret').chmod(0o600)
+
+
+async def prepare_joining_station(binary, directory, command, password):
+    await seed_accounts(binary, directory, ('link',), command, password)
+    (directory / 'accounts').write_text('2 1\n')
+    (directory / 'secret').write_text(password + '\n')
+
+
 async def open_link_core(server, directory):
     return await Core(
         dict(port=server.port, login='link', password_file=str(directory / 'secret'))
@@ -314,7 +330,6 @@ async def check_snapshot_replay(
 
 
 async def exercise(binary, root):
-    names = ('link', 'admin', 'sigop', 'alice', 'other')
     password = 'visibility-test-password'
     keys, ids = station_keys(3)
     board = hashlib.sha256(b'visibility-board').hexdigest()
@@ -369,12 +384,7 @@ async def exercise(binary, root):
             d = root / str(i)
             d.mkdir()
             directories.append(d)
-            await seed_accounts(binary, d, names, command, password)
-            (d / 'admins').write_text('2\n')
-            (d / 'catalog').write_text('1|0|all|member|Forum\n2|1|all|member|Shared\n')
-            (d / 'accounts').write_text('2 1\n')
-            (d / 'secret').write_text(password + '\n')
-            (d / 'secret').chmod(0o600)
+            await prepare_moderated_station(binary, d, command, password)
             server = start_moderated_station(binary, d)
             servers.append(server)
             admin = await connect(server, 'admin')
@@ -405,9 +415,7 @@ async def exercise(binary, root):
         old_events = await prepare_checkpoints(stores, ids, sync, star)
         d = root / 'new'
         d.mkdir()
-        await seed_accounts(binary, d, ('link',), command, password)
-        (d / 'accounts').write_text('2 1\n')
-        (d / 'secret').write_text(password + '\n')
+        await prepare_joining_station(binary, d, command, password)
         await check_snapshot_replay(
             binary,
             d,
