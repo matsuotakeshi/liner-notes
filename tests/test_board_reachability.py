@@ -130,42 +130,60 @@ def erika_tree(client, message):
         assert all(name not in page for name in PRIVATE), page
 
 
-def flat(client, profile, admin):
-    is_rtbbs = profile == "rtbbs"
-    chooser = LOGIN["rtbbs"][1] if is_rtbbs else b"Board (? list / 0 back) > "
-    if not is_rtbbs:
-        client.cmd("R", chooser)
-    first = client.cmd("B" if is_rtbbs else "?", chooser)
-    second = client.cmd("+" if is_rtbbs else "L", chooser)
-
-    def flat_ids(output):
-        if is_rtbbs:
-            return row_ids(output, True)
-        return [int(n) for n in re.findall(rb"(?m)^#([0-9]+)  ", output)]
-
-    assert flat_ids(first) + flat_ids(second) == VISIBLE, (first, second)
+def _check_flat_names(first, second):
     assert all(name not in first + second for name in PRIVATE)
     assert (first + second).count(b"Common") == 2
-    # Each displayed ID is stable and the worker rechecks its latest ACL.
+
+
+def _rtbbs_pages(client, chooser):
+    first = client.cmd("B", chooser)
+    second = client.cmd("+", chooser)
+    assert row_ids(first, True) + row_ids(second, True) == VISIBLE, (first, second)
+    _check_flat_names(first, second)
+    selected = client.cmd("BOARD 2", chooser)
+    assert b"Shared board" in selected and b"Shared fixture" in selected, selected
+    client.cmd("B", chooser)
+
+
+def _ktbbs_pages(client, chooser):
+    def flat_ids(output):
+        return [int(n) for n in re.findall(rb"(?m)^#([0-9]+)  ", output)]
+
+    client.cmd("R", chooser)
+    first = client.cmd("?", chooser)
+    second = client.cmd("L", chooser)
+    assert flat_ids(first) + flat_ids(second) == VISIBLE, (first, second)
+    _check_flat_names(first, second)
+    assert b"#2  Shared board" in client.cmd("?", chooser)
+
+
+def _check_moved_ktbbs_board(client, chooser, admin):
+    client.cmd("?", chooser)
+    admin.cmd("BOARDSET 2|6|all|member|Shared board|", b"BOARD UPDATED 2\r\n")
+    try:
+        assert b"Shared board" in client.cmd("#2", b"READ> ")
+        assert b"Shared fixture" in client.cmd("L 1", b"LIST> ")
+    finally:
+        admin.cmd("BOARDSET 2|1|all|member|Shared board|", b"BOARD UPDATED 2\r\n")
+
+
+def flat(client, profile, admin):
+    is_rtbbs = profile == "rtbbs"
     if is_rtbbs:
-        selected = client.cmd("BOARD 2", chooser)
-        assert b"Shared board" in selected and b"Shared fixture" in selected, selected
-        client.cmd("B", chooser)
+        chooser = LOGIN["rtbbs"][1]
+        _rtbbs_pages(client, chooser)
     else:
-        assert b"#2  Shared board" in client.cmd("?", chooser)
+        chooser = b"Board (? list / 0 back) > "
+        _ktbbs_pages(client, chooser)
+
+    # Each displayed ID is stable and the worker rechecks its latest ACL.
     admin.cmd("BOARDSET 2|1|g1|g1|Shared board|", b"BOARD UPDATED 2\r\n")
     command = "BOARD 2" if is_rtbbs else "2"
     denied = client.cmd(command, chooser)
     assert b"unavailable" in denied.lower() and b"Shared fixture" not in denied, denied
     admin.cmd("BOARDSET 2|1|all|member|Shared board|", b"BOARD UPDATED 2\r\n")
     if not is_rtbbs:
-        client.cmd("?", chooser)
-        admin.cmd("BOARDSET 2|6|all|member|Shared board|", b"BOARD UPDATED 2\r\n")
-        try:
-            assert b"Shared board" in client.cmd("#2", b"READ> ")
-            assert b"Shared fixture" in client.cmd("L 1", b"LIST> ")
-        finally:
-            admin.cmd("BOARDSET 2|1|all|member|Shared board|", b"BOARD UPDATED 2\r\n")
+        _check_moved_ktbbs_board(client, chooser, admin)
 
 
 async def web_connector(server, message):
@@ -221,8 +239,7 @@ def _check_wwiv_pages(client, message):
     first = client.cmd("*", main)
     second = client.cmd("MORE", main)
     assert [int(n) for n in re.findall(rb"(?m)^ *(\d+) : ", first + second)] == VISIBLE
-    assert all(name not in first + second for name in PRIVATE)
-    assert (first + second).count(b"Common") == 2
+    _check_flat_names(first, second)
     client.cmd("2", b"[2][Shared board]: ")
     assert b"Shared fixture" in client.cmd("ST", b"Read: ")
     assert b"Shared body" in client.cmd(str(message), b"Read: ")
