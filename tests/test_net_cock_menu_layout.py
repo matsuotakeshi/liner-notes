@@ -12,7 +12,7 @@ from test_board import Server
 from test_members import PASSWORD
 from test_net_cock_ui import MENU, PROFILE, READ
 from test_telnet import Client
-from test_terminal_menu_layout import cell_count, resize
+from terminal_screen_fixture import cell_count, resize
 
 
 def prepare_vault(root, binary, vault, data):

@@ -3,41 +3,18 @@
 from contextlib import closing
 from pathlib import Path
 import re
-import struct
 import subprocess
 import tempfile
 import time
-import unicodedata
 
 from menu_capture_fixture import capture_arguments, write_screen_index
+from terminal_screen_fixture import PROFILES, TITLES, cell_count, resize
 from test_board import Server
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
 from test_telnet import Client
 
-PROFILES = {
-    "rtbbs": b"] > ",
-    "mmm": b"MAIN>> ",
-    "mash": b"MAIN>> ",
-    "ktbbs": b"MAIN> ",
-    "big-model": b"BIG> ",
-    "wani-bbs": b"/> ",
-    "net-cock": b"Menu> ",
-    "vs": b"VS> ",
-}
 RESIZES = ((40, 24), (60, 24), (80, 24), (100, 30), (120, 40))
-TITLES = {
-    "mmm": ("Liner Notes / MMM", "Liner Notes / MMM"),
-    "mash": ("MASH | Main", "MASH | 主メニュー"),
-    "big-model": ("BIG-Model | Main", "BIG-Model | 主メニュー"),
-    "wani-bbs": ("WANI-BBS | /", "WANI-BBS | /"),
-    "net-cock": ("NET-COCK | Menu mode", "NET-COCK | メニュー方式"),
-    "vs": ("VS | Main", "VS | 主メニュー"),
-    "ktbbs": ("KTBBS | Main", "KTBBS | 主メニュー"),
-    "ktbbs-read": ("KTBBS | Read", "KTBBS | 読書"),
-    "ktbbs-files": ("KTBBS | Files", "KTBBS | ファイル"),
-    "ktbbs-chat": ("KTBBS | Chat", "KTBBS | チャット"),
-}
 KTBBS_HEADINGS = {
     "ktbbs": ("Messages", "記事・メール"),
     "ktbbs-read": ("Browse", "読む・探す"),
@@ -46,20 +23,6 @@ KTBBS_HEADINGS = {
 }
 MMM_PRIMARY = {"mmm", "mmm-mail", "mmm-notes", "mmm-filer", "mmm-settings", "mmm-editor"}
 MMM_FRAMED = MMM_PRIMARY | {"mmm-extensions", "mmm-selector"}
-SGR = re.compile(r"\x1b\[[0-9:;]*m")
-
-
-def cell_count(text):
-    return sum(
-        2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
-        for ch in SGR.sub("", text)
-        if not unicodedata.combining(ch)
-    )
-
-
-def resize(client, width, height):
-    client.send(b"\xff\xfa\x1f" + struct.pack(">HH", width, height) + b"\xff\xf0")
-
 
 def decode_screen(name, payload, title):
     screen = payload.decode("utf-8")

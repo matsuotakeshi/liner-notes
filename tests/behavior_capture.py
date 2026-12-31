@@ -15,7 +15,7 @@ from test_members import PASSWORD, auth, mark, unread
 from test_runtime import Client as Raw
 from test_stage58 import cmd
 from test_telnet import Client
-from test_terminal_menu_layout import resize
+from terminal_screen_fixture import resize
 
 PROFILES = tuple(UI)
 PROMPTS = tuple(LOGIN[name][1] for name in PROFILES)

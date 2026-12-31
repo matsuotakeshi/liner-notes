@@ -11,7 +11,7 @@ from test_board import Server
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
 from test_telnet import Client
-from test_terminal_menu_layout import cell_count, resize
+from terminal_screen_fixture import cell_count, resize
 from test_wani_bbs_ui import BOARD, EDITOR, INDEX, MAIN, PAGES, READ, PROFILE, post
 
 

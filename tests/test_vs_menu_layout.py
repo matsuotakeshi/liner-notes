@@ -12,7 +12,7 @@ from menu_capture_fixture import register_menu_users
 from test_board import Server
 from test_members import PASSWORD
 from test_telnet import Client
-from test_terminal_menu_layout import cell_count, resize
+from terminal_screen_fixture import cell_count, resize
 from test_vs_ui import BOARD, MAIN, NEWS, OPTIONS, READ
 
 

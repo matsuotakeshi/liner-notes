@@ -14,7 +14,7 @@ from test_mail_resources import MailConnector, files as raw_mail_files
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
 from test_telnet import Client
-from test_terminal_menu_layout import cell_count, resize
+from terminal_screen_fixture import cell_count, resize
 
 
 def _seed_service_vault(runtime, vault, source):

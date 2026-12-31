@@ -11,7 +11,7 @@ from test_board import Server
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
 from test_telnet import Client
-from test_terminal_menu_layout import resize
+from terminal_screen_fixture import resize
 
 
 def check_submenu_charset(runtime, root):

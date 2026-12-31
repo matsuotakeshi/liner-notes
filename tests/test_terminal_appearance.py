@@ -8,7 +8,7 @@ import tempfile
 from test_board import Server
 from test_members import PASSWORD
 from test_telnet import Client
-from test_terminal_menu_layout import PROFILES, TITLES, SGR, cell_count, resize
+from terminal_screen_fixture import PROFILES, TITLES, SGR, cell_count, resize
 
 
 PROMPTS = {**PROFILES, "wwiv": b"][General]: ", "erika-k": b"MAIN> "}

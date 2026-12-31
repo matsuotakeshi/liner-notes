@@ -12,7 +12,7 @@ from test_mail import send as send_mail
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw, test_wait_timeout
 from test_telnet import Client
-from test_terminal_menu_layout import resize
+from terminal_screen_fixture import resize
 
 
 def check_board_and_reader_overrides(runtime, root):
