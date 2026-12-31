@@ -324,12 +324,7 @@ def linux_packages(target, dest):
     return packages
 
 
-def build(target, source, info, compiler):
-    if os.geteuid() == 0 or (ROOT / '.ci-source-sha').read_text(encoding='ascii').strip() != source:
-        raise ValueError('Expected an unprivileged native worker with the exact source tree')
-    dest = ROOT.parent / 'x86-packages'
-    dest.mkdir(mode=0o700)
-    digest = sha256(ROOT.parent / 'source.tar.gz')
+def check_compiler_abi(target, compiler, dest):
     flags = [] if target == 'freebsd14-i386' else LINUX_FLAGS.split()
     abi_probe = dest.parent / 'abi-test'
     run(
@@ -344,13 +339,9 @@ def build(target, source, info, compiler):
         str(abi_probe),
     )
     run(str(abi_probe))
-    packages = (
-        freebsd_package(source, digest, dest)
-        if target == 'freebsd14-i386'
-        else linux_packages(target, dest)
-    )
-    if target == 'freebsd14-i386':
-        info['link_python_tls'] = freebsd_packaged_link_tls(packages['liner-notes'])
+
+
+def package_version(target, packages):
     base_version = json.loads((ROOT / 'docs/manual/manifest.json').read_text(encoding='utf8'))[
         'version'
     ]
@@ -363,9 +354,10 @@ def build(target, source, info, compiler):
         )
     if version.split('-', 1)[0] != base_version:
         raise ValueError('Package version is inconsistent with the source manual')
-    links = {}
-    for name, package in sorted(packages.items()):
-        verify_payload(package, target, name, links)
+    return version
+
+
+def write_build_records(dest, packages, info, source, digest, version):
     run(
         sys.executable,
         'scripts/release_manifest.py',
@@ -392,7 +384,9 @@ def build(target, source, info, compiler):
         f'platform={info["platform"]}\nversion={version}\narchitecture={info["architecture"]}\n',
         encoding='ascii',
     )
-    test_runtime(target, compiler)
+
+
+def update_roundtrip_database(dest):
     run(
         sys.executable,
         'tests/test_x86_database.py',
@@ -403,6 +397,9 @@ def build(target, source, info, compiler):
         '--output',
         str(dest / 'sqlite-roundtrip.tar.gz'),
     )
+
+
+def write_candidate(dest, info, source, version, links):
     supported = dict(
         info,
         source_sha=source,
@@ -427,6 +424,30 @@ def build(target, source, info, compiler):
     (dest / 'X86-CANDIDATE.json').write_text(
         json.dumps(supported, indent=2) + '\n', encoding='utf8'
     )
+
+
+def build(target, source, info, compiler):
+    if os.geteuid() == 0 or (ROOT / '.ci-source-sha').read_text(encoding='ascii').strip() != source:
+        raise ValueError('Expected an unprivileged native worker with the exact source tree')
+    dest = ROOT.parent / 'x86-packages'
+    dest.mkdir(mode=0o700)
+    digest = sha256(ROOT.parent / 'source.tar.gz')
+    check_compiler_abi(target, compiler, dest)
+    packages = (
+        freebsd_package(source, digest, dest)
+        if target == 'freebsd14-i386'
+        else linux_packages(target, dest)
+    )
+    if target == 'freebsd14-i386':
+        info['link_python_tls'] = freebsd_packaged_link_tls(packages['liner-notes'])
+    version = package_version(target, packages)
+    links = {}
+    for name, package in sorted(packages.items()):
+        verify_payload(package, target, name, links)
+    write_build_records(dest, packages, info, source, digest, version)
+    test_runtime(target, compiler)
+    update_roundtrip_database(dest)
+    write_candidate(dest, info, source, version, links)
 
 
 def test_runtime(target, compiler):
