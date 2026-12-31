@@ -19,12 +19,15 @@ def other_stations(origins, local_id):
     return {n: v for n, v in origins.items() if n != local_id}
 
 
-def relay_batches(stores, edges):
+def relay_batches(stores, edges, *, reverse=False, check_duplicates=False):
+    """Optionally reverse each batch or verify a second delivery before advancing the cursor."""
     for source, target in edges:
         sender, receiver = stores[source], stores[target]
         events, cursor = sender.batch(receiver.node, receiver.cursor(sender.node))
-        for event in events:
+        for event in reversed(events) if reverse else events:
             receiver.accept(event, sender.node)
+            if check_duplicates:
+                assert receiver.accept(event, sender.node) is False
         receiver.acknowledge(sender.node, cursor)
 
 

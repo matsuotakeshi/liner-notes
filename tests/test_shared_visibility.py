@@ -19,7 +19,7 @@ from liner_test_paths import ROOT
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT))
 from link_store import Store, Ed25519PrivateKey, identity, public_bytes
-from link_fixture import board_origins, other_stations, station_keys
+from link_fixture import board_origins, other_stations, relay_batches, station_keys
 from link_bbs import Core, export_board, apply_pending
 from link_maintenance import snapshot, bootstrap
 from webui.bridge import Bridge, response_data
@@ -305,13 +305,7 @@ async def exercise(binary, root):
         return int(re.search(r'SAVED (\d+)', text)[1])
 
     async def deliver(edges, reverse=False):
-        for source, target in edges:
-            a, b = stores[source], stores[target]
-            events, cursor = a.batch(b.node, b.cursor(a.node))
-            for event in reversed(events) if reverse else events:
-                b.accept(event, a.node)
-                assert b.accept(event, a.node) is False  # duplicate delivery
-            b.acknowledge(a.node, cursor)
+        relay_batches(stores, edges, reverse=reverse, check_duplicates=True)
         for store, core in zip(stores, cores):
             await apply_pending(store, core, {board: 2})
 
