@@ -463,16 +463,7 @@ class JailFixture(unittest.TestCase):
             self.assertFalse(result.stderr, result.stderr)
             print(result.stdout.strip(), flush=True)
 
-    @unittest.skipUnless(sys.platform.startswith('sunos'), 'Solaris system contract and PTY only')
-    def test_native_pty_inside_system_contract(self):
-        import fcntl
-        import pty
-        import select
-        import signal
-        import termios
-
-        self.assertNotEqual(os.getuid(), 0)
-        worker = r'''
+    PTY_WORKER = r'''
 import os, signal, sys
 
 os.login_tty(0)
@@ -503,46 +494,108 @@ for line in sys.stdin:
         break
 '''
 
-        # The marker reader is bounded and accepts only complete records from
-        # the synthetic PTY worker. Solaris or the terminal may echo input.
-        def terminal_lines(fd, *prefixes):
-            deadline = time.monotonic() + 3
-            buffer = b''
-            while len(buffer) < 4096:
-                remaining = deadline - time.monotonic()
-                self.assertTrue(
-                    remaining > 0 and select.select([fd], [], [], remaining)[0], (prefixes, buffer)
-                )
-                data = os.read(fd, 512)
-                self.assertTrue(data, buffer)
-                buffer += data
-                lines = buffer.split(b'\n')[:-1]
-                matches = [
-                    next((line.rstrip(b'\r') for line in lines if line.startswith(prefix)), None)
-                    for prefix in prefixes
-                ]
-                if all(match is not None for match in matches):
-                    return matches
-            self.fail('Too much synthetic terminal output')
+    # The marker reader is bounded and accepts only complete records from
+    # the synthetic PTY worker. Solaris or the terminal may echo input.
+    def _terminal_lines(self, fd, *prefixes):
+        import select
 
-        def terminal_eof(fd, local_echo=b''):
-            deadline = time.monotonic() + 3
-            observed = b''
-            while True:
-                remaining = deadline - time.monotonic()
-                self.assertTrue(
-                    remaining > 0 and select.select([fd], [], [], remaining)[0], 'PTY did not close'
-                )
-                try:
-                    chunk = os.read(fd, 512)
-                except OSError as error:
-                    self.assertEqual(error.errno, errno.EIO)
-                    chunk = b''
-                if not chunk:
-                    self.assertIn(observed, (b'', local_echo))
-                    return
-                observed += chunk
-                self.assertTrue(local_echo.startswith(observed), observed)
+        deadline = time.monotonic() + 3
+        buffer = b''
+        while len(buffer) < 4096:
+            remaining = deadline - time.monotonic()
+            self.assertTrue(
+                remaining > 0 and select.select([fd], [], [], remaining)[0], (prefixes, buffer)
+            )
+            data = os.read(fd, 512)
+            self.assertTrue(data, buffer)
+            buffer += data
+            lines = buffer.split(b'\n')[:-1]
+            matches = [
+                next((line.rstrip(b'\r') for line in lines if line.startswith(prefix)), None)
+                for prefix in prefixes
+            ]
+            if all(match is not None for match in matches):
+                return matches
+        self.fail('Too much synthetic terminal output')
+
+    def _terminal_eof(self, fd, local_echo=b''):
+        import select
+
+        deadline = time.monotonic() + 3
+        observed = b''
+        while True:
+            remaining = deadline - time.monotonic()
+            self.assertTrue(
+                remaining > 0 and select.select([fd], [], [], remaining)[0], 'PTY did not close'
+            )
+            try:
+                chunk = os.read(fd, 512)
+            except OSError as error:
+                self.assertEqual(error.errno, errno.EIO)
+                chunk = b''
+            if not chunk:
+                self.assertIn(observed, (b'', local_echo))
+                return
+            observed += chunk
+            self.assertTrue(local_echo.startswith(observed), observed)
+
+    def _check_pty_resize(self, master, holder):
+        import fcntl
+        import termios
+
+        (ready,) = self._terminal_lines(master, b'READY ')
+        _, leader, detached, columns, rows = ready.split()
+        self.assertEqual((columns, rows), (b'80', b'24'))
+        leader, detached = int(leader), int(detached)
+        self.assertNotEqual(leader, holder.pid)
+        fcntl.ioctl(
+            master, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 100, 0, 0)
+        )
+        # Wake the worker's terminal read so Python can run the
+        # pending signal handler even if Solaris restarts I/O.
+        # Require both real replies, even when read together.
+        os.write(master, b'size\n')
+        winch, size = self._terminal_lines(master, b'WINCH', b'SIZE ')
+        self.assertEqual(winch, b'WINCH')
+        self.assertEqual(size, b'SIZE 100 30')
+        return leader, detached
+
+    def _check_holder_death(self, master, holder, control, leader, detached, started):
+        import signal
+
+        self.assertEqual(
+            len({holder.pid, leader, detached, control.pid}), 4
+        )
+        before = fixture.contract_rows(
+            '/usr/bin/ps', (holder.pid, leader, detached, control.pid)
+        )
+        contract = fixture.verify_membership(
+            before, holder.pid, leader, detached, control.pid
+        )
+        self.assertEqual(before[leader]['session'], leader)
+        self.assertLess(time.monotonic() - started, 8)
+        holder.kill()
+        self.assertEqual(holder.wait(timeout=3), -signal.SIGKILL)
+        self._terminal_eof(master)
+        self.assertLess(
+            time.monotonic() - started,
+            11,
+            'PTY closed too late to attribute to the holder',
+        )
+        after = fixture.contract_rows(
+            '/usr/bin/ps', (leader, detached, control.pid)
+        )
+        fixture.verify_cleanup(
+            after, leader, detached, control.pid, contract
+        )
+
+    @unittest.skipUnless(sys.platform.startswith('sunos'), 'Solaris system contract and PTY only')
+    def test_native_pty_inside_system_contract(self):
+        import fcntl
+        import pty
+        import termios
+
+        self.assertNotEqual(os.getuid(), 0)
 
         for mode in ('quit', 'kill'):
             with (
@@ -567,7 +620,7 @@ for line in sys.stdin:
                         sys.executable,
                         '-I',
                         '-c',
-                        worker,
+                        self.PTY_WORKER,
                         mode,
                     ]
                     with subprocess.Popen(
@@ -581,51 +634,15 @@ for line in sys.stdin:
                         os.close(slave)
                         slave = None
                         try:
-                            (ready,) = terminal_lines(master, b'READY ')
-                            _, leader, detached, columns, rows = ready.split()
-                            self.assertEqual((columns, rows), (b'80', b'24'))
-                            leader, detached = int(leader), int(detached)
-                            self.assertNotEqual(leader, holder.pid)
-                            fcntl.ioctl(
-                                master, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 100, 0, 0)
-                            )
-                            # Wake the worker's terminal read so Python can run the
-                            # pending signal handler even if Solaris restarts I/O.
-                            # Require both real replies, even when read together.
-                            os.write(master, b'size\n')
-                            winch, size = terminal_lines(master, b'WINCH', b'SIZE ')
-                            self.assertEqual(winch, b'WINCH')
-                            self.assertEqual(size, b'SIZE 100 30')
+                            leader, detached = self._check_pty_resize(master, holder)
                             if mode == 'quit':
                                 self.assertEqual(detached, 0)
                                 os.write(master, b'quit\n')
                                 self.assertEqual(holder.wait(timeout=3), 0)
-                                terminal_eof(master, local_echo=b'quit\r\n')
+                                self._terminal_eof(master, local_echo=b'quit\r\n')
                             else:
-                                self.assertEqual(
-                                    len({holder.pid, leader, detached, control.pid}), 4
-                                )
-                                before = fixture.contract_rows(
-                                    '/usr/bin/ps', (holder.pid, leader, detached, control.pid)
-                                )
-                                contract = fixture.verify_membership(
-                                    before, holder.pid, leader, detached, control.pid
-                                )
-                                self.assertEqual(before[leader]['session'], leader)
-                                self.assertLess(time.monotonic() - started, 8)
-                                holder.kill()
-                                self.assertEqual(holder.wait(timeout=3), -signal.SIGKILL)
-                                terminal_eof(master)
-                                self.assertLess(
-                                    time.monotonic() - started,
-                                    11,
-                                    'PTY closed too late to attribute to the holder',
-                                )
-                                after = fixture.contract_rows(
-                                    '/usr/bin/ps', (leader, detached, control.pid)
-                                )
-                                fixture.verify_cleanup(
-                                    after, leader, detached, control.pid, contract
+                                self._check_holder_death(
+                                    master, holder, control, leader, detached, started
                                 )
                             self.assertIsNone(control.poll())
                             print(
