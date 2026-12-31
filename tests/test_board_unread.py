@@ -77,7 +77,10 @@ def acknowledge_thread(bob, parent, reply):
 
 
 def check_raw_counts(binary, data, settings):
-    with closing(Server(binary, data, **settings)) as server, connected_clients(Client, server.port, 3) as (alice, bob, guest):
+    with (
+        closing(Server(binary, data, **settings)) as server,
+        connected_clients(Client, server.port, 3) as (alice, bob, guest),
+    ):
         auth(alice, 'alice')
         auth(bob, 'bob')
         parent, reply = check_reply_counts(alice, bob)
@@ -86,7 +89,10 @@ def check_raw_counts(binary, data, settings):
 
 
 def check_japanese_counts(binary, data, settings):
-    with closing(Server(binary, data, **settings, menu=True)) as server, closing(Menu(server.port)) as terminal:
+    with (
+        closing(Server(binary, data, **settings, menu=True)) as server,
+        closing(Menu(server.port)) as terminal,
+    ):
         login_member(terminal, 'bob', PASSWORD, prompt='> ')
         out = terminal.cmd('BOARDS')
         assert '未読: 0' in out and 'unread=' not in out and 'Private' not in out
@@ -95,7 +101,10 @@ def check_japanese_counts(binary, data, settings):
 
 
 def check_telnet_counts(binary, data, settings):
-    with closing(Server(binary, data, **settings, menu=True, telnet=True, language='en')) as server, closing(TelnetClient(server.port)) as terminal:
+    with (
+        closing(Server(binary, data, **settings, menu=True, telnet=True, language='en')) as server,
+        closing(TelnetClient(server.port)) as terminal,
+    ):
         terminal.until()
         assert b'Unread: -' in terminal.cmd('BOARDS')
         terminal.cmd('LOGIN alice', b'> ')

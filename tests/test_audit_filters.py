@@ -70,7 +70,10 @@ def check_invalid_filters(alice):
 
 
 def check_raw_filters(binary, data, server_options):
-    with closing(Server(binary, data, **server_options)) as server, connected_clients(Client, server.port, 4) as (alice, bob, carol, guest):
+    with (
+        closing(Server(binary, data, **server_options)) as server,
+        connected_clients(Client, server.port, 4) as (alice, bob, carol, guest),
+    ):
         for client, name in [(alice, 'alice'), (bob, 'bob'), (carol, 'carol')]:
             auth(client, name)
         record_filtered_events(alice, bob, carol, guest)
@@ -82,7 +85,10 @@ def check_raw_filters(binary, data, server_options):
 
 
 def check_menu_filters(binary, data, server_options, saved):
-    with closing(Server(binary, data, **server_options, menu=True)) as server, connected_clients(Menu, server.port, 2) as (filtered, independent):
+    with (
+        closing(Server(binary, data, **server_options, menu=True)) as server,
+        connected_clients(Menu, server.port, 2) as (filtered, independent),
+    ):
         for client in (filtered, independent):
             login_member(client, 'alice', PASSWORD, prompt='> ')
         view = filtered.cmd('AUDIT ARTICLE 1 ACTOR bob')
@@ -109,7 +115,12 @@ def check_menu_filters(binary, data, server_options, saved):
 
 
 def check_telnet_filters(binary, data, server_options):
-    with closing(Server(binary, data, **server_options, menu=True, telnet=True, language='en')) as server, closing(TelnetClient(server.port)) as alice:
+    with (
+        closing(
+            Server(binary, data, **server_options, menu=True, telnet=True, language='en')
+        ) as server,
+        closing(TelnetClient(server.port)) as alice,
+    ):
         login_member(alice, 'alice', PASSWORD)
         assert b'Filter: Actor ID 2' in alice.cmd('AUDIT ACTOR bob')
         assert b'#4 ' in alice.cmd('+') and b'#12 ' in alice.cmd('audit refresh')
@@ -129,7 +140,10 @@ def write_sparse_history(directory):
 
 
 def check_filtered_continuation(binary, data, server_options):
-    with closing(Server(binary, data, **server_options)) as server, closing(Client(server.port)) as alice:
+    with (
+        closing(Server(binary, data, **server_options)) as server,
+        closing(Client(server.port)) as alice,
+    ):
         auth(alice, 'alice')
         rows, cursor = history(alice, 'AUDIT ACTOR bob')
         assert rows == [] and cursor == 58

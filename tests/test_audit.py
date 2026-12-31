@@ -40,7 +40,10 @@ def history(c, command='AUDIT'):
 
 
 def prepare_article_audit(binary, data, users, admins, config, title, body):
-    with closing(Server(binary, data, members=users)) as server, connected_clients(Client, server.port, 3) as (alice, bob, carol):
+    with (
+        closing(Server(binary, data, members=users)) as server,
+        connected_clients(Client, server.port, 3) as (alice, bob, carol),
+    ):
         for client, name in [(alice, 'alice'), (bob, 'bob'), (carol, 'carol')]:
             auth(client, name, True)
         assert post(bob, title, body) == 1
@@ -132,7 +135,12 @@ def check_read_only_history(binary, data, users, args, journal):
     source = data.read_bytes()
     account = users.read_bytes()
     assert len(original) == 8 + 16 * 32
-    with moderation_clients(Server(binary, data, **args), include_guest=True) as (alice, carol, bob, guest):
+    with moderation_clients(Server(binary, data, **args), include_guest=True) as (
+        alice,
+        carol,
+        bob,
+        guest,
+    ):
         login_audit_participants(alice, carol, bob)
         first = check_history_visibility(alice, carol, bob, guest)
         check_invalid_cursors(alice, first)
@@ -168,7 +176,10 @@ def check_appends_after_read(binary, data, args, journal, original):
 
 
 def check_localized_history(binary, data, args):
-    with closing(Server(binary, data, **args, menu=True)) as server, closing(Menu(server.port)) as alice:
+    with (
+        closing(Server(binary, data, **args, menu=True)) as server,
+        closing(Menu(server.port)) as alice,
+    ):
         login_member(alice, 'alice', PASSWORD, prompt='> ')
         view = alice.cmd('AUDIT')
         assert '管理操作履歴' in view and '操作者 1:alice' in view and '会員の停止解除' in view
@@ -180,7 +191,10 @@ def check_localized_history(binary, data, args):
 
 
 def check_telnet_history(binary, data, args):
-    with closing(Server(binary, data, **args, menu=True, telnet=True, language='en')) as server, closing(TelnetClient(server.port)) as alice:
+    with (
+        closing(Server(binary, data, **args, menu=True, telnet=True, language='en')) as server,
+        closing(TelnetClient(server.port)) as alice,
+    ):
         login_member(alice, 'alice', PASSWORD)
         assert b'Moderation history' in alice.cmd('AUDIT') and b'Actor' in alice.cmd('+')
 
@@ -209,7 +223,10 @@ def write_private_history(journal):
 
 
 def check_bounded_pagination(binary, data, args, journal, fixture):
-    with closing(Server(binary, data, **args, menu=True)) as server, connected_clients(Menu, server.port, 2) as (alice, carol):
+    with (
+        closing(Server(binary, data, **args, menu=True)) as server,
+        connected_clients(Menu, server.port, 2) as (alice, carol),
+    ):
         for client, name in [(alice, 'alice'), (carol, 'carol')]:
             login_member(client, name, PASSWORD, prompt='> ')
             client.cmd('RAW', 'RAW\r\n')
