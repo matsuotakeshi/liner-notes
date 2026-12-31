@@ -105,6 +105,31 @@ static void remove_during_copy(void) {
     duplicate_batch_ids();
 }
 
+/** Replacing a completed selection keeps only the destination, even at the count cap. */
+static void replace_completed_selection(void) {
+    BatchSelection b = {0};
+    BatchIds replacement = {.count = BATCH_CAPACITY + 1};
+    for (unsigned i = 0; i < BATCH_CAPACITY; i++) {
+        assert(batch_add_sized(&b, i + 1, BATCH_CAPACITY, 100 + i));
+        batch_downloaded(&b, i + 1);
+        replacement.ids[i] = BATCH_CAPACITY - i;
+    }
+    uint32_t next;
+    assert(batch_copy_begin(&b, "dest", &next) == 1);
+    for (unsigned i = 0; i < BATCH_CAPACITY; i++) {
+        assert(next == i + 1);
+        next = batch_copy_complete(&b);
+    }
+    assert(!next && b.copy_at == BATCH_CAPACITY);
+    batch_replace(&b, &replacement);
+    assert(b.count == BATCH_CAPACITY && !b.copy_at && !strcmp(b.copy_path, "dest"));
+    for (unsigned i = 0; i < b.count; i++) {
+        assert(b.ids[i] == replacement.ids[i]);
+        assert(!b.sizes[i] && !b.done[i] && !b.copied[i]);
+    }
+    assert(batch_copy_begin(&b, "dest", &next) == 1 && next == replacement.ids[0]);
+}
+
 static void transfer_and_copy(void) {
     BatchSelection b = {0}, other = {0};
     uint32_t next;
@@ -183,7 +208,7 @@ static void protocol(void) {
         assert(!batch_format_ids(&ids, out, n) && !*out);
     }
     assert(batch_format_ids(&ids, out, 6));
-    assert(!batch_format_ids(&ids, out, 0));
+    assert(!batch_format_ids(&ids, out, 0) && !strcmp(out, "7,8,9"));
     ids.count = 0;
     assert(batch_format_ids(&ids, out, 1) && !*out);
     ids.count = 16;
@@ -212,6 +237,7 @@ static void pending_text(void) {
     BatchSelection b = {0};
     char text[5] = "prev";
     unsigned count = 42;
+    assert(!batch_format_pending(&b, text, 0, &count) && !count && !strcmp(text, "prev"));
     assert(batch_format_pending(&b, text, sizeof(text), &count) && !count && !*text);
     batch_replace(&b, &(BatchIds){{12, 8, 5}, 3});
     batch_downloaded(&b, 8);
@@ -289,6 +315,7 @@ int main(void) {
     selected_sizes();
     selection();
     remove_during_copy();
+    replace_completed_selection();
     transfer_and_copy();
     protocol();
     pending_text();
