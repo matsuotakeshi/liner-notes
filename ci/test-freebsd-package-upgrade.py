@@ -6,29 +6,27 @@ and account/ownership changes are DISABLED; the resulting evidence is partial.
 Host service configuration is never loaded (LINER_NOTES_RC_CONF is mandatory).
 """
 
-import hashlib
 import json
 import os
 from pathlib import Path
 import pwd
 import shlex
-import shutil
 import socket
 import subprocess
 import sys
 
 from check_display_payload import check_payload
+from freebsd_fixture_config import ROOT, prepare_assets
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT / 'tests')]
+sys.path.insert(0, str(ROOT / 'tests'))
+sys.path.insert(0, str(ROOT / 'scripts'))
 from deploy_policy import package_commands
 from deploy_restore import backup_database_snapshot
 from freebsd_fixture_libraries import seed_libraries, verify_libraries
-from freebsd_fixture_config import prepare_assets
 from freebsd_fixture_service import RcFixture, fixture_directory
 from test_board import Server, post
 from test_runtime import Client as RawClient
-from test_members import auth, PASSWORD
+from test_members import auth
 from test_mail import send
 from package_menu_flow import readback, restore_command
 
