@@ -41,6 +41,7 @@ def setrlimit(kind, limits):
 
 def journal_write_limit(limit):
     """Prepare a child-only append limit without restricting SQLite index writes."""
+
     def apply_limit():
         signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
         setrlimit(RLIMIT_FSIZE, (limit, limit))
