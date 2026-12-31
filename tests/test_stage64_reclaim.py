@@ -7,6 +7,7 @@ import tempfile
 import subprocess
 import hashlib
 import sqlite3
+from connection_fixture import station_client
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth
@@ -23,27 +24,19 @@ def file_digests(source):
 
 def seed_withdrawn_article(binary, board, members):
     server = Server(binary, board, members=members)
-    alice = Client(server.port)
-    try:
+    with station_client(server, Client) as alice:
         auth(alice, 'alice', True)
         assert post(alice, 'withdrawn', 'body-must-be-physically-removed') == 1
         assert post(alice, 'hidden', 'hidden-body-retained') == 2
         assert cmd(alice, 'WITHDRAW 1 CONFIRM') == b'WITHDRAW SAVED 1'
-    finally:
-        alice.close()
-        server.close()
 
 
 def hide_and_checkpoint(binary, board, members, admins):
     admins.write_text('1\n')
     server = Server(binary, board, members=members, admins=admins)
-    alice = Client(server.port)
-    try:
+    with station_client(server, Client) as alice:
         auth(alice, 'alice')
         assert cmd(alice, 'HIDE 2') == b'HIDDEN SAVED 2'
-    finally:
-        alice.close()
-        server.close()
     with closing(sqlite3.connect(str(board) + '.features.sqlite')) as db, db:
         db.execute('insert into news values(1,0,123)')
 
@@ -80,17 +73,13 @@ def check_restored_board(binary, restored):
     server = Server(
         binary, restored / 'notes', members=restored / 'members', admins=restored / 'admins'
     )
-    alice = Client(server.port)
-    try:
+    with station_client(server, Client) as alice:
         auth(alice, 'alice')
         response = cmd(alice, 'READ 1')
         assert response.startswith(b'WITHDRAWN 1 PARENT '), response
         assert cmd(alice, 'RESTORE 2') == b'RESTORED 2'
         assert read(alice, 2)[2] == 'hidden-body-retained\r\n'
         assert post(alice, 'next', 'new') == 3
-    finally:
-        alice.close()
-        server.close()
     assert (
         b'body-must-be-physically-removed'
         not in (restored / 'notes.article-index.sqlite').read_bytes()
