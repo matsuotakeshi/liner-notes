@@ -151,54 +151,67 @@ def _page_renderer(m, pages):
     return shell
 
 
+def _page_toc(body):
+    headings = re.findall(r'<h([23]) id="([^"]+)">(.*?)</h\1>', body, re.S)
+    return (
+        '<details class="page-toc"><summary>このページの目次</summary><ol>'
+        + ''.join('<li><a href="#' + a + '">' + plain(t) + '</a></li>' for _, a, t in headings)
+        + '</ol></details>'
+        if headings
+        else ''
+    )
+
+
+def _page_sequence(pages, index):
+    links = '<nav class="book-sequence" aria-label="前後のページ">'
+    if index:
+        links += (
+            '<a href="'
+            + pages[index - 1]['id']
+            + '.html">← '
+            + html.escape(pages[index - 1]['title'])
+            + '</a>'
+        )
+    if index + 1 < len(pages):
+        links += (
+            '<a href="'
+            + pages[index + 1]['id']
+            + '.html">'
+            + html.escape(pages[index + 1]['title'])
+            + ' →</a>'
+        )
+    links += '</nav>'
+    return links
+
+
+def _index_sections(entries, page, body):
+    # Search per section, with real fragment anchors; scripts/data never contain archives.
+    chunks = re.split(r'(?=<h[23] id=")', body)
+    for chunk in chunks:
+        h = re.search(r'<h[23] id="([^"]+)">(.*?)</h[23]>', chunk, re.S)
+        entries.append(
+            dict(
+                url=page['id'] + '.html' + ('#' + h[1] if h else ''),
+                title=page['title'] + (' / ' + plain(h[2]) if h else ''),
+                text=re.sub(r'\s+', ' ', plain(chunk)).strip(),
+            )
+        )
+
+
 def _write_pages(book, pages, shell):
     entries = []
     hashes = {}
     for n, p in enumerate(pages):
         text = (DOC / (p['id'] + '.md')).read_text(encoding='utf8')
         body = convert(text)
-        headings = re.findall(r'<h([23]) id="([^"]+)">(.*?)</h\1>', body, re.S)
-        toc = (
-            '<details class="page-toc"><summary>このページの目次</summary><ol>'
-            + ''.join('<li><a href="#' + a + '">' + plain(t) + '</a></li>' for _, a, t in headings)
-            + '</ol></details>'
-            if headings
-            else ''
-        )
-        more = '<nav class="book-sequence" aria-label="前後のページ">'
-        if n:
-            more += (
-                '<a href="'
-                + pages[n - 1]['id']
-                + '.html">← '
-                + html.escape(pages[n - 1]['title'])
-                + '</a>'
-            )
-        if n + 1 < len(pages):
-            more += (
-                '<a href="'
-                + pages[n + 1]['id']
-                + '.html">'
-                + html.escape(pages[n + 1]['title'])
-                + ' →</a>'
-            )
-        more += '</nav>'
+        toc = _page_toc(body)
+        more = _page_sequence(pages, n)
         full = shell(
             p['title'], '<article id="manual-content">' + body + '</article>' + more, p['id'], toc
         )
         (book / (p['id'] + '.html')).write_text(full, encoding='utf8', newline='\n')
         shutil.copyfile(DOC / (p['id'] + '.md'), book / (p['id'] + '.md'))
-        # Search per section, with real fragment anchors; scripts/data never contain archives.
-        chunks = re.split(r'(?=<h[23] id=")', body)
-        for chunk in chunks:
-            h = re.search(r'<h[23] id="([^"]+)">(.*?)</h[23]>', chunk, re.S)
-            entries.append(
-                dict(
-                    url=p['id'] + '.html' + ('#' + h[1] if h else ''),
-                    title=p['title'] + (' / ' + plain(h[2]) if h else ''),
-                    text=re.sub(r'\s+', ' ', plain(chunk)).strip(),
-                )
-            )
+        _index_sections(entries, p, body)
         hashes[p['id']] = dict(
             markdown=sha(book / (p['id'] + '.md')), html=sha(book / (p['id'] + '.html'))
         )
