@@ -13,6 +13,40 @@ from test_telnet import Client as Telnet
 from transfer_connectors import LineConnector
 
 
+def _publish_batch_files(api):
+    for i in (1, 2):
+        data = ('payload' + str(i)).encode()
+        ident = api.begin(
+            len(data), hashlib.sha256(data).hexdigest(), str(i) + '.txt', 'test'
+        )
+        api.write(ident, 0, data)
+        api.finish(ident)
+
+
+def _check_partial_batch(c, target, receiver, count):
+    c.cmd('BATCH ADD 1')
+    c.cmd('BATCH ADD 2')
+    (target / '2.txt').write_bytes(b'keep this')
+    c.cmd('BATCH SEND', b'16 GiB total.\r\n')
+    code, out, err = transfer(c, receiver, ['--restricted', '--protect'], target)
+    status = c.cmd('BATCH LIST')
+    assert b'BATCH FILE 1 DONE' in status and b'BATCH FILE 2 PENDING' in status, status
+    assert count(1) == 1 and count(2) == 0
+    assert (target / '1.txt').read_bytes() == b'payload1' and (
+        target / '2.txt'
+    ).read_bytes() == b'keep this'
+
+
+def _check_pending_retry(c, target, receiver, count):
+    (target / '2.txt').unlink()
+    c.cmd('BATCH SEND', b'16 GiB total.\r\n')
+    code, out, err = transfer(c, receiver, ['--restricted', '--protect'], target)
+    assert code == 0, (code, out, err)
+    assert b'BATCH FILE 2 DONE' in c.cmd('BATCH LIST')
+    assert count(1) == 1 and count(2) == 1
+    assert b'BATCH COMPLETE' in c.cmd('BATCH SEND')
+
+
 def run(binary, ctl, receiver, sender):
     binary, ctl, receiver, sender = map(
         lambda p: str(Path(p).resolve()), (binary, ctl, receiver, sender)
@@ -67,35 +101,13 @@ def run(binary, ctl, receiver, sender):
                     return n
 
         try:
-            for i in (1, 2):
-                data = ('payload' + str(i)).encode()
-                ident = api.begin(
-                    len(data), hashlib.sha256(data).hexdigest(), str(i) + '.txt', 'test'
-                )
-                api.write(ident, 0, data)
-                api.finish(ident)
+            _publish_batch_files(api)
             c.until()
             c.cmd('LOGIN alice', b'> ')
             c.cmd(PASSWORD)
             c.cmd('PAGER OFF')
-            c.cmd('BATCH ADD 1')
-            c.cmd('BATCH ADD 2')
-            (target / '2.txt').write_bytes(b'keep this')
-            c.cmd('BATCH SEND', b'16 GiB total.\r\n')
-            code, out, err = transfer(c, receiver, ['--restricted', '--protect'], target)
-            status = c.cmd('BATCH LIST')
-            assert b'BATCH FILE 1 DONE' in status and b'BATCH FILE 2 PENDING' in status, status
-            assert count(1) == 1 and count(2) == 0
-            assert (target / '1.txt').read_bytes() == b'payload1' and (
-                target / '2.txt'
-            ).read_bytes() == b'keep this'
-            (target / '2.txt').unlink()
-            c.cmd('BATCH SEND', b'16 GiB total.\r\n')
-            code, out, err = transfer(c, receiver, ['--restricted', '--protect'], target)
-            assert code == 0, (code, out, err)
-            assert b'BATCH FILE 2 DONE' in c.cmd('BATCH LIST')
-            assert count(1) == 1 and count(2) == 1
-            assert b'BATCH COMPLETE' in c.cmd('BATCH SEND')
+            _check_partial_batch(c, target, receiver, count)
+            _check_pending_retry(c, target, receiver, count)
         finally:
             c.close()
             api.close()
