@@ -46,13 +46,16 @@ async def check_link_control_and_assets(a, b, base, origin, controls):
         assert asset.status == 200, name
 
 
-async def check_reports_and_board_access(a, b, post, base):
+async def _check_admin_reports(a, post):
     r = await post(a, 'action', {'action': 'admin.connections', 'values': {}})
     assert (
         r['data']['report']['title'] == 'CONNECTIONS' and len(r['data']['report']['rows']) >= 3
     ), r
     r = await post(a, 'action', {'action': 'admin.members', 'values': {}})
     assert r['data']['report']['title'] == 'MEMBERS' and len(r['data']['report']['rows']) == 3, r
+
+
+async def _check_member_report_scope(b, post):
     r = await post(b, 'action', {'action': 'userstats', 'values': {}})
     assert not r['text'] and r['data']['report']['title'] == 'USERSTATS', r
     r = await post(b, 'action', {'action': 'userlog'})
@@ -69,6 +72,11 @@ async def check_reports_and_board_access(a, b, post, base):
     ), r
     assert report['rows'] and all(row[1] == '2' and row[2].isdigit() for row in report['rows']), r
     assert not any(x['id'] == 'admin.connections' for x in r['actions']), r
+
+
+async def check_reports_and_board_access(a, b, post, base):
+    await _check_admin_reports(a, post)
+    await _check_member_report_scope(b, post)
     info = await post(a, 'query', {'kind': 'boards'})
     assert info['state']['games'] == [{'id': 1, 'title': 'Web test game'}], info
     visible = await post(b, 'query', {'kind': 'boards'})
@@ -267,7 +275,7 @@ async def check_gather(a, b, post):
     assert not r['text'] and r['data']['gather'][0]['body'] == 'Web Gather\r\n日本語の伝言\r\n', r
 
 
-async def check_vault_queries_and_metadata(a, b, outsider, post, fid, digest):
+async def _check_vault_search_scope(a, b, post, fid):
     r = await post(a, 'query', {'kind': 'files'})
     assert r['data']['files'][0]['name'] == '日本語.bin', r
     for action, values in (
@@ -294,6 +302,9 @@ async def check_vault_queries_and_metadata(a, b, outsider, post, fid, digest):
         b, 'action', {'action': 'file.news', 'values': {'path': '-', 'date': '2001-02-29'}}
     )
     assert r['text'].startswith('ERR ') and not r['data']['files'], r
+
+
+async def _check_vault_details(b, post, fid, digest):
     r = await post(b, 'action', {'action': 'file.detail', 'values': {'id': str(fid)}})
     assert not r['text'] and dict(r['data']['report']['fields'])['sha256'] == digest, r
     r = await post(b, 'action', {'action': 'file.text', 'values': {'id': str(fid)}})
@@ -302,6 +313,9 @@ async def check_vault_queries_and_metadata(a, b, outsider, post, fid, digest):
     assert not r['text'] and r['data']['file_boards'] == [
         {'path': 'games/child', 'title': 'Child files'}
     ], r
+
+
+async def _check_vault_description_access(a, outsider, post, fid):
     r = await post(
         a, 'action', {'action': 'file.desc', 'values': {'id': str(fid), 'text': '更新した説明'}}
     )
@@ -314,6 +328,12 @@ async def check_vault_queries_and_metadata(a, b, outsider, post, fid, digest):
         {'action': 'file.desc', 'values': {'id': str(fid), 'text': 'Unauthorized'}},
     )
     assert not r['mutation']['ok'], r
+
+
+async def check_vault_queries_and_metadata(a, b, outsider, post, fid, digest):
+    await _check_vault_search_scope(a, b, post, fid)
+    await _check_vault_details(b, post, fid, digest)
+    await _check_vault_description_access(a, outsider, post, fid)
 
 
 async def check_download_history_and_batches(a, b, post, base, fid, payload):
