@@ -4,12 +4,13 @@ import contextlib
 import errno
 import os
 import pathlib
+import socket
 import subprocess
 import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import test_zmodem_batch_resume as target
 import test_zmodem_workflows as workflows
 import zmodem_connector as connector
@@ -153,6 +154,39 @@ class Clock:
     def sleep(self, seconds):
         self.now += seconds
         self.callback()
+
+
+class TransferTerminalTests(unittest.TestCase):
+    def test_terminal_closes_once_on_either_side_of_the_cut(self):
+        for cut in (False, True):
+            with self.subTest(cut=cut), socket.socket() as sock:
+                terminal = SimpleNamespace(sock=sock, close=Mock(side_effect=sock.close))
+                with patch.object(target, 'Telnet', return_value=terminal):
+                    with self.assertRaisesRegex(RuntimeError, 'interrupted'):
+                        with target.transfer_terminal(1234) as active:
+                            if cut:
+                                active.close()
+                            raise RuntimeError('interrupted')
+                self.assertEqual(sock.fileno(), -1)
+                terminal.close.assert_called_once_with()
+
+    def test_connector_setup_failure_releases_terminal_before_server(self):
+        events = []
+        server = SimpleNamespace(port=1234, close=lambda: events.append('server'))
+        with (
+            socket.socket() as sock,
+            patch.object(target.subprocess, 'run'),
+            patch.object(target, 'write_transfer_helper'),
+            patch.object(target, 'register_alice'),
+            patch.object(target, 'Server', return_value=server),
+            patch.object(target, 'Telnet') as telnet,
+            patch.object(target, 'LineConnector', side_effect=OSError('connector setup')),
+        ):
+            telnet.return_value.sock = sock
+            telnet.return_value.close.side_effect = lambda: events.append('terminal')
+            with self.assertRaisesRegex(OSError, 'connector setup'):
+                target.run('bbs', 'ctl', 'receiver', 'sender')
+        self.assertEqual(events, ['terminal', 'server'])
 
 
 class CleanupWait(unittest.TestCase):
