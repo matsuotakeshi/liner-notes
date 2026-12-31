@@ -116,6 +116,25 @@ SUBMENUS = {
 }
 
 
+def _check_vs_selected_mail(client, prompt, body, language, mail_id):
+    withdrawal = "Confirm withdrawal" if language == "en" else "取り消し確認"
+    assert withdrawal not in body, body
+    selected = client.cmd(f"R {mail_id}", prompt)
+    assert b"Body from fixture" in selected, selected
+    reader = client.cmd("?", prompt).decode("utf-8")
+    assert withdrawal in reader, reader
+
+
+def _check_wwiv_batch_menu(client, prompt, body, language, admin, binary):
+    assert ("U [description]" in body) == binary and ("R ID " in body) == admin, body
+    batch = client.cmd("X", b"Batch: ").decode("utf-8")
+    assert (
+        "WWIV | Batch transfer" if language == "en" else "WWIV | バッチ転送"
+    ) in batch, batch
+    assert ("PROTOCOL name" in batch) == binary and "Q " in batch, batch
+    client.cmd("Q", prompt)
+
+
 def check_submenus(client, name, main, language, width, admin, binary, mail_id):
     for screen, (command, prompt, back, en, ja, key) in zip(
         ("mail", "files", "settings"), SUBMENUS[name]
@@ -135,22 +154,11 @@ def check_submenus(client, name, main, language, width, admin, binary, mail_id):
         if name == "wani-bbs" and screen == "settings":
             assert ("  manage " in body) == admin, body
         if name == "vs" and screen == "mail":
-            withdrawal = "Confirm withdrawal" if language == "en" else "取り消し確認"
-            assert withdrawal not in body, body
-            selected = client.cmd(f"R {mail_id}", prompt)
-            assert b"Body from fixture" in selected, selected
-            reader = client.cmd("?", prompt).decode("utf-8")
-            assert withdrawal in reader, reader
+            _check_vs_selected_mail(client, prompt, body, language, mail_id)
         if name == "vs" and screen == "files":
             assert ("ZD " in body) == binary, body
         if name == "wwiv" and screen == "files":
-            assert ("U [description]" in body) == binary and ("R ID " in body) == admin, body
-            batch = client.cmd("X", b"Batch: ").decode("utf-8")
-            assert (
-                "WWIV | Batch transfer" if language == "en" else "WWIV | バッチ転送"
-            ) in batch, batch
-            assert ("PROTOCOL name" in batch) == binary and "Q " in batch, batch
-            client.cmd("Q", prompt)
+            _check_wwiv_batch_menu(client, prompt, body, language, admin, binary)
         client.cmd(back, main)
     if name == "wwiv":
         client.cmd("K", b"Sent mail: ")
