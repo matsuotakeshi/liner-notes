@@ -1,8 +1,10 @@
+from contextlib import closing
 import pathlib
 import sys
 import tempfile
 from reader_fixture import prepare_reader_boards, store_snapshot
 from member_fixture import login_with_hidden_notice, retry_telnet_login
+from connection_fixture import connected_clients, station_client
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, mark, PASSWORD
@@ -22,9 +24,10 @@ def write_catalog(board_catalog):
 
 
 def stage_unread_articles(binary, data, server_options):
-    server = Server(binary, data, **server_options)
-    alice, bob = Client(server.port), Client(server.port)
-    try:
+    with (
+        closing(Server(binary, data, **server_options)) as server,
+        connected_clients(Client, server.port, 2) as (alice, bob),
+    ):
         auth(alice, 'alice')
         auth(bob, 'bob')
         root = post(alice, 'root', 'body')
@@ -42,91 +45,57 @@ def stage_unread_articles(binary, data, server_options):
         expect(alice, 'POST draft', 'EDIT end with . or /CANCEL')
         alice.send(b'draft-secret\n')
         expect(alice, '/SAVE', 'DRAFT STORED 1')
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
     return reply
 
 
 def check_draft_notice_order(binary, data, server_options):
-    server = Server(binary, data, **server_options, menu=True, language='ja')
-    client = Menu(server.port)
-    try:
+    with station_client(Server(binary, data, **server_options, menu=True, language='ja'), Menu) as client:
         out = login_with_hidden_notice(client, 'alice', PASSWORD, EN)
         assert out.count(EN) == 1 and 'Unread articles: 5 / Boards with unread articles: 4.' in out
         assert JA not in out and 'secret-title' not in out and 'draft-secret' not in out
         assert out.index('Logged in as alice') < out.index(EN) < out.index('You have a saved draft')
         assert EN not in client.cmd('ACCOUNT')
-    finally:
-        client.close()
-        server.close()
 
 
 def check_telnet_login_retry(binary, data, server_options):
-    server = Server(binary, data, **server_options, menu=True, telnet=True, language='en')
-    client = TelnetClient(server.port)
-    try:
+    with station_client(Server(binary, data, **server_options, menu=True, telnet=True, language='en'), TelnetClient) as client:
         out = retry_telnet_login(client, 'bob', PASSWORD, hidden_notices=(EN, JA))
         assert (
             out.count(JA.encode()) == 1 and '未読記事: 2 件 / 未読のあるボード: 2。'.encode() in out
         )
         assert EN.encode() not in out
-    finally:
-        client.close()
-        server.close()
 
 
 def mark_visible_articles(binary, data, server_options, reply):
-    server = Server(binary, data, **server_options)
-    client = Client(server.port)
-    try:
+    with station_client(Server(binary, data, **server_options), Client) as client:
         auth(client, 'bob')
         expect(client, 'PING', 'PONG')  # raw auth has no extra response
         mark(client, reply)
         switch(client, 4)
         mark(client, 6)
-    finally:
-        client.close()
-        server.close()
 
 
 def check_zero_unread(binary, data, server_options):
-    server = Server(binary, data, **server_options, menu=True)
-    client = Menu(server.port)
-    try:
+    with station_client(Server(binary, data, **server_options, menu=True), Menu) as client:
         client.until()
         client.cmd('LOGIN bob', '> ')
         assert '未読記事: 0 件 / 未読のあるボード: 0。' in client.cmd(PASSWORD)
-    finally:
-        client.close()
-        server.close()
 
 
 def check_updated_acl_and_suspend(binary, data, server_options):
-    server = Server(binary, data, **server_options, menu=True)
-    client = Menu(server.port)
-    try:
+    with station_client(Server(binary, data, **server_options, menu=True), Menu) as client:
         client.until()
         client.cmd('LOGIN alice', '> ')
         assert 'Unread articles: 3 / Boards with unread articles: 2.' in client.cmd(PASSWORD)
         client.cmd('SUSPEND 2')
-    finally:
-        client.close()
-        server.close()
 
 
 def check_suspended_login(binary, data, server_options):
-    server = Server(binary, data, **server_options, menu=True)
-    client = Menu(server.port)
-    try:
+    with station_client(Server(binary, data, **server_options, menu=True), Menu) as client:
         client.until()
         client.cmd('LOGIN bob', '> ')
         out = client.cmd(PASSWORD)
         assert JA not in out and EN not in out
-    finally:
-        client.close()
-        server.close()
 
 
 def run(binary):
