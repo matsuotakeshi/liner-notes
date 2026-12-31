@@ -88,10 +88,22 @@ async def close_link_stations(cores, servers, stores, *, clients):
 
 
 @asynccontextmanager
+async def link_connector(port, directory, login):
+    """Close a connected Core even when a second client fails to open or close."""
+    from link_bbs import Core
+
+    config = dict(port=port, login=login, password_file=str(directory / 'secret'))
+    core = await Core(config).open()
+    try:
+        yield core
+    finally:
+        await core.close()
+
+
+@asynccontextmanager
 async def link_station(binary, directory, login):
     """Keep the local BBS alive until its dedicated connector has closed."""
     from test_board import Server
-    from link_bbs import Core
 
     server = Server(
         binary,
@@ -101,12 +113,8 @@ async def link_station(binary, directory, login):
         options=['--link-accounts', str(directory / 'accounts')],
     )
     with closing(server):
-        config = dict(port=server.port, login=login, password_file=str(directory / 'secret'))
-        core = await Core(config).open()
-        try:
+        async with link_connector(server.port, directory, login) as core:
             yield server, core
-        finally:
-            await core.close()
 
 
 @asynccontextmanager
