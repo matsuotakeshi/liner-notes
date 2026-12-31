@@ -61,6 +61,15 @@ def signup(server, command, gate, marker, capture=None):
         return response
 
 
+def _check_receipt(result, ui, ja, approval):
+    assert ("自動発行".encode() if ja else b"assigned automatically") in result, ui
+    if approval:
+        assert (
+            "申請を受け付けました".encode() if ja else b"Application received"
+        ) in result
+        assert ("登録完了".encode() if ja else b"Registration complete") not in result
+
+
 def profiles(binary, root, language, output, display=None):
     ja = language == "ja"
     for number, (ui, (command, gate)) in enumerate(UI.items(), 1):
@@ -79,12 +88,7 @@ def profiles(binary, root, language, output, display=None):
             capture = output / f"{ui}-{language}-{mode}.txt" if output else None
             with closing(terminal(binary, root, ui, options, language)) as server:
                 result = signup(server, command, gate, target + login, capture)
-                assert ("自動発行".encode() if ja else b"assigned automatically") in result, ui
-                if approval:
-                    assert (
-                        "申請を受け付けました".encode() if ja else b"Application received"
-                    ) in result
-                    assert ("登録完了".encode() if ja else b"Registration complete") not in result
+                _check_receipt(result, ui, ja, approval)
     print("PASS ten UIs: no requested ID, open and pending receipts", language)
 
 
@@ -142,6 +146,44 @@ def verify_approvals(binary, root, language, display):
     print("PASS ten UIs: pending login denied, approved, restarted, reconnected", language)
 
 
+def _check_account_help(help_text, language, mode, width):
+    ja = language == "ja"
+    choices = {
+        "free": ("REGISTER 名前", "REGISTER name"),
+        "auto": ("自動発行", "assigned automatically"),
+        "closed": ("入会受付を停止", "Registration is closed"),
+    }
+    assert b"u000001" not in help_text
+    for policy, labels in choices.items():
+        label = labels[0 if ja else 1].encode()
+        assert (label in help_text) == (mode == policy), (
+            language,
+            mode,
+            width,
+            policy,
+        )
+    assert ("LOGIN 会員ID".encode() if ja else b"LOGIN ID") in help_text
+
+
+def _check_station_account_help(binary, root, standard, language):
+    legacy = root / "help" / language
+    (legacy / "account.txt").write_text("Station account guide\n", encoding="utf8")
+    with (
+        closing(
+            terminal(
+                binary,
+                root,
+                "rtbbs",
+                [*AUTO, "--display-dir", str(standard), "--help-dir", str(legacy.parent)],
+                language,
+            )
+        ) as server,
+        closing(Client(server.port)) as c,
+    ):
+        c.until()
+        assert b"Station account guide" in c.cmd("HELP ACCOUNT")
+
+
 def station_guides(binary, root):
     standard = Path(__file__).resolve().parents[1] / "resources/default"
     shutil.copytree(standard.parents[1] / "help", root / "help")
@@ -166,41 +208,12 @@ def station_guides(binary, root):
                 for width in (80, 40):
                     c.send(naws_frame(width, 24))  # Telnet NAWS
                     help_text = c.cmd("HELP ACCOUNT")
-                    choices = {
-                        "free": ("REGISTER 名前", "REGISTER name"),
-                        "auto": ("自動発行", "assigned automatically"),
-                        "closed": ("入会受付を停止", "Registration is closed"),
-                    }
-                    assert b"u000001" not in help_text
-                    for policy, labels in choices.items():
-                        label = labels[0 if ja else 1].encode()
-                        assert (label in help_text) == (mode == policy), (
-                            language,
-                            mode,
-                            width,
-                            policy,
-                        )
-                    assert ("LOGIN 会員ID".encode() if ja else b"LOGIN ID") in help_text
+                    _check_account_help(help_text, language, mode, width)
                 if mode == "closed":
                     assert (
                         "入会受付を停止".encode() if ja else b"Registration is closed"
                     ) in c.cmd("A")
-        legacy = root / "help" / language
-        (legacy / "account.txt").write_text("Station account guide\n", encoding="utf8")
-        with (
-            closing(
-                terminal(
-                    binary,
-                    root,
-                    "rtbbs",
-                    [*AUTO, "--display-dir", str(standard), "--help-dir", str(legacy.parent)],
-                    language,
-                )
-            ) as server,
-            closing(Client(server.port)) as c,
-        ):
-            c.until()
-            assert b"Station account guide" in c.cmd("HELP ACCOUNT")
+        _check_station_account_help(binary, root, standard, language)
     print("PASS RTBBS registration guides: free, automatic, closed and explicit station help")
 
 
