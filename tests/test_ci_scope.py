@@ -14,8 +14,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
-import yaml
 from liner_test_paths import ROOT
+from workflow_fixture import read_workflow
 
 sys.path.insert(0, str(ROOT / 'ci'))
 from change_scope import classify, documentation, transfer_soak
@@ -295,17 +295,11 @@ class ReuseTests(unittest.TestCase):
                         self.assertEqual(package_reuse.read_json(root / entry), {})
 
 
-def workflow(name):
-    return yaml.load(
-        (ROOT / '.github/workflows' / name).read_text(encoding='utf-8'), Loader=yaml.BaseLoader
-    )
-
-
 class WorkflowTests(unittest.TestCase):
     def test_standalone_hosted_checks_keep_pr_and_manual_without_main_duplicate(self):
         for name in ('ci-scope-checks.yml', 'shared-visibility.yml', 'native-ci-lint.yml'):
             with self.subTest(workflow=name):
-                triggers = workflow(name)['on']
+                triggers = read_workflow(name)['on']
                 self.assertEqual(set(triggers), {'pull_request', 'workflow_dispatch'})
 
     def test_deployment_dependencies_keep_their_expected_events(self):
@@ -321,7 +315,7 @@ class WorkflowTests(unittest.TestCase):
         )
         for name, event, step, _artifact in gates.values():
             with self.subTest(workflow=name):
-                definition = workflow(name)
+                definition = read_workflow(name)
                 triggers = definition['on']
                 if event == 'schedule' and name == 'solaris-build-test.yml':
                     # Historical admission accepts daily receipts from older commits.
@@ -343,7 +337,7 @@ class WorkflowTests(unittest.TestCase):
                         self.assertIn(step, names)
 
     def test_apparmor_acceptance_acquires_debian_before_running_the_helper(self):
-        job = workflow('debian-apparmor.yml')['jobs']['accept']
+        job = read_workflow('debian-apparmor.yml')['jobs']['accept']
         step = next(s for s in job['steps'] if s.get('name') == 'Inspect the approved Debian VM')
         code = step['run'].split("python3 - <<'PY'\n", 1)[1].rsplit('\nPY', 1)[0]
         body = ast.parse(code).body
@@ -356,7 +350,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('ci/debian-apparmor-acceptance.sh', ast.unparse(scope))
 
     def test_manual_avoids_feature_push_duplicate_and_keeps_release_builds(self):
-        triggers = workflow('manual.yml')['on']
+        triggers = read_workflow('manual.yml')['on']
         self.assertIn('pull_request', triggers)
         self.assertIn('workflow_dispatch', triggers)
         self.assertEqual(
@@ -364,7 +358,7 @@ class WorkflowTests(unittest.TestCase):
         )
 
     def test_package_source_checks_keep_lightweight_and_gate_real_build(self):
-        doc = workflow('freebsd-package-lint.yml')
+        doc = read_workflow('freebsd-package-lint.yml')
         self.assertEqual(doc['jobs']['changes']['uses'], './.github/workflows/change-scope.yml')
         job = doc['jobs']['source-check']
         self.assertEqual(job['needs'], 'changes')
@@ -381,8 +375,8 @@ class WorkflowTests(unittest.TestCase):
     @unittest.skipUnless(os.name == 'posix', 'Workflow gates use bash on GitHub-hosted Linux')
     def test_required_gates_execute_fail_closed(self):
         scripts = {
-            'linux': workflow('linux.yml')['jobs']['linux']['steps'][0]['run'],
-            'native': workflow('multi-os-ci.yml')['jobs']['release-gate']['steps'][0]['run'],
+            'linux': read_workflow('linux.yml')['jobs']['linux']['steps'][0]['run'],
+            'native': read_workflow('multi-os-ci.yml')['jobs']['release-gate']['steps'][0]['run'],
         }
         with tempfile.TemporaryDirectory() as folder:
             for name, script in scripts.items():
@@ -413,7 +407,7 @@ class WorkflowTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == 'posix', 'The planner runs in bash on GitHub-hosted Linux')
     def test_numbered_push_selects_the_full_release_matrix(self):
-        plan = workflow('multi-os-ci.yml')['jobs']['plan']['steps'][1]['run']
+        plan = read_workflow('multi-os-ci.yml')['jobs']['plan']['steps'][1]['run']
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder) / 'output'
             for event, numbered, requested, expected, count in [
@@ -456,7 +450,7 @@ class WorkflowTests(unittest.TestCase):
             ('multi-os-ci.yml', 'native'),
             ('shared-visibility.yml', 'integration'),
         ]:
-            doc = workflow(name)
+            doc = read_workflow(name)
             self.assertEqual(doc['jobs']['changes']['uses'], './.github/workflows/change-scope.yml')
             dependencies = ['changes', 'plan'] if name == 'multi-os-ci.yml' else 'changes'
             self.assertEqual(doc['jobs'][job]['needs'], dependencies)
@@ -467,7 +461,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_self_hosted_jobs_require_main_before_runner_assignment(self):
         for path in (ROOT / '.github/workflows').glob('*.yml'):
-            for name, job in workflow(path.name)['jobs'].items():
+            for name, job in read_workflow(path.name)['jobs'].items():
                 if 'self-hosted' in job.get('runs-on', []):
                     with self.subTest(workflow=path.name, job=name):
                         guard = job.get('if', '').removeprefix('${{').removesuffix('}}').strip()
@@ -478,7 +472,7 @@ class WorkflowTests(unittest.TestCase):
                         self.assertNotIn('||', guard)
 
     def test_required_rocky_context_fails_on_scope_failure(self):
-        job = workflow('linux.yml')['jobs']['linux']
+        job = read_workflow('linux.yml')['jobs']['linux']
         self.assertEqual(job['if'], '${{ !cancelled() }}')
         self.assertEqual(job['strategy']['matrix']['image'], ['rockylinux/rockylinux:9'])
         guard = job['steps'][0]['run']
@@ -504,10 +498,10 @@ class WorkflowTests(unittest.TestCase):
             "ci/change_scope.py",
         ):
             self.assertTrue(required(path), path)
-        job = workflow("linux.yml")["jobs"]["zmodem-soak"]
+        job = read_workflow("linux.yml")["jobs"]["zmodem-soak"]
         self.assertIn("needs.changes.outputs.transfer_soak != 'false'", job["if"])
         self.assertEqual(
-            workflow("change-scope.yml")["jobs"]["scope"]["outputs"]["transfer_soak"],
+            read_workflow("change-scope.yml")["jobs"]["scope"]["outputs"]["transfer_soak"],
             "${{ steps.classify.outputs.transfer_soak }}",
         )
 
@@ -520,7 +514,7 @@ class WorkflowTests(unittest.TestCase):
             'deployment-safety.yml',
             'manual.yml',
         ):
-            concurrency = workflow(name)['concurrency']
+            concurrency = read_workflow(name)['concurrency']
             self.assertEqual(
                 concurrency['cancel-in-progress'], "${{ github.event_name == 'pull_request' }}"
             )
@@ -530,8 +524,8 @@ class WorkflowTests(unittest.TestCase):
             )
 
     def test_manual_still_runs_and_release_set_uses_same_run_receipt(self):
-        self.assertIn('manual', workflow('manual.yml')['jobs'])
-        doc = workflow('release-set.yml')
+        self.assertIn('manual', read_workflow('manual.yml')['jobs'])
+        doc = read_workflow('release-set.yml')
         steps = doc['jobs']['changes']['steps']
         self.assertEqual(steps[0]['with']['run-id'], '${{ github.event.workflow_run.id }}')
         self.assertEqual(steps[0]['with']['name'], 'ci-change-scope')
@@ -594,7 +588,7 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(result.strip(), expected)
 
     def test_native_skips_only_when_scope_succeeds_and_explicitly_says_false(self):
-        job = workflow('multi-os-ci.yml')['jobs']['release-gate']
+        job = read_workflow('multi-os-ci.yml')['jobs']['release-gate']
         self.assertEqual(job['needs'], ['changes', 'plan', 'native'])
         verify = next(
             s for s in job['steps'] if s.get('name', '').startswith('Verify all OS receipts')

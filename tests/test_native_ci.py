@@ -20,6 +20,7 @@ from unittest.mock import Mock, patch
 
 import yaml
 from liner_test_paths import ROOT
+from workflow_fixture import read_workflow
 
 sys.path.insert(0, str(ROOT / "ci"))
 from native_ci import (
@@ -331,9 +332,7 @@ class PolicyTests(unittest.TestCase):
                 self.assertEqual(rejected.exception.code, 2)
 
     def check_merge_matrix(self):
-        workflow = yaml.load(
-            (ROOT / ".github/workflows/multi-os-ci.yml").read_text(), Loader=yaml.BaseLoader
-        )
+        workflow = read_workflow('multi-os-ci.yml')
         strategy = workflow["jobs"]["native"]["strategy"]
         self.assertEqual(strategy["max-parallel"], "4")
         self.assertEqual(strategy["matrix"], "${{ fromJSON(needs.plan.outputs.matrix) }}")
@@ -342,9 +341,7 @@ class PolicyTests(unittest.TestCase):
         )
 
     def check_release_coverage(self):
-        fleet = yaml.load(
-            (ROOT / ".github/workflows/ci-vm-fleet.yml").read_text(), Loader=yaml.BaseLoader
-        )
+        fleet = read_workflow('ci-vm-fleet.yml')
         registered = set(fleet["on"]["workflow_dispatch"]["inputs"]["target"]["options"]) - {"all"}
         release = suites_for("release")
         self.assertEqual(release["openbsd8-i386"], "compiler-smoke")
@@ -389,8 +386,7 @@ class PolicyTests(unittest.TestCase):
         self.check_collected_receipts()
 
     def test_gate_uses_a_dedicated_directory_outside_repository_evidence(self):
-        path = ROOT / ".github/workflows/multi-os-ci.yml"
-        workflow = yaml.load(path.read_text(encoding="utf8"), Loader=yaml.BaseLoader)
+        workflow = read_workflow('multi-os-ci.yml')
         steps = workflow["jobs"]["release-gate"]["steps"]
         download = next(
             step for step in steps if step.get("uses") == "actions/download-artifact@v4"
@@ -483,10 +479,7 @@ class PolicyTests(unittest.TestCase):
                 self.assertEqual(
                     native_remote.effective_telnet_start_timeout(target, suite, override), expected
                 )
-        workflow = yaml.load(
-            (ROOT / ".github/workflows/debian-build-test.yml").read_text(encoding="utf8"),
-            Loader=yaml.BaseLoader,
-        )
+        workflow = read_workflow('debian-build-test.yml')
         self.assertEqual(
             workflow["on"]["workflow_dispatch"]["inputs"]["telnet_start_timeout_seconds"][
                 "default"
@@ -746,7 +739,6 @@ class PolicyTests(unittest.TestCase):
                     parse_result(log, "freebsd", SHA)
 
     def test_workflows_keep_lan_on_main_and_share_exclusion(self):
-        folder = ROOT / ".github/workflows"
         names = [
             "multi-os-ci.yml",
             "freebsd-build-test.yml",
@@ -754,7 +746,7 @@ class PolicyTests(unittest.TestCase):
             "debian-build-test.yml",
         ]
         for name in names:
-            doc = yaml.load((folder / name).read_text(), Loader=yaml.BaseLoader)
+            doc = read_workflow(name)
             self.assertNotIn("pull_request", doc["on"])
             self.assertEqual(
                 doc["concurrency"],
@@ -768,12 +760,12 @@ class PolicyTests(unittest.TestCase):
             self.assertEqual(artifact["if"], "${{ always() }}")
             self.assertIn("*.log", artifact["with"]["path"])
             self.assertIn("results.json", artifact["with"]["path"])
-        doc = yaml.load((folder / names[0]).read_text(), Loader=yaml.BaseLoader)
+        doc = read_workflow(names[0])
         gate = doc["jobs"]["release-gate"]
         self.assertEqual(gate["needs"], ["changes", "plan", "native"])
         self.assertEqual(gate["if"], "${{ always() }}")
         self.assertIn('test "$NATIVE_RESULT" = success', gate["steps"][0]["run"])
-        lint = yaml.load((folder / "native-ci-lint.yml").read_text(), Loader=yaml.BaseLoader)
+        lint = read_workflow("native-ci-lint.yml")
         self.assertEqual(lint["jobs"]["native-source-tests"]["runs-on"], "ubuntu-24.04")
 
 
