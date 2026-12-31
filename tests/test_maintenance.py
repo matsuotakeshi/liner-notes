@@ -361,12 +361,47 @@ def register_accounts(binary, root):
     (root / 'admins').write_text('1\n')
 
 
-def prepare_live_data(binary, root, workspace, payload):
+def prepare_moved_thread_and_profile(alice, admin):
     from test_board import post
-    from test_runtime import Client
-    from test_members import auth, PASSWORD
+    from test_stage58 import cmd
+
+    assert post(alice, 'original', 'original body') == 1
+    assert post(alice, 'reply', 'reply body', 1) == 2
+    assert cmd(admin, 'BOARDSET 2|1|all|member|Moved|guide') == b'BOARD UPDATED 2'
+    assert cmd(admin, 'MOVE 1 2 CONFIRM') == b'THREAD MOVED 1 2'
+    assert cmd(alice, 'BOARD 2').startswith(b'BOARD 2')
+    assert post(alice, 'after move', 'moved reply', 2) == 3
+    assert cmd(alice, 'PROFILESET REALNAME Private Person') == b'PROFILE SAVED'
+    assert cmd(alice, 'GROUP 2 100') == b'ERR admin required'
+    assert cmd(admin, 'GROUP 2 100').startswith(b'RIGHTS 2')
+
+
+def prepare_mail_history(alice, connector, payload):
     from test_mail import send
     from test_stage58 import cmd
+
+    ident = connector.begin(
+        len(payload), hashlib.sha256(payload).hexdigest(), 'private.bin', 'private'
+    )
+    connector.write(ident, 0, payload)
+    connector.finish(ident)
+    assert cmd(alice, 'MAIL SEND bob attachment').startswith(b'MAIL EDIT')
+    assert cmd(alice, f'/ATTACH {ident}').startswith(b'MAIL ATTACHMENT')
+    alice.send(b'private mail body\n.\n')
+    assert alice.line() == b'MAIL SENT 1'
+    assert send(alice, 'bob', 'deleted', 'deleted mail secret') == 2
+    assert cmd(alice, 'MAIL DELETE 2').startswith(b'MAIL DELETE CONFIRM')
+    assert cmd(alice, 'Y') == b'MAIL DELETED 2'
+    assert cmd(alice, 'MAIL SEND bob draft').startswith(b'MAIL EDIT')
+    alice.send(b'draft body\n')
+    assert cmd(alice, '/SAVE') == b'MAIL DRAFT SAVED'
+    assert cmd(alice, 'MAIL 0') == b'MAIL CLOSED'
+    return ident
+
+
+def prepare_live_data(binary, root, workspace, payload):
+    from test_runtime import Client
+    from test_members import auth, PASSWORD
     from transfer_connectors import MailConnector
 
     server = start_live_server(binary, root)
@@ -376,35 +411,12 @@ def prepare_live_data(binary, root, workspace, payload):
     connector = None
     try:
         login_accounts(alice, bob, admin)
-        assert post(alice, 'original', 'original body') == 1
-        assert post(alice, 'reply', 'reply body', 1) == 2
-        assert cmd(admin, 'BOARDSET 2|1|all|member|Moved|guide') == b'BOARD UPDATED 2'
-        assert cmd(admin, 'MOVE 1 2 CONFIRM') == b'THREAD MOVED 1 2'
-        assert cmd(alice, 'BOARD 2').startswith(b'BOARD 2')
-        assert post(alice, 'after move', 'moved reply', 2) == 3
-        assert cmd(alice, 'PROFILESET REALNAME Private Person') == b'PROFILE SAVED'
-        assert cmd(alice, 'GROUP 2 100') == b'ERR admin required'
-        assert cmd(admin, 'GROUP 2 100').startswith(b'RIGHTS 2')
+        prepare_moved_thread_and_profile(alice, admin)
         alice.close()
         alice = Client(server.port)
         auth(alice, 'alice')
         connector = MailConnector('127.0.0.1', server.port, 'alice', PASSWORD)
-        ident = connector.begin(
-            len(payload), hashlib.sha256(payload).hexdigest(), 'private.bin', 'private'
-        )
-        connector.write(ident, 0, payload)
-        connector.finish(ident)
-        assert cmd(alice, 'MAIL SEND bob attachment').startswith(b'MAIL EDIT')
-        assert cmd(alice, f'/ATTACH {ident}').startswith(b'MAIL ATTACHMENT')
-        alice.send(b'private mail body\n.\n')
-        assert alice.line() == b'MAIL SENT 1'
-        assert send(alice, 'bob', 'deleted', 'deleted mail secret') == 2
-        assert cmd(alice, 'MAIL DELETE 2').startswith(b'MAIL DELETE CONFIRM')
-        assert cmd(alice, 'Y') == b'MAIL DELETED 2'
-        assert cmd(alice, 'MAIL SEND bob draft').startswith(b'MAIL EDIT')
-        alice.send(b'draft body\n')
-        assert cmd(alice, '/SAVE') == b'MAIL DRAFT SAVED'
-        assert cmd(alice, 'MAIL 0') == b'MAIL CLOSED'
+        ident = prepare_mail_history(alice, connector, payload)
         rejected(lambda: tool.backup(root, 'notes', 'members', workspace / 'busy.tar.gz'))
         assert not (workspace / 'busy.tar.gz').exists()
     finally:
@@ -417,13 +429,42 @@ def prepare_live_data(binary, root, workspace, payload):
     return ident
 
 
-def check_live_restore(binary, target, ident, payload):
+def check_restored_messages_and_profile(alice, bob, admin):
     from test_board import post, read
-    from test_runtime import Client
-    from test_members import PASSWORD
     from test_mail import read as mail_read
     from test_stage58 import cmd, rows
-    from transfer_connectors import MailConnector, RemoteError
+
+    assert cmd(alice, 'BOARD 2').startswith(b'BOARD 2')
+    assert read(alice, 1)[2] == 'original body\r\n'
+    assert read(alice, 3)[0] == 2
+    assert post(alice, 'new', 'still monotonic', 3) == 4
+    assert b'private mail body' in mail_read(bob, 1)
+    assert mail_read(bob, 2) == b'MAIL ERROR unavailable'
+    assert cmd(alice, 'MAIL RESUME').startswith(b'MAIL DRAFT')
+    assert cmd(alice, '.') == b'MAIL SENT 3'
+    assert b'Private Person' not in b'\n'.join(rows(bob, 'PROFILEID 2', b'END PROFILE'))
+    assert b'Private Person' in b'\n'.join(rows(alice, 'PROFILEID 2', b'END PROFILE'))
+    assert any(x.startswith(b'2 ') for x in rows(admin, 'PROFILEFIND GROUP 100'))
+
+
+def check_restored_attachments(sender, recipient, sysop, ident, payload):
+    from transfer_connectors import RemoteError
+
+    assert recipient.read(ident, 0) == payload
+    try:
+        sysop.read(ident, 0)
+    except RemoteError:
+        pass
+    else:
+        raise AssertionError('SYSOP gained private attachment access')
+    new_id = sender.begin(0, hashlib.sha256(b'').hexdigest(), 'new.bin', '')
+    assert new_id > ident
+
+
+def check_live_restore(binary, target, ident, payload):
+    from test_runtime import Client
+    from test_members import PASSWORD
+    from transfer_connectors import MailConnector
 
     server = start_live_server(binary, target)
     alice = Client(server.port)
@@ -432,30 +473,12 @@ def check_live_restore(binary, target, ident, payload):
     sender = recipient = sysop = None
     try:
         login_accounts(alice, bob, admin)
-        assert cmd(alice, 'BOARD 2').startswith(b'BOARD 2')
-        assert read(alice, 1)[2] == 'original body\r\n'
-        assert read(alice, 3)[0] == 2
-        assert post(alice, 'new', 'still monotonic', 3) == 4
-        assert b'private mail body' in mail_read(bob, 1)
-        assert mail_read(bob, 2) == b'MAIL ERROR unavailable'
-        assert cmd(alice, 'MAIL RESUME').startswith(b'MAIL DRAFT')
-        assert cmd(alice, '.') == b'MAIL SENT 3'
-        assert b'Private Person' not in b'\n'.join(rows(bob, 'PROFILEID 2', b'END PROFILE'))
-        assert b'Private Person' in b'\n'.join(rows(alice, 'PROFILEID 2', b'END PROFILE'))
-        assert any(x.startswith(b'2 ') for x in rows(admin, 'PROFILEFIND GROUP 100'))
+        check_restored_messages_and_profile(alice, bob, admin)
         sender, recipient, sysop = [
             MailConnector('127.0.0.1', server.port, name, PASSWORD)
             for name in ('alice', 'bob', 'admin')
         ]
-        assert recipient.read(ident, 0) == payload
-        try:
-            sysop.read(ident, 0)
-        except RemoteError:
-            pass
-        else:
-            raise AssertionError('SYSOP gained private attachment access')
-        new_id = sender.begin(0, hashlib.sha256(b'').hexdigest(), 'new.bin', '')
-        assert new_id > ident
+        check_restored_attachments(sender, recipient, sysop, ident, payload)
     finally:
         for conn in (sender, recipient, sysop):
             if conn:
