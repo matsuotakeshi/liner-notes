@@ -758,14 +758,17 @@ async def _check_password_refusals(b, outsider, base, challenge):
     # accepted for a different prompt, account, or missing CSRF token.
     await expect_refusal(outsider.post(base + 'input', json={'line': 'web-test-password'}), 409)
     await expect_refusal(outsider.post(base + 'action', json={'action': 'settings.prefs'}), 409)
-    await expect_refusal(outsider.post(
-        base + 'secret',
-        json={'challenge': challenge, 'cancel': True},
-        headers={'X-CSRF-Token': 'wrong'},
-    ), 403)
-    await expect_refusal(b.post(
-        base + 'secret', json={'challenge': challenge, 'password': 'web-test-password'}
-    ), 409)
+    await expect_refusal(
+        outsider.post(
+            base + 'secret',
+            json={'challenge': challenge, 'cancel': True},
+            headers={'X-CSRF-Token': 'wrong'},
+        ),
+        403,
+    )
+    await expect_refusal(
+        b.post(base + 'secret', json={'challenge': challenge, 'password': 'web-test-password'}), 409
+    )
 
 
 async def check_password_change(b, outsider, post, base):
@@ -777,9 +780,12 @@ async def check_password_change(b, outsider, post, base):
     next_challenge = r['secret_challenge']
     assert r['state']['secret'] and next_challenge != challenge and 'NEW PASSWORD' in r['text'], r
     assert 'web-test-password' not in json.dumps(r), r
-    await expect_refusal(outsider.post(
-        base + 'secret', json={'challenge': challenge, 'password': 'web-other-password'}
-    ), 409)
+    await expect_refusal(
+        outsider.post(
+            base + 'secret', json={'challenge': challenge, 'password': 'web-other-password'}
+        ),
+        409,
+    )
     r = await post(
         outsider, 'secret', {'challenge': next_challenge, 'password': 'web-other-password'}
     )
