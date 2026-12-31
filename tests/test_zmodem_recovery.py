@@ -67,97 +67,109 @@ class Batch:
         return paths
 
 
+def check_resume_guards(root, receive):
+    work = next(iter(spool_contents(root)))
+    assert work.stat().st_mode & 0o077 == 0
+    assert 'password' not in (work / 'transfer.json').read_text()
+    fails(lambda: receive(resume=True, description='changed'))
+    assert work.exists()
+    fails(lambda: receive(resume=True, user='bob'))
+    assert spool_contents(root) == [work]
+    with file_lock(work / 'lock', create=False):
+        fails(lambda: receive(resume=True), OSError)
+        assert work.exists()
+    target = work / 'data/a.bin'
+    original = target.read_bytes()
+    target.write_bytes(b'tampered')
+    fails(lambda: receive(resume=True))
+    target.write_bytes(original)
+
+
+def check_lost_receipt(ledger, root):
+    def receive(**kw):
+        return gateway.runtime_receive(
+            ledger,
+            Batch(),
+            'host',
+            2222,
+            kw.pop('user', 'alice'),
+            root,
+            description=kw.pop('description', 'description'),
+            batch=True,
+            **kw,
+        )
+
+    fails(receive, gateway.PublicationFailure)
+    assert len(ledger.records) == 2
+    # A new upload must not archive uncertain publication or duplicate files.
+    fails(receive, gateway.PublicationFailure)
+    assert len(ledger.records) == 2
+    check_resume_guards(root, receive)
+    receipt = receive(resume=True)
+    assert (
+        receipt[0] == 2 and len(ledger.records) == 2 and all(r[5] for r in ledger.records.values())
+    )
+    assert not spool_contents(root)
+
+
+def check_partial_recovery(ledger, root):
+    class Partial(Engine):
+        def receive(self, directory, *args):
+            (directory / 'part.bin').write_bytes(b'partial')
+            raise TransferFailure('Wire lost')
+
+    def single(engine, resume=False):
+        return gateway.runtime_receive(
+            ledger,
+            engine,
+            'host',
+            2222,
+            'alice',
+            root,
+            resume=resume,
+            description=None if resume else 'saved',
+        )
+
+    fails(lambda: single(Partial(b'')))
+    work = next(iter(spool_contents(root)))
+    assert (work / 'data/part.bin').read_bytes() == b'partial'
+
+    class Continued:
+        def receive_resume(self, directory, fdin, fdout, authorize):
+            authorize()
+            path = directory / 'part.bin'
+            assert path.read_bytes() == b'partial'
+            path.write_bytes(b'partial-completed')
+            return path
+
+    receipt = single(Continued(), True)
+    assert receipt[0] == 3 and len(ledger.records) == 3 and not spool_contents(root)
+    fails(lambda: single(Partial(b'')))
+    work = next(iter(spool_contents(root)))
+    with file_lock(work / 'lock', create=False):
+        fails(lambda: single(Engine(b'fresh')), OSError)
+        assert not list(root.glob('retained-*'))
+    receipt = single(Engine(b'fresh'))
+    assert receipt[0] == 4 and len(ledger.records) == 4
+    retained = list(root.glob('retained-*'))
+    assert len(retained) == 1
+    assert (retained[0] / 'data/part.bin').read_bytes() == b'partial'
+    assert not list(root.glob('pending-*'))
+    assert retained[0].stat().st_mode & 0o077 == 0
+    # Another fresh upload remains usable and leaves the old partial untouched.
+    assert single(Engine(b'another'))[0] == 5
+    assert spool_contents(root) == retained
+
+
 def run():
     if os.name != 'posix':
         print('SKIP: private spool locking needs POSIX')
         return
-    with tempfile.TemporaryDirectory() as d:
-        root = pathlib.Path(d)
-        c = Ledger()
-
-        def receive(**kw):
-            return gateway.runtime_receive(
-                c,
-                Batch(),
-                'host',
-                2222,
-                kw.pop('user', 'alice'),
-                root,
-                description=kw.pop('description', 'description'),
-                batch=True,
-                **kw,
-            )
-
-        fails(receive, gateway.PublicationFailure)
-        assert len(c.records) == 2
-        # A new upload must not archive uncertain publication or duplicate files.
-        fails(receive, gateway.PublicationFailure)
-        assert len(c.records) == 2
-        work = next(iter(spool_contents(root)))
-        assert work.stat().st_mode & 0o077 == 0
-        assert 'password' not in (work / 'transfer.json').read_text()
-        fails(lambda: receive(resume=True, description='changed'))
-        assert work.exists()
-        fails(lambda: receive(resume=True, user='bob'))
-        assert spool_contents(root) == [work]
-        with file_lock(work / 'lock', create=False):
-            fails(lambda: receive(resume=True), OSError)
-            assert work.exists()
-        target = work / 'data/a.bin'
-        original = target.read_bytes()
-        target.write_bytes(b'tampered')
-        fails(lambda: receive(resume=True))
-        target.write_bytes(original)
-        receipt = receive(resume=True)
-        assert receipt[0] == 2 and len(c.records) == 2 and all(r[5] for r in c.records.values())
-        assert not spool_contents(root)
-
-        class Partial(Engine):
-            def receive(self, directory, *args):
-                (directory / 'part.bin').write_bytes(b'partial')
-                raise TransferFailure('Wire lost')
-
-        def single(engine, resume=False):
-            return gateway.runtime_receive(
-                c,
-                engine,
-                'host',
-                2222,
-                'alice',
-                root,
-                resume=resume,
-                description=None if resume else 'saved',
-            )
-
-        fails(lambda: single(Partial(b'')))
-        work = next(iter(spool_contents(root)))
-        assert (work / 'data/part.bin').read_bytes() == b'partial'
-
-        class Continued:
-            def receive_resume(self, directory, fdin, fdout, authorize):
-                authorize()
-                path = directory / 'part.bin'
-                assert path.read_bytes() == b'partial'
-                path.write_bytes(b'partial-completed')
-                return path
-
-        receipt = single(Continued(), True)
-        assert receipt[0] == 3 and len(c.records) == 3 and not spool_contents(root)
-        fails(lambda: single(Partial(b'')))
-        work = next(iter(spool_contents(root)))
-        with file_lock(work / 'lock', create=False):
-            fails(lambda: single(Engine(b'fresh')), OSError)
-            assert not list(root.glob('retained-*'))
-        receipt = single(Engine(b'fresh'))
-        assert receipt[0] == 4 and len(c.records) == 4
-        retained = list(root.glob('retained-*'))
-        assert len(retained) == 1
-        assert (retained[0] / 'data/part.bin').read_bytes() == b'partial'
-        assert not list(root.glob('pending-*'))
-        assert retained[0].stat().st_mode & 0o077 == 0
-        # Another fresh upload remains usable and leaves the old partial untouched.
-        assert single(Engine(b'another'))[0] == 5
-        assert spool_contents(root) == retained
+    with tempfile.TemporaryDirectory() as directory_name:
+        root = pathlib.Path(directory_name)
+        ledger = Ledger()
+        check_lost_receipt(ledger, root)
+        check_partial_recovery(ledger, root)
     print(
         'PASS: batch publication lost-receipt retry without duplication; private account/metadata binding; concurrent lock; staged integrity; retained single partial and continuation'
     )

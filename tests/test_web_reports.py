@@ -34,36 +34,42 @@ class Reports(unittest.TestCase):
             [['2', 'bob', 'active']],
         )
 
+    def check_action_metadata(self, item):
+        self.assertTrue(item['label'])
+        self.assertIn(
+            item['group'],
+            {
+                'board',
+                'mail',
+                'files',
+                'chat',
+                'gather',
+                'people',
+                'settings',
+                'help',
+                'games',
+                'admin',
+            },
+        )
+
+    def check_confirmed_form(self, key, item, admin):
+        # Every declared action has a graphical form definition; no raw command
+        # substitution is needed to execute its fields with explicit confirmation.
+        args = {f['name']: f['default'] or '1' for f in item['fields']}
+        command, _ = build_action(key, args, admin, True)
+        self.assertTrue(command)
+
     def test_action_coverage(self):
         admin = {'user': 1, 'admin': True, 'chat': 1, 'core_session_controls': 1}
         member = {'user': 2}
         guest = {'user': 0}
         for key, item in COMMANDS.items():
-            self.assertTrue(item['label'])
-            self.assertIn(
-                item['group'],
-                {
-                    'board',
-                    'mail',
-                    'files',
-                    'chat',
-                    'gather',
-                    'people',
-                    'settings',
-                    'help',
-                    'games',
-                    'admin',
-                },
-            )
+            self.check_action_metadata(item)
             if item['role'] == 'admin':
                 self.assertFalse(visible(item, member))
                 self.assertFalse(visible(item, guest))
             self.assertTrue(visible(item, admin), key)
-            # Every declared action has a graphical form definition; no raw command
-            # substitution is needed to execute its fields with explicit confirmation.
-            args = {f['name']: f['default'] or '1' for f in item['fields']}
-            command, _ = build_action(key, args, admin, True)
-            self.assertTrue(command)
+            self.check_confirmed_form(key, item, admin)
 
     def test_chat_room_visibility(self):
         item = COMMANDS['chat.room']

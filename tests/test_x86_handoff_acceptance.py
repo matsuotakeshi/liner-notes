@@ -13,6 +13,34 @@ import x86_qa_handoff as handoff
 
 
 class HandoffTests(unittest.TestCase):
+    def check_published_files(self, sha, root, fixture):
+        with patch.object(Path, "lstat", fixture):
+            handoff.collect(sha, root / "output")
+        files = list((root / "output").rglob("*.json"))
+        self.assertEqual(len(files), 1)
+        self.assertEqual(files[0].read_text(), "sample")
+        self.assertFalse((files[0].parent / "not-for-publication.txt").exists())
+
+    def check_unsafe_metadata(self, sha, root, fixture):
+        for attr, value in (
+            ("st_uid", 12345),
+            ("st_nlink", 2),
+            ("st_mode", stat.S_IFREG | 0o666),
+        ):
+
+            def unsafe(path):
+                result = fixture(path)
+                if path.name == "SERVICES.json":
+                    setattr(result, attr, value)
+                return result
+
+            with (
+                self.subTest(attr=attr),
+                patch.object(Path, "lstat", unsafe),
+                self.assertRaises(ValueError),
+            ):
+                handoff.collect(sha, root / attr)
+
     def test_export_and_trust_checks(self):
         sha = "a" * 40
         with tempfile.TemporaryDirectory() as tmp:
@@ -33,30 +61,8 @@ class HandoffTests(unittest.TestCase):
                 patch.object(handoff, "INBOX", root / "inbox"),
                 patch.object(handoff, "LOCAL_FILES", {"freebsd14-i386": ["SERVICES.json"]}),
             ):
-                with patch.object(Path, "lstat", fixture):
-                    handoff.collect(sha, root / "output")
-                files = list((root / "output").rglob("*.json"))
-                self.assertEqual(len(files), 1)
-                self.assertEqual(files[0].read_text(), "sample")
-                self.assertFalse((files[0].parent / "not-for-publication.txt").exists())
-                for attr, value in (
-                    ("st_uid", 12345),
-                    ("st_nlink", 2),
-                    ("st_mode", stat.S_IFREG | 0o666),
-                ):
-
-                    def unsafe(path):
-                        result = fixture(path)
-                        if path.name == "SERVICES.json":
-                            setattr(result, attr, value)
-                        return result
-
-                    with (
-                        self.subTest(attr=attr),
-                        patch.object(Path, "lstat", unsafe),
-                        self.assertRaises(ValueError),
-                    ):
-                        handoff.collect(sha, root / attr)
+                self.check_published_files(sha, root, fixture)
+                self.check_unsafe_metadata(sha, root, fixture)
                 with self.assertRaises(ValueError):
                     handoff.collect("../bad", root / "wrong-sha")
 

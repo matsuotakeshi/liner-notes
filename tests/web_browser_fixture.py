@@ -14,16 +14,19 @@ from webui.bridge import Bridge
 from test_board import Server
 
 
-async def serve(root, binary, ctl, port, probe=False):
+async def bootstrap_member(root, binary, ctl):
     subprocess.run([ctl, 'init', str(root / 'vault')], capture_output=True, check=True)
     bootstrap = Server(binary, root / 'notes', members=root / 'members', telnet=True)
     try:
-        c = await Bridge('127.0.0.1', bootstrap.port).open()
-        await c.command('REGISTER alice')
-        await c.command('browser-test-password')
-        await c.close()
+        client = await Bridge('127.0.0.1', bootstrap.port).open()
+        await client.command('REGISTER alice')
+        await client.command('browser-test-password')
+        await client.close()
     finally:
         bootstrap.close()
+
+
+def start_board_server(root, binary, probe):
     admins = root / 'admins'
     admins.write_text('1\n')
     catalog = root / 'boards'
@@ -56,6 +59,10 @@ async def serve(root, binary, ctl, port, probe=False):
         vault=root / 'vault',
         options=options,
     )
+    return bbs
+
+
+async def start_web(root, bbs, port):
     config = {
         'web': {
             'listen': '127.0.0.1',
@@ -68,6 +75,23 @@ async def serve(root, binary, ctl, port, probe=False):
     runner = web.AppRunner(create_app(config))
     await runner.setup()
     await web.TCPSite(runner, '127.0.0.1', port).start()
+    return runner
+
+
+async def check_registration(port):
+    browser = await asyncio.create_subprocess_exec(
+        "node",
+        str(Path(__file__).with_name("test_registration_browser.cjs")),
+        f"http://127.0.0.1:{port}/notes/",
+    )
+    if await browser.wait():
+        raise RuntimeError("Browser registration did not complete")
+
+
+async def serve(root, binary, ctl, port, probe=False):
+    await bootstrap_member(root, binary, ctl)
+    bbs = start_board_server(root, binary, probe)
+    runner = await start_web(root, bbs, port)
     done = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -75,13 +99,7 @@ async def serve(root, binary, ctl, port, probe=False):
     print(f'BROWSER FIXTURE {port}', flush=True)
     try:
         if probe:
-            browser = await asyncio.create_subprocess_exec(
-                "node",
-                str(Path(__file__).with_name("test_registration_browser.cjs")),
-                f"http://127.0.0.1:{port}/notes/",
-            )
-            if await browser.wait():
-                raise RuntimeError("Browser registration did not complete")
+            await check_registration(port)
         else:
             await done.wait()
     finally:

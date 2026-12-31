@@ -13,6 +13,73 @@ from test_preview import preview
 from test_mail import read as read_mail
 
 
+def check_title_undo(alice):
+    assert cmd(alice, "POST original").startswith(b"EDIT ")
+    alice.send("one needle needle\n日本語 needle\nlast\n".encode())
+    initial = "one needle needle\r\n日本語 needle\r\nlast\r\n".encode()
+    assert preview(alice)[2] == initial
+    assert cmd(alice, "/TITLE changed") == b"DRAFT TITLE CHANGED"
+    assert cmd(alice, "/TITLE changed") == b"DRAFT TITLE CHANGED"
+    assert cmd(alice, "/UNDO") == b"DRAFT UNDONE"
+    assert preview(alice)[1] == b"TITLE original"
+
+
+def check_line_editing_and_save(alice):
+    assert cmd(alice, "/EDITOR LINE").startswith(b"Line editor.")
+    alice.send(b"S1-2 needle\n")
+    assert b"one needle needle" in alice.line()
+    assert "日本語 needle".encode() in alice.line()
+    assert alice.line() == b"Matches: 3"
+    alice.send(b"Q1-2\n")
+    quoted = "> one needle needle\r\n> 日本語 needle\r\nlast\r\n".encode()
+    assert preview(alice)[2] == quoted
+    alice.send(b"D2-3\n")
+    assert preview(alice)[2] == b"> one needle needle\r\n"
+    assert cmd(alice, "/UNDO") == b"DRAFT UNDONE"
+    assert preview(alice)[2] == quoted
+    assert cmd(alice, "Q2-4") == b"ERR draft line"
+    assert preview(alice)[2] == quoted
+    assert cmd(alice, "/UNDO") == b"ERR no undo"
+    assert cmd(alice, "/EDITOR BETA").startswith(b"Beta editor.")
+    assert cmd(alice, "/SAVE").startswith(b"DRAFT STORED ")
+    assert cmd(alice, "/CANCEL") == b"CANCELLED"
+    return quoted
+
+
+def check_separate_undo_history(bob):
+    assert cmd(bob, "POST separate").startswith(b"EDIT ")
+    assert cmd(bob, "/UNDO") == b"ERR no undo"
+    assert preview(bob)[2] == b""
+    assert cmd(bob, "/CANCEL") == b"CANCELLED"
+
+
+def save_mail_draft(alice):
+    assert cmd(alice, "MAIL SEND bob private").startswith(b"MAIL EDIT ")
+    alice.send(b"private\nsecond\n")
+    assert cmd(alice, "/INSERT 2 middle") == b"DRAFT LINE INSERTED"
+    assert cmd(alice, "/UNDO") == b"DRAFT UNDONE"
+    assert preview(alice)[2] == b"private\r\nsecond\r\n"
+    assert cmd(alice, "/REPLACE 2 changed") == b"DRAFT LINE REPLACED"
+    assert cmd(alice, "/SAVE").startswith(b"MAIL DRAFT SAVED")
+
+
+def check_restored_post(alice, bob, quoted):
+    assert cmd(alice, "RESUME").startswith(b"DRAFT RESUMED")
+    assert preview(alice)[2] == quoted
+    assert cmd(alice, "/UNDO") == b"ERR no undo"
+    assert cmd(alice, ".") == b"SAVED 1"
+    assert read(bob, 1)[2].encode() == quoted
+
+
+def check_restored_mail(alice, bob):
+    assert cmd(alice, "MAIL RESUME").startswith(b"MAIL DRAFT ")
+    assert preview(alice)[2] == b"private\r\nchanged\r\n"
+    assert cmd(alice, "/UNDO") == b"ERR no undo"
+    assert cmd(alice, ".") == b"MAIL SENT 1"
+    message = read_mail(bob, 1)
+    assert b"private" in message and b"changed" in message and b"middle" not in message
+
+
 def scenario(binary, sqlite):
     with tempfile.TemporaryDirectory(prefix="editor-core-") as directory:
         root = Path(directory)
@@ -25,66 +92,24 @@ def scenario(binary, sqlite):
 
         with (
             closing(start()) as server,
-            closing(Client(server.port)) as a,
-            closing(Client(server.port)) as b,
+            closing(Client(server.port)) as alice,
+            closing(Client(server.port)) as bob,
         ):
-            auth(a, "alice", True)
-            auth(b, "bob", True)
-            assert cmd(a, "POST original").startswith(b"EDIT ")
-            a.send("one needle needle\n日本語 needle\nlast\n".encode())
-            initial = "one needle needle\r\n日本語 needle\r\nlast\r\n".encode()
-            assert preview(a)[2] == initial
-            assert cmd(a, "/TITLE changed") == b"DRAFT TITLE CHANGED"
-            assert cmd(a, "/TITLE changed") == b"DRAFT TITLE CHANGED"
-            assert cmd(a, "/UNDO") == b"DRAFT UNDONE"
-            assert preview(a)[1] == b"TITLE original"
-            assert cmd(a, "/EDITOR LINE").startswith(b"Line editor.")
-            a.send(b"S1-2 needle\n")
-            assert b"one needle needle" in a.line()
-            assert "日本語 needle".encode() in a.line()
-            assert a.line() == b"Matches: 3"
-            a.send(b"Q1-2\n")
-            quoted = "> one needle needle\r\n> 日本語 needle\r\nlast\r\n".encode()
-            assert preview(a)[2] == quoted
-            a.send(b"D2-3\n")
-            assert preview(a)[2] == b"> one needle needle\r\n"
-            assert cmd(a, "/UNDO") == b"DRAFT UNDONE"
-            assert preview(a)[2] == quoted
-            assert cmd(a, "Q2-4") == b"ERR draft line"
-            assert preview(a)[2] == quoted
-            assert cmd(a, "/UNDO") == b"ERR no undo"
-            assert cmd(a, "/EDITOR BETA").startswith(b"Beta editor.")
-            assert cmd(a, "/SAVE").startswith(b"DRAFT STORED ")
-            assert cmd(a, "/CANCEL") == b"CANCELLED"
-            assert cmd(b, "POST separate").startswith(b"EDIT ")
-            assert cmd(b, "/UNDO") == b"ERR no undo"
-            assert preview(b)[2] == b""
-            assert cmd(b, "/CANCEL") == b"CANCELLED"
-            assert cmd(a, "MAIL SEND bob private").startswith(b"MAIL EDIT ")
-            a.send(b"private\nsecond\n")
-            assert cmd(a, "/INSERT 2 middle") == b"DRAFT LINE INSERTED"
-            assert cmd(a, "/UNDO") == b"DRAFT UNDONE"
-            assert preview(a)[2] == b"private\r\nsecond\r\n"
-            assert cmd(a, "/REPLACE 2 changed") == b"DRAFT LINE REPLACED"
-            assert cmd(a, "/SAVE").startswith(b"MAIL DRAFT SAVED")
+            auth(alice, "alice", True)
+            auth(bob, "bob", True)
+            check_title_undo(alice)
+            quoted = check_line_editing_and_save(alice)
+            check_separate_undo_history(bob)
+            save_mail_draft(alice)
         with (
             closing(start()) as server,
-            closing(Client(server.port)) as a,
-            closing(Client(server.port)) as b,
+            closing(Client(server.port)) as alice,
+            closing(Client(server.port)) as bob,
         ):
-            auth(a, "alice")
-            auth(b, "bob")
-            assert cmd(a, "RESUME").startswith(b"DRAFT RESUMED")
-            assert preview(a)[2] == quoted
-            assert cmd(a, "/UNDO") == b"ERR no undo"
-            assert cmd(a, ".") == b"SAVED 1"
-            assert read(b, 1)[2].encode() == quoted
-            assert cmd(a, "MAIL RESUME").startswith(b"MAIL DRAFT ")
-            assert preview(a)[2] == b"private\r\nchanged\r\n"
-            assert cmd(a, "/UNDO") == b"ERR no undo"
-            assert cmd(a, ".") == b"MAIL SENT 1"
-            message = read_mail(b, 1)
-            assert b"private" in message and b"changed" in message and b"middle" not in message
+            auth(alice, "alice")
+            auth(bob, "bob")
+            check_restored_post(alice, bob, quoted)
+            check_restored_mail(alice, bob)
         print(
             "PASS: editor article/mail mutations, search, undo isolation and restart",
             "SQLite" if sqlite else "journal",

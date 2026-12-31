@@ -17,6 +17,69 @@ from webui.app import create_app
 from webui.bridge import Bridge
 
 
+async def check_room_permissions(first, second, call, conference):
+    rooms = await conference(second, "rooms")
+    assert rooms["data"]["conference"]["rooms"][0]["id"] == 1, rooms
+    denied = await conference(second, "create", room=2, body="Denied")
+    assert not denied["mutation"]["ok"], denied
+    created = await conference(first, "create", room=2, body="会議室")
+    assert created["mutation"]["ok"] and created["mutation"]["id"] == 2, created
+    await call(second, "conference", {"action": "history", "room": True}, 400)
+    await call(second, "conference", {"action": "post", "room": 2, "body": "bad\nline"}, 400)
+
+
+async def check_read_positions(first, second, conference, message):
+    sent = await conference(first, "post", room=2, body=message)
+    ident = sent["mutation"]["id"]
+    assert sent["mutation"]["ok"] and ident > 0, sent
+    received = await conference(second, "unread", room=2)
+    page = received["data"]["conference"]
+    assert page["through"] == ident and page["lines"][0]["text"] == message, page
+    before = await conference(second, "position", room=2)
+    assert before["data"]["conference"]["through"] == 0, before
+    seen = await conference(second, "seen", room=2, cursor=ident)
+    assert seen["mutation"]["ok"], seen
+    assert not (await conference(second, "unread", room=2))["data"]["conference"]["lines"]
+    assert (await conference(first, "unread", room=2))["data"]["conference"]["lines"]
+
+
+async def check_terminal_roundtrip(bbs, first, conference, message):
+    bridge = await Bridge("127.0.0.1", bbs.port).open()
+    try:
+        await bridge.command("LOGIN bob")
+        await bridge.command("test-conference-pass")
+        history = await bridge.command("LINECONF HISTORY 2")
+        assert message in history["text"], history
+        sent = await bridge.command("LINECONF POST 2 From the terminal")
+        assert "CONFERENCE SAVED" in sent["text"], sent
+        # TOPIC's terminal acknowledgement is localized.
+        await bridge.command("LANG EN")
+        sent = await bridge.command("TOPIC -W Bob's notice")
+        assert "Topic posted." in sent["text"], sent
+    finally:
+        await bridge.close()
+    history = await conference(first, "history", room=2)
+    assert [row["text"] for row in history["data"]["conference"]["lines"]] == [
+        message,
+        "From the terminal",
+    ]
+
+
+async def check_topic_visibility_and_deletion(first, second, conference):
+    topic = await conference(second, "unread", topic=True)
+    lines = topic["data"]["conference"]["lines"]
+    assert [row["text"] for row in lines] == ["Bob's notice"], topic
+    assert (await conference(second, "seen", topic=True, cursor=lines[0]["id"]))["mutation"]["ok"]
+    assert not (await conference(second, "unread", topic=True))["data"]["conference"]["lines"]
+    topic = await conference(first, "post", topic=True, body="From Web TOPIC")
+    assert topic["mutation"]["ok"] and topic["mutation"]["id"], topic
+    topic_id = topic["mutation"]["id"]
+    assert not (await conference(second, "delete", topic=True, cursor=topic_id))["mutation"]["ok"]
+    assert (await conference(first, "delete", topic=True, cursor=topic_id))["mutation"]["ok"]
+    topic = await conference(second, "history", topic=True)
+    assert [row["text"] for row in topic["data"]["conference"]["lines"]] == ["Bob's notice"]
+
+
 async def exercise(bbs, directory):
     listen = socket.socket()
     listen.bind(("127.0.0.1", 0))
@@ -67,71 +130,14 @@ async def exercise(bbs, directory):
             await login(first, "alice")
             await login(second, "bob")
 
-            rooms = await conference(second, "rooms")
-            assert rooms["data"]["conference"]["rooms"][0]["id"] == 1, rooms
-            denied = await conference(second, "create", room=2, body="Denied")
-            assert not denied["mutation"]["ok"], denied
-            created = await conference(first, "create", room=2, body="会議室")
-            assert created["mutation"]["ok"] and created["mutation"]["id"] == 2, created
-            await call(second, "conference", {"action": "history", "room": True}, 400)
-            await call(
-                second, "conference", {"action": "post", "room": 2, "body": "bad\nline"}, 400
-            )
+            await check_room_permissions(first, second, call, conference)
 
             message = '日本語 | "quoted" <script>'
-            sent = await conference(first, "post", room=2, body=message)
-            ident = sent["mutation"]["id"]
-            assert sent["mutation"]["ok"] and ident > 0, sent
-            received = await conference(second, "unread", room=2)
-            page = received["data"]["conference"]
-            assert page["through"] == ident and page["lines"][0]["text"] == message, page
-            before = await conference(second, "position", room=2)
-            assert before["data"]["conference"]["through"] == 0, before
-            seen = await conference(second, "seen", room=2, cursor=ident)
-            assert seen["mutation"]["ok"], seen
-            assert not (await conference(second, "unread", room=2))["data"]["conference"]["lines"]
-            assert (await conference(first, "unread", room=2))["data"]["conference"]["lines"]
+            await check_read_positions(first, second, conference, message)
 
-            bridge = await Bridge("127.0.0.1", bbs.port).open()
-            try:
-                await bridge.command("LOGIN bob")
-                await bridge.command("test-conference-pass")
-                history = await bridge.command("LINECONF HISTORY 2")
-                assert message in history["text"], history
-                sent = await bridge.command("LINECONF POST 2 From the terminal")
-                assert "CONFERENCE SAVED" in sent["text"], sent
-                # TOPIC's terminal acknowledgement is localized.
-                await bridge.command("LANG EN")
-                sent = await bridge.command("TOPIC -W Bob's notice")
-                assert "Topic posted." in sent["text"], sent
-            finally:
-                await bridge.close()
-            history = await conference(first, "history", room=2)
-            assert [row["text"] for row in history["data"]["conference"]["lines"]] == [
-                message,
-                "From the terminal",
-            ]
+            await check_terminal_roundtrip(bbs, first, conference, message)
 
-            topic = await conference(second, "unread", topic=True)
-            lines = topic["data"]["conference"]["lines"]
-            assert [row["text"] for row in lines] == ["Bob's notice"], topic
-            assert (await conference(second, "seen", topic=True, cursor=lines[0]["id"]))[
-                "mutation"
-            ]["ok"]
-            assert not (await conference(second, "unread", topic=True))["data"]["conference"][
-                "lines"
-            ]
-            topic = await conference(first, "post", topic=True, body="From Web TOPIC")
-            assert topic["mutation"]["ok"] and topic["mutation"]["id"], topic
-            topic_id = topic["mutation"]["id"]
-            assert not (await conference(second, "delete", topic=True, cursor=topic_id))[
-                "mutation"
-            ]["ok"]
-            assert (await conference(first, "delete", topic=True, cursor=topic_id))["mutation"][
-                "ok"
-            ]
-            topic = await conference(second, "history", topic=True)
-            assert [row["text"] for row in topic["data"]["conference"]["lines"]] == ["Bob's notice"]
+            await check_topic_visibility_and_deletion(first, second, conference)
         finally:
             await runner.cleanup()
 

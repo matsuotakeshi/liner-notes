@@ -29,6 +29,42 @@ def register(client, user, width):
     client.until()
 
 
+def select_theme(client, command, reference):
+    if reference:
+        client.cmd("UI rtbbs")
+    # UI selection and preference persistence may each emit a prompt.
+    # Synchronize on the actual response before consuming its prompt.
+    status = {"ansi off": b"ANSI OFF", "ANSI RESET": b"ANSI DEFAULT"}.get(command)
+    if status:
+        client.cmd("THEME " + command, status)
+        client.until()
+    else:
+        client.cmd("THEME " + command)
+
+
+def read_menu_screen(client, ui, prompt, index, saved):
+    if ui == "rtbbs":
+        screen = (client.cmd("MENU", HEADINGS[ui][index].encode()) + client.until()).decode()
+    else:
+        screen = (client.cmd("UI " + ui, saved) + client.until(prompt)).decode()
+        if ui == "wwiv":
+            # WWIV may suppress the automatic menu on re-entry.
+            screen = (client.cmd("?", HEADINGS[ui][index].encode()) + client.until(prompt)).decode()
+    return screen
+
+
+def check_menu_style(screen, title, case, color, width):
+    if color:
+        assert f"\x1b[{color}m{title}\x1b[0m" in screen, (case, screen)
+    else:
+        assert "\x1b" not in screen, (case, screen)
+    plain = SGR.sub("", screen)
+    assert title in plain, (case, plain)
+    menu = plain[plain.rfind("\n", 0, plain.index(title)) + 1 :]
+    assert all(cell_count(line) <= width for line in menu.splitlines()), (case, menu)
+    return menu
+
+
 def matrix(binary, root, language, width):
     defaults = Path(__file__).resolve().parents[1] / "resources/default"
     options = [
@@ -65,38 +101,12 @@ def matrix(binary, root, language, width):
             ("ANSI RESET", 97),
             ("monochrome", None),
         ):
-            if reference:
-                client.cmd("UI rtbbs")
-            # UI selection and preference persistence may each emit a prompt.
-            # Synchronize on the actual response before consuming its prompt.
-            status = {"ansi off": b"ANSI OFF", "ANSI RESET": b"ANSI DEFAULT"}.get(command)
-            if status:
-                client.cmd("THEME " + command, status)
-                client.until()
-            else:
-                client.cmd("THEME " + command)
+            select_theme(client, command, reference)
             for ui, prompt in PROMPTS.items():
-                if ui == "rtbbs":
-                    screen = (
-                        client.cmd("MENU", HEADINGS[ui][index].encode()) + client.until()
-                    ).decode()
-                else:
-                    screen = (client.cmd("UI " + ui, saved) + client.until(prompt)).decode()
-                    if ui == "wwiv":
-                        # WWIV may suppress the automatic menu on re-entry.
-                        screen = (
-                            client.cmd("?", HEADINGS[ui][index].encode()) + client.until(prompt)
-                        ).decode()
+                screen = read_menu_screen(client, ui, prompt, index, saved)
                 title = HEADINGS[ui][index]
                 case = (ui, command, language, width)
-                if color:
-                    assert f"\x1b[{color}m{title}\x1b[0m" in screen, (case, screen)
-                else:
-                    assert "\x1b" not in screen, (case, screen)
-                plain = SGR.sub("", screen)
-                assert title in plain, (case, plain)
-                menu = plain[plain.rfind("\n", 0, plain.index(title)) + 1 :]
-                assert all(cell_count(line) <= width for line in menu.splitlines()), (case, menu)
+                menu = check_menu_style(screen, title, case, color, width)
                 assert reference.setdefault(ui, menu) == menu, (case, menu, reference[ui])
                 if ui == "net-cock" and command == "ansi off":
                     assert "\x1b" not in client.cmd("CLS", prompt).decode()

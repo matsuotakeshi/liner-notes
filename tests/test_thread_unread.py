@@ -3,6 +3,7 @@ import sys
 import tempfile
 import re
 from test_board import Server, post, read
+from test_board_unread import register_readers, store_snapshot
 from test_runtime import Client
 from test_members import auth, mark, PASSWORD
 from test_notes import page
@@ -25,95 +26,102 @@ def counts(c):
     return result
 
 
+def create_threads(alice, guest):
+    assert counts(alice) == {}
+    root = post(alice, 'topic', 'body')
+    child = post(alice, 'reply', 'body', root)
+    deep = post(alice, 'deep', 'body', child)
+    other = [post(alice, f'other-{i}', 'body') for i in range(6)]
+    assert counts(alice)[root] == 3 and len(counts(alice)) == 7
+    assert set(counts(guest).values()) == {None}
+    return root, child, deep, other
+
+
+def check_reply_counts(alice, bob, root, child, deep, other):
+    read(bob, root)
+    assert counts(bob)[root] == 3
+    mark(bob, child)
+    assert counts(bob)[root] == 2 and counts(alice)[root] == 3
+    expect(alice, f'HIDE {deep}', f'HIDDEN SAVED {deep}')
+    assert counts(alice)[root] == 2 and counts(bob)[root] == 1
+    expect(alice, f'RESTORE {deep}', f'RESTORED {deep}')
+    assert counts(bob)[root] == 2
+    mark(bob, child, False)
+    assert counts(bob)[root] == 3
+    for i in [root, child, deep]:
+        mark(bob, i)
+    assert counts(bob)[root] == 0 and counts(bob)[other[0]] == 1
+
+
+def check_hidden_root(alice, bob, root):
+    expect(alice, f'HIDE {root}', f'HIDDEN SAVED {root}')
+    assert root not in counts(alice)
+    _, rows, _ = page(alice, 'NOTES')
+    assert rows and all(not row.startswith((b'HIDDEN ', f'#{root} '.encode())) for row in rows)
+    expect(alice, f'RESTORE {root}', f'RESTORED {root}')
+    assert counts(bob)[root] == 0
+
+
+def check_raw_threads(binary, data, settings):
+    server = Server(binary, data, **settings)
+    alice, bob, guest = Client(server.port), Client(server.port), Client(server.port)
+    try:
+        auth(alice, 'alice')
+        auth(bob, 'bob')
+        root, child, deep, other = create_threads(alice, guest)
+        check_reply_counts(alice, bob, root, child, deep, other)
+        check_hidden_root(alice, bob, root)
+    finally:
+        alice.close()
+        bob.close()
+        guest.close()
+        server.close()
+
+
+def check_japanese_threads(binary, data, settings):
+    server = Server(binary, data, **settings, menu=True)
+    terminal = Menu(server.port)
+    try:
+        terminal.until()
+        terminal.cmd('LOGIN bob', '> ')
+        terminal.cmd(PASSWORD)
+        out = terminal.cmd('NOTES')
+        assert '未読: 0' in out and '未読: 1' in out and 'unread=' not in out
+        assert 'other-5' in terminal.cmd('+')
+    finally:
+        terminal.close()
+        server.close()
+
+
+def check_telnet_threads(binary, data, settings):
+    server = Server(binary, data, **settings, menu=True, telnet=True, language='en')
+    terminal = TelnetClient(server.port)
+    try:
+        terminal.until()
+        assert b'Unread: -' in terminal.cmd('NOTES')
+        terminal.cmd('LOGIN alice', b'> ')
+        terminal.cmd(PASSWORD)
+        assert b'Unread: 3' in terminal.cmd('NOTES')
+    finally:
+        terminal.close()
+        server.close()
+
+
 def run(binary):
     binary = str(pathlib.Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='thread-unread-') as d:
-        p = pathlib.Path(d)
-        data = p / 'data'
-        users = p / 'users'
-        admins = p / 'admins'
-        s = Server(binary, data, members=users)
-        a, b = Client(s.port), Client(s.port)
-        try:
-            auth(a, 'alice', True)
-            auth(b, 'bob', True)
-        finally:
-            a.close()
-            b.close()
-            s.close()
+        directory = pathlib.Path(d)
+        data = directory / 'data'
+        users = directory / 'users'
+        admins = directory / 'admins'
+        register_readers(binary, data, users)
         admins.write_text('1\n')
-        args = dict(members=users, admins=admins)
-        s = Server(binary, data, **args)
-        a, b, g = Client(s.port), Client(s.port), Client(s.port)
-        try:
-            auth(a, 'alice')
-            auth(b, 'bob')
-            assert counts(a) == {}
-            root = post(a, 'topic', 'body')
-            child = post(a, 'reply', 'body', root)
-            deep = post(a, 'deep', 'body', child)
-            other = [post(a, f'other-{i}', 'body') for i in range(6)]
-            assert counts(a)[root] == 3 and len(counts(a)) == 7
-            assert set(counts(g).values()) == {None}
-            read(b, root)
-            assert counts(b)[root] == 3
-            mark(b, child)
-            assert counts(b)[root] == 2 and counts(a)[root] == 3
-            expect(a, f'HIDE {deep}', f'HIDDEN SAVED {deep}')
-            assert counts(a)[root] == 2 and counts(b)[root] == 1
-            expect(a, f'RESTORE {deep}', f'RESTORED {deep}')
-            assert counts(b)[root] == 2
-            mark(b, child, False)
-            assert counts(b)[root] == 3
-            for i in [root, child, deep]:
-                mark(b, i)
-            assert counts(b)[root] == 0 and counts(b)[other[0]] == 1
-            expect(a, f'HIDE {root}', f'HIDDEN SAVED {root}')
-            assert root not in counts(a)
-            _, rows, _ = page(a, 'NOTES')
-            assert rows and all(
-                not row.startswith((b'HIDDEN ', f'#{root} '.encode())) for row in rows
-            )
-            expect(a, f'RESTORE {root}', f'RESTORED {root}')
-            assert counts(b)[root] == 0
-        finally:
-            a.close()
-            b.close()
-            g.close()
-            s.close()
-        snapshot = (
-            data.read_bytes(),
-            users.read_bytes(),
-            pathlib.Path(str(data) + '.moderation').read_bytes(),
-        )
-        s = Server(binary, data, **args, menu=True)
-        a = Menu(s.port)
-        try:
-            a.until()
-            a.cmd('LOGIN bob', '> ')
-            a.cmd(PASSWORD)
-            out = a.cmd('NOTES')
-            assert '未読: 0' in out and '未読: 1' in out and 'unread=' not in out
-            assert 'other-5' in a.cmd('+')
-        finally:
-            a.close()
-            s.close()
-        s = Server(binary, data, **args, menu=True, telnet=True, language='en')
-        a = TelnetClient(s.port)
-        try:
-            a.until()
-            assert b'Unread: -' in a.cmd('NOTES')
-            a.cmd('LOGIN alice', b'> ')
-            a.cmd(PASSWORD)
-            assert b'Unread: 3' in a.cmd('NOTES')
-        finally:
-            a.close()
-            s.close()
-        assert snapshot == (
-            data.read_bytes(),
-            users.read_bytes(),
-            pathlib.Path(str(data) + '.moderation').read_bytes(),
-        )
+        settings = dict(members=users, admins=admins)
+        check_raw_threads(binary, data, settings)
+        snapshot = store_snapshot(data, users)
+        check_japanese_threads(binary, data, settings)
+        check_telnet_threads(binary, data, settings)
+        assert snapshot == store_snapshot(data, users)
         print(
             'PASS: parent/reply/deep counts, member isolation, explicit read state, hidden/restore, hidden parent placeholder, guests and multiple pages'
         )

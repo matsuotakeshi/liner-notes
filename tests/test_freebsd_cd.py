@@ -27,6 +27,86 @@ from cryptography.hazmat.primitives.serialization import (
 )
 
 
+def workflow_jobs(label, gate, published_solaris, matrix_solaris):
+    step = gate[2]
+    if label == 'solaris' and published_solaris:
+        step = 'Build and test exact published Solaris source'
+    if label == 'connectivity':
+        step = 'Verify production SSH access (freebsd)'
+    steps = [
+        {
+            'name': step,
+            'conclusion': 'success',
+            'completed_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        }
+    ]
+    if label == 'deployment':
+        steps.append(
+            {
+                'name': 'Restore and boot the actual BBS using a disposable unprivileged account',
+                'conclusion': 'success',
+            }
+        )
+    if label == 'selinux':
+        steps.extend(
+            {'name': n, 'conclusion': 'success'}
+            for n in [
+                'Compile the policy and its optional RPM in Rocky 10',
+                'Write exact-SHA Enforcing acceptance receipt',
+            ]
+        )
+    jobs = [{'conclusion': 'success', 'steps': steps}] * (2 if label == 'linux' else 1)
+    if label == 'native' and matrix_solaris and matrix_solaris != 'missing-job':
+        jobs.append(
+            {
+                'name': 'Native regression / solaris',
+                'conclusion': 'failure' if matrix_solaris == 'failed' else 'success',
+                'steps': [
+                    {
+                        'name': step,
+                        'conclusion': 'skipped' if matrix_solaris == 'skipped' else 'success',
+                    }
+                ],
+            }
+        )
+    return {'total_count': len(jobs), 'jobs': jobs}
+
+
+def workflow_artifacts(run_id, gate, sha, label, matrix_solaris):
+    artifacts = [
+        {
+            'id': run_id,
+            'name': gate[3],
+            'expired': False,
+            'size_in_bytes': 1,
+            'workflow_run': {'id': run_id, 'head_sha': sha, 'head_branch': 'main'},
+        }
+    ]
+    if label == 'native' and matrix_solaris and matrix_solaris != 'missing-artifact':
+        artifacts.append(dict(artifacts[0], id=1000 + run_id, name='native-ci-os-solaris'))
+    return {'total_count': len(artifacts), 'artifacts': artifacts}
+
+
+def matrix_solaris_receipt(sha, matrix_solaris):
+    source = 'f' * 40 if matrix_solaris == 'wrong-sha' else sha
+    suite = 'ssh' if matrix_solaris == 'wrong-suite' else 'core'
+    return {
+        'ok': True,
+        'source_sha': source,
+        'suite': suite,
+        'results': [dict(target='solaris', source_sha=source, suite=suite, status='passed')],
+    }
+
+
+def native_receipt(sha, label, native_debian_target):
+    targets = ['solaris'] if label == 'solaris' else ['freebsd', 'rocky', native_debian_target]
+    return {
+        'ok': True,
+        'source_sha': sha,
+        'results': [dict(target=t, source_sha=sha, status='passed') for t in targets],
+    }
+
+
 class FreeBSDDelivery(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -440,6 +520,108 @@ class FreeBSDDelivery(unittest.TestCase):
         self.assertEqual(report['results'][0]['result'], 'transport-or-admission-failed')
         self.assertNotIn('SECRET', json.dumps(report))
 
+    def _workflow_runs(self, path, runs, historical, published_solaris, bad_gate):
+        workflow = path.split('/actions/workflows/')[1].split('/')[0]
+        label, gate = next((k, v) for k, v in controller.GATES.items() if v[0] == workflow)
+        sha = path.split('head_sha=')[1].split('&')[0]
+        replay = historical and label == 'freebsd_upgrade' and sha == self.env['GITHUB_SHA']
+        solaris_replay = published_solaris and label == 'solaris'
+        if solaris_replay and sha != self.env['GITHUB_SHA']:
+            return {'workflow_runs': []}
+        run_id = len(runs) + 1
+        runs[run_id] = (label, gate, sha)
+        return {
+            'workflow_runs': [
+                {
+                    'id': run_id,
+                    'head_sha': sha,
+                    'head_branch': 'main',
+                    'display_title': (
+                        'FreeBSD isolated upgrade (v0.75)'
+                        if replay
+                        else 'Solaris Native CI (v0.75)'
+                        if solaris_replay
+                        else 'Production SSH connectivity (freebsd)'
+                        if label == 'connectivity'
+                        else ''
+                    ),
+                    'event': 'workflow_dispatch' if replay or solaris_replay else gate[1],
+                    'run_number': run_id,
+                    'run_attempt': 1,
+                    'status': 'completed',
+                    'conclusion': 'failure' if label == bad_gate else 'success',
+                }
+            ]
+        }
+
+    def _published_solaris_receipt(self, sha, published_solaris):
+        release_tag = 'v0.74' if published_solaris == 'wrong-tag' else 'v0.75'
+        controller_sha = (
+            'd' * 40 if published_solaris == 'wrong-controller' else self.env['GITHUB_SHA']
+        )
+        source = 'f' * 40 if published_solaris == 'wrong-source' else sha
+        suite = 'ssh' if published_solaris == 'wrong-suite' else 'core'
+        return dict(
+            ok=True,
+            source_sha=source,
+            controller_sha=controller_sha,
+            release_tag=release_tag,
+            suite=suite,
+            results=[dict(target='solaris', source_sha=source, suite=suite, status='passed')],
+        )
+
+    def _release_set_receipt(self, sha):
+        return {
+            'source_sha': sha,
+            'version': '0.75',
+            'platforms': {
+                p: {
+                    'version': '0.75',
+                    'packages': {
+                        n: {k: i[k] for k in ('filename', 'sha256')} for n, i in packages.items()
+                    },
+                }
+                for p, packages in self.doc['platforms'].items()
+            },
+        }
+
+    def _upgrade_receipt(self, sha, link, historical, runs, artifact, foreign_receipt):
+        receipt = dict(
+            source_sha=sha,
+            candidate_version='0.75',
+            previous_version='0.74.1',
+            candidate_package_sha256=self.doc['platforms']['freebsd15']['liner-notes']['sha256'],
+            revision_only_fixture=False,
+            full_service_update_verified=True,
+            backup_restore_verified=True,
+            config_data_retained=True,
+            unrelated_services_untouched=True,
+            old_package_restoration_verified=True,
+        )
+        if link is not None:
+            receipt.update(
+                link_installed_daemon_verified=True, link_rc_verified=True, link_checks=link
+            )
+        if historical and runs[artifact['id']][2] == self.env['GITHUB_SHA']:
+            receipt.update(
+                previous_version='0.74.9',
+                release_tag='v0.75',
+                controller_sha='0' * 40 if foreign_receipt else self.env['GITHUB_SHA'],
+            )
+        return receipt
+
+    def _package_receipt(self, sha, label):
+        platform = {'freebsd': 'freebsd15', 'rocky': 'rocky10', 'debian': 'debian13'}[label]
+        return dict(
+            source_sha=sha,
+            platform=platform,
+            version='0.75',
+            packages={
+                n: {k: v for k, v in i.items() if k != 'version'}
+                for n, i in self.doc['platforms'][platform].items()
+            },
+        )
+
     def evidence_fixture(
         self,
         *,
@@ -463,193 +645,29 @@ class FreeBSDDelivery(unittest.TestCase):
             if path.endswith('/commits/v0.75'):
                 return {'sha': tag_sha or self.doc['source_sha']}
             if '/actions/workflows/' in path:
-                workflow = path.split('/actions/workflows/')[1].split('/')[0]
-                label, gate = next((k, v) for k, v in controller.GATES.items() if v[0] == workflow)
-                sha = path.split('head_sha=')[1].split('&')[0]
-                replay = historical and label == 'freebsd_upgrade' and sha == self.env['GITHUB_SHA']
-                solaris_replay = published_solaris and label == 'solaris'
-                if solaris_replay and sha != self.env['GITHUB_SHA']:
-                    return {'workflow_runs': []}
-                run_id = len(runs) + 1
-                runs[run_id] = (label, gate, sha)
-                return {
-                    'workflow_runs': [
-                        {
-                            'id': run_id,
-                            'head_sha': sha,
-                            'head_branch': 'main',
-                            'display_title': (
-                                'FreeBSD isolated upgrade (v0.75)'
-                                if replay
-                                else 'Solaris Native CI (v0.75)'
-                                if solaris_replay
-                                else 'Production SSH connectivity (freebsd)'
-                                if label == 'connectivity'
-                                else ''
-                            ),
-                            'event': 'workflow_dispatch' if replay or solaris_replay else gate[1],
-                            'run_number': run_id,
-                            'run_attempt': 1,
-                            'status': 'completed',
-                            'conclusion': 'failure' if label == bad_gate else 'success',
-                        }
-                    ]
-                }
+                return self._workflow_runs(path, runs, historical, published_solaris, bad_gate)
             run_id = int(path.split('/actions/runs/')[1].split('/')[0])
             label, gate, sha = runs[run_id]
             if '/jobs?' in path:
-                step = gate[2]
-                if label == 'solaris' and published_solaris:
-                    step = 'Build and test exact published Solaris source'
-                if label == 'connectivity':
-                    step = 'Verify production SSH access (freebsd)'
-                steps = [
-                    {
-                        'name': step,
-                        'conclusion': 'success',
-                        'completed_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                    }
-                ]
-                if label == 'deployment':
-                    steps.append(
-                        {
-                            'name': 'Restore and boot the actual BBS using a disposable unprivileged account',
-                            'conclusion': 'success',
-                        }
-                    )
-                if label == 'selinux':
-                    steps.extend(
-                        {'name': n, 'conclusion': 'success'}
-                        for n in [
-                            'Compile the policy and its optional RPM in Rocky 10',
-                            'Write exact-SHA Enforcing acceptance receipt',
-                        ]
-                    )
-                jobs = [{'conclusion': 'success', 'steps': steps}] * (2 if label == 'linux' else 1)
-                if label == 'native' and matrix_solaris and matrix_solaris != 'missing-job':
-                    jobs.append(
-                        {
-                            'name': 'Native regression / solaris',
-                            'conclusion': 'failure' if matrix_solaris == 'failed' else 'success',
-                            'steps': [
-                                {
-                                    'name': step,
-                                    'conclusion': 'skipped'
-                                    if matrix_solaris == 'skipped'
-                                    else 'success',
-                                }
-                            ],
-                        }
-                    )
-                return {'total_count': len(jobs), 'jobs': jobs}
-            artifacts = [
-                {
-                    'id': run_id,
-                    'name': gate[3],
-                    'expired': False,
-                    'size_in_bytes': 1,
-                    'workflow_run': {'id': run_id, 'head_sha': sha, 'head_branch': 'main'},
-                }
-            ]
-            if label == 'native' and matrix_solaris and matrix_solaris != 'missing-artifact':
-                artifacts.append(dict(artifacts[0], id=1000 + run_id, name='native-ci-os-solaris'))
-            return {'total_count': len(artifacts), 'artifacts': artifacts}
+                return workflow_jobs(label, gate, published_solaris, matrix_solaris)
+            return workflow_artifacts(run_id, gate, sha, label, matrix_solaris)
 
         def artifact(artifact, basename, **kwargs):
             sha = self.doc['source_sha']
             if artifact['name'] == 'native-ci-os-solaris':
-                source = 'f' * 40 if matrix_solaris == 'wrong-sha' else sha
-                suite = 'ssh' if matrix_solaris == 'wrong-suite' else 'core'
-                return {
-                    'ok': True,
-                    'source_sha': source,
-                    'suite': suite,
-                    'results': [
-                        dict(target='solaris', source_sha=source, suite=suite, status='passed')
-                    ],
-                }
+                return matrix_solaris_receipt(sha, matrix_solaris)
             label = runs[artifact['id']][0]
             if label == 'solaris' and published_solaris:
-                release_tag = 'v0.74' if published_solaris == 'wrong-tag' else 'v0.75'
-                controller_sha = (
-                    'd' * 40 if published_solaris == 'wrong-controller' else self.env['GITHUB_SHA']
-                )
-                source = 'f' * 40 if published_solaris == 'wrong-source' else sha
-                suite = 'ssh' if published_solaris == 'wrong-suite' else 'core'
-                return dict(
-                    ok=True,
-                    source_sha=source,
-                    controller_sha=controller_sha,
-                    release_tag=release_tag,
-                    suite=suite,
-                    results=[
-                        dict(target='solaris', source_sha=source, suite=suite, status='passed')
-                    ],
-                )
+                return self._published_solaris_receipt(sha, published_solaris)
             if label in ('native', 'solaris'):
-                targets = (
-                    ['solaris']
-                    if label == 'solaris'
-                    else ['freebsd', 'rocky', native_debian_target]
-                )
-                return {
-                    'ok': True,
-                    'source_sha': sha,
-                    'results': [dict(target=t, source_sha=sha, status='passed') for t in targets],
-                }
+                return native_receipt(sha, label, native_debian_target)
             if label == 'selinux':
                 return {'source_sha': sha, 'enforcing': True, 'acceptance': 'success'}
             if label == 'release_set':
-                return {
-                    'source_sha': sha,
-                    'version': '0.75',
-                    'platforms': {
-                        p: {
-                            'version': '0.75',
-                            'packages': {
-                                n: {k: i[k] for k in ('filename', 'sha256')}
-                                for n, i in packages.items()
-                            },
-                        }
-                        for p, packages in self.doc['platforms'].items()
-                    },
-                }
+                return self._release_set_receipt(sha)
             if label == 'freebsd_upgrade':
-                receipt = dict(
-                    source_sha=sha,
-                    candidate_version='0.75',
-                    previous_version='0.74.1',
-                    candidate_package_sha256=self.doc['platforms']['freebsd15']['liner-notes'][
-                        'sha256'
-                    ],
-                    revision_only_fixture=False,
-                    full_service_update_verified=True,
-                    backup_restore_verified=True,
-                    config_data_retained=True,
-                    unrelated_services_untouched=True,
-                    old_package_restoration_verified=True,
-                )
-                if link is not None:
-                    receipt.update(
-                        link_installed_daemon_verified=True, link_rc_verified=True, link_checks=link
-                    )
-                if historical and runs[artifact['id']][2] == self.env['GITHUB_SHA']:
-                    receipt.update(
-                        previous_version='0.74.9',
-                        release_tag='v0.75',
-                        controller_sha='0' * 40 if foreign_receipt else self.env['GITHUB_SHA'],
-                    )
-                return receipt
-            platform = {'freebsd': 'freebsd15', 'rocky': 'rocky10', 'debian': 'debian13'}[label]
-            return dict(
-                source_sha=sha,
-                platform=platform,
-                version='0.75',
-                packages={
-                    n: {k: v for k, v in i.items() if k != 'version'}
-                    for n, i in self.doc['platforms'][platform].items()
-                },
-            )
+                return self._upgrade_receipt(sha, link, historical, runs, artifact, foreign_receipt)
+            return self._package_receipt(sha, label)
 
         with (
             patch.dict(os.environ, self.env),

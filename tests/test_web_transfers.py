@@ -20,6 +20,153 @@ from webui.bridge import BridgeError
 from test_board import Server
 
 
+async def check_resume_records(a, b, base, root, config, session, ident):
+    async with a.get(base + 'resumes') as r:
+        rows = (await r.json())['uploads']
+        assert len(rows) == 1 and rows[0]['id'] == ident, rows
+    async with b.get(base + 'resumes') as r:
+        assert not (await r.json())['uploads']
+    # Recreate the metadata reader to prove recovery does not depend on an in-memory session.
+    from webui.transfers import ResumeRecords
+
+    assert ResumeRecords(root / 'spool', config['bbs']).list(session.bridge.state)[0]['id'] == ident
+
+
+async def check_resume_source(a, base, headers, payload, ident):
+    async with a.post(
+        base + 'upload', data=b'different', headers={**headers, 'X-Upload-Resume': str(ident)}
+    ) as r:
+        assert r.status == 409
+    async with a.post(
+        base + 'upload', data=payload, headers={**headers, 'X-Upload-Resume': str(ident)}
+    ) as r:
+        assert r.status == 200, await r.text()
+    async with a.get(base + 'resumes') as r:
+        assert not (await r.json())['uploads']
+
+
+async def check_mail_draft_and_attachment(a, b, outsider, post, base, session, headers, payload):
+    # Attach while a resumed/active mail editor is open. The draft must survive transfer.
+    result = await post(a, 'input', {'line': 'MAIL SEND bob attached'})
+    assert result['state']['editing'], result
+    async with a.post(base + 'upload?kind=mail', data=payload, headers=headers) as r:
+        v = await r.json()
+        assert r.status == 200, v
+        attachment = v['id']
+    assert session.bridge.state['editing']
+    result = await post(
+        a,
+        'compose',
+        {
+            'kind': 'editing',
+            'title': 'attached',
+            'body': 'draft survives transfer',
+            'attachments': [attachment],
+        },
+    )
+    assert 'MAIL SENT' in result['text'], result
+    async with b.post(base + 'download', json={'id': attachment, 'kind': 'mail'}) as r:
+        assert r.status == 200
+        assert await r.read() == payload
+    async with outsider.post(base + 'download', json={'id': attachment, 'kind': 'mail'}) as r:
+        assert r.status == 409
+    assert not (await post(a, 'input', {'line': 'PING'}))['state']['editing']
+
+
+async def benchmark_transfer_modes(a, b, base, app, session, original, headers, payload):
+    bsession = next(s for s in app['sessions'].values() if s.bridge.state['username'] == 'bob')
+    bread = bsession.bridge.exchange
+
+    async def legacy_a(command=None, **kw):
+        r = await original(command, **kw)
+        session.bridge.state.pop('transfer_block', None)
+        return r
+
+    async def legacy_b(command=None, **kw):
+        r = await bread(command, **kw)
+        bsession.bridge.state.pop('transfer_block', None)
+        return r
+
+    timings = {}
+    for mode in ('legacy', 'block'):
+        session.bridge.exchange = legacy_a if mode == 'legacy' else original
+        bsession.bridge.exchange = legacy_b if mode == 'legacy' else bread
+        at = time.monotonic()
+        async with a.post(base + 'upload', data=payload, headers=headers) as r:
+            assert r.status == 200, await r.text()
+            fid = (await r.json())['id']
+        uploaded = time.monotonic() - at
+        at = time.monotonic()
+        async with b.post(base + 'download', json={'id': fid}) as r:
+            assert r.status == 200, await r.text()
+            assert await r.read() == payload
+        timings[mode] = {
+            'bytes': len(payload),
+            'upload_seconds': round(uploaded, 3),
+            'download_seconds': round(time.monotonic() - at, 3),
+        }
+    Path('web-transfer-benchmark.json').write_text(json.dumps(timings, indent=2))
+    print('PASS identical-payload benchmark ' + json.dumps(timings), flush=True)
+
+
+async def check_large_roundtrip(a, b, outsider, base, fixture, headers, encode):
+    expected = hashlib.file_digest(fixture.open('rb'), 'sha256').hexdigest()
+    size = fixture.stat().st_size
+    start = time.monotonic()
+    with fixture.open('rb') as data:
+        async with a.post(
+            base + 'upload',
+            data=data,
+            headers={
+                **headers,
+                'X-Upload-Async': '1',
+                'X-File-Name': encode('OBS-Studio-32.2.2-Windows-x64-Installer.exe'),
+            },
+        ) as r:
+            accepted = await r.json()
+            assert r.status == 202, accepted
+            token = accepted['transfer']
+    accepted_seconds = time.monotonic() - start
+    async with outsider.get(base + 'transfer/' + token) as r:
+        assert r.status == 404
+    while True:
+        async with a.get(base + 'transfer/' + token) as r:
+            assert r.status == 200
+            job = await r.json()
+        if job['done']:
+            break
+        assert time.monotonic() - start < 900
+        await asyncio.sleep(0.5)
+    v = job['result']
+    assert job['http_status'] == 200, v
+    assert v['sha256'] == expected and v['size'] == size, v
+    ident = v['id']
+    uploaded = time.monotonic() - start
+    print(f'PASS actual OBS upload: {size} bytes, {uploaded:.2f}s', flush=True)
+    start = time.monotonic()
+    received = 0
+    digest = hashlib.sha256()
+    async with b.post(base + 'download', json={'id': ident}) as r:
+        assert r.status == 200, await r.text()
+        assert r.content_length == size
+        async for chunk in r.content.iter_chunked(65536):
+            received += len(chunk)
+            digest.update(chunk)
+    downloaded = time.monotonic() - start
+    assert received == size and digest.hexdigest() == expected
+    result = {
+        'bytes': size,
+        'sha256': expected,
+        'accepted_seconds': round(accepted_seconds, 2),
+        'upload_seconds': round(uploaded, 2),
+        'download_seconds': round(downloaded, 2),
+        'verified': True,
+        'asynchronous': True,
+    }
+    Path('web-large-result.json').write_text(json.dumps(result, indent=2))
+    print('PASS actual OBS roundtrip ' + json.dumps(result), flush=True)
+
+
 async def exercise(server, root, fixture):
     sock = socket.socket()
     sock.bind(('127.0.0.1', 0))
@@ -97,149 +244,17 @@ async def exercise(server, root, fixture):
             assert r.status == 409 and v['resume_id'] and v['sent'] == 65536, v
             ident = v['resume_id']
         session.bridge.exchange = original
-        async with a.get(base + 'resumes') as r:
-            rows = (await r.json())['uploads']
-            assert len(rows) == 1 and rows[0]['id'] == ident, rows
-        async with b.get(base + 'resumes') as r:
-            assert not (await r.json())['uploads']
-        # Recreate the metadata reader to prove recovery does not depend on an in-memory session.
-        from webui.transfers import ResumeRecords
-
-        assert (
-            ResumeRecords(root / 'spool', config['bbs']).list(session.bridge.state)[0]['id']
-            == ident
-        )
-        async with a.post(
-            base + 'upload', data=b'different', headers={**headers, 'X-Upload-Resume': str(ident)}
-        ) as r:
-            assert r.status == 409
-        async with a.post(
-            base + 'upload', data=payload, headers={**headers, 'X-Upload-Resume': str(ident)}
-        ) as r:
-            assert r.status == 200, await r.text()
-        async with a.get(base + 'resumes') as r:
-            assert not (await r.json())['uploads']
-        # Attach while a resumed/active mail editor is open. The draft must survive transfer.
-        result = await post(a, 'input', {'line': 'MAIL SEND bob attached'})
-        assert result['state']['editing'], result
-        async with a.post(base + 'upload?kind=mail', data=payload, headers=headers) as r:
-            v = await r.json()
-            assert r.status == 200, v
-            attachment = v['id']
-        assert session.bridge.state['editing']
-        result = await post(
-            a,
-            'compose',
-            {
-                'kind': 'editing',
-                'title': 'attached',
-                'body': 'draft survives transfer',
-                'attachments': [attachment],
-            },
-        )
-        assert 'MAIL SENT' in result['text'], result
-        async with b.post(base + 'download', json={'id': attachment, 'kind': 'mail'}) as r:
-            assert r.status == 200
-            assert await r.read() == payload
-        async with outsider.post(base + 'download', json={'id': attachment, 'kind': 'mail'}) as r:
-            assert r.status == 409
-        assert not (await post(a, 'input', {'line': 'PING'}))['state']['editing']
+        await check_resume_records(a, b, base, root, config, session, ident)
+        await check_resume_source(a, base, headers, payload, ident)
+        await check_mail_draft_and_attachment(a, b, outsider, post, base, session, headers, payload)
         print(
             'PASS block transfer, durable resume ID, owner isolation, mismatched source, mail editor preservation and private attachments',
             flush=True,
         )
         if os.environ.get('LN_WEB_BENCHMARK'):
-            bsession = next(
-                s for s in app['sessions'].values() if s.bridge.state['username'] == 'bob'
-            )
-            bread = bsession.bridge.exchange
-
-            async def legacy_a(command=None, **kw):
-                r = await original(command, **kw)
-                session.bridge.state.pop('transfer_block', None)
-                return r
-
-            async def legacy_b(command=None, **kw):
-                r = await bread(command, **kw)
-                bsession.bridge.state.pop('transfer_block', None)
-                return r
-
-            timings = {}
-            for mode in ('legacy', 'block'):
-                session.bridge.exchange = legacy_a if mode == 'legacy' else original
-                bsession.bridge.exchange = legacy_b if mode == 'legacy' else bread
-                at = time.monotonic()
-                async with a.post(base + 'upload', data=payload, headers=headers) as r:
-                    assert r.status == 200, await r.text()
-                    fid = (await r.json())['id']
-                uploaded = time.monotonic() - at
-                at = time.monotonic()
-                async with b.post(base + 'download', json={'id': fid}) as r:
-                    assert r.status == 200, await r.text()
-                    assert await r.read() == payload
-                timings[mode] = {
-                    'bytes': len(payload),
-                    'upload_seconds': round(uploaded, 3),
-                    'download_seconds': round(time.monotonic() - at, 3),
-                }
-            Path('web-transfer-benchmark.json').write_text(json.dumps(timings, indent=2))
-            print('PASS identical-payload benchmark ' + json.dumps(timings), flush=True)
+            await benchmark_transfer_modes(a, b, base, app, session, original, headers, payload)
         if fixture:
-            expected = hashlib.file_digest(fixture.open('rb'), 'sha256').hexdigest()
-            size = fixture.stat().st_size
-            start = time.monotonic()
-            with fixture.open('rb') as data:
-                async with a.post(
-                    base + 'upload',
-                    data=data,
-                    headers={
-                        **headers,
-                        'X-Upload-Async': '1',
-                        'X-File-Name': encode('OBS-Studio-32.2.2-Windows-x64-Installer.exe'),
-                    },
-                ) as r:
-                    accepted = await r.json()
-                    assert r.status == 202, accepted
-                    token = accepted['transfer']
-            accepted_seconds = time.monotonic() - start
-            async with outsider.get(base + 'transfer/' + token) as r:
-                assert r.status == 404
-            while True:
-                async with a.get(base + 'transfer/' + token) as r:
-                    assert r.status == 200
-                    job = await r.json()
-                if job['done']:
-                    break
-                assert time.monotonic() - start < 900
-                await asyncio.sleep(0.5)
-            v = job['result']
-            assert job['http_status'] == 200, v
-            assert v['sha256'] == expected and v['size'] == size, v
-            ident = v['id']
-            uploaded = time.monotonic() - start
-            print(f'PASS actual OBS upload: {size} bytes, {uploaded:.2f}s', flush=True)
-            start = time.monotonic()
-            received = 0
-            digest = hashlib.sha256()
-            async with b.post(base + 'download', json={'id': ident}) as r:
-                assert r.status == 200, await r.text()
-                assert r.content_length == size
-                async for chunk in r.content.iter_chunked(65536):
-                    received += len(chunk)
-                    digest.update(chunk)
-            downloaded = time.monotonic() - start
-            assert received == size and digest.hexdigest() == expected
-            result = {
-                'bytes': size,
-                'sha256': expected,
-                'accepted_seconds': round(accepted_seconds, 2),
-                'upload_seconds': round(uploaded, 2),
-                'download_seconds': round(downloaded, 2),
-                'verified': True,
-                'asynchronous': True,
-            }
-            Path('web-large-result.json').write_text(json.dumps(result, indent=2))
-            print('PASS actual OBS roundtrip ' + json.dumps(result), flush=True)
+            await check_large_roundtrip(a, b, outsider, base, fixture, headers, encode)
     finally:
         for c in clients:
             await c.close()

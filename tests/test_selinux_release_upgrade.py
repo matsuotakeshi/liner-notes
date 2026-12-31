@@ -32,55 +32,58 @@ class UpgradeTests(unittest.TestCase):
             )
             (root / 'SELINUX-ACCEPTANCE.json').write_text(json.dumps(original))
             for failed_operation in ('-i', '-U', '-e'):
-                for returncode, diagnostic, error in [
-                    (
-                        0,
-                        'warning: %postun(policy) scriptlet failed, exit status 1',
-                        RpmScriptletError,
-                    ),
-                    (1, 'transaction failed', subprocess.CalledProcessError),
-                ]:
+                self.check_operation_failures(old, root, sha, original, failed_operation)
 
-                    def run(argv, **options):
-                        if argv[:2] == ['rpm', '-q']:
-                            return subprocess.CompletedProcess(argv, 1)
-                        if argv[0] == '/usr/bin/rpm':
-                            self.assertEqual(options['env']['LC_ALL'], 'C')
-                            if argv[1] == failed_operation:
-                                return subprocess.CompletedProcess(argv, returncode, '', diagnostic)
-                        return subprocess.CompletedProcess(argv, 0, '', '')
+    def check_operation_failures(self, old, root, sha, original, failed_operation):
+        for returncode, diagnostic, error in [
+            (
+                0,
+                'warning: %postun(policy) scriptlet failed, exit status 1',
+                RpmScriptletError,
+            ),
+            (1, 'transaction failed', subprocess.CalledProcessError),
+        ]:
 
-                    with (
-                        self.subTest(operation=failed_operation, status=returncode),
-                        patch.dict(
-                            os.environ,
-                            {
-                                'CI_SELINUX_DISPOSABLE': '1',
-                                'SOURCE_SHA': sha,
-                                'LC_ALL': 'ja_JP.UTF-8',
-                            },
-                        ),
-                        patch.object(
-                            upgrade.platform,
-                            'freedesktop_os_release',
-                            return_value={'ID': 'rocky', 'VERSION_ID': '10.3'},
-                        ),
-                        patch.object(Path, 'is_file', return_value=True),
-                        patch.object(
-                            upgrade,
-                            'output',
-                            side_effect=['0.3.1-1.el10', upgrade.NAME, 'local', 'local'],
-                        ),
-                        patch.object(
-                            upgrade,
-                            'check_installed',
-                            side_effect=['c' * 64, original['policy_sha256']],
-                        ),
-                        patch.object(subprocess, 'run', side_effect=run),
-                        self.assertRaises(error),
-                    ):
-                        upgrade.main(old, root)
-                    self.assertFalse((root / 'SELINUX-UPGRADE.json').exists())
+            def run(argv, **options):
+                if argv[:2] == ['rpm', '-q']:
+                    return subprocess.CompletedProcess(argv, 1)
+                if argv[0] == '/usr/bin/rpm':
+                    self.assertEqual(options['env']['LC_ALL'], 'C')
+                    if argv[1] == failed_operation:
+                        return subprocess.CompletedProcess(argv, returncode, '', diagnostic)
+                return subprocess.CompletedProcess(argv, 0, '', '')
+
+            with (
+                self.subTest(operation=failed_operation, status=returncode),
+                patch.dict(
+                    os.environ,
+                    {
+                        'CI_SELINUX_DISPOSABLE': '1',
+                        'SOURCE_SHA': sha,
+                        'LC_ALL': 'ja_JP.UTF-8',
+                    },
+                ),
+                patch.object(
+                    upgrade.platform,
+                    'freedesktop_os_release',
+                    return_value={'ID': 'rocky', 'VERSION_ID': '10.3'},
+                ),
+                patch.object(Path, 'is_file', return_value=True),
+                patch.object(
+                    upgrade,
+                    'output',
+                    side_effect=['0.3.1-1.el10', upgrade.NAME, 'local', 'local'],
+                ),
+                patch.object(
+                    upgrade,
+                    'check_installed',
+                    side_effect=['c' * 64, original['policy_sha256']],
+                ),
+                patch.object(subprocess, 'run', side_effect=run),
+                self.assertRaises(error),
+            ):
+                upgrade.main(old, root)
+            self.assertFalse((root / 'SELINUX-UPGRADE.json').exists())
 
 
 if __name__ == '__main__':

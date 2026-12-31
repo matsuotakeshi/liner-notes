@@ -62,57 +62,114 @@ def cut_sender(c, sender, source, name):
         left.close()
 
 
+def write_transfer_helpers(directory, receiver, sender, root, spool):
+    count = directory / 'starts'
+    wrapper = directory / 'receiver'
+    wrapper.write_text(
+        '#!/bin/sh\ncase "$1" in --zmodem) echo start >> '
+        + shlex.quote(str(count))
+        + ' ;; esac\nexec '
+        + shlex.quote(receiver)
+        + ' "$@"\n'
+    )
+    wrapper.chmod(0o700)
+    helper = directory / 'helper'
+    helper.write_text(
+        '#!/bin/sh\nexec '
+        + shlex.join(
+            [
+                sys.executable,
+                str(root / 'scripts/zmodem_host.py'),
+                '--receiver',
+                str(wrapper),
+                '--sender',
+                sender,
+                '--spool-root',
+                str(spool),
+                '--timeout',
+                '5',
+            ]
+        )
+        + ' -- "$@"\n'
+    )
+    helper.chmod(0o700)
+    return count, helper
+
+
+def register_uploader(binary, notes, users):
+    server = Server(binary, notes, members=users)
+    member = Client(server.port)
+    auth(member, 'alice', True)
+    member.close()
+    server.close()
+
+
+def login(client):
+    client.until()
+    client.cmd('LOGIN alice', b'> ')
+    client.cmd(PASSWORD)
+    client.cmd('PAGER OFF')
+
+
+def interrupt_upload(client, sender, source, spool, count):
+    original = bytes(range(256)) * 8192
+    (source / 'partial.bin').write_bytes(original)
+    client.cmd('ZUPLOAD retry', b'1 GiB.\r\n')
+    cut_sender(client, sender, source, 'partial.bin')
+    assert b'Transfer timed out' in client.until()
+    assert b'PONG' in client.cmd('PING')
+    partial = next(spool.glob('pending-*/data/partial.bin'))
+    data = partial.read_bytes()
+    assert 0 < len(data) < len(original)
+    assert count.read_text().splitlines() == ['start']
+    return partial, data
+
+
+def check_blocked(client, count, partial, data):
+    assert b'failed or cancelled' in client.until()
+    assert count.read_text().splitlines() == ['start']
+    assert partial.read_bytes() == data
+    print('REPRODUCED: second ZUPLOAD rejected before lrz starts; same connection remains usable')
+
+
+def publish_fresh(connection, engine, folder):
+    code, out, err = transfer(connection, engine, ['--', 'fresh.bin'], folder)
+    assert code == 0 and b'published' in out, (code, out, err)
+
+
+def check_fresh_uploads(client, sender, source, api, spool, count, data):
+    payload = b'fresh upload after interruption'
+    (source / 'fresh.bin').write_bytes(payload)
+    publish_fresh(client, sender, source)
+    assert api.info(1) == (len(payload), hashlib.sha256(payload).hexdigest())
+    saved = list(spool.glob('retained-*/data/partial.bin'))
+    assert len(saved) == 1 and saved[0].read_bytes() == data
+    assert not list(spool.glob('pending-*'))
+    assert count.read_text().splitlines() == ['start', 'start']
+    # A third fresh transfer also succeeds; no stale active-transfer accounting.
+    client.cmd('ZUPLOAD next', b'1 GiB.\r\n')
+    publish_fresh(client, sender, source)
+    assert api.info(2) == api.info(1)
+
+
 def run(binary, ctl, receiver, sender, mode='fixed'):
     binary, ctl, receiver, sender = map(
         lambda x: str(Path(x).resolve()), (binary, ctl, receiver, sender)
     )
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix='zupload-retry-') as tmp:
-        p = Path(tmp)
-        spool = p / 'spool'
-        source = p / 'source'
+        directory = Path(tmp)
+        spool = directory / 'spool'
+        source = directory / 'source'
         spool.mkdir()
         source.mkdir()
-        vault = p / 'vault'
-        notes = p / 'notes'
-        users = p / 'users'
+        vault = directory / 'vault'
+        notes = directory / 'notes'
+        users = directory / 'users'
         subprocess.run([ctl, 'init', str(vault)], check=True, capture_output=True)
-        count = p / 'starts'
-        rz = p / 'receiver'
-        rz.write_text(
-            '#!/bin/sh\ncase "$1" in --zmodem) echo start >> '
-            + shlex.quote(str(count))
-            + ' ;; esac\nexec '
-            + shlex.quote(receiver)
-            + ' "$@"\n'
-        )
-        rz.chmod(0o700)
-        helper = p / 'helper'
-        helper.write_text(
-            '#!/bin/sh\nexec '
-            + shlex.join(
-                [
-                    sys.executable,
-                    str(root / 'scripts/zmodem_host.py'),
-                    '--receiver',
-                    str(rz),
-                    '--sender',
-                    sender,
-                    '--spool-root',
-                    str(spool),
-                    '--timeout',
-                    '5',
-                ]
-            )
-            + ' -- "$@"\n'
-        )
-        helper.chmod(0o700)
-        s = Server(binary, notes, members=users)
-        a = Client(s.port)
-        auth(a, 'alice', True)
-        a.close()
-        s.close()
-        s = Server(
+        count, helper = write_transfer_helpers(directory, receiver, sender, root, spool)
+        register_uploader(binary, notes, users)
+        server = Server(
             binary,
             notes,
             members=users,
@@ -122,54 +179,24 @@ def run(binary, ctl, receiver, sender, mode='fixed'):
             telnet=True,
             language='en',
         )
-        c = Telnet(s.port)
-        api = LineConnector('127.0.0.1', s.port, 'alice', PASSWORD)
+        client = Telnet(server.port)
+        api = LineConnector('127.0.0.1', server.port, 'alice', PASSWORD)
         try:
-            s.expected_errors = ['ZMODEM failure: TIMEOUT']
-            c.until()
-            c.cmd('LOGIN alice', b'> ')
-            c.cmd(PASSWORD)
-            c.cmd('PAGER OFF')
-            original = bytes(range(256)) * 8192
-            (source / 'partial.bin').write_bytes(original)
-            c.cmd('ZUPLOAD retry', b'1 GiB.\r\n')
-            cut_sender(c, sender, source, 'partial.bin')
-            assert b'Transfer timed out' in c.until()
-            assert b'PONG' in c.cmd('PING')
-            partial = next(spool.glob('pending-*/data/partial.bin'))
-            data = partial.read_bytes()
-            assert 0 < len(data) < len(original)
-            assert count.read_text().splitlines() == ['start']
-            c.cmd('ZUPLOAD retry', b'1 GiB.\r\n')
+            server.expected_errors = ['ZMODEM failure: TIMEOUT']
+            login(client)
+            partial, data = interrupt_upload(client, sender, source, spool, count)
+            client.cmd('ZUPLOAD retry', b'1 GiB.\r\n')
             if mode == 'blocked':
-                assert b'failed or cancelled' in c.until()
-                assert count.read_text().splitlines() == ['start']
-                assert partial.read_bytes() == data
-                print(
-                    'REPRODUCED: second ZUPLOAD rejected before lrz starts; same connection remains usable'
-                )
+                check_blocked(client, count, partial, data)
                 return
-            payload = b'fresh upload after interruption'
-            (source / 'fresh.bin').write_bytes(payload)
-            code, out, err = transfer(c, sender, ['--', 'fresh.bin'], source)
-            assert code == 0 and b'published' in out, (code, out, err)
-            assert api.info(1) == (len(payload), hashlib.sha256(payload).hexdigest())
-            saved = list(spool.glob('retained-*/data/partial.bin'))
-            assert len(saved) == 1 and saved[0].read_bytes() == data
-            assert not list(spool.glob('pending-*'))
-            assert count.read_text().splitlines() == ['start', 'start']
-            # A third fresh transfer also succeeds; no stale active-transfer accounting.
-            c.cmd('ZUPLOAD next', b'1 GiB.\r\n')
-            code, out, err = transfer(c, sender, ['--', 'fresh.bin'], source)
-            assert code == 0 and b'published' in out, (code, out, err)
-            assert api.info(2) == api.info(1)
+            check_fresh_uploads(client, sender, source, api, spool, count, data)
             print(
                 'PASS: real timeout retains partial; next two ZUPLOADs on same Telnet connection start lrz and publish exact payload; original partial preserved'
             )
         finally:
-            c.close()
+            client.close()
             api.close()
-            s.close()
+            server.close()
 
 
 if __name__ == '__main__':

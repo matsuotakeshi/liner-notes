@@ -455,11 +455,7 @@ class SessionBoundaries(unittest.TestCase):
             self.assertNotIn(header, {'ui.h', 'ssh_transport.h', 'telnet.h'}, route)
             self.assertNotIn(header, PRIVATE_HEADERS, route)
 
-    def test_runtime_slot_and_stream_helpers_do_not_dispatch_operations(self):
-        loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
-        if not (SRC / 'runtime_peers.c').exists():  # Archived single-unit runtime.
-            self.assertRegex(loop, r'\b(?:runtime_socket_accept|accept) \(')
-            return
+    def check_runtime_helpers(self):
         for name in (
             'runtime_peers.c',
             'runtime_poll.c',
@@ -486,6 +482,8 @@ class SessionBoundaries(unittest.TestCase):
             )
         self.assertEqual(compile_recipe('test-runtime-zmodem').count('src/runtime_zmodem.c'), 1)
         self.assertEqual(compile_recipe('test-runtime-watch').count('src/runtime_watch.c'), 1)
+
+    def check_session_watch(self, loop):
         self.assertEqual(loop.count('runtime_watch_session ('), 1)
         watch = tokens((SRC / 'runtime_watch.c').read_text(encoding='utf-8'))
         for name in (
@@ -508,6 +506,14 @@ class SessionBoundaries(unittest.TestCase):
         self.assertNotIn('zhost_submitted (', watch)
         self.assertNotIn('connection_time_check (', watch)
         self.assertNotIn('connection_idle_check (', watch)
+
+    def test_runtime_slot_and_stream_helpers_do_not_dispatch_operations(self):
+        loop = tokens((SRC / 'runtime.c').read_text(encoding='utf-8'))
+        if not (SRC / 'runtime_peers.c').exists():  # Archived single-unit runtime.
+            self.assertRegex(loop, r'\b(?:runtime_socket_accept|accept) \(')
+            return
+        self.check_runtime_helpers()
+        self.check_session_watch(loop)
         self.assertNotIn('zhost_submitted (', loop)
         self.assertEqual(
             compile_recipe('test-runtime-deadlines').count('src/runtime_deadlines.c'), 1
@@ -638,15 +644,18 @@ class SessionBoundaries(unittest.TestCase):
         )
         self.assertNotIn('-> presentation', body)
 
+    def check_session_free_unit(self, source):
+        self.assertIn(source, session_units())
+        forbidden = {'session.h', 'session_internal.h', 'session_ui.h'}
+        self.assertFalse(forbidden.intersection(reachable(source)))
+
     def test_web_update_frame_is_session_free(self):
         if not (SRC / 'runtime_queue.c').is_file():
             # The archived runtime predates the separate UPDATE decoder.
             self.assertNotIn(SRC / 'session_web_frame.c', session_units())
             return
         source = SRC / 'session_web_frame.c'
-        self.assertIn(source, session_units())
-        forbidden = {'session.h', 'session_internal.h', 'session_ui.h'}
-        self.assertFalse(forbidden.intersection(reachable(source)))
+        self.check_session_free_unit(source)
         body = tokens(source.read_text(encoding='utf-8'))
         self.assertNotRegex(body, r'\b(?:rtbbs|session_impl_\w+|session_submit\w*) \(')
         caller = tokens((SRC / 'session_web_update.c').read_text(encoding='utf-8'))
@@ -659,9 +668,7 @@ class SessionBoundaries(unittest.TestCase):
             # The archived runtime predates the shared vault request builder.
             self.assertNotIn(source, session_units())
             return
-        self.assertIn(source, session_units())
-        forbidden = {'session.h', 'session_internal.h', 'session_ui.h'}
-        self.assertFalse(forbidden.intersection(reachable(source)))
+        self.check_session_free_unit(source)
         body = tokens(source.read_text(encoding='utf-8'))
         self.assertNotRegex(body, r'\b(?:rtbbs|session_impl_\w+|session_submit\w*) \(')
         for name in ('session_extended.c', 'session_vault.c', 'session_services.c'):
@@ -678,9 +685,7 @@ class SessionBoundaries(unittest.TestCase):
             self.assertNotIn(SRC / 'session_batch_request.c', session_units())
             return
         source = SRC / 'session_batch_request.c'
-        self.assertIn(source, session_units())
-        forbidden = {'session.h', 'session_internal.h', 'session_ui.h'}
-        self.assertFalse(forbidden.intersection(reachable(source)))
+        self.check_session_free_unit(source)
         for name in ('session_transfer.c', 'session_web_update.c'):
             body = tokens((SRC / name).read_text(encoding='utf-8'))
             self.assertIn('session_batch_start_copy (', body, name)
@@ -1635,15 +1640,19 @@ class SessionBoundaries(unittest.TestCase):
         code = tokens(source.read_text(encoding='utf-8'))
         self.assertNotRegex(code, r'\b(?:article_repository_\w+|article_mark_seen|catalog_read) \(')
 
-    def test_worker_audit_does_not_infer_events_from_display(self):
-        # The quality baseline predates the split. Policy journal records also
-        # have a text field, but are storage inputs, not worker completions.
-        sources = [
-            name
-            for line in make_lines()
-            if (match := re.match(r"^BOARD_WORKER_SOURCES\s*=\s*(.+)$", line.split("#", 1)[0]))
-            for name in match[1].split()
-        ]
+    def check_article_access_record(self):
+        # Also run against the historical, unsplit quality baseline.
+        split = (SRC / 'board_job.c').is_file()
+        job = SRC / ('board_job.c' if split else 'board.c')
+        worker = tokens(job.read_text(encoding='utf-8'))
+        record = 'board_access_record' if split else 'access_record'
+        self.assertRegex(
+            worker,
+            rf"\b{record} \( (\w+) -> feedback \. article_access , "
+            r"\1 -> feedback \. article_access_id , \w+ -> user \)",
+        )
+
+    def check_worker_sources(self, sources):
         expected = {'src/board.c'}
         for module in (
             'board_request.c',
@@ -1693,19 +1702,21 @@ class SessionBoundaries(unittest.TestCase):
             self.assertEqual(len(sources), len(set(sources)))
             for target in ('runtime', 'test-adapters'):
                 self.assertIn('$(BOARD_WORKER_SOURCES)', compile_recipe(target))
+
+    def test_worker_audit_does_not_infer_events_from_display(self):
+        # The quality baseline predates the split. Policy journal records also
+        # have a text field, but are storage inputs, not worker completions.
+        sources = [
+            name
+            for line in make_lines()
+            if (match := re.match(r"^BOARD_WORKER_SOURCES\s*=\s*(.+)$", line.split("#", 1)[0]))
+            for name in match[1].split()
+        ]
+        self.check_worker_sources(sources)
         for path in sorted({ROOT / name for name in sources} | {SRC / 'board.c'}):
             worker = tokens(path.read_text(encoding='utf-8'))
             self.assertNotRegex(worker, r"\b(?:strn?cmp|strstr|sscanf) \( \w+ -> text\b", path.name)
-        # Also run against the historical, unsplit quality baseline.
-        split = (SRC / 'board_job.c').is_file()
-        job = SRC / ('board_job.c' if split else 'board.c')
-        worker = tokens(job.read_text(encoding='utf-8'))
-        record = 'board_access_record' if split else 'access_record'
-        self.assertRegex(
-            worker,
-            rf"\b{record} \( (\w+) -> feedback \. article_access , "
-            r"\1 -> feedback \. article_access_id , \w+ -> user \)",
-        )
+        self.check_article_access_record()
 
 
 if __name__ == '__main__':

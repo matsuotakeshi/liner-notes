@@ -15,52 +15,67 @@ def page(c):
             return int(line.split()[-1]), b'\n'.join(rows)
 
 
+def fill_history(client):
+    for i in range(140):
+        client.send(b'GATHER\n')
+        cursor, _ = page(client)
+        if cursor:
+            client.send(b'//\n')
+        assert b'70 characters' in client.line()
+        # Use 4-byte Unicode to force a real continuation page within the response cap.
+        text = str(i) + '😀' * (70 - len(str(i)))
+        client.send(((text + '\n') * 10).encode())
+        client.expect(b'GATHER SAVED')
+
+
+def check_read_only_exit(client):
+    client.send(b'GATHER READ\n')
+    cursor, _ = page(client)
+    assert cursor
+    client.send(b'//\nPING\n')
+    client.expect(b'PONG')
+
+
+def check_skip_to_compose(client):
+    client.send(b'GATHER\n')
+    cursor, _ = page(client)
+    assert cursor
+    client.send(b'//\n')
+    assert b'70 characters' in client.line()
+    client.send(b'after-skip\n//\n')
+    client.expect(b'GATHER SAVED')
+
+
+def check_retained_pages(client):
+    client.send(b'GATHER READ\n')
+    cursor, data = page(client)
+    while cursor:
+        client.send(b'\n')
+        cursor, more = page(client)
+        data += more
+    assert b'after-skip' in data
+
+
 def run(binary):
     with tempfile.TemporaryDirectory() as tmp:
-        p = Path(tmp)
-        s = Server(
+        station = Path(tmp)
+        server = Server(
             str(Path(binary).resolve()),
-            p / 'notes',
-            members=p / 'members',
+            station / 'notes',
+            members=station / 'members',
             language='en',
             options=['--gather-count', '200'],
         )
-        c = Client(s.port)
+        client = Client(server.port)
         try:
-            auth(c, 'alice', True)
-            for i in range(140):
-                c.send(b'GATHER\n')
-                cursor, _ = page(c)
-                if cursor:
-                    c.send(b'//\n')
-                assert b'70 characters' in c.line()
-                text = str(i) + 'a' * (70 - len(str(i)))
-                # Use 4-byte Unicode to force a real continuation page within the response cap.
-                text = str(i) + '😀' * (70 - len(str(i)))
-                c.send(((text + '\n') * 10).encode())
-                c.expect(b'GATHER SAVED')
-            c.send(b'GATHER READ\n')
-            cursor, _ = page(c)
-            assert cursor
-            c.send(b'//\nPING\n')
-            c.expect(b'PONG')
-            c.send(b'GATHER\n')
-            cursor, _ = page(c)
-            assert cursor
-            c.send(b'//\n')
-            assert b'70 characters' in c.line()
-            c.send(b'after-skip\n//\n')
-            c.expect(b'GATHER SAVED')
-            c.send(b'GATHER READ\n')
-            cursor, data = page(c)
-            while cursor:
-                c.send(b'\n')
-                cursor, more = page(c)
-                data += more
-            assert b'after-skip' in data
+            auth(client, 'alice', True)
+            fill_history(client)
+            check_read_only_exit(client)
+            check_skip_to_compose(client)
+            check_retained_pages(client)
         finally:
-            c.close()
-            s.close()
+            client.close()
+            server.close()
     print(
         'PASS Gather oldest-first retained messages, maximum 70 characters/10 lines, skip-to-compose and read-only exit'
     )

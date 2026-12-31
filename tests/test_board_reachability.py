@@ -10,7 +10,7 @@ import tempfile
 from test_board import Server, post
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
-from test_telnet import Client
+from test_telnet import Client, naws_frame
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from webui.bridge import Bridge
@@ -297,7 +297,7 @@ def run(binary, display=False):
             assert b"Delegated child" in client.cmd("R #13", b"READ> ")
         with closing(start("mash", "ja")) as server, closing(Client(server.port)) as client:
             login(client, "mash", "japanese")
-            client.send(bytes([255, 250, 31, 0, 40, 0, 24, 255, 240]))
+            client.send(naws_frame(40, 24))
             assert b"General [+]" in client.cmd("map", b"NOTES>> ")
             parent = client.cmd("1", b"NOTES>> ")
             assert "子ボード".encode() in parent, parent

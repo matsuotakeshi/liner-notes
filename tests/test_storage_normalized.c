@@ -178,6 +178,94 @@ static void verify_rewritten_row(Store *s, sqlite3_int64 at, const char *remove,
     assert(row_load(s, at) && s->row_bytes == bytes && !memcmp(s->row_cache, original, bytes));
 }
 
+static void fill_draft_fields(unsigned char *r) {
+    r[1] = 1;
+    record_put32(r + 8, 1024);
+    record_put32(r + 12, 12001);
+    record_put32(r + 16, 17);
+    record_put32(r + 20, 5);
+    record_put32(r + 24, 5);
+    memcpy(r + 32, "title", 5);
+    memcpy(r + 112, "hello", 5);
+}
+
+/* Keep this independent of the production encoder, including the short draft tag. */
+static void save_member_event(Store *store, FILE *raw, char type) {
+    unsigned char r[1152] = {0};
+    r[0] = (unsigned char)type;
+    record_put32(r + 4, 7);
+    size_t n = 128;
+    switch (type) {
+    case 'A':
+    case 'J':
+        r[1] = type == 'J';
+        memcpy(r + 8, "alice", 5); /* fall through */
+    case 'P':
+    case 'Q':
+        memset(r + 40, 0xa5, 16);
+        memset(r + 56, 0x5a, 32);
+        record_put32(r + 88, 600000);
+        if (type == 'Q') {
+            record_put32(r + 8, 1);
+            record_put32(r + 12, 1720000000);
+        }
+        break;
+    case 'L':
+        r[8] = 5;
+        record_put32(r + 12, 0x80000001u); /* fall through */
+    case 'V':
+        record_put32(r + 16, 1);
+        record_put32(r + 20, 1720000000);
+        break;
+    case 'G':
+        record_put32(r + 8, 0x80000001u);
+        record_put32(r + 12, 1);
+        record_put32(r + 16, 0x80000000u);
+        record_put32(r + 20, 8);
+        record_put32(r + 24, 1);
+        record_put32(r + 28, 1720000000);
+        interrupted_groups(store, r, n);
+        break;
+    case 'g':
+        record_put32(r + 8, 100);
+        record_put32(r + 12, 1);
+        record_put32(r + 16, 1720000000);
+        break;
+    case 'f':
+        r[10] = 1;
+        r[11] = 15;
+        record_put32(r + 12, 132);
+        record_put32(r + 16, 50); /* fall through */
+    case 'F':
+        r[8] = 1;
+        r[9] = 1;
+        break;
+    case 'X':
+        r[8] = 3;
+        record_put32(r + 12, 1);
+        record_put32(r + 16, 1720000000);
+        break;
+    case 'N':
+    case 'C':
+        r[8] = 1;
+        break;
+    case 'M':
+        r[8] = 1;
+        record_put32(r + 12, 2);
+        break;
+    case 'R':
+        record_put32(r + 8, 12001);
+        r[12] = 1;
+        break;
+    case 'D':
+    case 'd':
+        fill_draft_fields(r);
+        n = type == 'D' ? 1152 : 128;
+        break;
+    }
+    save(store, r, n, raw);
+}
+
 static void member_fixtures(void) {
     Store s;
     FILE *raw = stream(&s, 3, "RTMEMB01");
@@ -186,86 +274,7 @@ static void member_fixtures(void) {
         if (*t == ' ') {
             continue;
         }
-        unsigned char r[1152] = {0};
-        r[0] = (unsigned char)*t;
-        record_put32(r + 4, 7);
-        size_t n = 128;
-        switch (*t) {
-        case 'A':
-        case 'J':
-            r[1] = *t == 'J';
-            memcpy(r + 8, "alice", 5); /* fall through */
-        case 'P':
-        case 'Q':
-            memset(r + 40, 0xa5, 16);
-            memset(r + 56, 0x5a, 32);
-            record_put32(r + 88, 600000);
-            if (*t == 'Q') {
-                record_put32(r + 8, 1);
-                record_put32(r + 12, 1720000000);
-            }
-            break;
-        case 'L':
-            r[8] = 5;
-            record_put32(r + 12, 0x80000001u); /* fall through */
-        case 'V':
-            record_put32(r + 16, 1);
-            record_put32(r + 20, 1720000000);
-            break;
-        case 'G':
-            record_put32(r + 8, 0x80000001u);
-            record_put32(r + 12, 1);
-            record_put32(r + 16, 0x80000000u);
-            record_put32(r + 20, 8);
-            record_put32(r + 24, 1);
-            record_put32(r + 28, 1720000000);
-            interrupted_groups(&s, r, n);
-            break;
-        case 'g':
-            record_put32(r + 8, 100);
-            record_put32(r + 12, 1);
-            record_put32(r + 16, 1720000000);
-            break;
-        case 'f':
-            r[10] = 1;
-            r[11] = 15;
-            record_put32(r + 12, 132);
-            record_put32(r + 16, 50); /* fall through */
-        case 'F':
-            r[8] = 1;
-            r[9] = 1;
-            break;
-        case 'X':
-            r[8] = 3;
-            record_put32(r + 12, 1);
-            record_put32(r + 16, 1720000000);
-            break;
-        case 'N':
-        case 'C':
-            r[8] = 1;
-            break;
-        case 'M':
-            r[8] = 1;
-            record_put32(r + 12, 2);
-            break;
-        case 'R':
-            record_put32(r + 8, 12001);
-            r[12] = 1;
-            break;
-        case 'D':
-        case 'd':
-            n = *t == 'D' ? 1152 : 128;
-            r[1] = 1;
-            record_put32(r + 8, 1024);
-            record_put32(r + 12, 12001);
-            record_put32(r + 16, 17);
-            record_put32(r + 20, 5);
-            record_put32(r + 24, 5);
-            memcpy(r + 32, "title", 5);
-            memcpy(r + 112, "hello", 5);
-            break;
-        }
-        save(&s, r, n, raw);
+        save_member_event(&s, raw, *t);
     }
     verify_rewritten_row(&s, 520, "DELETE FROM member_records WHERE stream=3 AND offset=520",
                          "CREATE TEMP TRIGGER omit_group AFTER INSERT ON member_event_groups "

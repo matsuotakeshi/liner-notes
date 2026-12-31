@@ -115,12 +115,7 @@ def refused_start(binary, path, message):
     assert result.returncode != 0 and message in result.stderr, (path, result.stderr)
 
 
-def check_index_replay(binary, root):
-    path = root / "indexed"
-    index = root / "indexed.article-index.sqlite"
-    parent = b"RTBOARD4" + record(4, 1, 0, b"Root", b"base\r\n", 42)
-    original = parent + record(4, 2, 1, b"Before", b"first\r\n", 43)
-    path.write_bytes(original)
+def check_cached_restarts(binary, path, original):
     for _ in range(2):
         server = Server(binary, path)
         client = Client(server.port)
@@ -132,10 +127,12 @@ def check_index_replay(binary, root):
             server.close()
         assert path.read_bytes() == original
 
+
+def check_rejected_metadata(binary, path, index, original):
     # Reject invalid metadata on a cache hit, including a flag that would narrow to -1.
     expected = (2, 4, 0)
     for version, flag in ((6, 0), (4, 0xFFFFFFFF)):
-        with sqlite3.connect(index) as db:
+        with closing(sqlite3.connect(index)) as db, db:
             (meta,) = db.execute("SELECT metadata FROM checkpoint WHERE id=1").fetchone()
             assert struct.unpack("=III", meta) == expected
             expected = (2, version, flag)
@@ -143,10 +140,11 @@ def check_index_replay(binary, root):
                 "UPDATE checkpoint SET metadata=? WHERE id=1",
                 (struct.pack("=III", *expected),),
             )
-        db.close()
         refused_start(binary, path, b"board: cannot open/lock/validate store")
         assert path.read_bytes() == original
 
+
+def check_same_size_replacement(binary, path, parent, original):
     # The same size with different valid bytes must invalidate that checkpoint.
     changed = parent + record(4, 2, 1, b"Second", b"later\r\n", 43)
     assert len(changed) == len(original)
@@ -163,6 +161,9 @@ def check_index_replay(binary, root):
         client.close()
         server.close()
     assert path.read_bytes().startswith(changed)
+
+
+def check_reindexed_reply(binary, path):
     server = Server(binary, path)
     client = Client(server.port)
     try:
@@ -171,6 +172,18 @@ def check_index_replay(binary, root):
     finally:
         client.close()
         server.close()
+
+
+def check_index_replay(binary, root):
+    path = root / "indexed"
+    index = root / "indexed.article-index.sqlite"
+    parent = b"RTBOARD4" + record(4, 1, 0, b"Root", b"base\r\n", 42)
+    original = parent + record(4, 2, 1, b"Before", b"first\r\n", 43)
+    path.write_bytes(original)
+    check_cached_restarts(binary, path, original)
+    check_rejected_metadata(binary, path, index, original)
+    check_same_size_replacement(binary, path, parent, original)
+    check_reindexed_reply(binary, path)
     print("PASS: article checkpoint validation, same-size replay, search and nested reply")
 
 

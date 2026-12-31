@@ -45,6 +45,14 @@ class PortsAcceptanceTests(unittest.TestCase):
         self.binaries = self.root / "ports-packages"
         self.binaries.mkdir(parents=True)
         self.bbs = self.root.parent / "liner-notes-0.77-freebsd14-i386.pkg"
+        self.prepare_build()
+        self.prepare_runtime()
+        self.prepare_link()
+        for name in MEMBERS:
+            self.make_package(name)
+        self.bbs_digest = self.runtime["package_archives"]["liner-notes"]["sha256"]
+
+    def prepare_build(self):
         self.build = {
             "source_sha": SHA,
             "ports_commit": PORTS_COMMIT,
@@ -53,6 +61,8 @@ class PortsAcceptanceTests(unittest.TestCase):
             "lease_released": True,
             "packages": {},
         }
+
+    def prepare_runtime(self):
         tls = "OpenSSL 3.5.10 1 Dec 2026"
         self.runtime = {
             "ports_commit": PORTS_COMMIT,
@@ -74,6 +84,8 @@ class PortsAcceptanceTests(unittest.TestCase):
             "verified_package_files": {},
             "package_archives": {},
         }
+
+    def prepare_link(self):
         peer = {"source_sha": SHA, "peer_certificate_pinned": True, "separate_daemon": True}
         self.link = {
             "source_sha": SHA,
@@ -99,9 +111,6 @@ class PortsAcceptanceTests(unittest.TestCase):
                 independently_verified_ed25519_peer_events=4,
             ),
         }
-        for name in MEMBERS:
-            self.make_package(name)
-        self.bbs_digest = self.runtime["package_archives"]["liner-notes"]["sha256"]
 
     def make_package(self, name, *, abi=ABI, manifest_version=None, binary=ELF):
         version, origin = PORTS.get(name, ("0.77", "comms/liner-notes"))

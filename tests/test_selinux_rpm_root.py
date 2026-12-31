@@ -35,6 +35,13 @@ CHECKS = [
 ]
 
 
+def prepare_candidate(tmp):
+    work = Path(tmp)
+    rpm = work / 'candidate.rpm'
+    rpm.write_bytes(b'candidate')
+    return work, rpm
+
+
 class PackageAcceptanceTests(unittest.TestCase):
     def test_namespace_masks_every_path_relabelled_by_the_candidate(self):
         spec = (ROOT / 'linux/selinux/liner-notes-selinux.spec').read_text(encoding='utf-8')
@@ -134,9 +141,7 @@ class PackageAcceptanceTests(unittest.TestCase):
         api = Mock()
         api.current_main.return_value = SHA
         with tempfile.TemporaryDirectory() as tmp:
-            work = Path(tmp)
-            rpm = work / 'candidate.rpm'
-            rpm.write_bytes(b'candidate')
+            work, rpm = prepare_candidate(tmp)
             with (
                 patch.object(helper, 'clean_target'),
                 patch.object(helper, 'cleanup') as cleanup,
@@ -165,9 +170,7 @@ class PackageAcceptanceTests(unittest.TestCase):
         api = Mock()
         api.current_main.return_value = SHA
         with tempfile.TemporaryDirectory() as tmp:
-            work = Path(tmp)
-            rpm = work / 'candidate.rpm'
-            rpm.write_bytes(b'candidate')
+            work, rpm = prepare_candidate(tmp)
             with (
                 patch.object(helper, 'clean_target'),
                 patch.object(helper, 'cleanup') as cleanup,
@@ -195,9 +198,7 @@ class PackageAcceptanceTests(unittest.TestCase):
             (subprocess.CompletedProcess(['rpm'], 1, '', 'error'), subprocess.CalledProcessError),
         ]
         with tempfile.TemporaryDirectory() as tmp:
-            work = Path(tmp)
-            rpm = work / 'candidate.rpm'
-            rpm.write_bytes(b'candidate')
+            work, rpm = prepare_candidate(tmp)
             for phase in range(3):
                 for failure, error in cases:
                     with (

@@ -518,6 +518,141 @@ static void draft_projection(sqlite3 *db) {
     assert(sql(db, "ROLLBACK TO draft;RELEASE draft"));
 }
 
+static size_t encode_mail_fixture(unsigned char *r, unsigned count) {
+    size_t n = 128 + 5 + 4 * count;
+    if (count > 1) {
+        r[0] = 'u';
+    } else {
+        r[0] = count ? 't' : 's';
+    }
+    r[2] = count > 1 ? (unsigned char)count : 0;
+    record_put32(r + 8, 100 + count);
+    record_put32(r + 12, 1);
+    record_put32(r + 16, 2);
+    record_put32(r + 20, 1);
+    record_put32(r + 24, 7);
+    record_put32(r + 28, 5);
+    record_put32(r + 32, 5);
+    record_put32(r + 36, 1720000000);
+    memcpy(r + 44, "title", 5);
+    memcpy(r + 124, "hello", 5);
+    for (unsigned i = 0; i < count; i++) {
+        record_put32(r + 129 + 4 * i, 200 + i);
+    }
+    record_put32(r + n - 4, event_sum(r, n));
+    assert(row_size(2, r) == n);
+    return n;
+}
+
+static sqlite3_int64 mail_attachment_roundtrip(Store *store, int version) {
+    sqlite3 *db = store->db;
+    unsigned char expected[BLOCK] = "LNMAIL01";
+    sqlite3_int64 at = 8;
+    for (unsigned count = 0; count <= 16; count++) {
+        unsigned char r[256] = {0};
+        size_t n = encode_mail_fixture(r, count);
+        assert((size_t)at + n <= sizeof(expected));
+        memcpy(expected + at, r, n);
+        if (version >= 4 && count == 16) {
+            wide_attachment_key(db, r, n);
+            interrupted_attachments(store, at, r, n);
+        }
+        if (version >= 4 && count == 0) {
+            /* Even an empty list needs a usable relation. */
+            assert(sql(db, "BEGIN IMMEDIATE;DROP TABLE mail_attachments"));
+            assert(!row_insert(store, at, r, n));
+            assert(!sqlite3_next_stmt(db, NULL));
+            assert(sql(db, "ROLLBACK"));
+        }
+        assert(sql(db, "BEGIN IMMEDIATE"));
+        assert(row_insert(store, at, r, n));
+        assert(sql(db, "COMMIT"));
+        store->row_bytes = 0;
+        assert(row_load(store, at));
+        assert(store->row_bytes == n && !memcmp(store->row_cache, r, n));
+        at += (sqlite3_int64)n;
+    }
+    store->length = at;
+    unsigned char block[BLOCK];
+    assert(row_block(store, 0, block));
+    assert(!memcmp(block, "LNMAIL01", 8));
+    assert(!memcmp(block, expected, BLOCK));
+    if (version >= 4) {
+        mail_block_recovery(store, expected);
+    }
+    return at;
+}
+
+/* Export the intact fixture before intentionally corrupting any attachment rows. */
+static void export_schema_fixture(sqlite3 *db, int version) {
+    char path[4096];
+    assert(snprintf(path, sizeof(path), "%s%d.sqlite", output_prefix, version) < (int)sizeof(path));
+    assert(sql(db, "CREATE TABLE storage_meta(id INTEGER PRIMARY KEY,version INTEGER);"));
+    char query[100];
+    snprintf(query, sizeof(query), "INSERT INTO storage_meta VALUES(1,%d)", version);
+    assert(sql(db, query));
+    sqlite3 *target = NULL;
+    assert(sqlite3_open(path, &target) == SQLITE_OK);
+    sqlite3_backup *copy = sqlite3_backup_init(target, "main", db, "main");
+    assert(copy);
+    assert(sqlite3_backup_step(copy, -1) == SQLITE_DONE);
+    assert(sqlite3_backup_finish(copy) == SQLITE_OK);
+    sqlite3_close(target);
+}
+
+static void reject_truncated_attributes(Store *store) {
+    sqlite3 *db = store->db;
+    assert(sql(
+        db, "BEGIN;UPDATE mail_records SET attributes=substr(attributes,1,48) WHERE offset=141"));
+    store->row_bytes = 0;
+    assert(row_load(store, 8));
+    assert(!row_load(store, 141) && !store->row_bytes);
+    assert(row_load(store, 8) && record_get32(store->row_cache + 8) == 100);
+    assert(sql(db, "ROLLBACK"));
+}
+
+static void check_attachment_integrity(Store *store, int version, sqlite3_int64 end) {
+    sqlite3 *db = store->db;
+    assert(scalar(db, "SELECT count(*) FROM mail_attachments") == 136);
+    assert(scalar(db, version >= 5
+                          ? "SELECT count(*) FROM mail_records WHERE length(attributes)!=0"
+                          : "SELECT count(*) FROM mail_records WHERE length(attributes)!=48") == 0);
+    assert(!sql(db, "INSERT INTO mail_attachments VALUES(1,999999,0,1)"));
+    assert(!sql(db, "INSERT INTO mail_attachments VALUES(1,8,16,1)"));
+    assert(!sql(db, "INSERT INTO mail_attachments VALUES(1,8,0,0)"));
+    /* A valid file with a gap in its ordinal cannot fill the next slot. */
+    assert(sql(db, "SAVEPOINT bad_order"));
+    assert(sql(db, "UPDATE mail_attachments SET ordinal=3 WHERE offset=141"));
+    assert(sqlite3_changes(db) == 1);
+    store->row_bytes = 0;
+    assert(!row_load(store, 141) && !store->row_bytes);
+    assert(!sqlite3_next_stmt(db, NULL));
+    assert(sql(db, "ROLLBACK TO bad_order;RELEASE bad_order"));
+    assert(row_load(store, 141) && record_get32(store->row_cache + 129) == 200);
+    /* An interrupted transaction must not leave a parent or attachment. */
+    unsigned char r[132] = {0};
+    r[0] = 't';
+    record_put32(r + 8, 999);
+    record_put32(r + 124, 5);
+    assert(sql(
+        db,
+        "CREATE TRIGGER disk_full BEFORE INSERT ON mail_attachments BEGIN SELECT RAISE(ABORT,'disk full fixture'); END;BEGIN IMMEDIATE"));
+    assert(!row_insert(store, end, r, sizeof(r)));
+    assert(sql(db, "ROLLBACK;DROP TRIGGER disk_full"));
+    assert(scalar(db, "SELECT count(*) FROM mail_records WHERE record_id=999") == 0);
+    /* Missing/extra relationships must fail closed, even with valid SQL. */
+    assert(sql(db, "INSERT INTO mail_attachments VALUES(1,8,0,1)"));
+    store->row_bytes = 0;
+    assert(!row_load(store, 8));
+    assert(sql(
+        db,
+        "DELETE FROM mail_attachments WHERE offset=8;DELETE FROM mail_attachments WHERE offset=141"));
+    store->row_bytes = 0;
+    assert(!row_load(store, 141));
+    assert(sql(db, "DELETE FROM streams WHERE id=1"));
+    assert(scalar(db, "SELECT count(*) FROM mail_attachments") == 0);
+}
+
 static void exercise(int version) {
     sqlite3 *db = NULL;
     assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
@@ -541,125 +676,16 @@ static void exercise(int version) {
     assert(row_kind(&store) == 2);
     mail_projection(&store);
     mail_text_retry(&store);
-    unsigned char expected[BLOCK] = "LNMAIL01";
-    sqlite3_int64 at = 8;
-    for (unsigned count = 0; count <= 16; count++) {
-        unsigned char r[256] = {0};
-        size_t n = 128 + 5 + 4 * count;
-        r[0] = count > 1 ? 'u' : count ? 't' : 's';
-        r[2] = count > 1 ? (unsigned char)count : 0;
-        record_put32(r + 8, 100 + count);
-        record_put32(r + 12, 1);
-        record_put32(r + 16, 2);
-        record_put32(r + 20, 1);
-        record_put32(r + 24, 7);
-        record_put32(r + 28, 5);
-        record_put32(r + 32, 5);
-        record_put32(r + 36, 1720000000);
-        memcpy(r + 44, "title", 5);
-        memcpy(r + 124, "hello", 5);
-        for (unsigned i = 0; i < count; i++) {
-            record_put32(r + 129 + 4 * i, 200 + i);
-        }
-        record_put32(r + n - 4, event_sum(r, n));
-        assert(row_size(2, r) == n);
-        assert((size_t)at + n <= sizeof(expected));
-        memcpy(expected + at, r, n);
-        if (version >= 4 && count == 16) {
-            wide_attachment_key(db, r, n);
-            interrupted_attachments(&store, at, r, n);
-        }
-        if (version >= 4 && count == 0) {
-            /* Even an empty list needs a usable relation. */
-            assert(sql(db, "BEGIN IMMEDIATE;DROP TABLE mail_attachments"));
-            assert(!row_insert(&store, at, r, n));
-            assert(!sqlite3_next_stmt(db, NULL));
-            assert(sql(db, "ROLLBACK"));
-        }
-        assert(sql(db, "BEGIN IMMEDIATE"));
-        assert(row_insert(&store, at, r, n));
-        assert(sql(db, "COMMIT"));
-        store.row_bytes = 0;
-        assert(row_load(&store, at));
-        assert(store.row_bytes == n && !memcmp(store.row_cache, r, n));
-        at += (sqlite3_int64)n;
-    }
-    store.length = at;
-    unsigned char block[BLOCK];
-    assert(row_block(&store, 0, block));
-    assert(!memcmp(block, "LNMAIL01", 8));
-    assert(!memcmp(block, expected, BLOCK));
-    if (version >= 4) {
-        mail_block_recovery(&store, expected);
-    }
+    sqlite3_int64 end = mail_attachment_roundtrip(&store, version);
     assert(!strcmp(record_kinds[4].magic, "LNPROF01"));
     assert(stream_kind((const unsigned char *)"LNPROF01", 3) == 4);
     if (output_prefix) {
-        char path[4096];
-        assert(snprintf(path, sizeof(path), "%s%d.sqlite", output_prefix, version) <
-               (int)sizeof(path));
-        assert(sql(db, "CREATE TABLE storage_meta(id INTEGER PRIMARY KEY,version INTEGER);"));
-        char query[100];
-        snprintf(query, sizeof(query), "INSERT INTO storage_meta VALUES(1,%d)", version);
-        assert(sql(db, query));
-        sqlite3 *target = NULL;
-        assert(sqlite3_open(path, &target) == SQLITE_OK);
-        sqlite3_backup *copy = sqlite3_backup_init(target, "main", db, "main");
-        assert(copy);
-        assert(sqlite3_backup_step(copy, -1) == SQLITE_DONE);
-        assert(sqlite3_backup_finish(copy) == SQLITE_OK);
-        sqlite3_close(target);
+        export_schema_fixture(db, version);
     }
     if (version < 4) {
-        assert(sql(
-            db,
-            "BEGIN;UPDATE mail_records SET attributes=substr(attributes,1,48) WHERE offset=141"));
-        store.row_bytes = 0;
-        assert(row_load(&store, 8));
-        assert(!row_load(&store, 141) && !store.row_bytes);
-        assert(row_load(&store, 8) && record_get32(store.row_cache + 8) == 100);
-        assert(sql(db, "ROLLBACK"));
-    }
-    if (version >= 4) {
-        assert(scalar(db, "SELECT count(*) FROM mail_attachments") == 136);
-        assert(scalar(db, version >= 5
-                              ? "SELECT count(*) FROM mail_records WHERE length(attributes)!=0"
-                              : "SELECT count(*) FROM mail_records WHERE length(attributes)!=48") ==
-               0);
-        assert(!sql(db, "INSERT INTO mail_attachments VALUES(1,999999,0,1)"));
-        assert(!sql(db, "INSERT INTO mail_attachments VALUES(1,8,16,1)"));
-        assert(!sql(db, "INSERT INTO mail_attachments VALUES(1,8,0,0)"));
-        /* A valid file with a gap in its ordinal cannot fill the next slot. */
-        assert(sql(db, "SAVEPOINT bad_order"));
-        assert(sql(db, "UPDATE mail_attachments SET ordinal=3 WHERE offset=141"));
-        assert(sqlite3_changes(db) == 1);
-        store.row_bytes = 0;
-        assert(!row_load(&store, 141) && !store.row_bytes);
-        assert(!sqlite3_next_stmt(db, NULL));
-        assert(sql(db, "ROLLBACK TO bad_order;RELEASE bad_order"));
-        assert(row_load(&store, 141) && record_get32(store.row_cache + 129) == 200);
-        /* An interrupted transaction must not leave a parent or attachment. */
-        unsigned char r[132] = {0};
-        r[0] = 't';
-        record_put32(r + 8, 999);
-        record_put32(r + 124, 5);
-        assert(sql(
-            db,
-            "CREATE TRIGGER disk_full BEFORE INSERT ON mail_attachments BEGIN SELECT RAISE(ABORT,'disk full fixture'); END;BEGIN IMMEDIATE"));
-        assert(!row_insert(&store, at, r, sizeof(r)));
-        assert(sql(db, "ROLLBACK;DROP TRIGGER disk_full"));
-        assert(scalar(db, "SELECT count(*) FROM mail_records WHERE record_id=999") == 0);
-        /* Missing/extra relationships must fail closed, even with valid SQL. */
-        assert(sql(db, "INSERT INTO mail_attachments VALUES(1,8,0,1)"));
-        store.row_bytes = 0;
-        assert(!row_load(&store, 8));
-        assert(sql(
-            db,
-            "DELETE FROM mail_attachments WHERE offset=8;DELETE FROM mail_attachments WHERE offset=141"));
-        store.row_bytes = 0;
-        assert(!row_load(&store, 141));
-        assert(sql(db, "DELETE FROM streams WHERE id=1"));
-        assert(scalar(db, "SELECT count(*) FROM mail_attachments") == 0);
+        reject_truncated_attributes(&store);
+    } else {
+        check_attachment_integrity(&store, version, end);
     }
     free(store.row_cache);
     sqlite3_close(db);

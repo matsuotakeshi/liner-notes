@@ -80,7 +80,75 @@ def fixture(root, platform, source_sha=SHA, product_version="0.74"):
     return folder
 
 
+def prepare_base_packages(root):
+    for platform in SPECS:
+        fixture(root, platform)
+
+
 class ReleaseSetTests(unittest.TestCase):
+    def prepare_reuse_inputs(self, debian, older):
+        proof = {
+            'platform': 'debian13',
+            'source_sha': older,
+            'input_sha256': 'd' * 64,
+            'run_id': 10,
+            'run_attempt': 1,
+            'artifact_id': 20,
+            'artifact_digest': 'sha256:' + 'e' * 64,
+        }
+        (debian / 'VERIFIED-ORIGIN.json').write_text(json.dumps(proof), encoding='utf-8')
+        evaluation = dict(
+            proof,
+            source_sha=SHA,
+            run_id=11,
+            run_attempt=2,
+            artifact_id=21,
+            artifact_digest='sha256:' + 'f' * 64,
+        )
+        inputs = dict(
+            schema=1,
+            platform='debian13',
+            source_sha=older,
+            run_attempt=1,
+            input_sha256='d' * 64,
+        )
+        package_reuse.write_json(debian / 'BUILD-INPUTS.json', inputs)
+        return proof, evaluation, inputs
+
+    def check_inconsistent_reuse_records(self, root, debian, proof, evaluation, inputs, older):
+        for name, original, changes in (
+            (
+                'VERIFIED-ORIGIN.json',
+                proof,
+                [dict(run_id=True), dict(artifact_digest='invalid'), dict(run_attempt=2)],
+            ),
+            (
+                'REUSE-EVALUATION.json',
+                evaluation,
+                [
+                    dict(source_sha=older),
+                    dict(artifact_id=20),
+                    dict(input_sha256='c' * 64),
+                    dict(run_id=10),
+                ],
+            ),
+            (
+                'BUILD-INPUTS.json',
+                inputs,
+                [
+                    dict(schema=True),
+                    dict(run_attempt=True),
+                    dict(platform='rocky10'),
+                    dict(input_sha256='e' * 64),
+                ],
+            ),
+        ):
+            for change in changes:
+                package_reuse.write_json(debian / name, dict(original, **change))
+                with self.subTest(file=name, change=change), self.assertRaises(ValueError):
+                    verify_set(root, SHA, incremental=True)
+            package_reuse.write_json(debian / name, original)
+
     def test_incremental_set_preserves_source_and_still_verifies_package_bytes(self):
         older = 'b' * 40
         with tempfile.TemporaryDirectory() as path:
@@ -88,32 +156,7 @@ class ReleaseSetTests(unittest.TestCase):
             fixture(root, 'freebsd15')
             fixture(root, 'rocky10')
             debian = fixture(root, 'debian13', source_sha=older)
-            proof = {
-                'platform': 'debian13',
-                'source_sha': older,
-                'input_sha256': 'd' * 64,
-                'run_id': 10,
-                'run_attempt': 1,
-                'artifact_id': 20,
-                'artifact_digest': 'sha256:' + 'e' * 64,
-            }
-            (debian / 'VERIFIED-ORIGIN.json').write_text(json.dumps(proof), encoding='utf-8')
-            evaluation = dict(
-                proof,
-                source_sha=SHA,
-                run_id=11,
-                run_attempt=2,
-                artifact_id=21,
-                artifact_digest='sha256:' + 'f' * 64,
-            )
-            inputs = dict(
-                schema=1,
-                platform='debian13',
-                source_sha=older,
-                run_attempt=1,
-                input_sha256='d' * 64,
-            )
-            package_reuse.write_json(debian / 'BUILD-INPUTS.json', inputs)
+            proof, evaluation, inputs = self.prepare_reuse_inputs(debian, older)
             with self.assertRaisesRegex(ValueError, 'Missing or unsafe'):
                 verify_set(root, SHA, incremental=True)
             package_reuse.write_json(debian / 'REUSE-EVALUATION.json', evaluation)
@@ -124,46 +167,13 @@ class ReleaseSetTests(unittest.TestCase):
             self.assertEqual(summary['platforms']['debian13']['source_sha'], older)
             self.assertEqual(summary['platforms']['debian13']['origin'], proof)
             self.assertEqual(summary['platforms']['debian13']['evaluation'], evaluation)
-            for name, original, changes in (
-                (
-                    'VERIFIED-ORIGIN.json',
-                    proof,
-                    [dict(run_id=True), dict(artifact_digest='invalid'), dict(run_attempt=2)],
-                ),
-                (
-                    'REUSE-EVALUATION.json',
-                    evaluation,
-                    [
-                        dict(source_sha=older),
-                        dict(artifact_id=20),
-                        dict(input_sha256='c' * 64),
-                        dict(run_id=10),
-                    ],
-                ),
-                (
-                    'BUILD-INPUTS.json',
-                    inputs,
-                    [
-                        dict(schema=True),
-                        dict(run_attempt=True),
-                        dict(platform='rocky10'),
-                        dict(input_sha256='e' * 64),
-                    ],
-                ),
-            ):
-                for change in changes:
-                    package_reuse.write_json(debian / name, dict(original, **change))
-                    with self.subTest(file=name, change=change), self.assertRaises(ValueError):
-                        verify_set(root, SHA, incremental=True)
-                package_reuse.write_json(debian / name, original)
+            self.check_inconsistent_reuse_records(root, debian, proof, evaluation, inputs, older)
             self.assertEqual(summary['platforms']['rocky10']['source_sha'], SHA)
             (debian / SPECS['debian13']['liner-notes']).write_bytes(b'changed')
             with self.assertRaisesRegex(ValueError, 'failed checksum'):
                 verify_set(root, SHA, incremental=True)
 
-    def test_verified_package_is_carried_through_the_next_release_set(self):
-        platform = 'debian13'
-        origin_sha = 'b' * 40
+    def reuse_workflow_runs(self, origin_sha):
         account = {'id': package_reuse.REPOSITORY_ID}
         old_run = {
             'id': 10,
@@ -179,6 +189,43 @@ class ReleaseSetTests(unittest.TestCase):
             'conclusion': 'success',
         }
         current = dict(old_run, id=11, head_sha=SHA, run_number=11)
+        return account, old_run, current
+
+    def prepare_candidate(self, root, platform, origin_sha, archive, old_run):
+        source = fixture(root, platform, source_sha=origin_sha)
+        package_reuse.write_json(
+            source / 'BUILD-INPUTS.json',
+            {
+                'schema': 1,
+                'platform': platform,
+                'source_sha': origin_sha,
+                'run_attempt': 1,
+                'input_sha256': 'c' * 64,
+            },
+        )
+        archive(old_run, 'liner-notes-debian13-packages', 20, source.iterdir())
+        candidate = root / 'candidate'
+        candidate.mkdir()
+        package_reuse.write_json(candidate / '.inputs.json', {'key': 'c' * 64})
+        return candidate
+
+    def check_collected_origin(self, root, result, platform, verified, artifacts):
+        # Continue through the final collector, not just the origin pointer.
+        assembled = root / 'assembled'
+        assembled.mkdir()
+        fixture(assembled, 'rocky10')
+        fixture(assembled, 'freebsd15')
+        result.rename(assembled / platform)
+        receipt = verify_set(assembled, SHA, incremental=True)['platforms'][platform]
+        self.assertEqual(receipt['origin'], verified)
+        self.assertEqual(receipt['evaluation']['run_id'], 11)
+        self.assertEqual(receipt['evaluation']['artifact_id'], 21)
+        self.assertEqual(receipt['evaluation']['artifact_digest'], artifacts[11]['digest'])
+
+    def test_verified_package_is_carried_through_the_next_release_set(self):
+        platform = 'debian13'
+        origin_sha = 'b' * 40
+        account, old_run, current = self.reuse_workflow_runs(origin_sha)
 
         def archive(run, name, artifact_id, files):
             memory = io.BytesIO()
@@ -217,21 +264,7 @@ class ReleaseSetTests(unittest.TestCase):
         artifacts, archives = {}, {}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            source = fixture(root, platform, source_sha=origin_sha)
-            package_reuse.write_json(
-                source / 'BUILD-INPUTS.json',
-                {
-                    'schema': 1,
-                    'platform': platform,
-                    'source_sha': origin_sha,
-                    'run_attempt': 1,
-                    'input_sha256': 'c' * 64,
-                },
-            )
-            archive(old_run, 'liner-notes-debian13-packages', 20, source.iterdir())
-            candidate = root / 'candidate'
-            candidate.mkdir()
-            package_reuse.write_json(candidate / '.inputs.json', {'key': 'c' * 64})
+            candidate = self.prepare_candidate(root, platform, origin_sha, archive, old_run)
             with (
                 patch.object(package_reuse, 'api', side_effect=github),
                 patch.object(
@@ -249,17 +282,7 @@ class ReleaseSetTests(unittest.TestCase):
                 self.assertEqual(verified['source_sha'], origin_sha)
                 self.assertEqual(verified['artifact_id'], 20)
                 self.assertEqual(verified, package_reuse.read_json(root / 'reference.json'))
-                # Continue through the final collector, not just the origin pointer.
-                assembled = root / 'assembled'
-                assembled.mkdir()
-                fixture(assembled, 'rocky10')
-                fixture(assembled, 'freebsd15')
-                result.rename(assembled / platform)
-                receipt = verify_set(assembled, SHA, incremental=True)['platforms'][platform]
-                self.assertEqual(receipt['origin'], verified)
-                self.assertEqual(receipt['evaluation']['run_id'], 11)
-                self.assertEqual(receipt['evaluation']['artifact_id'], 21)
-                self.assertEqual(receipt['evaluation']['artifact_digest'], artifacts[11]['digest'])
+                self.check_collected_origin(root, result, platform, verified, artifacts)
                 old_run['conclusion'] = 'failure'
                 with self.assertRaisesRegex(ValueError, 'Latest run'):
                     package_reuse.previous(platform, origin_sha, SHA, root / 'absent.json')
@@ -340,8 +363,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_apparmor_must_match_debian_version_source_and_checksums(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             self.assertNotIn(APPARMOR_PLATFORM, verify_set(root, SHA)["components"])
             with self.assertRaisesRegex(ValueError, "Missing or unsafe AppArmor"):
                 verify_set(root, SHA, require_apparmor=True)
@@ -381,8 +403,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_solaris_optional_and_required_receipt(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             self.assertNotIn(SOLARIS_PLATFORM, verify_set(root, SHA)["components"])
             with self.assertRaisesRegex(ValueError, "Solaris IPS candidate directory"):
                 verify_set(root, SHA, require_solaris=True)
@@ -462,6 +483,92 @@ class ReleaseSetTests(unittest.TestCase):
                 payload.return_value = "c" * 64
                 self.check_policy_gate(version, payload)
 
+    def selinux_install_record(self, rpm, rpm_sha):
+        native = dict(
+            source_sha=SHA,
+            rocky_version="10.2",
+            acceptance="success",
+            enforcing=True,
+            fresh_install=True,
+            rpm_reinstall=True,
+            rpm_removed=True,
+            rpm_filename=rpm.name,
+            host_entrypoints_preserved=True,
+            rpm_sha256=rpm_sha,
+            rpm_size=rpm.stat().st_size,
+            policy_version="0.3.1-2.el10",
+            policy_sha256="c" * 64,
+            archive_sha256="d" * 64,
+            runtime_sha256="e" * 64,
+            baseline_policy_nevra="selinux-policy-targeted-42.1.18-4.el10_2.4.noarch",
+            allow_checks=[
+                "bbs",
+                "ssh",
+                "web",
+                "link",
+                "transfer",
+                "backup-restore",
+                "door-broker",
+            ],
+            deny_checks=["web-bbs-data", "door-bbs-data", "door-ssh-key", "ssh-exec"],
+        )
+        return native
+
+    def selinux_upgrade_record(self, rpm_sha):
+        upgrade = dict(
+            source_sha=SHA,
+            rocky_version="10.3",
+            upgrade=True,
+            previous_tag="v0.76.4",
+            previous_version="0.3.1-1.el10",
+            previous_rpm_sha256="596a869775196f65dd17e9c2506791e71db090e1a36b6e828d74aca40960a6e9",
+            previous_policy_sha256="0585e1a07161c71cd9586611fa7e9f7ce3250c46c319e4cb261c01f90bee94e1",
+            candidate_version="0.3.1-2.el10",
+            candidate_rpm_sha256=rpm_sha,
+            candidate_policy_sha256="c" * 64,
+            base_policy_nevra="selinux-policy-targeted-43.1.12-1.el10.noarch",
+        )
+        return upgrade
+
+    def invalid_install_fields(self, native):
+        bad_native = {
+            "source_sha": "f" * 40,
+            "enforcing": 1,
+            "acceptance": "failed",
+            "rocky_version": "10.3",
+            "fresh_install": False,
+            "rpm_reinstall": False,
+            "host_entrypoints_preserved": False,
+            "rpm_removed": False,
+            "rpm_filename": "other.rpm",
+            "rpm_sha256": "d" * 64,
+            "rpm_size": 0,
+            "policy_version": "0.3.1-1.el10",
+            "policy_sha256": "e" * 64,
+            "archive_sha256": "",
+            "runtime_sha256": None,
+            "baseline_policy_nevra": "selinux-policy-targeted-43.1.12-1.el10.noarch",
+            "allow_checks": native["allow_checks"][1:],
+            "deny_checks": native["deny_checks"][1:],
+        }
+        return bad_native
+
+    def invalid_upgrade_fields(self):
+        bad_upgrade = {
+            "source_sha": "f" * 40,
+            "rocky_version": "10.2",
+            "upgrade": 1,
+            "previous_tag": "",
+            "previous_version": "0.3.1-2.el10",
+            "previous_rpm_sha256": "f" * 64,
+            "previous_policy_sha256": "d" * 64,
+            "candidate_version": "0.3.1-1.el10",
+            "candidate_rpm_sha256": "b" * 64,
+            "candidate_policy_sha256": "d" * 64,
+            "base_policy_nevra": "unknown",
+        }
+        return bad_upgrade
+
     def check_policy_gate(self, version, payload):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
@@ -475,47 +582,8 @@ class ReleaseSetTests(unittest.TestCase):
             rpm_sha = hashlib.sha256(rpm.read_bytes()).hexdigest()
             native_path = folder / "SELINUX-ACCEPTANCE.json"
             upgrade_path = folder / "SELINUX-UPGRADE.json"
-            native = dict(
-                source_sha=SHA,
-                rocky_version="10.2",
-                acceptance="success",
-                enforcing=True,
-                fresh_install=True,
-                rpm_reinstall=True,
-                rpm_removed=True,
-                rpm_filename=rpm.name,
-                host_entrypoints_preserved=True,
-                rpm_sha256=rpm_sha,
-                rpm_size=rpm.stat().st_size,
-                policy_version="0.3.1-2.el10",
-                policy_sha256="c" * 64,
-                archive_sha256="d" * 64,
-                runtime_sha256="e" * 64,
-                baseline_policy_nevra="selinux-policy-targeted-42.1.18-4.el10_2.4.noarch",
-                allow_checks=[
-                    "bbs",
-                    "ssh",
-                    "web",
-                    "link",
-                    "transfer",
-                    "backup-restore",
-                    "door-broker",
-                ],
-                deny_checks=["web-bbs-data", "door-bbs-data", "door-ssh-key", "ssh-exec"],
-            )
-            upgrade = dict(
-                source_sha=SHA,
-                rocky_version="10.3",
-                upgrade=True,
-                previous_tag="v0.76.4",
-                previous_version="0.3.1-1.el10",
-                previous_rpm_sha256="596a869775196f65dd17e9c2506791e71db090e1a36b6e828d74aca40960a6e9",
-                previous_policy_sha256="0585e1a07161c71cd9586611fa7e9f7ce3250c46c319e4cb261c01f90bee94e1",
-                candidate_version="0.3.1-2.el10",
-                candidate_rpm_sha256=rpm_sha,
-                candidate_policy_sha256="c" * 64,
-                base_policy_nevra="selinux-policy-targeted-43.1.12-1.el10.noarch",
-            )
+            native = self.selinux_install_record(rpm, rpm_sha)
+            upgrade = self.selinux_upgrade_record(rpm_sha)
             for target, record in ((native_path, native), (upgrade_path, upgrade)):
                 with self.assertRaisesRegex(ValueError, "Missing or unsafe SELinux receipt"):
                     verify_set(root, SHA)
@@ -533,39 +601,8 @@ class ReleaseSetTests(unittest.TestCase):
                     hashlib.sha256(target.read_bytes()).hexdigest(),
                 )
             payload.assert_called_with(rpm)
-            bad_native = {
-                "source_sha": "f" * 40,
-                "enforcing": 1,
-                "acceptance": "failed",
-                "rocky_version": "10.3",
-                "fresh_install": False,
-                "rpm_reinstall": False,
-                "host_entrypoints_preserved": False,
-                "rpm_removed": False,
-                "rpm_filename": "other.rpm",
-                "rpm_sha256": "d" * 64,
-                "rpm_size": 0,
-                "policy_version": "0.3.1-1.el10",
-                "policy_sha256": "e" * 64,
-                "archive_sha256": "",
-                "runtime_sha256": None,
-                "baseline_policy_nevra": "selinux-policy-targeted-43.1.12-1.el10.noarch",
-                "allow_checks": native["allow_checks"][1:],
-                "deny_checks": native["deny_checks"][1:],
-            }
-            bad_upgrade = {
-                "source_sha": "f" * 40,
-                "rocky_version": "10.2",
-                "upgrade": 1,
-                "previous_tag": "",
-                "previous_version": "0.3.1-2.el10",
-                "previous_rpm_sha256": "f" * 64,
-                "previous_policy_sha256": "d" * 64,
-                "candidate_version": "0.3.1-1.el10",
-                "candidate_rpm_sha256": "b" * 64,
-                "candidate_policy_sha256": "d" * 64,
-                "base_policy_nevra": "unknown",
-            }
+            bad_native = self.invalid_install_fields(native)
+            bad_upgrade = self.invalid_upgrade_fields()
             for target, good, bad in (
                 (native_path, native, bad_native),
                 (upgrade_path, upgrade, bad_upgrade),
@@ -583,8 +620,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_optional_policy_missing_is_not_verified_and_required_is_rejected(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             self.assertEqual(verify_set(root, SHA)["components"], {})
             with self.assertRaisesRegex(ValueError, "Required SELinux"):
                 verify_set(root, SHA, require_selinux=True)
@@ -615,8 +651,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_optional_policy_keeps_its_own_version_and_exact_sha(self, query):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             folder = self.optional_fixture(root)
             result = verify_set(root, SHA, require_selinux=True)
             self.assertEqual(result["version"], "0.74")
@@ -643,8 +678,7 @@ class ReleaseSetTests(unittest.TestCase):
         for tampering in ("hash", "build", "version", "missing"):
             with self.subTest(tampering=tampering), tempfile.TemporaryDirectory() as path:
                 root = Path(path)
-                for platform in SPECS:
-                    fixture(root, platform)
+                prepare_base_packages(root)
                 folder = self.optional_fixture(root)
                 if tampering == "hash":
                     next(folder.glob("*.rpm")).write_bytes(b"changed")
@@ -663,8 +697,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_valid_three_os_release_set(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             result = verify_set(root, SHA)
             self.assertEqual(result["version"], "0.74")
             self.assertEqual(set(result["platforms"]), set(SPECS))
@@ -695,8 +728,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_tampering_and_missing_platform(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             (root / "freebsd15" / "liner-notes-0.74.pkg").write_bytes(b"modified")
             with self.assertRaises(ValueError):
                 verify_set(root, SHA)
@@ -710,8 +742,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_reject_malformed_or_duplicate_build_info_keys(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             info = root / "freebsd15" / "BUILD-INFO.txt"
             valid = info.read_text(encoding="utf-8")
             for bad in (
@@ -730,8 +761,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_reject_mismatched_base_versions(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             folder = root / "freebsd15"
             import json
 
@@ -745,8 +775,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_reject_bad_build_commit(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             (root / "rocky10" / "BUILD-INFO.txt").write_text("source_sha=" + "b" * 40 + "\n")
             with self.assertRaises(ValueError):
                 verify_set(root, SHA)
@@ -754,8 +783,7 @@ class ReleaseSetTests(unittest.TestCase):
     def test_checksum_and_version_mismatch(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
-            for platform in SPECS:
-                fixture(root, platform)
+            prepare_base_packages(root)
             (root / "debian13" / "SHA256SUMS").write_text("not-a-hash\n")
             with self.assertRaises(ValueError):
                 verify_set(root, SHA)

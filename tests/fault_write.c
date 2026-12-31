@@ -21,29 +21,40 @@ __attribute__((constructor)) static void setup(void) {
         ceiling = strtoull(s, NULL, 10);
     }
 }
+
+/* For append-only journals the current seek position need not be the write offset. */
+static off_t journal_position(int fd) {
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        return -1;
+    }
+    off_t pos = lseek(fd, 0, SEEK_CUR);
+    int flags = fcntl(fd, F_GETFL);
+    if (flags >= 0 && (flags & O_APPEND)) {
+        return st.st_size;
+    }
+    return pos;
+}
+
 ssize_t write(int fd, const void *data, size_t size) {
     if (!next_write) {
         errno = ENOSYS;
         return -1;
     }
-    if (enabled && size) {
-        struct stat st;
-        if (!fstat(fd, &st) && S_ISREG(st.st_mode)) {
-            off_t pos = lseek(fd, 0, SEEK_CUR);
-            int flags = fcntl(fd, F_GETFL);
-            if (flags >= 0 && (flags & O_APPEND)) {
-                pos = st.st_size;
-            }
-            if (pos >= 0) {
-                if ((uint64_t)pos >= ceiling) {
-                    errno = EFBIG;
-                    return -1;
-                }
-                if (size > ceiling - (uint64_t)pos) {
-                    size = (size_t)(ceiling - (uint64_t)pos);
-                }
-            }
-        }
+    if (!enabled || !size) {
+        return next_write(fd, data, size);
+    }
+    off_t pos = journal_position(fd);
+    if (pos < 0) {
+        return next_write(fd, data, size);
+    }
+    if ((uint64_t)pos >= ceiling) {
+        errno = EFBIG;
+        return -1;
+    }
+    uint64_t remaining = ceiling - (uint64_t)pos;
+    if (size > remaining) {
+        size = (size_t)remaining;
     }
     return next_write(fd, data, size);
 }

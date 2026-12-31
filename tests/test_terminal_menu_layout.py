@@ -62,6 +62,132 @@ def resize(client, width, height):
     client.send(b"\xff\xfa\x1f" + struct.pack(">HH", width, height) + b"\xff\xf0")
 
 
+def decode_screen(name, payload, title):
+    screen = payload.decode("utf-8")
+    if title:
+        title_at = screen.find(title)
+        assert title_at >= 0, (name, screen)
+        start = screen.rfind("\n", 0, title_at) + 1
+        assert PASSWORD not in screen[:start]
+        screen = screen[start:]
+    screen = "\r\n".join(
+        line
+        for line in screen.split("\r\n")
+        if not any(
+            message in line for message in ("UI preference saved.", "UIの希望設定を保存しました。")
+        )
+    )
+    assert PASSWORD not in screen
+    return screen
+
+
+def check_ktbbs_columns(name, screen, width, title, index):
+    lines = screen.splitlines()
+    assert lines[0].strip() == title, (name, width, screen)
+    assert lines[1].startswith(KTBBS_HEADINGS[name][index]), screen
+    assert "\x1b" not in screen, (name, screen)
+    separators = [
+        [cell_count(line[:i]) + 1 for i, char in enumerate(line) if char == "|"]
+        for line in lines[2:]
+        if " | " in line
+    ]
+    if width >= 80:
+        assert separators and all(row == [26, 53] for row in separators), (
+            name,
+            screen,
+        )
+    if width == 40:
+        assert all(len(row) < 2 for row in separators), (name, screen)
+    return separators
+
+
+def check_narrow_menu(lines, top, screen):
+    commands = ("mail", "notes", "filer", "chat", "term", "games", "off")
+    for i, command in enumerate(commands, 1):
+        row = lines[top + i]
+        assert f"[{i}]" in row and f"({command})" in row, (row, screen)
+    assert not lines[top + 8].strip("| "), screen
+
+
+def check_wide_menu(lines, top):
+    cells = lines[top + 1 : top + 5]
+    assert all(
+        f"[{i}]" in cells[i - 1] and f"({cmd})" in cells[i - 1]
+        for i, cmd in enumerate(("mail", "notes", "filer", "chat"), 1)
+    )
+    assert all(
+        f"[{i}]" in cells[i - 5] and f"({cmd})" in cells[i - 5]
+        for i, cmd in enumerate(("term", "games", "off"), 5)
+    )
+
+
+def check_mmm_frame(name, screen, width, height, widths):
+    lines = screen.splitlines()
+    borders = [i for i, line in enumerate(lines) if re.fullmatch(r"\+-+\+", line)]
+    assert len(borders) == 2 and "\x1b" not in screen, (name, screen)
+    frame = min(width - 1, 76)
+    top, bottom = borders
+    assert widths[top] == widths[bottom] == frame, (name, width, screen)
+    assert all(
+        line.startswith("| ") and line.endswith(" |") and cell_count(line) == frame
+        for line in lines[top + 1 : bottom]
+    ), (name, width, screen)
+    if name == "mmm" and width == 40:
+        check_narrow_menu(lines, top, screen)
+    if name == "mmm" and width >= 80:
+        check_wide_menu(lines, top)
+    assert max(widths) <= width, (name, width, screen)
+    if width in (40, 80) and name in MMM_PRIMARY:
+        assert len(widths) <= height, (name, width, screen)
+
+
+def capture_rtbbs(client, width, height, record):
+    first = PROFILES["rtbbs"]
+    client.until(first)
+    resize(client, width, height)
+    client.cmd("LOGIN visitor", b"> ")
+    client.cmd(PASSWORD, first)
+    record("rtbbs", client.cmd("MENU", first))
+
+
+def capture_mmm(client, prompt, record):
+    for command, screen, sub_prompt in (
+        ("1", "mail", b"MAIL>> "),
+        ("2", "notes", b"NOTES>> "),
+        ("3", "filer", b"FILER>> "),
+        ("5", "settings", b"TERM>> "),
+    ):
+        record(f"mmm-{screen}", client.cmd(command, sub_prompt))
+        client.cmd(".", prompt)
+    client.cmd("post #1", b"Title> ")
+    client.cmd("Layout fixture", b"Text> ")
+    client.cmd("Menu capture without posting.", b"Text> ")
+    client.cmd(".", b"Editor>> ")
+    record("mmm-editor", client.cmd("?", b"Editor>> "))
+    client.cmd("q", b"NOTES>> ")
+    client.cmd("/", prompt)
+    record("mmm-extensions", client.cmd("LN", prompt))
+    record("mmm-selector", client.cmd("UI", prompt))
+    client.cmd("UI CANCEL", prompt)
+
+
+def capture_ktbbs(client, prompt, record, language, index):
+    def record_help(name, sub_prompt):
+        record(name, client.cmd("?", sub_prompt), TITLES[name][index])
+
+    client.cmd("R 1", b"READ> ")
+    record_help("ktbbs-read", b"READ> ")
+    client.cmd("0", prompt)
+    client.cmd("F", b"File board (" if language == "en" else "保管庫 (".encode())
+    client.until(b"> ")
+    client.cmd("", b"FILE> ")
+    record_help("ktbbs-files", b"FILE> ")
+    client.cmd("0", prompt)
+    client.cmd("C", b"CHAT> ")
+    record_help("ktbbs-chat", b"CHAT> ")
+    client.cmd("//", prompt)
+
+
 def run(binary, menu_dir, output=None, *, baseline=False):
     records = []
     for language, index in (("en", 0), ("ja", 1)):
@@ -87,22 +213,7 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                     )
 
                 def record(name, payload, title=None):
-                    screen = payload.decode("utf-8")
-                    if title:
-                        title_at = screen.find(title)
-                        assert title_at >= 0, (name, screen)
-                        start = screen.rfind("\n", 0, title_at) + 1
-                        assert PASSWORD not in screen[:start]
-                        screen = screen[start:]
-                    screen = "\r\n".join(
-                        line
-                        for line in screen.split("\r\n")
-                        if not any(
-                            message in line
-                            for message in ("UI preference saved.", "UIの希望設定を保存しました。")
-                        )
-                    )
-                    assert PASSWORD not in screen
+                    screen = decode_screen(name, payload, title)
                     widths = [cell_count(line) for line in screen.splitlines()]
                     separators = []
                     if not baseline and (title or name == "rtbbs"):
@@ -110,56 +221,9 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                         if width == 80 and name != "rtbbs":
                             assert len(widths) <= height, (name, screen)
                     if not baseline and name in KTBBS_HEADINGS:
-                        lines = screen.splitlines()
-                        assert lines[0].strip() == title, (name, width, screen)
-                        assert lines[1].startswith(KTBBS_HEADINGS[name][index]), screen
-                        assert "\x1b" not in screen, (name, screen)
-                        separators = [
-                            [cell_count(line[:i]) + 1 for i, char in enumerate(line) if char == "|"]
-                            for line in lines[2:]
-                            if " | " in line
-                        ]
-                        if width >= 80:
-                            assert separators and all(row == [26, 53] for row in separators), (
-                                name,
-                                screen,
-                            )
-                        if width == 40:
-                            assert all(len(row) < 2 for row in separators), (name, screen)
+                        separators = check_ktbbs_columns(name, screen, width, title, index)
                     if not baseline and name in MMM_FRAMED:
-                        lines = screen.splitlines()
-                        borders = [
-                            i for i, line in enumerate(lines) if re.fullmatch(r"\+-+\+", line)
-                        ]
-                        assert len(borders) == 2 and "\x1b" not in screen, (name, screen)
-                        frame = min(width - 1, 76)
-                        top, bottom = borders
-                        assert widths[top] == widths[bottom] == frame, (name, width, screen)
-                        assert all(
-                            line.startswith("| ")
-                            and line.endswith(" |")
-                            and cell_count(line) == frame
-                            for line in lines[top + 1 : bottom]
-                        ), (name, width, screen)
-                        if name == "mmm" and width == 40:
-                            commands = ("mail", "notes", "filer", "chat", "term", "games", "off")
-                            for i, command in enumerate(commands, 1):
-                                row = lines[top + i]
-                                assert f"[{i}]" in row and f"({command})" in row, (row, screen)
-                            assert not lines[top + 8].strip("| "), screen
-                        if name == "mmm" and width >= 80:
-                            cells = lines[top + 1 : top + 5]
-                            assert all(
-                                f"[{i}]" in cells[i - 1] and f"({cmd})" in cells[i - 1]
-                                for i, cmd in enumerate(("mail", "notes", "filer", "chat"), 1)
-                            )
-                            assert all(
-                                f"[{i}]" in cells[i - 5] and f"({cmd})" in cells[i - 5]
-                                for i, cmd in enumerate(("term", "games", "off"), 5)
-                            )
-                        assert max(widths) <= width, (name, width, screen)
-                        if width in (40, 80) and name in MMM_PRIMARY:
-                            assert len(widths) <= height, (name, width, screen)
+                        check_mmm_frame(name, screen, width, height, widths)
                     if output:
                         stem = f"{name}-{language}-{width}x{height}"
                         (output / f"{stem}.raw").write_bytes(screen.encode("utf-8"))
@@ -182,12 +246,7 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                     closing(start(menu=True, telnet=True)) as server,
                     closing(Client(server.port)) as client,
                 ):
-                    first = PROFILES["rtbbs"]
-                    client.until(first)
-                    resize(client, width, height)
-                    client.cmd("LOGIN visitor", b"> ")
-                    client.cmd(PASSWORD, first)
-                    record("rtbbs", client.cmd("MENU", first))
+                    capture_rtbbs(client, width, height, record)
                     saved = (
                         "UI preference saved."
                         if language == "en"
@@ -204,50 +263,9 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                             else None,
                         )
                         if profile == "mmm":
-                            for command, screen, sub_prompt in (
-                                ("1", "mail", b"MAIL>> "),
-                                ("2", "notes", b"NOTES>> "),
-                                ("3", "filer", b"FILER>> "),
-                                ("5", "settings", b"TERM>> "),
-                            ):
-                                record(f"mmm-{screen}", client.cmd(command, sub_prompt))
-                                client.cmd(".", prompt)
-                            client.cmd("post #1", b"Title> ")
-                            client.cmd("Layout fixture", b"Text> ")
-                            client.cmd("Menu capture without posting.", b"Text> ")
-                            client.cmd(".", b"Editor>> ")
-                            record("mmm-editor", client.cmd("?", b"Editor>> "))
-                            client.cmd("q", b"NOTES>> ")
-                            client.cmd("/", prompt)
-                            record("mmm-extensions", client.cmd("LN", prompt))
-                            record("mmm-selector", client.cmd("UI", prompt))
-                            client.cmd("UI CANCEL", prompt)
+                            capture_mmm(client, prompt, record)
                         if profile == "ktbbs":
-                            client.cmd("R 1", b"READ> ")
-                            record(
-                                "ktbbs-read",
-                                client.cmd("?", b"READ> "),
-                                TITLES["ktbbs-read"][index],
-                            )
-                            client.cmd("0", prompt)
-                            client.cmd(
-                                "F", b"File board (" if language == "en" else "保管庫 (".encode()
-                            )
-                            client.until(b"> ")
-                            client.cmd("", b"FILE> ")
-                            record(
-                                "ktbbs-files",
-                                client.cmd("?", b"FILE> "),
-                                TITLES["ktbbs-files"][index],
-                            )
-                            client.cmd("0", prompt)
-                            client.cmd("C", b"CHAT> ")
-                            record(
-                                "ktbbs-chat",
-                                client.cmd("?", b"CHAT> "),
-                                TITLES["ktbbs-chat"][index],
-                            )
-                            client.cmd("//", prompt)
+                            capture_ktbbs(client, prompt, record, language, index)
     if output:
         (output / "screens.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
     print("PASS terminal menu capture: 8 profiles, 2 languages and 5 sizes")

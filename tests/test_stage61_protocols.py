@@ -46,135 +46,145 @@ def exact(s, n):
     return data
 
 
+def check_xy(root, source, name, path, payload, receiver, sender):
+    for mode in ('x', 'y'):
+        target = root / ('receive-' + mode)
+        target.mkdir()
+        engine = ZmodemProcess(
+            receiver, sender, 15, protocol=mode, filename=name, expected_size=len(payload)
+        )
+        received = peer(
+            sender,
+            ['--xmodem' if mode == 'x' else '--ymodem', '--', name],
+            source,
+            lambda fd: engine.receive(target, fd, fd, lambda: None),
+        )
+        assert received.read_bytes() == payload
+        target = root / ('send-' + mode)
+        target.mkdir()
+        peer(
+            receiver,
+            (['--xmodem', '--with-crc', '--', name] if mode == 'x' else ['--ymodem', '--protect']),
+            target,
+            lambda fd: engine.send(path, fd, fd, lambda: None),
+        )
+        got = (
+            target / name.lower() if mode == 'y' and not (target / name).exists() else target / name
+        ).read_bytes()
+        assert got[: len(payload)] == payload and all(x == 26 for x in got[len(payload) :])
+
+
+def check_ymodem_g(root, source, name, path, payload, sender):
+    # lsz is an independent YMODEM-g sender. Receive verifies CRC and sequence.
+    target = root / 'receive-g'
+    target.mkdir()
+    engine = LegacyEngine('g', 15)
+    received = peer(
+        sender,
+        ['--ymodem', '--', name],
+        source,
+        lambda fd: engine.receive(target, fd, fd, lambda: None),
+    )
+    assert received.read_bytes() == payload
+    # Independent strict streaming receiver validates every block of the sender.
+    import binascii
+
+    def g_receiver(stream):
+        def packet():
+            start = exact(stream, 1)
+            size = 128 if start == b'\x01' else 1024 if start == b'\x02' else 0
+            assert size
+            sequence, inverse = exact(stream, 2)
+            data = exact(stream, size)
+            crc = int.from_bytes(exact(stream, 2), 'big')
+            assert sequence ^ inverse == 255 and binascii.crc_hqx(data, 0) == crc
+            return sequence, data
+
+        stream.sendall(b'G')
+        sequence, header = packet()
+        assert sequence == 0 and header.startswith(name.encode() + b'\0')
+        stream.sendall(b'G')
+        got = b''
+        sequence = 1
+        while len(got) < len(payload):
+            number, data = packet()
+            assert number == sequence
+            got += data
+            sequence = (sequence + 1) & 255
+        assert got[: len(payload)] == payload
+        assert exact(stream, 1) == b'\x04'
+        stream.sendall(b'\x06G')
+        number, data = packet()
+        assert number == 0 and not any(data)
+
+    fixture(lambda fd: engine.send(path, fd, fd, lambda: None), g_receiver)
+
+
+def check_m_link(root, name, path, payload):
+    target = root / 'receive-m'
+    target.mkdir()
+    engine = LegacyEngine('m', 5)
+
+    def m_sender(stream):
+        assert exact(stream, 1) == b'M'
+        stream.sendall(f'{name} {len(payload)} 202610310100\r'.encode())
+        assert exact(stream, 1) == b'M'
+        stream.sendall(payload)
+        assert exact(stream, 1) == b'E'
+        stream.sendall(b'\r')
+        assert exact(stream, 1) == b'E'
+
+    got = fixture(lambda fd: engine.receive(target, fd, fd, lambda: None), m_sender)
+    assert got.read_bytes() == payload
+
+    def m_receiver(stream):
+        stream.sendall(b'M')
+        header = b''
+        while not header.endswith(b'\r'):
+            header += exact(stream, 1)
+        fields = header.split()
+        assert fields[0] == name.encode() and int(fields[1]) == len(payload)
+        stream.sendall(b'M')
+        assert exact(stream, len(payload)) == payload
+        stream.sendall(b'E')
+        assert exact(stream, 1) == b'\r'
+
+    fixture(lambda fd: engine.send(path, fd, fd, lambda: None), m_receiver)
+
+
+def check_text(root, source, name, path):
+    text = b'Mixed text\r\nsecond line\r\n'
+    (source / name).write_bytes(text)
+    engine = LegacyEngine('t', 5, filename=name, expected_size=len(text))
+    target = root / 'receive-t'
+    target.mkdir()
+
+    def text_sender(stream):
+        stream.sendall(text + b'\x1a')
+
+    got = fixture(lambda fd: engine.receive(target, fd, fd, lambda: None), text_sender)
+    assert got.read_bytes() == text
+
+    def text_receiver(stream):
+        assert exact(stream, len(text) + 1) == text + b'\x1a'
+
+    fixture(lambda fd: engine.send(path, fd, fd, lambda: None), text_receiver)
+
+
 def run(receiver, sender):
     receiver, sender = [str(pathlib.Path(x).resolve()) for x in (receiver, sender)]
-    with tempfile.TemporaryDirectory(prefix='protocol61-') as d:
-        p = pathlib.Path(d)
-        source = p / 'source'
+    with tempfile.TemporaryDirectory(prefix='protocol61-') as directory:
+        root = pathlib.Path(directory)
+        source = root / 'source'
         source.mkdir()
         payload = bytes(range(256)) * 23 + b'last\x1a'
         name = 'PAYLOAD.BIN'
         path = source / name
         path.write_bytes(payload)
-        for mode in ('x', 'y'):
-            target = p / ('receive-' + mode)
-            target.mkdir()
-            engine = ZmodemProcess(
-                receiver, sender, 15, protocol=mode, filename=name, expected_size=len(payload)
-            )
-            received = peer(
-                sender,
-                ['--xmodem' if mode == 'x' else '--ymodem', '--', name],
-                source,
-                lambda fd: engine.receive(target, fd, fd, lambda: None),
-            )
-            assert received.read_bytes() == payload
-            target = p / ('send-' + mode)
-            target.mkdir()
-            peer(
-                receiver,
-                (
-                    ['--xmodem', '--with-crc', '--', name]
-                    if mode == 'x'
-                    else ['--ymodem', '--protect']
-                ),
-                target,
-                lambda fd: engine.send(path, fd, fd, lambda: None),
-            )
-            got = (
-                target / name.lower()
-                if mode == 'y' and not (target / name).exists()
-                else target / name
-            ).read_bytes()
-            assert got[: len(payload)] == payload and all(x == 26 for x in got[len(payload) :])
-        # lsz is an independent YMODEM-g sender. Receive verifies CRC and sequence.
-        target = p / 'receive-g'
-        target.mkdir()
-        engine = LegacyEngine('g', 15)
-        received = peer(
-            sender,
-            ['--ymodem', '--', name],
-            source,
-            lambda fd: engine.receive(target, fd, fd, lambda: None),
-        )
-        assert received.read_bytes() == payload
-        # Independent strict streaming receiver validates every block of the sender.
-        import binascii
-
-        def g_receiver(s):
-            def packet():
-                start = exact(s, 1)
-                n = 128 if start == b'\x01' else 1024 if start == b'\x02' else 0
-                assert n
-                seq, inv = exact(s, 2)
-                data = exact(s, n)
-                crc = int.from_bytes(exact(s, 2), 'big')
-                assert seq ^ inv == 255 and binascii.crc_hqx(data, 0) == crc
-                return seq, data
-
-            s.sendall(b'G')
-            seq, header = packet()
-            assert seq == 0 and header.startswith(name.encode() + b'\0')
-            s.sendall(b'G')
-            got = b''
-            seq = 1
-            while len(got) < len(payload):
-                num, data = packet()
-                assert num == seq
-                got += data
-                seq = (seq + 1) & 255
-            assert got[: len(payload)] == payload
-            assert exact(s, 1) == b'\x04'
-            s.sendall(b'\x06G')
-            num, data = packet()
-            assert num == 0 and not any(data)
-
-        fixture(lambda fd: engine.send(path, fd, fd, lambda: None), g_receiver)
-        target = p / 'receive-m'
-        target.mkdir()
-        engine = LegacyEngine('m', 5)
-
-        def m_sender(s):
-            assert exact(s, 1) == b'M'
-            s.sendall(f'{name} {len(payload)} 202610310100\r'.encode())
-            assert exact(s, 1) == b'M'
-            s.sendall(payload)
-            assert exact(s, 1) == b'E'
-            s.sendall(b'\r')
-            assert exact(s, 1) == b'E'
-
-        got = fixture(lambda fd: engine.receive(target, fd, fd, lambda: None), m_sender)
-        assert got.read_bytes() == payload
-
-        def m_receiver(s):
-            s.sendall(b'M')
-            header = b''
-            while not header.endswith(b'\r'):
-                header += exact(s, 1)
-            fields = header.split()
-            assert fields[0] == name.encode() and int(fields[1]) == len(payload)
-            s.sendall(b'M')
-            assert exact(s, len(payload)) == payload
-            s.sendall(b'E')
-            assert exact(s, 1) == b'\r'
-
-        fixture(lambda fd: engine.send(path, fd, fd, lambda: None), m_receiver)
-        text = b'Mixed text\r\nsecond line\r\n'
-        (source / name).write_bytes(text)
-        engine = LegacyEngine('t', 5, filename=name, expected_size=len(text))
-        target = p / 'receive-t'
-        target.mkdir()
-
-        def text_sender(s):
-            s.sendall(text + b'\x1a')
-
-        got = fixture(lambda fd: engine.receive(target, fd, fd, lambda: None), text_sender)
-        assert got.read_bytes() == text
-
-        def text_receiver(s):
-            assert exact(s, len(text) + 1) == text + b'\x1a'
-
-        fixture(lambda fd: engine.send(path, fd, fd, lambda: None), text_receiver)
+        check_xy(root, source, name, path, payload, receiver, sender)
+        check_ymodem_g(root, source, name, path, payload, sender)
+        check_m_link(root, name, path, payload)
+        check_text(root, source, name, path)
     print(
         'PASS real lrzsz X/Y send/receive, YMODEM-g sender, independent G/M-LINK/text byte fixtures'
     )

@@ -43,13 +43,7 @@ def packages(platform, version):
 
 
 class AcceptanceTest(unittest.TestCase):
-    def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.trials = Path(temporary.name) / "trials"
-        self.candidates = Path(temporary.name) / "candidate"
-        self.trials.mkdir()
-        self.candidates.mkdir()
+    def write_package_candidate(self):
         self.metadata = {
             "schema": 1,
             "source_sha": SHA,
@@ -79,6 +73,9 @@ class AcceptanceTest(unittest.TestCase):
                 "sqlite-roundtrip.tar.gz": sqlite,
             },
         )
+        return candidate, os_version
+
+    def write_workflow_records(self):
         run = {
             "head_sha": SHA,
             "id": 123,
@@ -120,6 +117,8 @@ class AcceptanceTest(unittest.TestCase):
             )
         self.jobs = {"jobs": jobs}
         dump(self.trials / "CI-JOBS.json", self.jobs)
+
+    def write_installed_link(self, os_version):
         self.link = {
             "schema": 1,
             "platform": P,
@@ -138,6 +137,9 @@ class AcceptanceTest(unittest.TestCase):
         }
         link = self.trials / "X86-LINK.zip"
         write_archive(link, {"X86-LINK.json": json.dumps(self.link)})
+        return link
+
+    def write_artifact_metadata(self, candidate, link):
         self.artifacts = {"artifacts": []}
         for name, path in (("packages", candidate), ("installed-link", link)):
             self.artifacts["artifacts"].append(
@@ -157,6 +159,8 @@ class AcceptanceTest(unittest.TestCase):
                 }
             )
         dump(self.trials / "CI-ARTIFACTS.json", self.artifacts)
+
+    def write_service_checks(self, candidate):
         environment = ["Linux test i686 GNU/Linux", "systemd 262", 'VERSION_ID="20261205"']
         trace = [
             *environment,
@@ -186,6 +190,19 @@ class AcceptanceTest(unittest.TestCase):
             },
         }
         dump(self.trials / "SERVICES.json", self.service)
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.trials = Path(temporary.name) / "trials"
+        self.candidates = Path(temporary.name) / "candidate"
+        self.trials.mkdir()
+        self.candidates.mkdir()
+        candidate, os_version = self.write_package_candidate()
+        self.write_workflow_records()
+        link = self.write_installed_link(os_version)
+        self.write_artifact_metadata(candidate, link)
+        self.write_service_checks(candidate)
 
     def collect(self):
         return audit.collect_acceptance(self.trials, self.candidates, P, SHA, self.metadata)
@@ -327,14 +344,7 @@ class AcceptanceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit.debian_trials(self.trials, cert, metadata)
 
-    def test_freebsd_requires_recovery_and_actual_signed_cross_arch_traffic(self):
-        package = {"id": 17, "sha256": "3" * 64}
-        metadata = {
-            "version": "0.77",
-            "source_sha": SHA,
-            "packages": {"liner-notes": {"sha256": "4" * 64}},
-        }
-        candidate = {"os_version": "14.5-RELEASE-p5"}
+    def freebsd_service_record(self, candidate, package, metadata):
         service = {
             "target": "freebsd14-i386",
             "source_sha": SHA,
@@ -374,6 +384,9 @@ class AcceptanceTest(unittest.TestCase):
             "vm_lease_released",
         ):
             service[check] = True
+        return service
+
+    def freebsd_link_record(self, candidate):
         link = {
             "source_sha": SHA,
             "cleanup": True,
@@ -403,6 +416,18 @@ class AcceptanceTest(unittest.TestCase):
                 "independently_verified_ed25519_peer_events": 4,
             },
         }
+        return link
+
+    def test_freebsd_requires_recovery_and_actual_signed_cross_arch_traffic(self):
+        package = {"id": 17, "sha256": "3" * 64}
+        metadata = {
+            "version": "0.77",
+            "source_sha": SHA,
+            "packages": {"liner-notes": {"sha256": "4" * 64}},
+        }
+        candidate = {"os_version": "14.5-RELEASE-p5"}
+        service = self.freebsd_service_record(candidate, package, metadata)
+        link = self.freebsd_link_record(candidate)
         path = self.trials / "SIGNED-LINK.json"
         dump(path, link)
         scope = audit.freebsd_trials(self.trials, service, metadata, candidate, package)

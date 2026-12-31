@@ -321,7 +321,7 @@ class PolicyTests(unittest.TestCase):
                     native_ci.main()
                 self.assertEqual(rejected.exception.code, 2)
 
-    def test_matrix_and_receipts_require_all_seven_exact_commit_suites(self):
+    def check_merge_matrix(self):
         workflow = yaml.load(
             (ROOT / ".github/workflows/multi-os-ci.yml").read_text(), Loader=yaml.BaseLoader
         )
@@ -331,6 +331,8 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(
             {entry["target"]: entry["suite"] for entry in matrix_for("merge")["include"]}, SUITES
         )
+
+    def check_release_coverage(self):
         fleet = yaml.load(
             (ROOT / ".github/workflows/ci-vm-fleet.yml").read_text(), Loader=yaml.BaseLoader
         )
@@ -355,6 +357,8 @@ class PolicyTests(unittest.TestCase):
         rows.pop("netbsd11-i386")
         with self.assertRaisesRegex(ValueError, "incomplete"):
             verify_release(evidence, SHA)
+
+    def check_collected_receipts(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for target, suite in SUITES.items():
@@ -372,6 +376,11 @@ class PolicyTests(unittest.TestCase):
             (root / "native-ci-os-solaris").rmdir()
             with self.assertRaisesRegex(ValueError, "missing"):
                 collect(root, SHA)
+
+    def test_matrix_and_receipts_require_all_seven_exact_commit_suites(self):
+        self.check_merge_matrix()
+        self.check_release_coverage()
+        self.check_collected_receipts()
 
     def test_gate_uses_a_dedicated_directory_outside_repository_evidence(self):
         path = ROOT / ".github/workflows/multi-os-ci.yml"

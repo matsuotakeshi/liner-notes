@@ -8,6 +8,7 @@ import struct
 import os
 import signal
 import socket
+from journal_fixture import journal_checksum
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -108,9 +109,7 @@ def run(binary):
         bad = bytearray(raw)
         offset = next(i for i in range(8, len(raw), 128) if raw[i] == ord('N'))
         bad[offset + 8] = 2
-        h = 2166136261
-        for v in bad[offset : offset + 124]:
-            h = ((h ^ v) * 16777619) & 0xFFFFFFFF
+        h = journal_checksum(bad[offset : offset + 124])
         struct.pack_into('<I', bad, offset + 124, h)
         for damaged in [bytes(bad), raw[: offset + 127]]:
             members.write_bytes(damaged)

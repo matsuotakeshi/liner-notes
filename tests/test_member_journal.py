@@ -94,6 +94,16 @@ def snapshot_creation(binary, source):
     print('PASS: private snapshot creation and refusal to overwrite input or existing output')
 
 
+def credential_changes(owner):
+    reset = row('Q', values=[(8, 2), (12, 123), (88, 600000)])
+    reset[40:88] = bytes(range(48))
+    change = row('P', values=[(88, 600000)])
+    change[40:88] = bytes(range(48, 96))
+    active = owner.copy()
+    active[40:88] = change[40:88]
+    return reset, change, active
+
+
 def history():
     owner = account(1, b'owner')
     pending = account(2, b'pending', True)
@@ -102,12 +112,7 @@ def history():
     level = row('L', values=[(8, 3), (12, 1), (16, 1)])
     groups = row('G', values=[(8, 1), (24, 1)])
     move = row('g', values=[(8, 100), (12, 1)])
-    reset = row('Q', values=[(8, 2), (12, 123), (88, 600000)])
-    reset[40:88] = bytes(range(48))
-    change = row('P', values=[(88, 600000)])
-    change[40:88] = bytes(range(48, 96))
-    active = owner.copy()
-    active[40:88] = change[40:88]
+    reset, change, active = credential_changes(owner)
     preference = row('f', flags=bytes([1, 0, 1, 15]), values=[(12, 240), (16, 100)])
     chat = row('C', flags=b'\1')
     mute = row('M', flags=b'\1', values=[(12, 2)])
@@ -693,12 +698,17 @@ def live_seen(binary):
         print('PASS: read flags across member and page boundaries, exact journal and replay')
 
 
+def seed_owner(source):
+    owner = account(1, b'owner')
+    source.write_bytes(journal([owner]))
+    return owner
+
+
 def live_preferences(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
         target = Path(tmp) / 'snapshot'
-        owner = account(1, b'owner')
-        source.write_bytes(journal([owner]))
+        owner = seed_owner(source)
         subprocess.run([binary, source, 'preferences', target], check=True)
         full = row('f', flags=bytes([1, 0, 1, 9]), values=[(12, 132), (16, 43)])
         legacy = row('F', flags=bytes([0, 1]))
@@ -718,8 +728,7 @@ def live_drafts(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
         target = Path(tmp) / 'snapshot'
-        owner = account(1, b'owner')
-        source.write_bytes(journal([owner]))
+        owner = seed_owner(source)
         subprocess.run([binary, source, 'drafts', target], check=True)
         rows = [owner]
         for revision, size in enumerate((1024, 1025, 262144), 1):
@@ -735,8 +744,7 @@ def live_drafts(binary):
 def replaced_draft(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
-        owner = account(1, b'owner')
-        source.write_bytes(journal([owner]))
+        owner = seed_owner(source)
         subprocess.run([binary, source, 'erase'], check=True)
         saved = draft('D', 1, b'reply\r\n', parent=3, title=b't' * 80)
         put(saved, 8, 5)
@@ -774,11 +782,16 @@ def live_rights(binary):
         print('PASS: distant rights actor, approval, group and level changes and reopen')
 
 
+def group_snapshot_fixture(tmp):
+    source = Path(tmp) / 'members'
+    target = Path(tmp) / 'snapshot'
+    accounts = [account(1, b'owner'), account(2, b'actor')]
+    return source, target, accounts
+
+
 def live_groups(binary):
     with tempfile.TemporaryDirectory() as tmp:
-        source = Path(tmp) / 'members'
-        target = Path(tmp) / 'snapshot'
-        accounts = [account(1, b'owner'), account(2, b'actor')]
+        source, target, accounts = group_snapshot_fixture(tmp)
         source.write_bytes(journal(accounts))
         subprocess.run([binary, source, 'groups', target], check=True)
         assert source.read_bytes()[8::128] == b'AA' + b'G' * 9 + b'L'
@@ -791,9 +804,7 @@ def live_groups(binary):
 
 def live_moves(binary):
     with tempfile.TemporaryDirectory() as tmp:
-        source = Path(tmp) / 'members'
-        target = Path(tmp) / 'snapshot'
-        accounts = [account(1, b'owner'), account(2, b'actor')]
+        source, target, accounts = group_snapshot_fixture(tmp)
         initial = journal(accounts + [row('G', i, values=[(8, 1 << 31), (24, 1)]) for i in (1, 2)])
         source.write_bytes(initial)
         subprocess.run([binary, source, 'move', target], check=True)

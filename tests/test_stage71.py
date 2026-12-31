@@ -1,3 +1,4 @@
+from contextlib import closing
 from pathlib import Path
 import hashlib
 import importlib.util
@@ -60,7 +61,7 @@ def receipt_checks(base):
     )
 
 
-def spool_checks(base):
+def prepare_pending_file(base):
     spool = base / 'spool'
     spool.mkdir(mode=0o700)
     identity = ['127.0.0.1', 2222, 'alice', 'line-v1', 'docs']
@@ -83,6 +84,10 @@ def spool_checks(base):
     }
     (work / 'transfer.json').write_text(json.dumps(meta))
     (work / 'transfer.json').chmod(0o600)
+    return spool, work, identity, source, digest
+
+
+def write_starting_receipt(work, identity, source, digest):
     state = work / (hashlib.sha256(b'test.txt').hexdigest() + '.json')
     state.write_text(
         json.dumps(
@@ -104,6 +109,32 @@ def spool_checks(base):
         )
     )
     state.chmod(0o600)
+    return state
+
+
+def check_unfinished_cleanup(Fake, digest, args, state, original, source):
+    with patch.object(Fake, 'status', return_value=('ACTIVE', 4, 8, digest)):
+        try:
+            transfer_spool.reconcile(*args, bindings=['test.txt=7'], apply=True, cleanup=True)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('Unfinished publication was cleaned')
+    assert state.read_bytes() == original and source.read_bytes() == b'complete'
+
+
+def check_endpoint_substitution(spool, work):
+    try:
+        transfer_spool.reconcile(spool, work.name, 'evil.example', 2222, 'alice', 'test-secret')
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('Endpoint substitution accepted')
+
+
+def spool_checks(base):
+    spool, work, identity, source, digest = prepare_pending_file(base)
+    state = write_starting_receipt(work, identity, source, digest)
 
     class Fake:
         name = 'line-v1'
@@ -123,22 +154,10 @@ def spool_checks(base):
         args = (spool, work.name, '127.0.0.1', 2222, 'alice', 'test-secret')
         out = transfer_spool.reconcile(*args, bindings=['test.txt=7'])
         assert out['all_committed'] and state.read_bytes() == original
-        with patch.object(Fake, 'status', return_value=('ACTIVE', 4, 8, digest)):
-            try:
-                transfer_spool.reconcile(*args, bindings=['test.txt=7'], apply=True, cleanup=True)
-            except ValueError:
-                pass
-            else:
-                raise AssertionError('Unfinished publication was cleaned')
-        assert state.read_bytes() == original and source.read_bytes() == b'complete'
+        check_unfinished_cleanup(Fake, digest, args, state, original, source)
         transfer_spool.reconcile(*args, bindings=['test.txt=7'], apply=True)
         assert json.loads(state.read_bytes())['id'] == 7
-        try:
-            transfer_spool.reconcile(spool, work.name, 'evil.example', 2222, 'alice', 'test-secret')
-        except ValueError:
-            pass
-        else:
-            raise AssertionError('Endpoint substitution accepted')
+        check_endpoint_substitution(spool, work)
         transfer_spool.reconcile(*args, apply=True, cleanup=True)
         assert not work.exists()
     print(
@@ -146,100 +165,128 @@ def spool_checks(base):
     )
 
 
+def record_member_activity(alice, bob):
+    assert cmd(alice, 'PROFILESET HANDLE Alice71') == b'PROFILE SAVED'
+    assert cmd(alice, 'PROFILESET ADDRESS private-address-71') == b'PROFILE SAVED'
+    assert post(alice, 'First', 'Body71') == 1
+    assert post(alice, 'Second', 'Body72') == 2
+    assert post(alice, 'Withdrawn', 'retired71') == 3
+    assert cmd(alice, 'WITHDRAW 3 CONFIRM') == b'WITHDRAW SAVED 3'
+    assert cmd(alice, 'HIDE 1') == b'HIDDEN SAVED 1'
+    assert cmd(alice, 'RESTORE 1') == b'RESTORED 1'
+    read(bob, 1)
+
+
+def populate_structured_database(binary, base, options, admins):
+    server = Server(binary, base / 'notes', members=base / 'members', options=options)
+    alice = Client(server.port)
+    bob = Client(server.port)
+    try:
+        auth(alice, 'alice', True)
+        auth(bob, 'bob', True)
+        alice.close()
+        bob.close()
+        server.close()
+        server = Server(
+            binary, base / 'notes', members=base / 'members', options=options, admins=admins
+        )
+        alice = Client(server.port)
+        bob = Client(server.port)
+        auth(alice, 'alice')
+        auth(bob, 'bob')
+        record_member_activity(alice, bob)
+    finally:
+        alice.close()
+        bob.close()
+        server.close()
+
+
+def check_structured_rows(db):
+    with closing(sqlite3.connect(db)) as connection, connection:
+        assert connection.execute('SELECT version FROM storage_meta').fetchone() == (5,)
+        assert connection.execute('SELECT count(*) FROM profile_events').fetchone()[0] >= 6
+        assert connection.execute('SELECT count(*) FROM content_events').fetchone()[0] >= 1
+        assert connection.execute('SELECT count(*) FROM moderation_events').fetchone()[0] == 2
+        assert connection.execute(
+            "SELECT text FROM profile_events WHERE event_type=74 AND text='private-address-71'"
+        ).fetchone()
+        assert connection.execute(
+            'SELECT count(*) FROM blocks WHERE stream IN (SELECT stream FROM record_streams)'
+        ).fetchone() == (0,)
+
+
+def export_profiles(base, db, external):
+    subprocess.run(
+        [
+            sys.executable,
+            ROOT / 'scripts/maintenance.py',
+            'db-export',
+            '--root',
+            base,
+            '--database',
+            db,
+            '--board',
+            'notes',
+            external,
+        ],
+        check=True,
+        capture_output=True,
+    )
+    assert (external / 'members.profile').read_bytes().startswith(b'LNPROF01')
+
+
+def check_reader_privacy(binary, base, options):
+    server = Server(
+        binary,
+        base / 'notes',
+        members=base / 'members',
+        menu=True,
+        telnet=True,
+        language='en',
+        options=options,
+    )
+    reader = Telnet(server.port)
+    try:
+        reader.until()
+        reader.cmd('LOGIN bob', b'> ')
+        reader.cmd(PASSWORD)
+        assert b'Body71' in reader.cmd('READ 1')
+        text = reader.cmd('s')
+        assert b'Alice71' in text and b'private-address-71' not in text, text
+        assert b'Body71' in reader.cmd('L')
+        assert b'Body72' in reader.cmd('+1')
+        assert b'Alice71' in reader.cmd('S')
+    finally:
+        reader.close()
+        server.close()
+
+
+def check_exported_profile(binary, external):
+    server = Server(binary, external / 'notes', members=external / 'members')
+    reader = Client(server.port)
+    try:
+        auth(reader, 'alice')
+        assert any(
+            b'private-address-71' in line for line in rows(reader, 'PROFILE', b'END PROFILE')
+        )
+    finally:
+        reader.close()
+        server.close()
+
+
 def database_reader(binary, base):
     db = base / 'liner.sqlite'
     options = ['--database-structured', str(db)]
     admins = base / 'admins'
     admins.write_text('1\n')
-    s = Server(binary, base / 'notes', members=base / 'members', options=options)
-    a = Client(s.port)
-    b = Client(s.port)
-    try:
-        auth(a, 'alice', True)
-        auth(b, 'bob', True)
-        a.close()
-        b.close()
-        s.close()
-        s = Server(binary, base / 'notes', members=base / 'members', options=options, admins=admins)
-        a = Client(s.port)
-        b = Client(s.port)
-        auth(a, 'alice')
-        auth(b, 'bob')
-        assert cmd(a, 'PROFILESET HANDLE Alice71') == b'PROFILE SAVED'
-        assert cmd(a, 'PROFILESET ADDRESS private-address-71') == b'PROFILE SAVED'
-        assert post(a, 'First', 'Body71') == 1
-        assert post(a, 'Second', 'Body72') == 2
-        assert post(a, 'Withdrawn', 'retired71') == 3
-        assert cmd(a, 'WITHDRAW 3 CONFIRM') == b'WITHDRAW SAVED 3'
-        assert cmd(a, 'HIDE 1') == b'HIDDEN SAVED 1'
-        assert cmd(a, 'RESTORE 1') == b'RESTORED 1'
-        read(b, 1)
-    finally:
-        a.close()
-        b.close()
-        s.close()
-    with sqlite3.connect(db) as d:
-        assert d.execute('SELECT version FROM storage_meta').fetchone() == (5,)
-        assert d.execute('SELECT count(*) FROM profile_events').fetchone()[0] >= 6
-        assert d.execute('SELECT count(*) FROM content_events').fetchone()[0] >= 1
-        assert d.execute('SELECT count(*) FROM moderation_events').fetchone()[0] == 2
-        assert d.execute(
-            "SELECT text FROM profile_events WHERE event_type=74 AND text='private-address-71'"
-        ).fetchone()
-        assert d.execute(
-            'SELECT count(*) FROM blocks WHERE stream IN (SELECT stream FROM record_streams)'
-        ).fetchone() == (0,)
+    populate_structured_database(binary, base, options, admins)
+    check_structured_rows(db)
     # Export must be outside the instance root; this fixture uses a dedicated child root.
     external = base.parent / (base.name + '-export')
     try:
-        subprocess.run(
-            [
-                sys.executable,
-                ROOT / 'scripts/maintenance.py',
-                'db-export',
-                '--root',
-                base,
-                '--database',
-                db,
-                '--board',
-                'notes',
-                external,
-            ],
-            check=True,
-            capture_output=True,
-        )
-        assert (external / 'members.profile').read_bytes().startswith(b'LNPROF01')
-        s = Server(
-            binary,
-            base / 'notes',
-            members=base / 'members',
-            menu=True,
-            telnet=True,
-            language='en',
-            options=options,
-        )
-        c = Telnet(s.port)
-        try:
-            c.until()
-            c.cmd('LOGIN bob', b'> ')
-            c.cmd(PASSWORD)
-            assert b'Body71' in c.cmd('READ 1')
-            text = c.cmd('s')
-            assert b'Alice71' in text and b'private-address-71' not in text, text
-            assert b'Body71' in c.cmd('L')
-            assert b'Body72' in c.cmd('+1')
-            assert b'Alice71' in c.cmd('S')
-        finally:
-            c.close()
-            s.close()
-        s = Server(binary, external / 'notes', members=external / 'members')
-        c = Client(s.port)
-        try:
-            auth(c, 'alice')
-            assert any(b'private-address-71' in line for line in rows(c, 'PROFILE', b'END PROFILE'))
-        finally:
-            c.close()
-            s.close()
+        export_profiles(base, db, external)
+        check_reader_privacy(binary, base, options)
+        check_exported_profile(binary, external)
     finally:
         import shutil
 

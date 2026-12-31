@@ -17,15 +17,25 @@ def category_entry(number, name):
     return seal(data)
 
 
-with tempfile.TemporaryDirectory() as d:
-    p = pathlib.Path(d)
-    (p / "source").write_bytes(b"independent core")
+def check_standalone(root):
+    (root / "source").write_bytes(b"independent core")
     subprocess.run(
-        [str(pathlib.Path(sys.argv[1]).resolve()), str(p / "vault"), str(p / "source")], check=True
+        [str(pathlib.Path(sys.argv[1]).resolve()), str(root / "vault"), str(root / "source")],
+        check=True,
     )
 
+
+def run_index_check(option, folder):
+    subprocess.run(
+        [str(pathlib.Path(sys.argv[1]).resolve()), option, str(folder)],
+        check=True,
+        timeout=30,
+    )
+
+
+def check_quota_limits(root):
     # Preserve the reader's byte limit even for comments. A final LF is optional.
-    limits = p / 'quota' / 'limits.conf'
+    limits = root / 'quota' / 'limits.conf'
     limits.parent.mkdir(mode=0o700)
     (limits.parent / 'index.dat').write_bytes(b'LNVLT001')
     for data, valid in (
@@ -37,25 +47,23 @@ with tempfile.TemporaryDirectory() as d:
     ):
         limits.write_bytes(data)
         option = '--limits' if valid else '--bad-limits'
-        subprocess.run(
-            [str(pathlib.Path(sys.argv[1]).resolve()), option, str(limits.parent)],
-            check=True,
-            timeout=30,
-        )
+        run_index_check(option, limits.parent)
 
-    # An independently sealed index keeps this boundary test free of 257 syncs.
-    folder = p / 'scan'
-    folder.mkdir(mode=0o700)
-    records = [entry('A', number) for number in range(1, 257)] + [entry('a', 257)]
-    index = b'LNVLT001' + b''.join(records)
+
+def check_read_only_index(option, folder, index):
     (folder / 'index.dat').write_bytes(index)
-    subprocess.run(
-        [str(pathlib.Path(sys.argv[1]).resolve()), '--scan-limit', str(folder)],
-        check=True,
-        timeout=30,
-    )
+    run_index_check(option, folder)
     assert (folder / 'index.dat').read_bytes() == index
 
+
+def check_scan_limit(folder):
+    # An independently sealed index keeps this boundary test free of 257 syncs.
+    records = [entry('A', number) for number in range(1, 257)] + [entry('a', 257)]
+    index = b'LNVLT001' + b''.join(records)
+    check_read_only_index('--scan-limit', folder, index)
+
+
+def check_category_windows(folder):
     names = [b''] * 512 + [
         b'Z',
         b'',
@@ -72,14 +80,10 @@ with tempfile.TemporaryDirectory() as d:
         b'Z',
     ]
     index = b'LNVLT001' + b''.join(category_entry(i, name) for i, name in enumerate(names, 1))
-    (folder / 'index.dat').write_bytes(index)
-    subprocess.run(
-        [str(pathlib.Path(sys.argv[1]).resolve()), '--category-windows', str(folder)],
-        check=True,
-        timeout=30,
-    )
-    assert (folder / 'index.dat').read_bytes() == index
+    check_read_only_index('--category-windows', folder, index)
 
+
+def check_sparse_pages(folder):
     records = [
         category_entry(number, bytes([letter]))
         for number, letter in zip((2, 17, 37, 43, 100, 155, 169), b'ABCDEFG')
@@ -96,14 +100,10 @@ with tempfile.TemporaryDirectory() as d:
         ]
     )
     index = b'LNVLT001' + b''.join(records)
-    (folder / 'index.dat').write_bytes(index)
-    subprocess.run(
-        [str(pathlib.Path(sys.argv[1]).resolve()), '--sparse-pages', str(folder)],
-        check=True,
-        timeout=30,
-    )
-    assert (folder / 'index.dat').read_bytes() == index
+    check_read_only_index('--sparse-pages', folder, index)
 
+
+def check_visible_pages(folder):
     # The same visible entries straddle the numeric page boundary whether
     # the index chooses a sparse event walk or scans every slot.
     for dense in (False, True):
@@ -126,14 +126,10 @@ with tempfile.TemporaryDirectory() as d:
             ]
         )
         index = b'LNVLT001' + b''.join(records)
-        (folder / 'index.dat').write_bytes(index)
-        subprocess.run(
-            [str(pathlib.Path(sys.argv[1]).resolve()), '--visible-pages', str(folder)],
-            check=True,
-            timeout=30,
-        )
-        assert (folder / 'index.dat').read_bytes() == index
+        check_read_only_index('--visible-pages', folder, index)
 
+
+def check_sparse_snapshot(folder):
     # The same sparse range must survive a snapshot without renumbering files.
     boards = [b'-|all|all', b'Docs|all|all']
     records = [
@@ -151,11 +147,7 @@ with tempfile.TemporaryDirectory() as d:
     ]
     index = b'LNVLT001' + b''.join(event('B', b, number=0) for b in boards) + b''.join(records)
     (folder / 'index.dat').write_bytes(index)
-    subprocess.run(
-        [str(pathlib.Path(sys.argv[1]).resolve()), '--sparse', str(folder)],
-        check=True,
-        timeout=30,
-    )
+    run_index_check('--sparse', folder)
     saved = []
     for i, policy in enumerate(boards, 1):
         saved.append(event('B', policy, number=0, actor=b'snapshot', at=0))
@@ -166,7 +158,10 @@ with tempfile.TemporaryDirectory() as d:
     records[9] = event('X', number=4099, at=0)
     assert (folder / 'index.dat').read_bytes() == index
     assert (folder / 'copy.dat').read_bytes() == b'LNVLT001' + b''.join(saved + records)
+    return index, saved, records
 
+
+def check_board_metadata(root, index, saved, records):
     # Board metadata may arrive in any order. Snapshots keep the final values
     # in replay order and skip cleared fields without skipping the layout.
     extra = []
@@ -189,22 +184,20 @@ with tempfile.TemporaryDirectory() as d:
         kept = [item for bit, item in enumerate(optional) if mask & (1 << bit)]
         for tag, value in [*kept, layout, *guide]:
             expected_boards.append(event(tag, value, number=board, actor=b'snapshot', at=0))
-    metadata = p / 'metadata'
+    metadata = root / 'metadata'
     metadata.mkdir(mode=0o700)
     source = index + b''.join(extra)
     (metadata / 'index.dat').write_bytes(source)
-    subprocess.run(
-        [str(pathlib.Path(sys.argv[1]).resolve()), '--sparse', str(metadata)],
-        check=True,
-        timeout=30,
-    )
+    run_index_check('--sparse', metadata)
     assert (metadata / 'index.dat').read_bytes() == source
     snapshot = b'LNVLT001' + b''.join(expected_boards + records)
     assert (metadata / 'copy.dat').read_bytes() == snapshot
 
+
+def check_reassigned_upload(root, index, saved, records):
     # A committed upload can be renamed and reassigned. Replay must commit
     # under the original uploader before switching to the current owner.
-    folder = p / 'reassigned'
+    folder = root / 'reassigned'
     folder.mkdir(mode=0o700)
     changed = (
         index
@@ -212,11 +205,7 @@ with tempfile.TemporaryDirectory() as d:
         + event('O', b'new-owner', number=4097, actor=b'admin')
     )
     (folder / 'index.dat').write_bytes(changed)
-    subprocess.run(
-        [str(pathlib.Path(sys.argv[1]).resolve()), '--sparse', str(folder)],
-        check=True,
-        timeout=30,
-    )
+    run_index_check('--sparse', folder)
     reservation = bytearray(entry('r', 4097)[:608])
     reservation[60:63] = b'new'
     expected = [
@@ -229,10 +218,13 @@ with tempfile.TemporaryDirectory() as d:
     ]
     assert (folder / 'index.dat').read_bytes() == changed
     assert (folder / 'copy.dat').read_bytes() == b'LNVLT001' + b''.join(expected)
+    return changed, reservation
 
+
+def check_late_protocol(root, changed, reservation, saved, records):
     # A late protocol must precede the outcome on replay. Preserve only the
     # last label, including for cancelled and still active reservations.
-    folder = p / 'late-protocol'
+    folder = root / 'late-protocol'
     folder.mkdir(mode=0o700)
     source = (
         changed
@@ -243,11 +235,7 @@ with tempfile.TemporaryDirectory() as d:
         + event('T', b'1', number=4097, actor=b'admin')
     )
     (folder / 'index.dat').write_bytes(source)
-    subprocess.run(
-        [str(pathlib.Path(sys.argv[1]).resolve()), '--sparse', str(folder)],
-        check=True,
-        timeout=30,
-    )
+    run_index_check('--sparse', folder)
     expected = [
         *saved,
         *records[:4],
@@ -263,3 +251,24 @@ with tempfile.TemporaryDirectory() as d:
     ]
     assert (folder / 'index.dat').read_bytes() == source
     assert (folder / 'copy.dat').read_bytes() == b'LNVLT001' + b''.join(expected)
+
+
+def check_snapshots(root, folder):
+    index, saved, records = check_sparse_snapshot(folder)
+    check_board_metadata(root, index, saved, records)
+    changed, reservation = check_reassigned_upload(root, index, saved, records)
+    check_late_protocol(root, changed, reservation, saved, records)
+
+
+with tempfile.TemporaryDirectory() as temporary:
+    root = pathlib.Path(temporary)
+    check_standalone(root)
+    check_quota_limits(root)
+
+    folder = root / 'scan'
+    folder.mkdir(mode=0o700)
+    check_scan_limit(folder)
+    check_category_windows(folder)
+    check_sparse_pages(folder)
+    check_visible_pages(folder)
+    check_snapshots(root, folder)

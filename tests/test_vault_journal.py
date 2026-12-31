@@ -270,6 +270,14 @@ def record_fields(binary, folder):
         audit(binary, folder, [add, invalid])
 
 
+def compact_index(binary, folder, path, output, data):
+    path.write_bytes(data)
+    args = [binary, 'compact-index', folder, output]
+    subprocess.run(args, check=True, capture_output=True, timeout=30)
+    assert path.read_bytes() == data
+    return args
+
+
 def sparse_snapshot(binary, folder):
     # A numeric walk to the high-water mark cannot finish in the timeout.
     # Preserve both pending IDs across the gap, ignoring intervening metadata.
@@ -292,16 +300,12 @@ def sparse_snapshot(binary, folder):
     path = folder / 'index.dat'
     output = folder / 'sparse.dat'
     for data in (b'LNVLT001' + b''.join(source), expected):
-        path.write_bytes(data)
-        subprocess.run(
-            [binary, 'compact-index', folder, output], check=True, capture_output=True, timeout=30
-        )
-        assert path.read_bytes() == data
+        compact_index(binary, folder, path, output, data)
         assert output.read_bytes() == expected
         output.unlink()
 
 
-def snapshot(binary, folder):
+def snapshot_records():
     def saved(tag, value=b'', number=1):
         return event(tag, value, number=number, actor=b'snapshot', at=0)
 
@@ -354,14 +358,16 @@ def snapshot(binary, folder):
         event('X', number=4, at=0),
         entry('R', 5),
     ]
+    return records, expected
+
+
+def snapshot(binary, folder):
+    records, expected = snapshot_records()
     path = folder / 'index.dat'
     output = folder / 'copy.dat'
     for source in (records, expected):
         data = b'LNVLT001' + b''.join(source)
-        path.write_bytes(data)
-        args = [binary, 'compact-index', folder, output]
-        subprocess.run(args, check=True, capture_output=True, timeout=30)
-        assert path.read_bytes() == data
+        args = compact_index(binary, folder, path, output, data)
         assert output.read_bytes() == b'LNVLT001' + b''.join(expected)
         assert subprocess.run(args, capture_output=True, timeout=30).returncode == 1
         assert output.read_bytes() == b'LNVLT001' + b''.join(expected)

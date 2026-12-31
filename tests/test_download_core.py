@@ -48,20 +48,119 @@ def count(c):
     return int(next(x for x in result if x.startswith(b'DOWNLOADCOUNT 1 ')).split()[2])
 
 
+def import_payload(ctl, vault, root):
+    payload = bytes(range(256)) * 8 + b'last'
+    source = root / 'payload.bin'
+    source.write_bytes(payload)
+    subprocess.run([ctl, 'init', str(vault)], check=True, capture_output=True)
+    subprocess.run(
+        [ctl, 'import', str(vault), str(source), 'payload.bin', 'download fixture'],
+        check=True,
+        capture_output=True,
+    )
+    return payload
+
+
+def register_members(start, admins):
+    with (
+        closing(start()) as server,
+        closing(Client(server.port)) as alice,
+        closing(Client(server.port)) as bob,
+    ):
+        auth(alice, 'alice', True)
+        auth(bob, 'bob', True)
+    admins.write_text('1\n', encoding='ascii')
+
+
+def check_aborted_download(alice, bob, payload):
+    expect(bob, 'FILEHISTORY', b'ERR vault denied')
+    token, size, digest = opened(bob)
+    expect(alice, f'FILEFETCH {token} 0', b'ERR download ticket')
+    expect(bob, f'FILEFETCH {token} 1', b'ERR vault syntax')
+    expect(bob, f'FILEDONE {token} {digest}', b'ERR vault syntax')
+    assert fetch(bob, token, 0) == payload[:768]
+    expect(alice, 'FILEBOARDSET -|none|none', b'FILEBOARD UPDATED')
+    # vault_info conceals files outside the current board ACL as NOT_FOUND.
+    expect(bob, f'FILEFETCH {token} 768', b'ERR no file')
+    expect(alice, 'FILEBOARDSET -|member|member', b'FILEBOARD UPDATED')
+    expect(bob, f'FILEABORT {token}', b'DOWNLOAD ABORTED')
+    expect(bob, f'FILEABORT {token}', b'DOWNLOAD ABORTED')
+    assert count(alice) == 0
+
+
+def check_replayed_completion(alice, bob, token, digest):
+    expect(bob, f'FILEDONE {token} {digest}', b'DOWNLOADED 1')
+    assert count(alice) == 1
+
+
+def check_ticket_lifetime(start, payload):
+    with closing(start()) as server, ExitStack() as stack:
+        alice = stack.enter_context(closing(Client(server.port)))
+        bob = stack.enter_context(closing(Client(server.port)))
+        auth(alice, 'alice')
+        auth(bob, 'bob')
+        check_aborted_download(alice, bob, payload)
+        token, digest = complete(bob, payload)
+        check_replayed_completion(alice, bob, token, digest)
+    return token, digest
+
+
+def check_history_pages(alice, bob, payload):
+    # Multiple pages before applying a per-board retention limit.
+    for _ in range(9):
+        complete(bob, payload)
+    first = rows(alice, 'FILEHISTORY 1')
+    cursor = int(first[-1].split()[-1])
+    assert cursor and sum(x.startswith(b'DOWNLOADROW ') for x in first) == 8
+    rest = rows(alice, f'FILEHISTORY 1 {cursor}')
+    assert sum(x.startswith(b'DOWNLOADROW ') for x in rest) == 2
+    assert all(
+        b' legacy-member:2 ' in x and x.endswith(b' LINE')
+        for x in first + rest
+        if x.startswith(b'DOWNLOADROW ')
+    )
+
+
+def check_retained_counts(alice):
+    assert count(alice) == 10
+    assert sum(x.startswith(b'DOWNLOADROW ') for x in rows(alice, 'FILEHISTORY 1')) == 2
+
+
+def check_pruning(alice, bob, token, digest):
+    expect(alice, 'FILEBOARDOPTIONS -|BOARD 0 2', b'FILEBOARD UPDATED')
+    assert count(alice) == 10
+    # Explicitly reapplying the saved options must preserve the total.
+    expect(alice, 'FILEBOARDOPTIONS -|BOARD 0 2', b'FILEBOARD UPDATED')
+    check_retained_counts(alice)
+    # Pruned receipts no longer serve as duplicate-acknowledgement tokens.
+    expect(bob, f'FILEDONE {token} {digest}', b'ERR download ticket')
+
+
+def check_history_after_restart(start, payload, token, digest):
+    with (
+        closing(start()) as server,
+        closing(Client(server.port)) as alice,
+        closing(Client(server.port)) as bob,
+    ):
+        auth(alice, 'alice')
+        auth(bob, 'bob')
+        check_replayed_completion(alice, bob, token, digest)
+        check_history_pages(alice, bob, payload)
+        check_pruning(alice, bob, token, digest)
+
+
+def check_retention_after_restart(start):
+    with closing(start()) as server, closing(Client(server.port)) as alice:
+        auth(alice, 'alice')
+        check_retained_counts(alice)
+
+
 def run(binary, ctl, sqlite):
     with tempfile.TemporaryDirectory(prefix='download-core-') as directory:
         root = Path(directory)
         vault = root / 'vault'
         admins = root / 'admins'
-        payload = bytes(range(256)) * 8 + b'last'
-        source = root / 'payload.bin'
-        source.write_bytes(payload)
-        subprocess.run([ctl, 'init', str(vault)], check=True, capture_output=True)
-        subprocess.run(
-            [ctl, 'import', str(vault), str(source), 'payload.bin', 'download fixture'],
-            check=True,
-            capture_output=True,
-        )
+        payload = import_payload(ctl, vault, root)
 
         def start():
             return Server(
@@ -74,69 +173,10 @@ def run(binary, ctl, sqlite):
                 options=['--database', str(root / 'authoritative.sqlite')] if sqlite else [],
             )
 
-        with (
-            closing(start()) as server,
-            closing(Client(server.port)) as a,
-            closing(Client(server.port)) as b,
-        ):
-            auth(a, 'alice', True)
-            auth(b, 'bob', True)
-        admins.write_text('1\n', encoding='ascii')
-        with closing(start()) as server, ExitStack() as stack:
-            a = stack.enter_context(closing(Client(server.port)))
-            b = stack.enter_context(closing(Client(server.port)))
-            auth(a, 'alice')
-            auth(b, 'bob')
-            expect(b, 'FILEHISTORY', b'ERR vault denied')
-            token, size, digest = opened(b)
-            expect(a, f'FILEFETCH {token} 0', b'ERR download ticket')
-            expect(b, f'FILEFETCH {token} 1', b'ERR vault syntax')
-            expect(b, f'FILEDONE {token} {digest}', b'ERR vault syntax')
-            assert fetch(b, token, 0) == payload[:768]
-            expect(a, 'FILEBOARDSET -|none|none', b'FILEBOARD UPDATED')
-            # vault_info conceals files outside the current board ACL as NOT_FOUND.
-            expect(b, f'FILEFETCH {token} 768', b'ERR no file')
-            expect(a, 'FILEBOARDSET -|member|member', b'FILEBOARD UPDATED')
-            expect(b, f'FILEABORT {token}', b'DOWNLOAD ABORTED')
-            expect(b, f'FILEABORT {token}', b'DOWNLOAD ABORTED')
-            assert count(a) == 0
-            token, digest = complete(b, payload)
-            expect(b, f'FILEDONE {token} {digest}', b'DOWNLOADED 1')
-            assert count(a) == 1
-        with (
-            closing(start()) as server,
-            closing(Client(server.port)) as a,
-            closing(Client(server.port)) as b,
-        ):
-            auth(a, 'alice')
-            auth(b, 'bob')
-            expect(b, f'FILEDONE {token} {digest}', b'DOWNLOADED 1')
-            assert count(a) == 1
-            # Multiple pages before applying a per-board retention limit.
-            for _ in range(9):
-                complete(b, payload)
-            first = rows(a, 'FILEHISTORY 1')
-            cursor = int(first[-1].split()[-1])
-            assert cursor and sum(x.startswith(b'DOWNLOADROW ') for x in first) == 8
-            rest = rows(a, f'FILEHISTORY 1 {cursor}')
-            assert sum(x.startswith(b'DOWNLOADROW ') for x in rest) == 2
-            assert all(
-                b' legacy-member:2 ' in x and x.endswith(b' LINE')
-                for x in first + rest
-                if x.startswith(b'DOWNLOADROW ')
-            )
-            expect(a, 'FILEBOARDOPTIONS -|BOARD 0 2', b'FILEBOARD UPDATED')
-            assert count(a) == 10
-            # Explicitly reapplying the saved options must preserve the total.
-            expect(a, 'FILEBOARDOPTIONS -|BOARD 0 2', b'FILEBOARD UPDATED')
-            assert count(a) == 10
-            assert sum(x.startswith(b'DOWNLOADROW ') for x in rows(a, 'FILEHISTORY 1')) == 2
-            # Pruned receipts no longer serve as duplicate-acknowledgement tokens.
-            expect(b, f'FILEDONE {token} {digest}', b'ERR download ticket')
-        with closing(start()) as server, closing(Client(server.port)) as a:
-            auth(a, 'alice')
-            assert count(a) == 10
-            assert sum(x.startswith(b'DOWNLOADROW ') for x in rows(a, 'FILEHISTORY 1')) == 2
+        register_members(start, admins)
+        token, digest = check_ticket_lifetime(start, payload)
+        check_history_after_restart(start, payload, token, digest)
+        check_retention_after_restart(start)
     print(
         'PASS: download sockets, ACL changes, abort/completion/replay, history continuation/retention/restart; '
         + ('SQLite' if sqlite else 'journals')

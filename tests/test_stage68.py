@@ -11,85 +11,109 @@ from test_telnet import Client as Telnet
 from test_stage58 import cmd
 
 
+def seed_board_scope(client):
+    post(client, 'match first', 'MATCH FIRST')
+    cmd(client, 'BOARD 2')
+    post(client, 'match child', 'MATCH CHILD')
+    post(client, 'noise', 'NOISE')
+    post(client, 'match last', 'MATCH LAST')
+    cmd(client, 'BOARD 3')
+    post(client, 'match outside', 'OUTSIDE')
+    cmd(client, 'BOARD 1')
+
+
+def check_subtree_rows(client):
+    client.send(b'CHECK ARTICLES SUBTREE\n')
+    rows = []
+    while True:
+        line = client.line()
+        rows.append(line)
+        if line.startswith(b'CHECK END'):
+            break
+        if line.startswith(b'END NEXT'):
+            break
+    data = b'\n'.join(rows)
+    assert b'match child' in data and b'match first' in data and b'outside' not in data, data
+
+
+def check_subtree_listing(binary, notes, users, board_catalog, db_options, database):
+    server = Server(binary, notes, members=users, catalog=board_catalog, options=db_options)
+    client = Client(server.port)
+    try:
+        auth(client, 'alice', not database)
+        if not database:
+            seed_board_scope(client)
+        check_subtree_rows(client)
+    finally:
+        client.close()
+        server.close()
+
+
+def login_alice(client):
+    client.until()
+    client.cmd('LOGIN alice', b'> ')
+    client.cmd(PASSWORD)
+
+
+def check_filtered_scan(terminal):
+    login_alice(terminal)
+    terminal.cmd('LANG EN')
+    terminal.cmd('PAGER OFF')
+    data = terminal.cmd('SCAN ASC SUBTREE alice match')
+    assert b'MATCH FIRST' in data, data
+    assert b'MATCH CHILD' in terminal.cmd('')
+    assert b'MATCH CHILD' in terminal.cmd('L')
+    assert b'MATCH LAST' in terminal.cmd('')
+    assert b'MATCH CHILD' in terminal.cmd('P')
+    terminal.cmd('STOP')
+
+
+def check_saved_preferences(terminal):
+    login_alice(terminal)
+    value = terminal.cmd('PREFS')
+    assert b'ja' in value and b'ON' in value, value
+    terminal.cmd('PAGER OFF')
+
+
+def check_terminal_reconnect(binary, notes, users, board_catalog, db_options):
+    server = Server(
+        binary,
+        notes,
+        members=users,
+        catalog=board_catalog,
+        menu=True,
+        telnet=True,
+        language='en',
+        options=db_options,
+    )
+    terminal = Telnet(server.port)
+    try:
+        check_filtered_scan(terminal)
+        terminal.cmd('LANG JA')
+        terminal.cmd('PAGER ON')
+        terminal.close()
+        time.sleep(0.3)
+        terminal = Telnet(server.port)
+        check_saved_preferences(terminal)
+    finally:
+        terminal.close()
+        server.close()
+
+
 def run(binary):
     binary = str(Path(binary).resolve())
     with tempfile.TemporaryDirectory() as tmp:
-        p = Path(tmp)
-        users = p / 'users'
-        notes = p / 'notes'
-        cat = p / 'catalog'
-        cat.write_text(
+        station = Path(tmp)
+        users = station / 'users'
+        notes = station / 'notes'
+        board_catalog = station / 'catalog'
+        board_catalog.write_text(
             '1|0|member|member|Root|root\n2|1|member|member|Child|child\n3|0|member|member|Outside|outside\n'
         )
         for database in (False, True):
-            opts = ['--database', str(p / 'db')] if database else []
-            s = Server(binary, notes, members=users, catalog=cat, options=opts)
-            a = Client(s.port)
-            try:
-                auth(a, 'alice', not database)
-                if not database:
-                    post(a, 'match first', 'MATCH FIRST')
-                    cmd(a, 'BOARD 2')
-                    post(a, 'match child', 'MATCH CHILD')
-                    post(a, 'noise', 'NOISE')
-                    post(a, 'match last', 'MATCH LAST')
-                    cmd(a, 'BOARD 3')
-                    post(a, 'match outside', 'OUTSIDE')
-                    cmd(a, 'BOARD 1')
-                a.send(b'CHECK ARTICLES SUBTREE\n')
-                rows = []
-                while True:
-                    line = a.line()
-                    rows.append(line)
-                    if line.startswith(b'CHECK END'):
-                        break
-                    if line.startswith(b'END NEXT'):
-                        break
-                data = b'\n'.join(rows)
-                assert (
-                    b'match child' in data and b'match first' in data and b'outside' not in data
-                ), data
-            finally:
-                a.close()
-                s.close()
-            s = Server(
-                binary,
-                notes,
-                members=users,
-                catalog=cat,
-                menu=True,
-                telnet=True,
-                language='en',
-                options=opts,
-            )
-            c = Telnet(s.port)
-            try:
-                c.until()
-                c.cmd('LOGIN alice', b'> ')
-                c.cmd(PASSWORD)
-                c.cmd('LANG EN')
-                c.cmd('PAGER OFF')
-                data = c.cmd('SCAN ASC SUBTREE alice match')
-                assert b'MATCH FIRST' in data, data
-                assert b'MATCH CHILD' in c.cmd('')
-                assert b'MATCH CHILD' in c.cmd('L')
-                assert b'MATCH LAST' in c.cmd('')
-                assert b'MATCH CHILD' in c.cmd('P')
-                c.cmd('STOP')
-                c.cmd('LANG JA')
-                c.cmd('PAGER ON')
-                c.close()
-                time.sleep(0.3)
-                c = Telnet(s.port)
-                c.until()
-                c.cmd('LOGIN alice', b'> ')
-                c.cmd(PASSWORD)
-                value = c.cmd('PREFS')
-                assert b'ja' in value and b'ON' in value, value
-                c.cmd('PAGER OFF')
-            finally:
-                c.close()
-                s.close()
+            db_options = ['--database', str(station / 'db')] if database else []
+            check_subtree_listing(binary, notes, users, board_catalog, db_options, database)
+            check_terminal_reconnect(binary, notes, users, board_catalog, db_options)
     print('PASS stage68 scoped news, filtered P/L, disconnect preferences, journal and SQLite')
 
 

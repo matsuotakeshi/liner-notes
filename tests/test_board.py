@@ -181,158 +181,194 @@ def reject_store(binary, path, check_bytes=True):
         assert path.read_bytes() == before, 'rejected store was modified'
 
 
+def check_cancelled_draft(author, reader):
+    author.send(b'POST unfinished\n')
+    author.expect(b'EDIT end with . or /CANCEL')
+    author.send(b'partial draft\n')
+    reader.send(b'PING\n')
+    reader.expect(b'PONG')
+    author.send(b'/CANCEL\n')
+    author.expect(b'CANCELLED')
+    reader.send(b'LIST\n')
+    reader.expect(b'LIST 0')
+    reader.expect(b'END NEXT 0')
+
+
+def check_multiline_replies(author, reader):
+    first = post(author, '最初の投稿', 'こんにちは\nEND\n.\n2行目')
+    assert first == 1
+    assert read(reader, 1) == (0, '最初の投稿', 'こんにちは\r\nEND\r\n.\r\n2行目\r\n')
+    first_reply = post(reader, '返信その1', '応答1', 1)
+    second_reply = post(author, '返信その2', '応答2', 1)
+    assert read(author, first_reply)[0] == read(reader, second_reply)[0] == 1
+    mixed_replies(author, reader)
+    print('PASS: draft isolation/cancel, UTF-8 bytes, multiline read, two replies')
+
+
+def check_rejected_posts(reader):
+    reader.send(b'REPLY 999 missing\n')
+    reader.expect(b'ERR no parent')
+    reader.send(b'READ 999\n')
+    reader.expect(b'ERR no article')
+    reader.send(b'LIST 999999999999999999999\n')
+    reader.expect(b'ERR article number')
+    reader.send(b'POST ' + b'x' * 81 + b'\n')
+    reader.expect(b'ERR title 1..80 bytes, no controls')
+    reader.send(b'POST empty\n')
+    reader.expect(b'EDIT end with . or /CANCEL')
+    reader.send(b'.\n')
+    reader.expect(b'ERR empty body')
+    reader.send(b'/CANCEL\n')
+    reader.expect(b'CANCELLED')
+    print('PASS: invalid parent/id/title and empty body do not create articles')
+
+
+def check_concurrent_posts(server, reader):
+    def concurrent_post(i):
+        client = Client(server.port)
+        try:
+            return post(client, f'parallel-{i}', f'body-{i}')
+        finally:
+            client.close()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        ids = list(pool.map(concurrent_post, range(16)))
+    assert sorted(ids) == list(range(4, 20)), ids
+    reader.send(b'LIST\n')
+    reader.expect(b'LIST 19')
+    for i in range(1, 6):
+        assert reader.line().startswith(f'{i} '.encode())
+    reader.expect(b'END NEXT 6')
+    print('PASS: concurrent posts receive unique contiguous IDs; list pagination')
+
+
+def check_board_session(binary, store):
+    server = Server(binary, store)
+    author = reader = None
+    try:
+        author, reader = Client(server.port), Client(server.port)
+        check_cancelled_draft(author, reader)
+        check_multiline_replies(author, reader)
+        check_rejected_posts(reader)
+
+        check_concurrent_posts(server, reader)
+        reject_store(binary, store, check_bytes=False)
+        print('PASS: second process cannot open the same store')
+        author.close()
+        reader.close()
+        author = reader = None
+    finally:
+        if author:
+            author.close()
+        if reader:
+            reader.close()
+        server.close()
+
+
+def crash_after_post(binary, store):
+    server = Server(binary, store)
+    client = Client(server.port)
+    try:
+        assert read(client, 1)[1] == '最初の投稿'
+        assert read(client, 2)[0] == read(client, 3)[0] == 1
+        assert post(client, 'after restart', 'persist') == 20
+    finally:
+        # Crash after the acknowledged post while the guest is idle.
+        # Closing the socket first races SIGKILL against the userlog's
+        # disconnect write, testing a truncated log instead of article durability.
+        try:
+            server.close(crash=True)
+        finally:
+            client.close()
+
+
+def check_recovery_and_disconnect(binary, store):
+    server = Server(binary, store)
+    client = Client(server.port)
+    try:
+        assert read(client, 20) == (0, 'after restart', 'persist\r\n')
+        client.send(b'POST disconnected draft\n')
+        client.expect(b'EDIT end with . or /CANCEL')
+        client.send(b'not committed\n')
+        client.close()
+        time.sleep(0.1)
+        client = Client(server.port)
+        client.send(b'LIST 20\n')
+        client.expect(b'LIST 20')
+        assert client.line() == b'20 0 after restart'
+        client.expect(b'END NEXT 0')
+    finally:
+        client.close()
+        server.close()
+    print('PASS: clean restart and forced process termination retain acknowledged posts')
+    print('PASS: disconnected draft is not saved')
+
+
+def check_damaged_stores(binary, root, store):
+    original = store.read_bytes()
+    corrupt = root / 'corrupt.dat'
+    raw = bytearray(original)
+    raw[-12] ^= 1
+    corrupt.write_bytes(raw)
+    reject_store(binary, corrupt)
+    partial = root / 'partial.dat'
+    partial.write_bytes(original[:-10])
+    reject_store(binary, partial)
+    for length in (7, 8 + 15):
+        short = root / f'short-{length}.dat'
+        short.write_bytes(original[:length])
+        reject_store(binary, short)
+    version = root / 'version.dat'
+    version.write_bytes(b'RTBOARD9' + original[8:])
+    reject_store(binary, version)
+    print('PASS: corrupt/truncated/unknown-version files rejected without modification')
+
+
+def check_short_write(binary, root):
+    import fault_io as resource
+
+    def limited_file_size():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (128, 128))
+
+    broken = root / 'limited.dat'
+    server = Server(binary, broken, preexec_fn=limited_file_size, options=["--user-log", "-"])
+    client = Client(server.port)
+    peer = Client(server.port)
+    try:
+        client.send(b'POST failure\n')
+        client.expect(b'EDIT end with . or /CANCEL')
+        client.send(b'cannot fit\n.\n')
+        client.expect(b'ERR storage uncertain; restart inspection required')
+        peer.send(b'PING\n')
+        peer.expect(b'PONG')
+        peer.send(b'LIST\n')
+        peer.expect(b'LIST 0')
+        peer.expect(b'END NEXT 0')
+        client.send(b'POST again\n')
+        client.expect(b'EDIT end with . or /CANCEL')
+        client.send(b'no more writes\n.\n')
+        client.expect(b'ERR storage unavailable')
+    finally:
+        client.close()
+        peer.close()
+        server.close()
+    assert broken.stat().st_size == 128
+    reject_store(binary, broken)
+    print('PASS: real OS short-write failure is not acknowledged/published; peers survive')
+
+
 def run(binary):
     binary = str(pathlib.Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='rtbbs-stage2-') as temp:
         root = pathlib.Path(temp)
         store = root / 'board.dat'
-        s = Server(binary, store)
-        a = b = None
-        try:
-            a, b = Client(s.port), Client(s.port)
-            a.send(b'POST unfinished\n')
-            a.expect(b'EDIT end with . or /CANCEL')
-            a.send(b'partial draft\n')
-            b.send(b'PING\n')
-            b.expect(b'PONG')
-            a.send(b'/CANCEL\n')
-            a.expect(b'CANCELLED')
-            b.send(b'LIST\n')
-            b.expect(b'LIST 0')
-            b.expect(b'END NEXT 0')
-            first = post(a, '最初の投稿', 'こんにちは\nEND\n.\n2行目')
-            assert first == 1
-            assert read(b, 1) == (0, '最初の投稿', 'こんにちは\r\nEND\r\n.\r\n2行目\r\n')
-            r1 = post(b, '返信その1', '応答1', 1)
-            r2 = post(a, '返信その2', '応答2', 1)
-            assert read(a, r1)[0] == read(b, r2)[0] == 1
-            mixed_replies(a, b)
-            print('PASS: draft isolation/cancel, UTF-8 bytes, multiline read, two replies')
-            b.send(b'REPLY 999 missing\n')
-            b.expect(b'ERR no parent')
-            b.send(b'READ 999\n')
-            b.expect(b'ERR no article')
-            b.send(b'LIST 999999999999999999999\n')
-            b.expect(b'ERR article number')
-            b.send(b'POST ' + b'x' * 81 + b'\n')
-            b.expect(b'ERR title 1..80 bytes, no controls')
-            b.send(b'POST empty\n')
-            b.expect(b'EDIT end with . or /CANCEL')
-            b.send(b'.\n')
-            b.expect(b'ERR empty body')
-            b.send(b'/CANCEL\n')
-            b.expect(b'CANCELLED')
-            print('PASS: invalid parent/id/title and empty body do not create articles')
-
-            def concurrent_post(i):
-                c = Client(s.port)
-                try:
-                    return post(c, f'parallel-{i}', f'body-{i}')
-                finally:
-                    c.close()
-
-            with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-                ids = list(pool.map(concurrent_post, range(16)))
-            assert sorted(ids) == list(range(4, 20)), ids
-            b.send(b'LIST\n')
-            b.expect(b'LIST 19')
-            for i in range(1, 6):
-                assert b.line().startswith(f'{i} '.encode())
-            b.expect(b'END NEXT 6')
-            print('PASS: concurrent posts receive unique contiguous IDs; list pagination')
-            reject_store(binary, store, check_bytes=False)
-            print('PASS: second process cannot open the same store')
-            a.close()
-            b.close()
-            a = b = None
-        finally:
-            if a:
-                a.close()
-            if b:
-                b.close()
-            s.close()
-        s = Server(binary, store)
-        c = Client(s.port)
-        try:
-            assert read(c, 1)[1] == '最初の投稿'
-            assert read(c, 2)[0] == read(c, 3)[0] == 1
-            assert post(c, 'after restart', 'persist') == 20
-        finally:
-            # Crash after the acknowledged post while the guest is idle.
-            # Closing the socket first races SIGKILL against the userlog's
-            # disconnect write, testing a truncated log instead of article durability.
-            try:
-                s.close(crash=True)
-            finally:
-                c.close()
-        s = Server(binary, store)
-        c = Client(s.port)
-        try:
-            assert read(c, 20) == (0, 'after restart', 'persist\r\n')
-            c.send(b'POST disconnected draft\n')
-            c.expect(b'EDIT end with . or /CANCEL')
-            c.send(b'not committed\n')
-            c.close()
-            time.sleep(0.1)
-            c = Client(s.port)
-            c.send(b'LIST 20\n')
-            c.expect(b'LIST 20')
-            assert c.line() == b'20 0 after restart'
-            c.expect(b'END NEXT 0')
-        finally:
-            c.close()
-            s.close()
-        print('PASS: clean restart and forced process termination retain acknowledged posts')
-        print('PASS: disconnected draft is not saved')
-        original = store.read_bytes()
-        corrupt = root / 'corrupt.dat'
-        raw = bytearray(original)
-        raw[-12] ^= 1
-        corrupt.write_bytes(raw)
-        reject_store(binary, corrupt)
-        partial = root / 'partial.dat'
-        partial.write_bytes(original[:-10])
-        reject_store(binary, partial)
-        for length in (7, 8 + 15):
-            short = root / f'short-{length}.dat'
-            short.write_bytes(original[:length])
-            reject_store(binary, short)
-        version = root / 'version.dat'
-        version.write_bytes(b'RTBOARD9' + original[8:])
-        reject_store(binary, version)
-        print('PASS: corrupt/truncated/unknown-version files rejected without modification')
+        check_board_session(binary, store)
+        crash_after_post(binary, store)
+        check_recovery_and_disconnect(binary, store)
+        check_damaged_stores(binary, root, store)
         if os.name == 'posix':
-            import fault_io as resource
-
-            def limited_file_size():
-                signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-                resource.setrlimit(resource.RLIMIT_FSIZE, (128, 128))
-
-            broken = root / 'limited.dat'
-            s = Server(binary, broken, preexec_fn=limited_file_size, options=["--user-log", "-"])
-            c = Client(s.port)
-            peer = Client(s.port)
-            try:
-                c.send(b'POST failure\n')
-                c.expect(b'EDIT end with . or /CANCEL')
-                c.send(b'cannot fit\n.\n')
-                c.expect(b'ERR storage uncertain; restart inspection required')
-                peer.send(b'PING\n')
-                peer.expect(b'PONG')
-                peer.send(b'LIST\n')
-                peer.expect(b'LIST 0')
-                peer.expect(b'END NEXT 0')
-                c.send(b'POST again\n')
-                c.expect(b'EDIT end with . or /CANCEL')
-                c.send(b'no more writes\n.\n')
-                c.expect(b'ERR storage unavailable')
-            finally:
-                c.close()
-                peer.close()
-                s.close()
-            assert broken.stat().st_size == 128
-            reject_store(binary, broken)
-            print('PASS: real OS short-write failure is not acknowledged/published; peers survive')
+            check_short_write(binary, root)
 
 
 if __name__ == '__main__':

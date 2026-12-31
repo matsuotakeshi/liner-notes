@@ -12,10 +12,69 @@ from zmodem_connector import ZmodemProcess, TransferFailure
 from legacy_transfer import Wire
 
 
+def check_sender_timeout(directory, engine, stalled):
+    read_fd, write_fd = os.pipe()
+    output_fd, send_fd = os.pipe()
+    data = bytearray()
+
+    def drain():
+        while chunk := os.read(output_fd, 4096):
+            data.extend(chunk)
+
+    worker = threading.Thread(target=drain)
+    worker.start()
+    start = time.monotonic()
+    try:
+        sender_process = ZmodemProcess(sender=str(engine), timeout=1)
+        try:
+            sender_process._run(
+                str(engine),
+                ['--stall'] if stalled else [],
+                directory,
+                read_fd,
+                send_fd,
+                lambda: None,
+                False,
+            )
+        except TransferFailure as error:
+            assert stalled and error.code == 'TIMEOUT', error
+        else:
+            assert not stalled
+    finally:
+        for fd in (read_fd, write_fd, send_fd):
+            os.close(fd)
+        worker.join()
+        os.close(output_fd)
+    if not stalled:
+        assert bytes(data) == b'x' * 9 and time.monotonic() - start > 1
+
+
+def check_receiver_timeout():
+    read_fd, write_fd = os.pipe()
+
+    def produce():
+        for _ in range(8):
+            os.write(write_fd, b'y')
+            time.sleep(0.2)
+
+    worker = threading.Thread(target=produce)
+    worker.start()
+    wire = Wire(read_fd, write_fd, 1, lambda: None)
+    assert wire.read(8) == b'y' * 8
+    worker.join()
+    try:
+        wire.read(1)
+        raise AssertionError('silent peer accepted')
+    except TransferFailure as error:
+        assert error.code == 'TIMEOUT'
+    os.close(read_fd)
+    os.close(write_fd)
+
+
 def run():
     with tempfile.TemporaryDirectory() as tmp:
-        p = Path(tmp)
-        engine = p / 'engine'
+        directory = Path(tmp)
+        engine = directory / 'engine'
         engine.write_text(
             '#!'
             + sys.executable
@@ -32,53 +91,8 @@ Path(sys.argv[sys.argv.index('--journal')+1]).write_text('engine proto=z filenam
         engine.chmod(0o700)
         # Actual child processes and OS pipes exercise the same relay as lrzsz.
         for stalled in (False, True):
-            r, w = os.pipe()
-            out, send = os.pipe()
-            data = bytearray()
-
-            def drain():
-                while chunk := os.read(out, 4096):
-                    data.extend(chunk)
-
-            t = threading.Thread(target=drain)
-            t.start()
-            start = time.monotonic()
-            try:
-                z = ZmodemProcess(sender=str(engine), timeout=1)
-                try:
-                    z._run(
-                        str(engine), ['--stall'] if stalled else [], p, r, send, lambda: None, False
-                    )
-                except TransferFailure as error:
-                    assert stalled and error.code == 'TIMEOUT', error
-                else:
-                    assert not stalled
-            finally:
-                for fd in (r, w, send):
-                    os.close(fd)
-                t.join()
-                os.close(out)
-            if not stalled:
-                assert bytes(data) == b'x' * 9 and time.monotonic() - start > 1
-        r, w = os.pipe()
-
-        def produce():
-            for _ in range(8):
-                os.write(w, b'y')
-                time.sleep(0.2)
-
-        t = threading.Thread(target=produce)
-        t.start()
-        wire = Wire(r, w, 1, lambda: None)
-        assert wire.read(8) == b'y' * 8
-        t.join()
-        try:
-            wire.read(1)
-            raise AssertionError('silent peer accepted')
-        except TransferFailure as error:
-            assert error.code == 'TIMEOUT'
-        os.close(r)
-        os.close(w)
+            check_sender_timeout(directory, engine, stalled)
+        check_receiver_timeout()
     print(
         'PASS common idle timeout: active process send and legacy receive exceed total timeout; stalled peers fail TIMEOUT'
     )

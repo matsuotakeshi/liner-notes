@@ -12,6 +12,38 @@ from test_board import Server
 from test_runtime import test_wait_timeout
 
 
+def check_registration(fd, until, start_wait, entry):
+    assert b'Liner notes' in until(b'] > ', start_wait, 'initial prompt')
+    os.write(fd, b'REGISTER nativeclient\r')
+    until(b'Password (8-128 bytes)> ')
+    os.write(fd, b'native-client-secret-2468\r')
+    result = until(b'] > ')
+    assert b'Logged in as nativeclient' in result
+    assert b'native-client-secret' not in result, 'native client echoed password'
+    os.write(fd, (b'\x1d' if entry else b'') + b'PING\r')
+    assert b'PONG' in until(b'] > ')
+
+
+def check_post_and_read(fd, until):
+    os.write(fd, b'POST\r')
+    until(b'title (up to 80 bytes)> ')
+    os.write(fd, b'Native Telnet\r')
+    until(b'Body > ')
+    os.write(fd, b'Written through a real terminal\r')
+    until(b'Body > ')
+    os.write(fd, b'.\r')
+    assert b'Saved article #1' in until(b'] > ')
+    os.write(fd, b'1\r')
+    assert b'Written through a real terminal' in until(b'] > ')
+
+
+def confirm_quit(fd, until):
+    os.write(fd, b'Q\r')
+    until(b'(Y/[N]) > ')
+    os.write(fd, b'Y\r')
+    until(b'Thank you. Goodbye.')
+
+
 def run(binary, entry=None):
     if os.name != 'posix':
         print('SKIP: native Telnet PTY check requires POSIX')
@@ -24,57 +56,44 @@ def run(binary, entry=None):
         return
     start_wait = test_wait_timeout("LINER_TEST_TELNET_START_TIMEOUT", 10)
     binary = str(pathlib.Path(binary).resolve())
-    with tempfile.TemporaryDirectory(prefix='telnet-client-') as d:
-        p = pathlib.Path(d)
-        s = Server(binary, p / 'board', members=p / 'users', telnet=True, menu=True, language='en')
+    with tempfile.TemporaryDirectory(prefix='telnet-client-') as directory:
+        station = pathlib.Path(directory)
+        server = Server(
+            binary,
+            station / 'board',
+            members=station / 'users',
+            telnet=True,
+            menu=True,
+            language='en',
+        )
         pid, fd = pty.fork()
         if pid == 0:
             os.environ['TERM'] = 'xterm'
             if entry:
-                os.execv('/bin/sh', ['/bin/sh', entry, str(s.port)])
-            os.execv(client, [client, '-8', '127.0.0.1', str(s.port)])
-        buf = b''
+                os.execv('/bin/sh', ['/bin/sh', entry, str(server.port)])
+            os.execv(client, [client, '-8', '127.0.0.1', str(server.port)])
+        buffer = b''
 
         def until(marker, timeout=10, phase="dialogue"):
-            nonlocal buf
+            nonlocal buffer
             deadline = time.monotonic() + timeout
-            while marker not in buf:
+            while marker not in buffer:
                 left = deadline - time.monotonic()
-                details = ("native Telnet timeout", phase, timeout, client, buf)
+                details = ("native Telnet timeout", phase, timeout, client, buffer)
                 assert left > 0, details
                 ready, _, _ = select.select([fd], [], [], left)
                 assert ready, details
                 chunk = os.read(fd, 8192)
-                assert chunk, buf
-                buf += chunk
-            end = buf.index(marker) + len(marker)
-            result, buf = buf[:end], buf[end:]
+                assert chunk, buffer
+                buffer += chunk
+            end = buffer.index(marker) + len(marker)
+            result, buffer = buffer[:end], buffer[end:]
             return result
 
         try:
-            assert b'Liner notes' in until(b'] > ', start_wait, 'initial prompt')
-            os.write(fd, b'REGISTER nativeclient\r')
-            until(b'Password (8-128 bytes)> ')
-            os.write(fd, b'native-client-secret-2468\r')
-            result = until(b'] > ')
-            assert b'Logged in as nativeclient' in result
-            assert b'native-client-secret' not in result, 'native client echoed password'
-            os.write(fd, (b'\x1d' if entry else b'') + b'PING\r')
-            assert b'PONG' in until(b'] > ')
-            os.write(fd, b'POST\r')
-            until(b'title (up to 80 bytes)> ')
-            os.write(fd, b'Native Telnet\r')
-            until(b'Body > ')
-            os.write(fd, b'Written through a real terminal\r')
-            until(b'Body > ')
-            os.write(fd, b'.\r')
-            assert b'Saved article #1' in until(b'] > ')
-            os.write(fd, b'1\r')
-            assert b'Written through a real terminal' in until(b'] > ')
-            os.write(fd, b'Q\r')
-            until(b'(Y/[N]) > ')
-            os.write(fd, b'Y\r')
-            until(b'Thank you. Goodbye.')
+            check_registration(fd, until, start_wait, entry)
+            check_post_and_read(fd, until)
+            confirm_quit(fd, until)
             print(
                 'PASS: native Telnet client via PTY: register, no local password echo, post/read and quit'
             )
@@ -85,7 +104,7 @@ def run(binary, entry=None):
             except ProcessLookupError:
                 pass
             os.waitpid(pid, 0)
-            s.close()
+            server.close()
 
 
 if __name__ == '__main__':

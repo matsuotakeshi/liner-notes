@@ -21,139 +21,178 @@ def info(c):
     return int(r.split()[2])
 
 
+def save_private_drafts(binary, data, members):
+    server = Server(binary, data, members=members)
+    alice, bob, peer = Client(server.port), Client(server.port), Client(server.port)
+    try:
+        auth(alice, 'alice', True)
+        auth(bob, 'bob', True)
+        auth(peer, 'alice')
+        command(alice, 'POST article-draft', b'EDIT ')
+        command(alice, '/SAVE', b'DRAFT STORED')
+        command(alice, '/CANCEL', b'CANCELLED')
+        command(alice, 'MAIL SEND bob subject', b'MAIL EDIT ')
+        command(alice, '/SAVE', b'MAIL DRAFT SAVED')  # empty body allowed
+        revision = info(alice)
+        command(bob, 'MAIL RESUME', b'MAIL ERROR unavailable')
+        command(peer, 'MAIL SEND bob overwrite', b'MAIL EDIT ')
+        command(peer, '/SAVE', b'MAIL ERROR unavailable')
+        command(peer, '/CANCEL', b'CANCELLED')
+        command(alice, 'MAIL RESUME', b'MAIL DRAFT ')
+        alice.send(b'private body\n')
+        command(alice, '/SAVE', b'MAIL DRAFT SAVED')
+        assert info(alice) > revision
+    finally:
+        alice.close()
+        bob.close()
+        peer.close()
+        server.close()
+
+
+def check_stale_editor(alice, peer):
+    command(alice, 'MAIL RESUME', b'MAIL DRAFT ')
+    command(peer, 'MAIL RESUME', b'MAIL DRAFT ')
+    command(alice, '/TITLE new-subject', b'DRAFT TITLE CHANGED')
+    command(alice, '/SAVE', b'MAIL DRAFT SAVED')
+    command(peer, '/SAVE', b'MAIL ERROR unavailable')
+    command(peer, '.', b'MAIL ERROR unavailable')
+    command(peer, '/CANCEL', b'CANCELLED')
+
+
+def check_send_consumes_mail_only(alice, bob):
+    command(alice, 'MAIL RESUME', b'MAIL DRAFT ')
+    command(alice, '.', b'MAIL SENT 1')
+    assert b'new-subject' in read(bob, 1) and b'private body' in read(bob, 1)
+    command(alice, 'MAIL RESUME', b'MAIL ERROR unavailable')
+    command(alice, '0', b'MAIL CLOSED')
+    command(alice, 'RESUME', b'DRAFT RESUMED')
+    command(alice, '/CANCEL', b'CANCELLED')  # article draft untouched
+
+
+def check_deleted_reply_target(alice, bob):
+    command(bob, 'MAIL REPLY 1', b'MAIL EDIT ')
+    bob.send(b'reply body\n')
+    command(bob, '/SAVE', b'MAIL DRAFT SAVED')
+    revision = info(bob)
+    command(bob, 'MAIL DRAFT DELETE ' + str(revision + 1), b'MAIL ERROR unavailable')
+    command(alice, 'MAIL DELETE 1', b'MAIL DELETE CONFIRM')
+    command(alice, 'Y', b'MAIL DELETED 1')
+    command(bob, 'MAIL RESUME', b'MAIL ERROR unavailable')
+    assert info(bob) == revision
+    command(bob, 'MAIL DRAFT DELETE ' + str(revision), b'MAIL DRAFT DELETED')
+
+
+def check_concurrent_drafts(binary, data, members):
+    server = Server(binary, data, members=members)
+    alice, bob, peer = Client(server.port), Client(server.port), Client(server.port)
+    try:
+        auth(alice, 'alice')
+        auth(bob, 'bob')
+        auth(peer, 'alice')
+        check_stale_editor(alice, peer)
+        check_send_consumes_mail_only(alice, bob)
+        check_deleted_reply_target(alice, bob)
+    finally:
+        alice.close()
+        bob.close()
+        peer.close()
+        server.close()
+
+
+def check_no_drafts_after_restart(binary, data, members):
+    server = Server(binary, data, members=members)
+    alice, bob = Client(server.port), Client(server.port)
+    try:
+        auth(alice, 'alice')
+        auth(bob, 'bob')
+        command(alice, 'MAIL RESUME', b'MAIL ERROR unavailable')
+        command(bob, 'MAIL RESUME', b'MAIL ERROR unavailable')
+    finally:
+        alice.close()
+        bob.close()
+        server.close()
+
+
+def check_telnet_editor(binary, data, members, lang):
+    server = Server(binary, data, members=members, menu=True, telnet=True, language=lang)
+    alice = Telnet(server.port)
+    prompt = b'0 exit)> ' if lang == 'en' else '0終了)> '.encode()
+    body_prompt = b'Body > ' if lang == 'en' else '本文 > '.encode()
+    try:
+        alice.until()
+        alice.cmd('LOGIN alice', b'> ')
+        alice.cmd(PASSWORD)
+        alice.cmd('MAIL SEND bob subject', body_prompt)
+        alice.cmd('hello', body_prompt)
+        saved = alice.cmd('/SAVE', prompt)
+        assert (b'draft saved' if lang == 'en' else '下書きを保存'.encode()) in saved
+        alice.cmd('MAIL RESUME', body_prompt)
+        helptext = alice.cmd('/HELP', body_prompt)
+        assert b'MAIL RESUME' in helptext
+        preview = alice.cmd('/PREVIEW', body_prompt)
+        assert b'hello' in preview
+        alice.cmd('.', prompt)
+    finally:
+        alice.close()
+        server.close()
+
+
+def restart_incomplete(binary, data, members):
+    result = subprocess.run([binary, '0', str(data), str(members)], capture_output=True, timeout=10)
+    return result
+
+
+def check_partial_save(binary, data, members, directory, raw):
+    import fault_io as resource
+
+    limit = len(raw) + 100
+
+    def size_limit():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+    server = Server(
+        binary, data, members=members, preexec_fn=size_limit, options=["--user-log", "-"]
+    )
+    alice = Client(server.port)
+    try:
+        auth(alice, 'alice')
+        command(alice, 'MAIL SEND bob failure', b'MAIL EDIT ')
+        alice.send(b'kept body\n')
+        command(alice, '/SAVE', b'MAIL ERROR storage')
+        command(alice, '/TITLE retained', b'DRAFT TITLE CHANGED')
+        command(alice, '/CANCEL', b'CANCELLED')
+    finally:
+        alice.close()
+        server.close()
+    assert (directory / 'members.mail').stat().st_size == limit
+    result = restart_incomplete(binary, data, members)
+    assert result.returncode and (directory / 'members.mail').stat().st_size == limit
+    (directory / 'members.mail').write_bytes(raw)
+
+
+def check_truncation(binary, data, members, directory, raw):
+    (directory / 'members.mail').write_bytes(raw[:-1])
+    result = restart_incomplete(binary, data, members)
+    assert result.returncode and (directory / 'members.mail').read_bytes() == raw[:-1]
+
+
 def run(binary):
     binary = str(pathlib.Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='maildraft-') as d:
-        p = pathlib.Path(d)
-        data = p / 'bbs'
-        members = p / 'members'
-        s = Server(binary, data, members=members)
-        a, b, c = Client(s.port), Client(s.port), Client(s.port)
-        try:
-            auth(a, 'alice', True)
-            auth(b, 'bob', True)
-            auth(c, 'alice')
-            command(a, 'POST article-draft', b'EDIT ')
-            command(a, '/SAVE', b'DRAFT STORED')
-            command(a, '/CANCEL', b'CANCELLED')
-            command(a, 'MAIL SEND bob subject', b'MAIL EDIT ')
-            command(a, '/SAVE', b'MAIL DRAFT SAVED')  # empty body allowed
-            rev = info(a)
-            command(b, 'MAIL RESUME', b'MAIL ERROR unavailable')
-            command(c, 'MAIL SEND bob overwrite', b'MAIL EDIT ')
-            command(c, '/SAVE', b'MAIL ERROR unavailable')
-            command(c, '/CANCEL', b'CANCELLED')
-            command(a, 'MAIL RESUME', b'MAIL DRAFT ')
-            a.send(b'private body\n')
-            command(a, '/SAVE', b'MAIL DRAFT SAVED')
-            assert info(a) > rev
-        finally:
-            a.close()
-            b.close()
-            c.close()
-            s.close()
-        s = Server(binary, data, members=members)
-        a, b, c = Client(s.port), Client(s.port), Client(s.port)
-        try:
-            auth(a, 'alice')
-            auth(b, 'bob')
-            auth(c, 'alice')
-            command(a, 'MAIL RESUME', b'MAIL DRAFT ')
-            command(c, 'MAIL RESUME', b'MAIL DRAFT ')
-            command(a, '/TITLE new-subject', b'DRAFT TITLE CHANGED')
-            command(a, '/SAVE', b'MAIL DRAFT SAVED')
-            command(c, '/SAVE', b'MAIL ERROR unavailable')
-            command(c, '.', b'MAIL ERROR unavailable')
-            command(c, '/CANCEL', b'CANCELLED')
-            command(a, 'MAIL RESUME', b'MAIL DRAFT ')
-            command(a, '.', b'MAIL SENT 1')
-            assert b'new-subject' in read(b, 1) and b'private body' in read(b, 1)
-            command(a, 'MAIL RESUME', b'MAIL ERROR unavailable')
-            command(a, '0', b'MAIL CLOSED')
-            command(a, 'RESUME', b'DRAFT RESUMED')
-            command(a, '/CANCEL', b'CANCELLED')  # article draft untouched
-            command(b, 'MAIL REPLY 1', b'MAIL EDIT ')
-            b.send(b'reply body\n')
-            command(b, '/SAVE', b'MAIL DRAFT SAVED')
-            rev = info(b)
-            command(b, 'MAIL DRAFT DELETE ' + str(rev + 1), b'MAIL ERROR unavailable')
-            command(a, 'MAIL DELETE 1', b'MAIL DELETE CONFIRM')
-            command(a, 'Y', b'MAIL DELETED 1')
-            command(b, 'MAIL RESUME', b'MAIL ERROR unavailable')
-            assert info(b) == rev
-            command(b, 'MAIL DRAFT DELETE ' + str(rev), b'MAIL DRAFT DELETED')
-        finally:
-            a.close()
-            b.close()
-            c.close()
-            s.close()
-        s = Server(binary, data, members=members)
-        a, b = Client(s.port), Client(s.port)
-        try:
-            auth(a, 'alice')
-            auth(b, 'bob')
-            command(a, 'MAIL RESUME', b'MAIL ERROR unavailable')
-            command(b, 'MAIL RESUME', b'MAIL ERROR unavailable')
-        finally:
-            a.close()
-            b.close()
-            s.close()
+        directory = pathlib.Path(d)
+        data = directory / 'bbs'
+        members = directory / 'members'
+        save_private_drafts(binary, data, members)
+        check_concurrent_drafts(binary, data, members)
+        check_no_drafts_after_restart(binary, data, members)
         for lang in ['en', 'ja']:
-            s = Server(binary, data, members=members, menu=True, telnet=True, language=lang)
-            a = Telnet(s.port)
-            prompt = b'0 exit)> ' if lang == 'en' else '0終了)> '.encode()
-            bodyprompt = b'Body > ' if lang == 'en' else '本文 > '.encode()
-            try:
-                a.until()
-                a.cmd('LOGIN alice', b'> ')
-                a.cmd(PASSWORD)
-                a.cmd('MAIL SEND bob subject', bodyprompt)
-                a.cmd('hello', bodyprompt)
-                saved = a.cmd('/SAVE', prompt)
-                assert (b'draft saved' if lang == 'en' else '下書きを保存'.encode()) in saved
-                a.cmd('MAIL RESUME', bodyprompt)
-                helptext = a.cmd('/HELP', bodyprompt)
-                assert b'MAIL RESUME' in helptext
-                preview = a.cmd('/PREVIEW', bodyprompt)
-                assert b'hello' in preview
-                a.cmd('.', prompt)
-            finally:
-                a.close()
-                s.close()
-        raw = (p / 'members.mail').read_bytes()
+            check_telnet_editor(binary, data, members, lang)
+        raw = (directory / 'members.mail').read_bytes()
         assert set(b'WCRD') <= check_mail_records(raw)
         if os.name == 'posix':
-            import fault_io as resource
-
-            limit = len(raw) + 100
-
-            def size_limit():
-                signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-                resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
-
-            s = Server(
-                binary, data, members=members, preexec_fn=size_limit, options=["--user-log", "-"]
-            )
-            a = Client(s.port)
-            try:
-                auth(a, 'alice')
-                command(a, 'MAIL SEND bob failure', b'MAIL EDIT ')
-                a.send(b'kept body\n')
-                command(a, '/SAVE', b'MAIL ERROR storage')
-                command(a, '/TITLE retained', b'DRAFT TITLE CHANGED')
-                command(a, '/CANCEL', b'CANCELLED')
-            finally:
-                a.close()
-                s.close()
-            assert (p / 'members.mail').stat().st_size == limit
-            r = subprocess.run(
-                [binary, '0', str(data), str(members)], capture_output=True, timeout=10
-            )
-            assert r.returncode and (p / 'members.mail').stat().st_size == limit
-            (p / 'members.mail').write_bytes(raw)
-        (p / 'members.mail').write_bytes(raw[:-1])
-        r = subprocess.run([binary, '0', str(data), str(members)], capture_output=True, timeout=10)
-        assert r.returncode and (p / 'members.mail').read_bytes() == raw[:-1]
+            check_partial_save(binary, data, members, directory, raw)
+        check_truncation(binary, data, members, directory, raw)
     print(
         'PASS: mail draft empty/save/restart/resume, article isolation, owner isolation, concurrent stale-save/send rejection, atomic send removal, deleted reply target and revision-checked deletion'
     )
