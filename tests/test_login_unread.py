@@ -2,6 +2,7 @@ import pathlib
 import sys
 import tempfile
 import time
+from reader_fixture import register_readers, store_snapshot
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, mark, PASSWORD
@@ -12,26 +13,6 @@ from test_telnet import Client as TelnetClient
 
 JA = '未読記事:'
 EN = 'Unread articles:'
-
-
-def read_stores(data, users):
-    return (
-        data.read_bytes(),
-        users.read_bytes(),
-        pathlib.Path(str(data) + '.moderation').read_bytes(),
-    )
-
-
-def register_members(binary, data, users):
-    server = Server(binary, data, members=users)
-    alice, bob = Client(server.port), Client(server.port)
-    try:
-        auth(alice, 'alice', True)
-        auth(bob, 'bob', True)
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
 
 
 def stage_unread_articles(binary, data, server_options):
@@ -158,17 +139,17 @@ def run(binary):
         users = directory / 'users'
         board_catalog = directory / 'boards'
         admins = directory / 'admins'
-        register_members(binary, data, users)
+        register_readers(binary, data, users)
         board_catalog.write_text(
             '1|0|all|member|Main\n2|1|u1|u1|Private\n3|2|all|member|Child\n4|1|all|u1|Read only\n'
         )
         admins.write_text('1\n')
         server_options = dict(members=users, catalog=board_catalog, admins=admins)
         reply = stage_unread_articles(binary, data, server_options)
-        snapshot = read_stores(data, users)
+        snapshot = store_snapshot(data, users)
         check_draft_notice_order(binary, data, server_options)
         check_telnet_login_retry(binary, data, server_options)
-        assert snapshot == read_stores(data, users)
+        assert snapshot == store_snapshot(data, users)
         mark_visible_articles(binary, data, server_options, reply)
         check_zero_unread(binary, data, server_options)
         board_catalog.write_text(board_catalog.read_text().replace('2|1|u1|u1|', '2|1|u2|u2|'))

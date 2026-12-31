@@ -2,6 +2,7 @@ import pathlib
 import sys
 import tempfile
 import re
+from reader_fixture import register_readers, store_snapshot
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, mark, PASSWORD
@@ -18,26 +19,6 @@ def counts(c):
         assert m, row
         result[int(m[1])] = None if m[2] == b'-' else int(m[2])
     return result
-
-
-def register_readers(binary, data, users):
-    server = Server(binary, data, members=users)
-    alice, bob = Client(server.port), Client(server.port)
-    try:
-        auth(alice, 'alice', True)
-        auth(bob, 'bob', True)
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
-
-
-def store_snapshot(data, users):
-    return (
-        data.read_bytes(),
-        users.read_bytes(),
-        pathlib.Path(str(data) + '.moderation').read_bytes(),
-    )
 
 
 def prepare_catalog(config, admins):

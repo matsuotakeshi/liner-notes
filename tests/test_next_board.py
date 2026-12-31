@@ -2,7 +2,7 @@ import pathlib
 import sys
 import tempfile
 from test_board import Server, post, read
-from test_board_unread import register_readers, store_snapshot
+from reader_fixture import register_readers, store_snapshot
 from test_runtime import Client
 from test_members import auth, mark, PASSWORD
 from test_catalog import switch

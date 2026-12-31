@@ -10,7 +10,8 @@ from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_moderation import expect
 from test_notes import page
-from vault_fixture import read_audit_events, register_members, vault_cli
+from reader_fixture import register_readers
+from vault_fixture import read_audit_events, vault_cli
 from test_telnet import Client as Telnet
 
 
@@ -181,7 +182,7 @@ def run(binary, ctl):
         data = root / 'bbs'
         users = root / 'users'
         admins = root / 'admins'
-        register_members(binary, data, users)
+        register_readers(binary, data, users)
         admins.write_text('1\n')
         args = dict(members=users, admins=admins, vault=vault)
         stores = {

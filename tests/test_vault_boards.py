@@ -9,7 +9,8 @@ from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_moderation import expect
 from test_notes import page
-from vault_fixture import register_members, vault_cli
+from reader_fixture import register_readers
+from vault_fixture import vault_cli
 from test_ui import Menu
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
@@ -202,7 +203,7 @@ def run(binary, ctl):
         cli('init', vault_dir)
         cli('import', vault_dir, src, 'legacy', 'old')
         cli('category', vault_dir, 1, 'legacy')
-        register_members(binary, data, members)
+        register_readers(binary, data, members)
         admins.write_text('1\n')
         check_board_policies(cli, vault_dir, src)
 

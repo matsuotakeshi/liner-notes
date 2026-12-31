@@ -13,7 +13,7 @@ from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_moderation import expect
 from test_notes import page
-from vault_fixture import register_members
+from reader_fixture import register_readers
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('vault_download', ROOT / 'scripts/vault-download.py')
@@ -265,7 +265,7 @@ def run(binary, ctl):
         empty = check_cli_import_and_export(cli, root, vault, source, payload)
         check_upload_fields(cli, root)
 
-        register_members(binary, data, users)
+        register_readers(binary, data, users)
         admins.write_text('1\n')
         args = dict(members=users, admins=admins, vault=vault)
         server = Server(binary, data, **args)

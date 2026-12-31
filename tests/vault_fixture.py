@@ -2,10 +2,7 @@
 
 import subprocess
 
-from test_board import Server
-from test_members import auth
 from test_notes import page
-from test_runtime import Client
 
 
 def vault_cli(ctl, *, timeout):
@@ -22,18 +19,6 @@ def vault_cli(ctl, *, timeout):
         return r.stdout
 
     return cli
-
-
-def register_members(binary, data, users):
-    server = Server(binary, data, members=users)
-    admin, reader = Client(server.port), Client(server.port)
-    try:
-        auth(admin, 'alice', True)
-        auth(reader, 'bob', True)
-    finally:
-        admin.close()
-        reader.close()
-        server.close()
 
 
 def read_audit_events(admin):
