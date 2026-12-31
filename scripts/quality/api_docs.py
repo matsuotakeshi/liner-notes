@@ -98,6 +98,7 @@ def check_file(output, refid, expected, targets):
     check_links(document.findall(".//simplesect[@kind='see']"), targets)
     for function in functions:
         check_function(function)
+    return functions
 
 
 def check_graph(html):
@@ -141,10 +142,43 @@ def documentation_files(config, index):
     return files
 
 
+def function_names(nodes, attribute, page):
+    """Key names by Doxygen identifier, not by spelling shared across files."""
+    names = {}
+    for node in nodes:
+        identifier = node.get(attribute)
+        name = node.findtext("name")
+        if not identifier or not name or identifier in names:
+            raise ValueError(f"{page}: invalid or duplicate function entry: {identifier}")
+        names[identifier] = name
+    return names
+
+
+def function_index(index):
+    """Only file entries checked against the generated XML can satisfy @see links."""
+    pages = {}
+    targets = set()
+    for item in index.findall("compound[@kind='file']"):
+        page = item.attrib["refid"]
+        names = function_names(item.findall("member[@kind='function']"), "refid", page)
+        if targets.intersection(names):
+            raise ValueError(f"{page}: duplicate function identifier across files")
+        targets.update(names)
+        pages[page] = names
+    return pages, targets
+
+
+def check_function_index(page, functions, expected):
+    actual = function_names(functions, "id", page)
+    if actual != expected:
+        changed = sorted(set(actual.items()) ^ set(expected.items()))
+        raise ValueError(f"{page}: function index differs from file XML: {changed}")
+
+
 def verify(output):
     index = ET.parse(output / "xml" / "index.xml")
     files = documentation_files(ET.parse(output / "xml" / "Doxyfile.xml"), index)
-    targets = {item.attrib["refid"] for item in index.findall(".//member[@kind='function']")}
+    pages, targets = function_index(index)
     parser = c_metrics.new_parser()
     symbols = set()
     for name in SOURCES:
@@ -153,7 +187,9 @@ def verify(output):
         required = expected
         if name == "member_snapshot.c" and "members_compact" in symbols:
             required = expected - {"members_compact"}
-        check_file(output, files[name], required, targets)
+        page = files[name]
+        functions = check_file(output, page, required, targets)
+        check_function_index(page, functions, pages[page])
         symbols.update(expected)
     check_graph(output / "html")
     print(
