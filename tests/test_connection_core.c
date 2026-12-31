@@ -16,6 +16,33 @@ static void output_pressure(void) {
     }
 }
 
+/* Try a rejected write before filling exactly the space freed by a short write.
+ * The suffix and the erasure bound must survive rejection and an empty append. */
+static void refill_output(ConnectionOutput queue, unsigned char *buffer, size_t capacity,
+                          const unsigned char *data, size_t written) {
+    const unsigned char extra[] = {11, 12, 13, 14, 15, 16, 17, 18, 19};
+    unsigned char before[sizeof(extra)];
+    assert(capacity < sizeof(extra));
+    memcpy(before, buffer, capacity);
+    size_t remaining = capacity - written;
+    size_t head = queue.head;
+    assert(!connection_output_append(&queue, buffer, capacity, extra, written + 1));
+    assert(queue.head == head && queue.queued == remaining && queue.highwater == capacity);
+    assert(!memcmp(buffer, before, capacity));
+    assert(connection_output_append(&queue, buffer, capacity, extra, 0));
+    assert(queue.head == head && queue.queued == remaining && queue.highwater == capacity);
+    assert(!memcmp(buffer, before, capacity));
+
+    assert(connection_output_append(&queue, buffer, capacity, extra, written));
+    assert(!queue.head && queue.queued == capacity && queue.highwater == capacity);
+    assert(!memcmp(buffer, data + written, remaining));
+    assert(!memcmp(buffer + remaining, extra, written));
+    assert(!connection_output_ready(queue.queued, capacity));
+    assert(connection_output_consume(&queue, capacity));
+    assert(!queue.head && !queue.queued && queue.highwater == capacity);
+    assert(connection_output_ready(queue.queued, capacity));
+}
+
 /* SSH can resume input in the same turn as a short write. A blocked
  * write must leave the exact suffix ready for the next transport call. */
 static void partial_output(void) {
@@ -34,6 +61,7 @@ static void partial_output(void) {
         if (queue.queued) {
             assert(!memcmp(buffer + queue.head, data + written, queue.queued));
         }
+        refill_output(queue, buffer, sizeof(data), data, written);
     }
 }
 
