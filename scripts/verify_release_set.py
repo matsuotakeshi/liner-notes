@@ -224,6 +224,92 @@ def verify_v077_selinux(folder, source_sha, metadata):
     }
 
 
+def _expected_x86_build(platform, source_sha, metadata):
+    architecture, os_version = X86_IDENTITY[platform]
+    expected = {
+        "source_sha": source_sha,
+        "platform": platform,
+        "version": metadata["version"],
+        "architecture": architecture,
+        "packages": {k: v["sha256"] for k, v in metadata["packages"].items()},
+    }
+    return expected, os_version
+
+
+def _verify_x86_service(folder, platform, source_sha, metadata, evidence, notes):
+    from x86_ports_acceptance import verify_ports_dependencies
+    from x86_service_acceptance import collect_acceptance
+
+    if evidence is None or notes is None:
+        raise ValueError(
+            "This version requires the original service evidence and public release notes"
+        )
+    service_folder = evidence / platform
+    if service_folder.is_symlink() or not service_folder.is_dir():
+        raise ValueError("Missing or unsafe service evidence: " + platform)
+    record = collect_acceptance(service_folder, folder, platform, source_sha, metadata)
+    expected, os_version = _expected_x86_build(platform, source_sha, metadata)
+    checks = dict.fromkeys(X86_CHECKS, "passed")
+    if platform == "opensuse-tumbleweed-i586":
+        checks["upgrade"] = "unverified"
+    if (
+        any(record.get(k) != v for k, v in expected.items())
+        or not re.fullmatch(os_version, record.get("os_version", ""))
+        or record.get("checks") != checks
+    ):
+        raise ValueError(
+            "Service acceptance differs from the candidate or its required checks: " + platform
+        )
+    scope = {
+        "freebsd14-i386": "link-with-tested-ports",
+        "debian12-i386": "bookworm-standard-services",
+        "opensuse-tumbleweed-i586": "fresh-install-only",
+    }[platform]
+    if platform == "freebsd14-i386":
+        pkg = metadata["packages"]["liner-notes"]
+        record["link_dependencies"] = verify_ports_dependencies(
+            service_folder, source_sha, pkg["sha256"], bbs_pkg_path=folder / pkg["filename"]
+        )
+    record["release_scope"] = scope
+    record["release_notes"] = notes
+    return {
+        **expected,
+        "packages": metadata["packages"],
+        "acceptance": scope,
+        "os_version": record["os_version"],
+        "acceptance_record": record,
+        "receipt": {
+            "path": f"x86-acceptance/{platform}/X86-ACCEPTANCE.json",
+            "sha256": hashlib.sha256(record_bytes(record)).hexdigest(),
+        },
+    }
+
+
+def _verify_x86_receipt(folder, platform, source_sha, metadata):
+    receipt = folder / "X86-ACCEPTANCE.json"
+    if receipt.is_symlink() or not receipt.is_file():
+        raise ValueError("Missing or unsafe 32-bit acceptance receipt: " + platform)
+    record = json.loads(receipt.read_text(encoding="utf-8"))
+    expected, os_version = _expected_x86_build(platform, source_sha, metadata)
+    expected = {"schema": 1, **expected}
+    if (
+        not isinstance(record, dict)
+        or any(record.get(k) != v for k, v in expected.items())
+        or not isinstance(record.get("os_version"), str)
+        or not re.fullmatch(os_version, record["os_version"])
+        or record.get("checks") != dict.fromkeys(X86_CHECKS, "passed")
+    ):
+        raise ValueError("32-bit acceptance is incomplete or differs from candidate: " + platform)
+    return {
+        "source_sha": source_sha,
+        "version": metadata["version"],
+        "packages": metadata["packages"],
+        "acceptance": "passed",
+        "architecture": expected["architecture"],
+        "os_version": record["os_version"],
+    }
+
+
 def verify_x86(folder, platform, source_sha, version, evidence=None, notes=None):
     if folder.is_symlink() or not folder.is_dir():
         raise ValueError("Missing or unsafe 32-bit candidate: " + platform)
@@ -238,7 +324,7 @@ def verify_x86(folder, platform, source_sha, version, evidence=None, notes=None)
     if metadata["version"].split("-", 1)[0] != version:
         raise ValueError("32-bit candidate version differs from release set: " + platform)
     check_sha256sums(folder, metadata)
-    architecture, os_version = X86_IDENTITY[platform]
+    architecture, _ = X86_IDENTITY[platform]
     build = check_build_info(folder, source_sha)
     if (build.get("platform"), build.get("architecture"), build.get("version")) != (
         platform,
@@ -247,87 +333,8 @@ def verify_x86(folder, platform, source_sha, version, evidence=None, notes=None)
     ):
         raise ValueError("32-bit build provenance differs from candidate: " + platform)
     if version in NOTE_PINS:
-        from x86_ports_acceptance import verify_ports_dependencies
-        from x86_service_acceptance import collect_acceptance
-
-        if evidence is None or notes is None:
-            raise ValueError(
-                "This version requires the original service evidence and public release notes"
-            )
-        service_folder = evidence / platform
-        if service_folder.is_symlink() or not service_folder.is_dir():
-            raise ValueError("Missing or unsafe service evidence: " + platform)
-        record = collect_acceptance(service_folder, folder, platform, source_sha, metadata)
-        expected = {
-            "source_sha": source_sha,
-            "platform": platform,
-            "version": metadata["version"],
-            "architecture": architecture,
-            "packages": {k: v["sha256"] for k, v in metadata["packages"].items()},
-        }
-        checks = dict.fromkeys(X86_CHECKS, "passed")
-        if platform == "opensuse-tumbleweed-i586":
-            checks["upgrade"] = "unverified"
-        if (
-            any(record.get(k) != v for k, v in expected.items())
-            or not re.fullmatch(os_version, record.get("os_version", ""))
-            or record.get("checks") != checks
-        ):
-            raise ValueError(
-                "Service acceptance differs from the candidate or its required checks: " + platform
-            )
-        scope = {
-            "freebsd14-i386": "link-with-tested-ports",
-            "debian12-i386": "bookworm-standard-services",
-            "opensuse-tumbleweed-i586": "fresh-install-only",
-        }[platform]
-        if platform == "freebsd14-i386":
-            pkg = metadata["packages"]["liner-notes"]
-            record["link_dependencies"] = verify_ports_dependencies(
-                service_folder, source_sha, pkg["sha256"], bbs_pkg_path=folder / pkg["filename"]
-            )
-        record["release_scope"] = scope
-        record["release_notes"] = notes
-        return {
-            **expected,
-            "packages": metadata["packages"],
-            "acceptance": scope,
-            "os_version": record["os_version"],
-            "acceptance_record": record,
-            "receipt": {
-                "path": f"x86-acceptance/{platform}/X86-ACCEPTANCE.json",
-                "sha256": hashlib.sha256(record_bytes(record)).hexdigest(),
-            },
-        }
-
-    receipt = folder / "X86-ACCEPTANCE.json"
-    if receipt.is_symlink() or not receipt.is_file():
-        raise ValueError("Missing or unsafe 32-bit acceptance receipt: " + platform)
-    record = json.loads(receipt.read_text(encoding="utf-8"))
-    expected = {
-        "schema": 1,
-        "source_sha": source_sha,
-        "platform": platform,
-        "version": metadata["version"],
-        "architecture": architecture,
-        "packages": {k: v["sha256"] for k, v in metadata["packages"].items()},
-    }
-    if (
-        not isinstance(record, dict)
-        or any(record.get(k) != v for k, v in expected.items())
-        or not isinstance(record.get("os_version"), str)
-        or not re.fullmatch(os_version, record["os_version"])
-        or record.get("checks") != dict.fromkeys(X86_CHECKS, "passed")
-    ):
-        raise ValueError("32-bit acceptance is incomplete or differs from candidate: " + platform)
-    return {
-        "source_sha": source_sha,
-        "version": metadata["version"],
-        "packages": metadata["packages"],
-        "acceptance": "passed",
-        "architecture": architecture,
-        "os_version": record["os_version"],
-    }
+        return _verify_x86_service(folder, platform, source_sha, metadata, evidence, notes)
+    return _verify_x86_receipt(folder, platform, source_sha, metadata)
 
 
 def verify_reuse(folder, platform, source_sha):
