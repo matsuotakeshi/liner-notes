@@ -134,7 +134,11 @@ def original_content(client):
 def submit_application(client):
     client.send(b"REGISTER\n")
     send_application_fields(
-        client, until, real_name="Fixture Member", address="Test Street", sysop_note="Review fixture"
+        client,
+        until,
+        real_name="Fixture Member",
+        address="Test Street",
+        sysop_note="Review fixture",
     )
     assert b"Y:confirm" in until(client, b"> ")
     client.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 15))
