@@ -277,8 +277,68 @@ static int lifecycle_payload(void) {
     }
 }
 
+static int read_child_credentials(pid_t child, prcred_t *credentials) {
+    char path[80];
+    (void)snprintf(path, sizeof(path), "/proc/%ld/cred", (long)child);
+    /* Child cannot exit before the acknowledgement except by its deadline;
+     * an unreaped direct child PID cannot refer to an unrelated process. */
+    int fd = open(path, O_RDONLY);
+    ssize_t n = fd >= 0 ? read(fd, credentials, sizeof(*credentials)) : -1;
+    if (fd >= 0) {
+        close(fd);
+    }
+    const ssize_t required = (ssize_t)(offsetof(prcred_t, pr_ngroups) + sizeof(credentials->pr_ngroups));
+    if (n < required) {
+        (void)fprintf(stderr, "JAIL_PARENT stage=credentials errno=%d bytes=%ld\n", errno,
+                      (long)n);
+    }
+    return n >= required;
+}
+
+/* Take over the parent's pipe ends. A failed exchange must not hide a child error. */
+static int finish_observation(pid_t child, int output, int ack, int errors, int ok, char marker) {
+    int status = 0;
+    pid_t waited = 0;
+    if (!ok) {
+        /* Preserve an exit already observable on EOF before cleanup signals. */
+        do {
+            waited = waitpid(child, &status, WNOHANG);
+        } while (waited < 0 && errno == EINTR);
+        (void)fprintf(stderr, "JAIL_PARENT stage=pre-cleanup child_exited=%d wait_errno=%d\n",
+                      waited == child, waited < 0 ? errno : 0);
+    }
+    close(ack);
+    close(output);
+    if (!ok && waited == 0) {
+        /* Still our unreaped direct child, never a reused/unrelated PID. */
+        int killed = kill(child, SIGKILL);
+        int kill_errno = killed < 0 ? errno : 0;
+        (void)fprintf(stderr, "JAIL_PARENT stage=cleanup-kill result=%d errno=%d\n", killed,
+                      kill_errno);
+    }
+    if (waited == 0) {
+        do {
+            waited = waitpid(child, &status, 0);
+        } while (waited < 0 && errno == EINTR);
+    }
+    collect_errors(errors);
+    if (waited != child || !WIFEXITED(status) || WEXITSTATUS(status)) {
+        (void)fprintf(
+            stderr, "JAIL_PARENT stage=wait reaped=%d exited=%d exit=%d signal=%d marker=%u\n",
+            waited == child, WIFEXITED(status) != 0, WIFEXITED(status) ? WEXITSTATUS(status) : -1,
+            WIFSIGNALED(status) ? WTERMSIG(status) : 0, (unsigned char)marker);
+        return 78;
+    }
+    if (!ok) {
+        return 79;
+    }
+    return 0;
+}
+
 static int observe(const char *root, const char *name) {
-    int output[2], ack[2], errors[2];
+    int output[2];
+    int ack[2];
+    int errors[2];
     if (!root_path(root) || !case_name(name) || pipe(output) || pipe(ack) || pipe(errors)) {
         (void)fprintf(stderr, "JAIL_PARENT stage=preflight errno=%d\n", errno);
         return 73;
@@ -310,7 +370,8 @@ static int observe(const char *root, const char *name) {
     struct pollfd waiting = {output[0], POLLIN, 0};
     char marker = 0;
     struct observation value = {0, 0, 0, 0};
-    int polled = poll(&waiting, 1, 6000), poll_errno = polled < 0 ? errno : 0;
+    int polled = poll(&waiting, 1, 6000);
+    int poll_errno = polled < 0 ? errno : 0;
     errno = 0;
     int received = polled > 0 && transfer(output[0], &marker, 1, 0);
     int read_errno = received || polled <= 0 ? 0 : errno;
@@ -326,58 +387,15 @@ static int observe(const char *root, const char *name) {
     memset(&credentials, 0, sizeof(credentials));
     if (!denied) {
         ok = ok && marker == 'R' && transfer(output[0], &value, sizeof(value), 0);
-        char path[80];
-        (void)snprintf(path, sizeof(path), "/proc/%ld/cred", (long)child);
-        /* Child cannot exit before the acknowledgement except by its deadline;
-         * an unreaped direct child PID cannot refer to an unrelated process. */
-        int fd = ok ? open(path, O_RDONLY) : -1;
-        ssize_t n = fd >= 0 ? read(fd, &credentials, sizeof(credentials)) : -1;
-        if (fd >= 0) {
-            close(fd);
-        }
-        if (ok && n < (ssize_t)(offsetof(prcred_t, pr_ngroups) + sizeof(credentials.pr_ngroups))) {
-            (void)fprintf(stderr, "JAIL_PARENT stage=credentials errno=%d bytes=%ld\n", errno,
-                          (long)n);
-        }
-        ok = ok && n >= (ssize_t)(offsetof(prcred_t, pr_ngroups) + sizeof(credentials.pr_ngroups));
-        char proceed = 'A';
+        ok = ok && read_child_credentials(child, &credentials);
         if (ok) {
+            char proceed = 'A';
             ok = transfer(ack[1], &proceed, 1, 1);
         }
     }
-    int status = 0;
-    pid_t waited = 0;
-    if (!ok) {
-        /* Preserve an exit already observable on EOF before cleanup signals. */
-        do {
-            waited = waitpid(child, &status, WNOHANG);
-        } while (waited < 0 && errno == EINTR);
-        (void)fprintf(stderr, "JAIL_PARENT stage=pre-cleanup child_exited=%d wait_errno=%d\n",
-                      waited == child, waited < 0 ? errno : 0);
-    }
-    close(ack[1]);
-    close(output[0]);
-    if (!ok && waited == 0) {
-        /* Still our unreaped direct child, never a reused/unrelated PID. */
-        int killed = kill(child, SIGKILL), kill_errno = killed < 0 ? errno : 0;
-        (void)fprintf(stderr, "JAIL_PARENT stage=cleanup-kill result=%d errno=%d\n", killed,
-                      kill_errno);
-    }
-    if (waited == 0) {
-        do {
-            waited = waitpid(child, &status, 0);
-        } while (waited < 0 && errno == EINTR);
-    }
-    collect_errors(errors[0]);
-    if (waited != child || !WIFEXITED(status) || WEXITSTATUS(status)) {
-        (void)fprintf(
-            stderr, "JAIL_PARENT stage=wait reaped=%d exited=%d exit=%d signal=%d marker=%u\n",
-            waited == child, WIFEXITED(status) != 0, WIFEXITED(status) ? WEXITSTATUS(status) : -1,
-            WIFSIGNALED(status) ? WTERMSIG(status) : 0, (unsigned char)marker);
-        return 78;
-    }
-    if (!ok) {
-        return 79;
+    int result = finish_observation(child, output[0], ack[1], errors[0], ok, marker);
+    if (result != 0) {
+        return result;
     }
     if (denied) {
         puts("{\"exec_denied\":true}");
