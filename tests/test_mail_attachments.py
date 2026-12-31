@@ -186,7 +186,10 @@ def check_missing_store(start, root):
 
 def check_mail_menus(start):
     for lang in ('ja', 'en'):
-        with closing(start(menu=True, language=lang)) as server, closing(Menu(server.port)) as terminal:
+        with (
+            closing(start(menu=True, language=lang)) as server,
+            closing(Menu(server.port)) as terminal,
+        ):
             login_member(terminal, 'alice', PASSWORD, prompt='> ')
             terminal.cmd('PAGER OFF')
             assert 'MAIL' in terminal.cmd('HELP MAIL')
@@ -197,7 +200,10 @@ def check_mail_menus(start):
 
 def check_disabled_mail(start):
     # Both storage and transfer paths obey mail feature switch.
-    with closing(start(options=['--disable', 'mail'])) as server, closing(mail_connector(server, 'alice')) as sender:
+    with (
+        closing(start(options=['--disable', 'mail'])) as server,
+        closing(mail_connector(server, 'alice')) as sender,
+    ):
         denied(lambda: sender.begin(0, hashlib.sha256(b'').hexdigest(), 'disabled', ''))
 
 
