@@ -1,7 +1,12 @@
 """Real sockets: receipts, online policies, private usage logs and crash recovery."""
 
 from contextlib import closing
-from connection_fixture import connected_clients, crash_with_clients, station_client, tracked_connections
+from connection_fixture import (
+    connected_clients,
+    crash_with_clients,
+    station_client,
+    tracked_connections,
+)
 import pathlib
 import socket
 import sys
@@ -292,7 +297,9 @@ def run(binary, ctl):
             carol_line = track(LineConnector('127.0.0.1', server.port, 'carol', PASSWORD))
             check_partial_download(admin, bob_line, carol_line)
             token, digest = check_completed_downloads(admin, bob_line)
-            with closing(BinaryConnector('127.0.0.1', server.port, 'bob', PASSWORD)) as binary_client:
+            with closing(
+                BinaryConnector('127.0.0.1', server.port, 'bob', PASSWORD)
+            ) as binary_client:
                 receive(binary_client, 1)
                 binary_client.complete_download(1)
             assert counts(admin) == 2
