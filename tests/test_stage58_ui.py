@@ -4,18 +4,11 @@ import pathlib
 import sys
 import tempfile
 import subprocess
-from member_fixture import register_in_order
+from member_fixture import seed_admin_station
 from test_board import Server
 from test_members import PASSWORD
 from contextlib import closing
 from test_stage58 import LineConnector, receive
-
-
-def register_members(binary, data, users, admins):
-    station = Server(binary, data, members=users)
-    register_in_order(station, ('alice', 'bob'))
-    station.close()
-    admins.write_text('1\n')
 
 
 def seed_receipts(binary, data, users, admins, vault, ctl, directory):
@@ -123,7 +116,7 @@ def run(binary, ctl):
         users = directory / 'users'
         admins = directory / 'admins'
         vault = directory / 'vault'
-        register_members(binary, data, users, admins)
+        seed_admin_station(Server(binary, data, members=users), admins, ('alice', 'bob'))
         seed_receipts(binary, data, users, admins, vault, ctl, directory)
         defaults = customize_history(directory)
         for lang in ('ja', 'en'):

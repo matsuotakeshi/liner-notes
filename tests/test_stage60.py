@@ -6,7 +6,7 @@ import tempfile
 import time
 import subprocess
 import importlib.util
-from member_fixture import register_in_order
+from member_fixture import seed_admin_station
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth
@@ -27,13 +27,6 @@ def enter(c, board, value=SECRET):
     time.sleep(1.05)
     assert cmd(c, f'BOARD {board}') == b'BOARD PASSWORD'
     assert cmd(c, value).startswith(f'BOARD {board} '.encode())
-
-
-def register_members(binary, board, members, admins):
-    server = Server(binary, board, members=members)
-    register_in_order(server, ('admin', 'alice', 'bob'))
-    server.close()
-    admins.write_text('1\n')
 
 
 def check_menu_lifecycle(admin):
@@ -250,7 +243,7 @@ def run(binary):
         board = directory / 'notes'
         members = directory / 'members'
         admins = directory / 'admins'
-        register_members(binary, board, members, admins)
+        seed_admin_station(Server(binary, board, members=members), admins, ('admin', 'alice', 'bob'))
         server_options = dict(members=members, admins=admins)
         root, reply, nested_reply = exercise_board_policies(binary, board, server_options)
         compact_board_and_logs(directory, board)

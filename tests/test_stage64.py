@@ -6,7 +6,7 @@ import tempfile
 import subprocess
 import sqlite3
 import contextlib
-from member_fixture import member_server_factory, register_in_order
+from member_fixture import member_server_factory, seed_admin_station
 from test_board import post
 from test_runtime import Client
 from test_members import auth
@@ -22,13 +22,6 @@ def cmd(c, text):
     result = _cmd(c, text)
     print(repr(result), flush=True)
     return result
-
-
-def register_members(start, admins):
-    server = start()
-    register_in_order(server, ('admin', 'sigop', 'alice', 'bob'))
-    server.close()
-    admins.write_text('1\n')
 
 
 def configure_forums(admin):
@@ -224,7 +217,7 @@ def run(binary, vaultctl):
             binary, board, members=members, admins=admins, database=None, vault=vault
         )
 
-        register_members(start, admins)
+        seed_admin_station(start(), admins, ('admin', 'sigop', 'alice', 'bob'))
         exercise_scoped_permissions(start, members, board)
         check_reclaimed_copy(directory, board)
         check_roles_after_restart(start)

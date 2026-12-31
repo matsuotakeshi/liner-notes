@@ -6,7 +6,7 @@ import tempfile
 import time
 import shutil
 import subprocess
-from member_fixture import register_in_order
+from member_fixture import seed_admin_station
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -14,13 +14,6 @@ from test_stage58 import cmd, rows
 from test_ui import Menu
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-
-
-def register_members(binary, board, members, admins):
-    server = Server(binary, board, members=members)
-    register_in_order(server, ('admin', 'alice'))
-    server.close()
-    admins.write_text('1\n')
 
 
 def check_member_timeout(member):
@@ -161,7 +154,7 @@ def run(binary):
         board = directory / 'notes'
         members = directory / 'members'
         admins = directory / 'admins'
-        register_members(binary, board, members, admins)
+        seed_admin_station(Server(binary, board, members=members), admins, ('admin', 'alice'))
         server_options = dict(members=members, admins=admins)
         check_level_limits(binary, board, server_options)
         helpdir = prepare_help(directory)

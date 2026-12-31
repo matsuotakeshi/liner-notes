@@ -57,6 +57,13 @@ def register_in_order(server, names):
         client.close()
 
 
+def seed_admin_station(server, admins, names):
+    """Register the first member as admin only after the supplied server stops."""
+    register_in_order(server, names)
+    server.close()
+    admins.write_text('1\n')
+
+
 def register_with_admin(start, admins, names, *, encoding='ascii'):
     """Register in order, one connection at a time. Member 1 becomes the administrator."""
     with closing(start()) as server:
