@@ -2,11 +2,9 @@
 
 import asyncio
 import hashlib
-import json
 from pathlib import Path
 import sqlite3
 import subprocess
-import sys
 import time
 
 from ci.selinux_native import bbs_probe, copy_public_code
