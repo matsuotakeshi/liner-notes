@@ -49,6 +49,8 @@ EXTRA_HEADERS = (
     "connection_core.h",
     "connection_protocol.h",
     "connection_labels.h",
+    "binary_v1.h",
+    "connector_core.h",
 )
 COMPACTION = {
     "members_compact",
@@ -259,6 +261,6 @@ if __name__ == "__main__":
     parser.add_argument(
         "--extra-headers",
         action="store_true",
-        help="also verify storage, display, paging, batch and list headers outside the archive",
+        help="also verify the additional public headers listed in EXTRA_HEADERS outside the archive",
     )
     main(extra_headers=parser.parse_args().extra_headers)
