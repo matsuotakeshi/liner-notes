@@ -1,6 +1,7 @@
 """Actual lrzsz over the runtime Telnet menu; no password in the helper."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from test_zmodem_workflows import spool_contents
 import hashlib
 import os
@@ -11,6 +12,7 @@ import sys
 import tempfile
 import time
 
+from connection_fixture import close_in_order
 from zmodem_host_fixture import write_transfer_helper
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
@@ -95,6 +97,35 @@ def _relay_peer(c, proc, peer_input, peer_output, pending, send, *, deadline, se
     c.buf = bytes(pending) + c.buf
 
 
+@contextmanager
+def _transfer_peer(executable, args, directory, base_options):
+    """Own the child and all pipes from creation, including relay initialization."""
+    # A shared socketpair can reset on read if lsz exits with unread input.
+    # Independent pipes keep the final protocol bytes readable in that case.
+    proc = subprocess.Popen(
+        [executable]
+        + (
+            ['--binary', '--quiet', '--escape', '--syslog=off']
+            if base_options is None
+            else base_options
+        )
+        + args,
+        cwd=directory,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        yield proc
+    finally:
+        try:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        finally:
+            close_in_order((proc.stdin, proc.stdout, proc.stderr))
+
+
 def transfer(
     c,
     executable,
@@ -111,28 +142,13 @@ def transfer(
         c.send(data.replace(b'\xff', b'\xff\xff') if escape_iac else data)
 
     wire_start = len(c.wire)  # Exclude login traffic from synthetic failure evidence.
-    # A shared socketpair can reset on read if lsz exits with unread input.
-    # Independent pipes keep the final protocol bytes readable in that case.
-    proc = subprocess.Popen(
-        [executable]
-        + (
-            ['--binary', '--quiet', '--escape', '--syslog=off']
-            if base_options is None
-            else base_options
-        )
-        + args,
-        cwd=directory,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    peer_input = proc.stdin.fileno()
-    peer_output = proc.stdout.fileno()
-    os.set_blocking(peer_input, False)
-    pending = bytearray(c.buf)
-    c.buf = b''
-    deadline = time.monotonic() + deadline_seconds
-    try:
+    with _transfer_peer(executable, args, directory, base_options) as proc:
+        peer_input = proc.stdin.fileno()
+        peer_output = proc.stdout.fileno()
+        os.set_blocking(peer_input, False)
+        pending = bytearray(c.buf)
+        c.buf = b''
+        deadline = time.monotonic() + deadline_seconds
         _relay_peer(
             c, proc, peer_input, peer_output, pending, send, deadline=deadline, send_rate=send_rate
         )
@@ -150,13 +166,6 @@ def transfer(
                 )
             ) from failure
         return proc.returncode, output, error
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
-        proc.stdin.close()
-        proc.stdout.close()
-        proc.stderr.close()
 
 
 def check_personal_text(bob, receive, view):
