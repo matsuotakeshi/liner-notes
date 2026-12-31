@@ -764,25 +764,7 @@ async def check_shutdown_confirmation(a, b, post, base):
     assert r['mutation']['ok'] and 'SHUTDOWN CANCELLED' in r['text'], r
 
 
-async def exercise(bbs, tmp):
-    sock = socket.socket()
-    sock.bind(('127.0.0.1', 0))
-    port = sock.getsockname()[1]
-    sock.close()
-    origin = f'http://127.0.0.1:{port}'
-    base = origin + '/notes/api/'
-    config = {
-        'web': {
-            'listen': '127.0.0.1',
-            'origin': origin,
-            'secure_cookies': False,
-            'spool': str(tmp / 'spool'),
-            'messages': str(ROOT / 'webui/messages'),
-        },
-        'bbs': {'host': '127.0.0.1', 'port': bbs.port, 'telnet': True},
-    }
-    controls = []
-
+async def _start_link_controller(controls, config, tmp):
     async def control(reader, writer):
         controls.append(json.loads(await reader.readline()))
         writer.write(
@@ -806,6 +788,87 @@ async def exercise(bbs, tmp):
 
     config['web']['link_control_socket'] = str(tmp / 'control.sock')
     controller = await asyncio.start_unix_server(control, str(tmp / 'control.sock'))
+    return controller
+
+
+async def _check_article_flow(a, b, outsider, post, base):
+    content = '/CANCEL\n.\n<script>alert(1)</script>\n日本語の本文'
+    await check_article_and_profile_search(a, b, post, base, content)
+    await check_unread_checkpoint(b, post, content)
+    await check_large_draft_recovery(a, post)
+    await check_reply_and_scan(b, outsider, post)
+    await check_gather(a, b, post)
+
+
+async def _upload_verified_file(a, base, payload, headers, digest):
+    r = await a.post(base + 'upload', data=payload, headers=headers)
+    assert r.status == 200, await r.text()
+    v = await r.json()
+    fid = v['id']
+    assert v['sha256'] == digest
+    return fid
+
+
+async def _check_mail_upload(a, b, outsider, post, base, payload, headers):
+    r = await a.post(base + 'upload?kind=mail', data=payload, headers=headers)
+    assert r.status == 200, await r.text()
+    attachment = (await r.json())['id']
+
+    await check_mail_visibility(a, b, outsider, post, base, attachment, payload)
+    await check_mail_reply_and_deletion(a, b, outsider, post)
+    await check_chat_preferences(a, post)
+    await check_attachment_downloads(b, outsider, base, attachment, payload)
+
+
+async def _check_terminal_flow(a, b, post, base, payload, digest, enc):
+    # WebSocket Origin and CSRF are checked before connecting a terminal.
+    try:
+        await a.ws_connect(
+            base + 'terminal',
+            headers={'Origin': 'https://attacker.invalid'},
+            protocols=['liner-notes-v1', 'csrf.' + a.headers['X-CSRF-Token']],
+        )
+    except aiohttp.WSServerHandshakeError as e:
+        assert e.status == 403
+    else:
+        raise AssertionError('Cross-origin terminal allowed')
+    ws = await a.ws_connect(
+        base + 'terminal', protocols=['liner-notes-v1', 'csrf.' + a.headers['X-CSRF-Token']]
+    )
+
+    async def terminal_until(marker):
+        data = b''
+        while marker not in data:
+            msg = await ws.receive(timeout=10)
+            assert msg.type == aiohttp.WSMsgType.BINARY, msg
+            data += msg.data
+        return data
+
+    await check_upload_cancellation(a, b, post, payload, digest, enc)
+    await check_terminal_door_return(ws, terminal_until)
+    await ws.close()
+
+
+async def exercise(bbs, tmp):
+    sock = socket.socket()
+    sock.bind(('127.0.0.1', 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    origin = f'http://127.0.0.1:{port}'
+    base = origin + '/notes/api/'
+    config = {
+        'web': {
+            'listen': '127.0.0.1',
+            'origin': origin,
+            'secure_cookies': False,
+            'spool': str(tmp / 'spool'),
+            'messages': str(ROOT / 'webui/messages'),
+        },
+        'bbs': {'host': '127.0.0.1', 'port': bbs.port, 'telnet': True},
+    }
+    controls = []
+
+    controller = await _start_link_controller(controls, config, tmp)
     app = create_app(config)
     runner = web.AppRunner(app)
     await runner.setup()
@@ -857,12 +920,7 @@ async def exercise(bbs, tmp):
         await check_delegated_vault_access(a, b, outsider, post)
         await check_rejected_commands(a, outsider, base)
 
-        content = '/CANCEL\n.\n<script>alert(1)</script>\n日本語の本文'
-        await check_article_and_profile_search(a, b, post, base, content)
-        await check_unread_checkpoint(b, post, content)
-        await check_large_draft_recovery(a, post)
-        await check_reply_and_scan(b, outsider, post)
-        await check_gather(a, b, post)
+        await _check_article_flow(a, b, outsider, post, base)
 
         payload = bytes(range(256)) * 13 + b'\x00\xff'
         digest = hashlib.sha256(payload).hexdigest()
@@ -875,51 +933,15 @@ async def exercise(bbs, tmp):
             'X-File-Description': enc('Web test'),
             'X-File-Board': '-',
         }
-        r = await a.post(base + 'upload', data=payload, headers=headers)
-        assert r.status == 200, await r.text()
-        v = await r.json()
-        fid = v['id']
-        assert v['sha256'] == digest
+        fid = await _upload_verified_file(a, base, payload, headers, digest)
         await check_vault_queries_and_metadata(a, b, outsider, post, fid, digest)
         await check_download_history_and_batches(a, b, post, base, fid, payload)
         await check_single_use_ticket(a, outsider, post, origin, fid, payload)
 
-        r = await a.post(base + 'upload?kind=mail', data=payload, headers=headers)
-        assert r.status == 200, await r.text()
-        attachment = (await r.json())['id']
-
-        await check_mail_visibility(a, b, outsider, post, base, attachment, payload)
-        await check_mail_reply_and_deletion(a, b, outsider, post)
-        await check_chat_preferences(a, post)
-        await check_attachment_downloads(b, outsider, base, attachment, payload)
+        await _check_mail_upload(a, b, outsider, post, base, payload, headers)
         await check_upload_resume_and_retry(a, b, post, base, payload, digest, headers)
 
-        # WebSocket Origin and CSRF are checked before connecting a terminal.
-        try:
-            await a.ws_connect(
-                base + 'terminal',
-                headers={'Origin': 'https://attacker.invalid'},
-                protocols=['liner-notes-v1', 'csrf.' + a.headers['X-CSRF-Token']],
-            )
-        except aiohttp.WSServerHandshakeError as e:
-            assert e.status == 403
-        else:
-            raise AssertionError('Cross-origin terminal allowed')
-        ws = await a.ws_connect(
-            base + 'terminal', protocols=['liner-notes-v1', 'csrf.' + a.headers['X-CSRF-Token']]
-        )
-
-        async def terminal_until(marker):
-            data = b''
-            while marker not in data:
-                msg = await ws.receive(timeout=10)
-                assert msg.type == aiohttp.WSMsgType.BINARY, msg
-                data += msg.data
-            return data
-
-        await check_upload_cancellation(a, b, post, payload, digest, enc)
-        await check_terminal_door_return(ws, terminal_until)
-        await ws.close()
+        await _check_terminal_flow(a, b, post, base, payload, digest, enc)
 
         searchable = await check_search_pagination(a, b, post)
         await check_file_text_pagination(a, b, post, base, headers, enc)

@@ -167,6 +167,29 @@ async def check_large_roundtrip(a, b, outsider, base, fixture, headers, encode):
     print('PASS actual OBS roundtrip ' + json.dumps(result), flush=True)
 
 
+async def _interrupt_second_block(a, base, session, headers):
+    # Simulate an upstream error after one durable block. The user receives a real ID.
+    payload = bytes(range(256)) * 1000
+    original = session.bridge.exchange
+    calls = 0
+
+    async def interrupted(command=None, **kwargs):
+        nonlocal calls
+        if command and command.startswith('FILEPUTBLOCK '):
+            calls += 1
+            if calls == 2:
+                raise BridgeError('Simulated interrupted block')
+        return await original(command, **kwargs)
+
+    session.bridge.exchange = interrupted
+    async with a.post(base + 'upload', data=payload, headers=headers) as r:
+        v = await r.json()
+        assert r.status == 409 and v['resume_id'] and v['sent'] == 65536, v
+        ident = v['resume_id']
+    session.bridge.exchange = original
+    return payload, original, ident
+
+
 async def exercise(server, root, fixture):
     sock = socket.socket()
     sock.bind(('127.0.0.1', 0))
@@ -225,25 +248,7 @@ async def exercise(server, root, fixture):
         outsider = await client('carol')
         session = next(s for s in app['sessions'].values() if s.bridge.state['username'] == 'alice')
         assert session.bridge.state['transfer_block'] == 65536
-        # Simulate an upstream error after one durable block. The user receives a real ID.
-        payload = bytes(range(256)) * 1000
-        original = session.bridge.exchange
-        calls = 0
-
-        async def interrupted(command=None, **kwargs):
-            nonlocal calls
-            if command and command.startswith('FILEPUTBLOCK '):
-                calls += 1
-                if calls == 2:
-                    raise BridgeError('Simulated interrupted block')
-            return await original(command, **kwargs)
-
-        session.bridge.exchange = interrupted
-        async with a.post(base + 'upload', data=payload, headers=headers) as r:
-            v = await r.json()
-            assert r.status == 409 and v['resume_id'] and v['sent'] == 65536, v
-            ident = v['resume_id']
-        session.bridge.exchange = original
+        payload, original, ident = await _interrupt_second_block(a, base, session, headers)
         await check_resume_records(a, b, base, root, config, session, ident)
         await check_resume_source(a, base, headers, payload, ident)
         await check_mail_draft_and_attachment(a, b, outsider, post, base, session, headers, payload)
