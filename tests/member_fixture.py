@@ -9,6 +9,7 @@ from test_runtime import Client
 
 def member_server_factory(binary, store, *, members, admins, database, vault=None):
     """Recheck the admin file on each start, including the first restart after registration."""
+
     def start():
         return Server(
             binary,
