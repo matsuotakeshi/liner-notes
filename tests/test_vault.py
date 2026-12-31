@@ -1,5 +1,6 @@
 """Independent vault CLI, BBS adapter, member authorization and real downloads."""
 
+from contextlib import closing
 import base64
 import hashlib
 import importlib.util
@@ -8,6 +9,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+from connection_fixture import connected_clients
 from test_board import Server
 from test_runtime import Client
 from member_fixture import login_member
@@ -153,11 +155,12 @@ def check_bilingual_telnet(binary, data, args, root):
         and '-index.sqlite' not in f.name
         and (f.name.startswith('bbs') or f.name == 'users')
     }
-    server = Server(binary, data, **args, menu=True, telnet=True, language='en')
     from test_telnet import Client as Telnet
 
-    admin = Telnet(server.port)
-    try:
+    with (
+        closing(Server(binary, data, **args, menu=True, telnet=True, language='en')) as server,
+        closing(Telnet(server.port)) as admin,
+    ):
         login_member(admin, 'alice', PASSWORD)
         assert b'File vault' in admin.cmd('VAULT') and b'file-10' in admin.cmd('+')
         assert b'File #2' in admin.cmd('FILE 2') and b'zero bytes' in admin.cmd('FILE 2')
@@ -167,18 +170,16 @@ def check_bilingual_telnet(binary, data, args, root):
         assert 'ファイル #2'.encode() in admin.cmd('FILE 2')
         assert '専用クライアント'.encode() in admin.cmd('FILEGET 2 0')
         downloader.download('127.0.0.1', server.port, 'bob', PASSWORD, 2, root / 'telnet-zero.bin')
-    finally:
-        admin.close()
-        server.close()
     # Language changes are saved on disconnect; content stores stay untouched.
     assert all(f.read_bytes() == v for f, v in snapshot.items() if f.name != 'users')
     assert (root / 'users').read_bytes().startswith(snapshot[root / 'users'])
 
 
 def check_suspended_download(binary, data, args, root):
-    server = Server(binary, data, **args)
-    admin, reader = Client(server.port), Client(server.port)
-    try:
+    with (
+        closing(Server(binary, data, **args)) as server,
+        connected_clients(Client, server.port, 2) as (admin, reader),
+    ):
         auth(admin, 'alice')
         auth(reader, 'bob')
         expect(admin, 'SUSPEND 2', 'SUSPENDED 2')
@@ -189,10 +190,6 @@ def check_suspended_download(binary, data, args, root):
         else:
             raise AssertionError('suspended account downloaded')
         expect(admin, 'RESUME 2', 'RESUMED 2')
-    finally:
-        admin.close()
-        reader.close()
-        server.close()
 
 
 def check_damaged_journal(binary, cli, vault, data, users):
@@ -214,9 +211,10 @@ def check_damaged_journal(binary, cli, vault, data, users):
 def check_damaged_blob(binary, data, args, root, vault):
     blob = vault / '00000002.bin'
     blob.write_bytes(b'corrupt')
-    server = Server(binary, data, **args)
-    admin = Client(server.port)
-    try:
+    with (
+        closing(Server(binary, data, **args)) as server,
+        closing(Client(server.port)) as admin,
+    ):
         auth(admin, 'alice')
         expect(admin, 'FILEGET 2 0', 'ERR vault storage')
         expect(admin, 'PING', 'PONG')
@@ -227,9 +225,6 @@ def check_damaged_blob(binary, data, args, root, vault):
         else:
             raise AssertionError('corrupt download accepted')
         assert not (root / 'bad.bin').exists()
-    finally:
-        admin.close()
-        server.close()
 
 
 def run(binary, ctl):
@@ -267,9 +262,10 @@ def run(binary, ctl):
         register_readers(binary, data, users)
         admins.write_text('1\n')
         args = dict(members=users, admins=admins, vault=vault)
-        server = Server(binary, data, **args)
-        admin, reader, anonymous = Client(server.port), Client(server.port), Client(server.port)
-        try:
+        with (
+            closing(Server(binary, data, **args)) as server,
+            connected_clients(Client, server.port, 3) as (admin, reader, anonymous),
+        ):
             auth(admin, 'alice')
             auth(reader, 'bob')
             check_download_access(admin, reader, anonymous, payload)
@@ -279,11 +275,6 @@ def run(binary, ctl):
                 check_busy_and_symlink_refusal(admin, reader, vault, source)
             check_same_size_corruption(server, root, vault, payload)
             check_hidden_file(admin, reader, vault, payload)
-        finally:
-            admin.close()
-            reader.close()
-            anonymous.close()
-            server.close()
 
         check_bilingual_telnet(binary, data, args, root)
         print(
