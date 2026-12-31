@@ -442,6 +442,13 @@ static void shutdowns(void) {
     assert(!strcmp(state.reason, "replaced") &&
            connection_shutdown_step(&state, 6000) == SHUTDOWN_WAIT);
 }
+
+static void cleared_output(const char *buffer, size_t size) {
+    for (size_t i = 0; i < size; i++) {
+        assert(buffer[i] == 0);
+    }
+}
+
 static void reports(void) {
     ConnectionState s = {.door = 1, .zmodem = 1, .binary = 1, .secret = 1, .chat = 1, .editing = 1};
     assert(connection_mode(&s) == CONNECTION_DOOR);
@@ -482,9 +489,7 @@ static void reports(void) {
         memset(guarded, '!', sizeof(guarded));
         assert(!connection_protocol_list(rows, 2, guarded + 1, size));
         assert(guarded[0] == '!' && guarded[size + 1] == '!');
-        if (size) {
-            assert(!guarded[1]);
-        }
+        cleared_output(guarded + 1, size);
     }
     assert(connection_protocol_list(rows, 2, out, length + 1));
     assert(connection_protocol_list(NULL, 0, out, sizeof(out)) &&
@@ -497,9 +502,7 @@ static void reports(void) {
     rows[1].mode = (ConnectionMode)-1;
     memset(out, '!', sizeof(out));
     assert(!connection_protocol_list(rows, 2, out, sizeof(out)));
-    for (size_t i = 0; i < sizeof(out); i++) {
-        assert(out[i] == 0);
-    }
+    cleared_output(out, sizeof(out));
     rows[0].mode = (ConnectionMode)99;
     assert(!connection_protocol_list(rows, 1, out, sizeof(out)) && !*out);
     assert(connection_elapsed(10, 20) == 0 && connection_elapsed(2000, 1000) == 1000);
@@ -528,6 +531,36 @@ static void streaming_report(void) {
                         "END CONNECTIONS\r\n"));
 }
 
+static void streaming_totals(void) {
+    ConnectionSummary row = {.id = 3,
+                             .mode = CONNECTION_BBS,
+                             .login = "reader",
+                             .elapsed = UINT64_C(4294967300),
+                             .idle = UINT64_C(4294967299),
+                             .rx = UINT64_C(4294967298),
+                             .tx = UINT64_C(4294967297)};
+    const char expected[] = "CONNECTIONS\r\n"
+                            "CONNECTION 3 reader BBS RAW unknown "
+                            "4294967300 4294967299 4294967298 4294967297 0 0 0\r\n"
+                            "END CONNECTIONS\r\n";
+    char out[sizeof(expected)];
+    ConnectionReport report = connection_protocol_begin(out, sizeof(out));
+    connection_protocol_append(&report, &row);
+    assert(connection_protocol_finish(&report));
+    assert(report.used == sizeof(expected) - 1);
+    assert(!memcmp(out, expected, sizeof(expected)));
+
+    /* One byte short: discard even the complete row preceding the footer. */
+    out[sizeof(out) - 1] = '!';
+    report = connection_protocol_begin(out, sizeof(out) - 1);
+    connection_protocol_append(&report, &row);
+    assert(report.out && report.used > 0);
+    assert(!connection_protocol_finish(&report));
+    assert(!report.out && !report.used && !report.capacity);
+    cleared_output(out, sizeof(out) - 1);
+    assert(out[sizeof(out) - 1] == '!');
+}
+
 static void control_replies(void) {
     static const struct {
         ConnectionReply reply;
@@ -551,8 +584,8 @@ static void control_replies(void) {
             assert(out[size] == '!');
             if (ok) {
                 assert(!strcmp(out, cases[i].text));
-            } else if (size) {
-                assert(!out[0]);
+            } else {
+                cleared_output(out, size);
             }
         }
     }
@@ -580,6 +613,7 @@ int main(void) {
     shutdowns();
     reports();
     streaming_report();
+    streaming_totals();
     control_replies();
     puts(
         "PASS connection core: deadlines, exemptions, notices, input activity, shutdown/cancel, legacy report and bounds");
