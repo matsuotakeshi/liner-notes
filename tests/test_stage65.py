@@ -1,9 +1,11 @@
 """Stage65 real-socket permission, author audit, branch and deletion restart tests."""
 
+from contextlib import closing
 from pathlib import Path
 import sys
 import tempfile
 import subprocess
+from connection_fixture import connected_clients, reconnect_client, station_client
 from member_fixture import member_server_factory, seed_admin_station
 from test_board import Server, post, read
 from test_runtime import Client
@@ -71,17 +73,12 @@ def check_preferences_after_login(admin):
 
 
 def check_cascade_after_restart(start, child, leaf):
-    server = start()
-    admin = Client(server.port)
-    try:
+    with station_client(start(), Client) as admin:
         auth(admin, 'admin')
         assert cmd(admin, 'BOARD 2').startswith(b'ERR')
         assert cmd(admin, 'BOARD 4').startswith(b'ERR')
         assert cmd(admin, 'BOARD 3').startswith(b'BOARD 3')
         assert read(admin, leaf)[0] == child
-    finally:
-        admin.close()
-        server.close()
 
 
 def compact_stopped_copy(directory):
@@ -134,15 +131,35 @@ def check_compacted_tree(binary, compact, child, leaf):
     server = Server(
         binary, compact / 'notes', members=compact / 'members', admins=compact / 'admins'
     )
-    admin = Client(server.port)
-    try:
+    with station_client(server, Client) as admin:
         auth(admin, 'admin')
         assert cmd(admin, 'BOARD 3').startswith(b'BOARD 3')
         assert read(admin, leaf)[0] == child
         assert cmd(admin, 'BOARD 2').startswith(b'ERR')
-    finally:
-        admin.close()
-        server.close()
+
+
+def exercise_board_roles(start):
+    with closing(start()) as server, connected_clients(Client, server.port, 4) as clients:
+        admin, sigop, alice, guest = clients
+        for client, name in ((admin, 'admin'), (sigop, 'sigop'), (alice, 'alice')):
+            auth(client, name)
+        configure_board_tree(admin)
+        sigop = reconnect_client(clients, sigop, Client, server.port)
+        auth(sigop, 'sigop')
+        first = check_guest_post(sigop, guest)
+        child, leaf = add_branch(admin, first)
+        check_author_change(alice, sigop, first)
+        check_branch_move(admin, child, leaf)
+        check_preferences_after_login(admin)
+        return child, leaf
+
+
+def delete_parent_after_restart(start, child):
+    with station_client(start(), Client) as admin:
+        auth(admin, 'admin')
+        assert cmd(admin, 'BOARD 3').startswith(b'BOARD 3')
+        assert read(admin, child)[0] == 0
+        assert cmd(admin, 'BOARDDELETEALL 2 CASCADE CONFIRM') == b'BOARD TREE DELETED'
 
 
 def run(binary):
@@ -152,42 +169,12 @@ def run(binary):
         board = directory / 'notes'
         members = directory / 'members'
         admins = directory / 'admins'
-        clients = []
 
         start = member_server_factory(binary, board, members=members, admins=admins, database=None)
 
         seed_admin_station(start(), admins, ('admin', 'sigop', 'alice'))
-        server = start()
-        try:
-            admin, sigop, alice, guest = [Client(server.port) for _ in range(4)]
-            clients = [admin, sigop, alice, guest]
-            for client, name in ((admin, 'admin'), (sigop, 'sigop'), (alice, 'alice')):
-                auth(client, name)
-            configure_board_tree(admin)
-            sigop.close()
-            sigop = Client(server.port)
-            auth(sigop, 'sigop')
-            clients[1] = sigop
-            first = check_guest_post(sigop, guest)
-            child, leaf = add_branch(admin, first)
-            check_author_change(alice, sigop, first)
-            check_branch_move(admin, child, leaf)
-            check_preferences_after_login(admin)
-            for client in clients:
-                client.close()
-            clients = []
-            server.close()
-            server = start()
-            admin = Client(server.port)
-            clients = [admin]
-            auth(admin, 'admin')
-            assert cmd(admin, 'BOARD 3').startswith(b'BOARD 3')
-            assert read(admin, child)[0] == 0
-            assert cmd(admin, 'BOARDDELETEALL 2 CASCADE CONFIRM') == b'BOARD TREE DELETED'
-        finally:
-            for client in clients:
-                client.close()
-            server.close()
+        child, leaf = exercise_board_roles(start)
+        delete_parent_after_restart(start, child)
         check_cascade_after_restart(start, child, leaf)
         compact = compact_stopped_copy(directory)
         check_compacted_tree(binary, compact, child, leaf)
