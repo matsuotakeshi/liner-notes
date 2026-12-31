@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from test_board import Server
 from webui.bridge import Bridge, response_data
 import link_transport as tls
-from link_fixture import register_connector
+from link_fixture import register_connector, register_local_user
 
 
 async def seed_withdrawal_cases(users, post):
@@ -207,10 +207,7 @@ async def _start_station_with_user(binary, d, servers, users):
         options=['--link-accounts', str(d / 'accounts')],
     )
     servers.append(server)
-    b = await Bridge('127.0.0.1', server.port).open()
-    await b.command('REGISTER alice')
-    await b.command('user-test-password')
-    users.append(b)
+    await register_local_user(server, users)
 
 
 async def _check_sink_recovery(user, daemons, connector_pid, node_before):

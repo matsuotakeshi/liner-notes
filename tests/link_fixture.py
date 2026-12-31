@@ -71,6 +71,17 @@ async def register_link_member(binary, directory):
     )
 
 
+async def register_local_user(server, users):
+    """Track the session for cleanup even when registration fails."""
+    from webui.bridge import Bridge
+
+    user = await Bridge('127.0.0.1', server.port).open()
+    users.append(user)
+    await user.command('REGISTER alice')
+    await user.command('user-test-password')
+    return user
+
+
 async def register_connector(binary, directory):
     await register_link_member(binary, directory)
     (directory / 'accounts').write_text('1 1\n')

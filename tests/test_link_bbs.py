@@ -19,11 +19,12 @@ from link_fixture import (
     close_link_stations,
     other_stations,
     register_connector,
+    register_local_user,
     relay_batches,
     station_keys,
 )
 from link_bbs import Core, export_board, apply_pending
-from webui.bridge import Bridge, response_data
+from webui.bridge import response_data
 from test_board import Server
 
 
@@ -285,10 +286,7 @@ async def exercise(binary, p):
                 {'port': server.port, 'login': 'link', 'password_file': str(d / 'secret')}
             ).open()
             cores.append(core)
-            user = await Bridge('127.0.0.1', server.port).open()
-            await user.command('REGISTER alice')
-            await user.command('user-test-password')
-            users.append(user)
+            user = await register_local_user(server, users)
             assert 'ERR link denied' in (await user.command('LINKSNAP 1'))['text']
             stores.append(
                 Store(
