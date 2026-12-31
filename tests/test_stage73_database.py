@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from connection_fixture import station_client
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -46,9 +47,8 @@ def seed_articles_and_preferences(c):
 
 
 def send_mail_with_attachments(c, s):
-    files = MailConnector('127.0.0.1', s.port, 'alice', PASSWORD)
     attached = []
-    try:
+    with closing(MailConnector('127.0.0.1', s.port, 'alice', PASSWORD)) as files:
         for i in range(3):
             payload = ('attachment ' + str(i)).encode()
             digest = hashlib.sha256(payload).hexdigest()
@@ -56,8 +56,6 @@ def send_mail_with_attachments(c, s):
             files.write(ident, 0, payload)
             files.finish(ident)
             attached.append((ident, payload, digest))
-    finally:
-        files.close()
     command(c, 'MAIL SEND alice relations', b'MAIL EDIT ')
     for ident, _, _ in attached:
         command(c, '/ATTACH ' + str(ident), b'MAIL ATTACHMENT ')
@@ -118,24 +116,17 @@ def check_structured_session(binary, current, attached, pass_index):
         members=current / 'members',
         options=['--database-structured', str(current / 'liner.sqlite')],
     )
-    c = Client(s.port)
-    try:
+    with station_client(s, Client) as c:
         auth(c, 'alice')
         assert read(c, 2)[2] == 'x' * 3000 + '\r\n'
         assert cmd(c, 'READ 1').startswith(b'WITHDRAWN 1')
         assert b'attachment body' in mail_read(c, 2)
-        files = MailConnector('127.0.0.1', s.port, 'alice', PASSWORD)
-        try:
+        with closing(MailConnector('127.0.0.1', s.port, 'alice', PASSWORD)) as files:
             for ident, payload, digest in attached:
                 assert files.info(ident) == (len(payload), digest)
                 assert files.read(ident, 0) == payload
-        finally:
-            files.close()
         assert send(c, 'alice', 'after migration', 'new body') == 3 + pass_index
         assert cmd(c, 'MAIL GET 1') == b'MAIL IMPORTED TO BUFFER'
-    finally:
-        c.close()
-        s.close()
 
 
 def admin(*args, success=True):
@@ -167,16 +158,12 @@ def check_live_lock(binary, source, db, structure_args, locked):
         members=source / 'members',
         options=['--database', str(db), '--ui-policy', 'MEMBERS'],
     )
-    c = Client(s.port)
-    try:
+    with station_client(s, Client) as c:
         seed_articles_and_preferences(c)
         attached = send_mail_with_attachments(c, s)
         reply = cmd(c, 'WITHDRAW 1 CONFIRM')
         assert reply == b'WITHDRAW SAVED 1', reply
         admin(*structure_args, locked, success=False)
-    finally:
-        c.close()
-        s.close()
     return attached
 
 
