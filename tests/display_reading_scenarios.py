@@ -98,40 +98,25 @@ def check_board_and_reader_overrides(runtime, root):
         )
 
 
-def check_special_lists(runtime, root):
-    catalog = root / "catalog"
-    put(
-        root,
-        "catalog",
-        "1|0|all|member|General\n2|1|all|member|Public child\n3|1|g7|g7|Hidden child\n",
+def _check_raw_board_and_tree(client, article, reply):
+    client.send(b"BOARDS\r\n")
+    client.expect(b"BOARDS")
+    general, child = client.line(), client.line()
+    assert general.startswith(b"#1 parent=0 depth=0 ") and general.endswith(b" General"), (
+        general
     )
-    password = "reader-test-only-8721"
-    with (
-        closing(
-            Server(runtime, root / "board", members=root / "members", catalog=catalog)
-        ) as server,
-        closing(Raw(server.port)) as client,
-    ):
-        auth(client, "reader", create=True, password=password)
-        article = post(client, "List fixture", "Visible article body")
-        reply = post(client, "Reply fixture", "Visible reply body", article)
-        client.send(b"BOARDS\r\n")
-        client.expect(b"BOARDS")
-        general, child = client.line(), client.line()
-        assert general.startswith(b"#1 parent=0 depth=0 ") and general.endswith(b" General"), (
-            general
-        )
-        assert child.startswith(b"  #2 parent=1 depth=1 ") and child.endswith(b" Public child"), (
-            child
-        )
-        client.expect(b"END NEXT 0")
-        client.send(f"TREE {article}\r\n".encode())
-        client.expect(f"TREE {article}".encode())
-        client.expect(f"#{article} parent=0 depth=0 List fixture".encode())
-        client.expect(f"  #{reply} parent={article} depth=1 Reply fixture".encode())
-        client.expect(b"END NEXT 0")
+    assert child.startswith(b"  #2 parent=1 depth=1 ") and child.endswith(b" Public child"), (
+        child
+    )
+    client.expect(b"END NEXT 0")
+    client.send(f"TREE {article}\r\n".encode())
+    client.expect(f"TREE {article}".encode())
+    client.expect(f"#{article} parent=0 depth=0 List fixture".encode())
+    client.expect(f"  #{reply} parent={article} depth=1 Reply fixture".encode())
+    client.expect(b"END NEXT 0")
 
-    local = root / "local"
+
+def _write_special_list_overrides(local):
     put(local, "ui/rtbbs/en/lists/board-row.txt", "Slot ${ITEM_ID}: ${ITEM_TITLE}\n")
     put(
         local,
@@ -163,6 +148,88 @@ def check_special_lists(runtime, root):
         "ui/big-model/en/lists/subscription-row.txt",
         "Scan target #${ITEM_ID}: ${ITEM_TITLE}\n",
     )
+
+
+def _check_rtbbs_tree_rows(client, main, article, reply):
+    page = client.cmd("B", main)
+    assert b"Slot 2: Public child" in page and b"Hidden child" not in page, page
+    tree = client.cmd(f"TREE {article}", main)
+    assert f"Branch {reply} at 1: Reply fixture".encode() in tree, tree
+
+
+def _check_ktbbs_write_and_extensions(client, main):
+    assert b"Local write menu" in client.cmd("E", b"Local write> ")
+    client.cmd("W", b"Select local board> ")
+    boards = client.cmd("?", b"Select local board> ")
+    assert b"General" in boards and b"Hidden child" not in boards, boards
+    client.cmd("0", main)
+    extensions = client.cmd("!", b"LINER> ")
+    assert b"draft" in extensions and b"manage" not in extensions, extensions
+    client.cmd("0", main)
+
+
+def _check_big_model_news_targets(client, main, article):
+    client.cmd("B", b"SIG> ")
+    client.cmd("1", b"BOARD> ")
+    page = client.cmd("R", b"LIST> ")
+    assert re.search(rb"Entry %05d \d{2}:\d{2}:\d{2} List fixture" % article, page), (
+        page
+    )
+    assert b"Visible article body" in client.cmd(f"R {article}", b"ARTICLE> ")
+    client.cmd("/", main)
+    client.cmd("U", b"SETUP> ")
+    client.cmd("6 #2 #1", b"SETUP> ")
+    targets = client.cmd("7", b"SETUP> ")
+    assert targets.index(b"Scan target #2: Public child") < targets.index(
+        b"Scan target #1: General"
+    )
+    assert b"Hidden child" not in targets
+    client.cmd("6 RESET", b"SETUP> ")
+    client.cmd("5", b"Local baseline date> ")
+    client.cmd("1970-01-02", b"SETUP> ")
+    client.cmd("0", main)
+    scan = client.cmd("O", b"NEWS> ")
+    assert b"BIG-Model | New headlines" in scan and b"Entry " in scan, scan
+
+
+def _check_erika_append_order(client, article, reply):
+    page = client.cmd(f"BR {article}", b"APPEND> ")
+    assert page.index(f"Base {article} List fixture".encode()) < page.index(
+        b"Visible article body"
+    ), page
+    assert page.index(f"Appendix {reply} Reply fixture".encode()) < page.index(
+        b"Visible reply body"
+    ), page
+    assert b"Appendix listing finished" in page, page
+
+
+def _check_mmm_new_article(client):
+    page = client.cmd("new", b"NEW>> ")
+    assert b"Scan 1 on 1: List fixture" in page, page
+    assert b"Visible article body" in client.cmd("1", b"NEW>> ")
+
+
+def check_special_lists(runtime, root):
+    catalog = root / "catalog"
+    put(
+        root,
+        "catalog",
+        "1|0|all|member|General\n2|1|all|member|Public child\n3|1|g7|g7|Hidden child\n",
+    )
+    password = "reader-test-only-8721"
+    with (
+        closing(
+            Server(runtime, root / "board", members=root / "members", catalog=catalog)
+        ) as server,
+        closing(Raw(server.port)) as client,
+    ):
+        auth(client, "reader", create=True, password=password)
+        article = post(client, "List fixture", "Visible article body")
+        reply = post(client, "Reply fixture", "Visible reply body", article)
+        _check_raw_board_and_tree(client, article, reply)
+
+    local = root / "local"
+    _write_special_list_overrides(local)
     options = [
         "--display-dir",
         str(defaults),
@@ -198,59 +265,18 @@ def check_special_lists(runtime, root):
             client.cmd("LOGIN reader", b"> ")
             client.cmd(password, main)
             if profile == "rtbbs":
-                page = client.cmd("B", main)
-                assert b"Slot 2: Public child" in page and b"Hidden child" not in page, page
-                tree = client.cmd(f"TREE {article}", main)
-                assert f"Branch {reply} at 1: Reply fixture".encode() in tree, tree
+                _check_rtbbs_tree_rows(client, main, article, reply)
             elif profile == "ktbbs":
-                assert b"Local write menu" in client.cmd("E", b"Local write> ")
-                client.cmd("W", b"Select local board> ")
-                boards = client.cmd("?", b"Select local board> ")
-                assert b"General" in boards and b"Hidden child" not in boards, boards
-                client.cmd("0", main)
-                extensions = client.cmd("!", b"LINER> ")
-                assert b"draft" in extensions and b"manage" not in extensions, extensions
-                client.cmd("0", main)
+                _check_ktbbs_write_and_extensions(client, main)
             elif profile == "big-model":
-                client.cmd("B", b"SIG> ")
-                client.cmd("1", b"BOARD> ")
-                page = client.cmd("R", b"LIST> ")
-                assert re.search(rb"Entry %05d \d{2}:\d{2}:\d{2} List fixture" % article, page), (
-                    page
-                )
-                assert b"Visible article body" in client.cmd(f"R {article}", b"ARTICLE> ")
-                client.cmd("/", main)
-                client.cmd("U", b"SETUP> ")
-                client.cmd("6 #2 #1", b"SETUP> ")
-                targets = client.cmd("7", b"SETUP> ")
-                assert targets.index(b"Scan target #2: Public child") < targets.index(
-                    b"Scan target #1: General"
-                )
-                assert b"Hidden child" not in targets
-                client.cmd("6 RESET", b"SETUP> ")
-                client.cmd("5", b"Local baseline date> ")
-                client.cmd("1970-01-02", b"SETUP> ")
-                client.cmd("0", main)
-                scan = client.cmd("O", b"NEWS> ")
-                assert b"BIG-Model | New headlines" in scan and b"Entry " in scan, scan
+                _check_big_model_news_targets(client, main, article)
             elif profile == "erika-k":
-                page = client.cmd(f"BR {article}", b"APPEND> ")
-                assert page.index(f"Base {article} List fixture".encode()) < page.index(
-                    b"Visible article body"
-                ), page
-                assert page.index(f"Appendix {reply} Reply fixture".encode()) < page.index(
-                    b"Visible reply body"
-                ), page
-                assert b"Appendix listing finished" in page, page
+                _check_erika_append_order(client, article, reply)
             else:
-                page = client.cmd("new", b"NEW>> ")
-                assert b"Scan 1 on 1: List fixture" in page, page
-                assert b"Visible article body" in client.cmd("1", b"NEW>> ")
+                _check_mmm_new_article(client)
 
 
-def check_rtbbs_audit_and_scan(runtime, root):
-    board, members, admins = (root / name for name in ("board", "members", "admins"))
-    vault, source = root / "vault", root / "payload"
+def _seed_audit_vault(runtime, vault, source):
     source.write_bytes(b"catalog fixture\n")
     vaultctl = Path(runtime).with_name("vaultctl")
     subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
@@ -268,6 +294,114 @@ def check_rtbbs_audit_and_scan(runtime, root):
             check=True,
             capture_output=True,
         )
+
+
+def _write_audit_and_scan_overrides(local):
+    directory = "ui/rtbbs/en"
+    put(local, f"{directory}/lists/file-boards-row.txt", "Board ${ITEM_TITLE}\n")
+    put(
+        local,
+        f"{directory}/lists/file-categories-row.txt",
+        "Category ${ITEM_TITLE}: ${ROW_FILE_COUNT}\n",
+    )
+    put(
+        local,
+        f"{directory}/lists/file-audit-row.txt",
+        "Audit event ${ROW_NUMBER} ${ROW_ACTION_LABEL} [${ROW_BEFORE} -> ${ROW_AFTER}]\n",
+    )
+    put(local, f"{directory}/reader/mail-heading.txt", "Scan mail ${ITEM_ID} ${ITEM_TITLE}\n")
+    put(
+        local,
+        f"{directory}/messages.txt",
+        "GUIDE_RT_SCAN_STOP=Custom scan stop\nGUIDE_RT_NO_PAGE=Custom final page\n"
+        "GUIDE_RT_HISTORY_VCATEGORY=Moved\nGUIDE_RT_HISTORY_VEDIT=Edited\nGUIDE_RT_HISTORY_EMPTY=unset\n",
+    )
+    put(local, f"{directory}/reader/mail-scan-end.txt", "Scan finished by template\n")
+
+
+def _login_audit_peers(reader, admin, password):
+    # Finish negotiation on both peers before starting a secret dialogue.
+    for client in (reader, admin):
+        client.until()
+    for client, user in ((reader, "reader"), (admin, "owner")):
+        client.cmd("LOGIN " + user, b"Password (8-128 bytes)> ")
+        previous = client.sock.gettimeout()
+        try:
+            client.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 10))
+            result = client.cmd(password)
+        except TimeoutError:
+            raise AssertionError(
+                f"audit login timeout, received={len(client.buf)}, state={client.state}"
+            ) from None
+        finally:
+            client.sock.settimeout(previous)
+        assert b"[" + user.encode() + b" | " in result and password.encode() not in client.wire
+
+
+def _check_private_mail_scan(reader, first_id, last_id):
+    mail = b"Mail (L list/N date/T newest/E send/R reply/K delete/number/+/0 exit)> "
+    first = reader.cmd("MAIL SCAN ASC", mail)
+    assert (
+        f"Scan mail {first_id} first visible".encode() in first and b"scan body one" in first
+    ), first
+    assert b"Custom scan stop" in reader.cmd("STOP", mail)
+    reader.cmd("MAIL SCAN ASC", mail)
+    repeat = reader.cmd("L", mail)
+    assert f"Scan mail {first_id} first visible".encode() in repeat, repeat
+    second = reader.cmd("CONTINUE", mail)
+    assert (
+        f"Scan mail {last_id} second visible".encode() in second and b"scan body two" in second
+    ), second
+    end = reader.cmd("CONTINUE", mail)
+    assert (
+        b"Scan finished by template" in end
+        and b"private body" not in first + repeat + second + end
+    ), end
+    reader.cmd("MAIL SCAN DESC", mail)
+    automatic = reader.cmd("F", mail)
+    assert f"Scan mail {first_id} first visible".encode() in automatic, automatic
+    assert b"Scan finished by template" in automatic and b"private body" not in automatic, (
+        automatic
+    )
+    reader.cmd("0")
+
+
+def _check_reader_vault_visibility(reader):
+    boards = reader.cmd("FILEBOARDS") + reader.cmd("+")
+    assert (
+        b"Board BOX0" in boards and b"Board BOX9" in boards and b"Board BOX10" not in boards
+    ), boards
+    assert b"Custom final page" in reader.cmd("+")
+    categories = reader.cmd("FILECATEGORIES") + reader.cmd("+")
+    assert b"Category BOX1: 2" in categories and b"Category BOX9: 1" in categories, categories
+    assert b"Category BOX10:" not in categories, categories
+    denied = reader.cmd("FILEAUDIT")
+    assert (
+        b"Audit event" not in denied
+        and b"You do not have permission for this vault operation." in denied
+    ), denied
+
+
+def _check_owner_audit_pages(admin):
+    report = admin.cmd("FILEAUDIT")
+    ids = re.findall(rb"(?m)^Audit event (\d+) ", report)
+    assert ids, report
+    following = admin.cmd("+")
+    next_ids = re.findall(rb"(?m)^Audit event (\d+) ", following)
+    assert next_ids and not set(ids).intersection(next_ids), (report, following)
+    report += following
+    for _ in range(6):
+        if b"Moved [BOX0 -> BOX1]" in report and b"Edited [unset -> unset]" in report:
+            break
+        report += admin.cmd("+")
+    assert b"Moved [BOX0 -> BOX1]" in report and b"Edited [unset -> unset]" in report, report
+    assert b"confidential description" not in report, report
+
+
+def check_rtbbs_audit_and_scan(runtime, root):
+    board, members, admins = (root / name for name in ("board", "members", "admins"))
+    vault, source = root / "vault", root / "payload"
+    _seed_audit_vault(runtime, vault, source)
     password = "rtbbs-lists-only-7742"
     with closing(Server(runtime, board, members=members)) as server:
         for name in ("owner", "reader"):
@@ -298,26 +432,7 @@ def check_rtbbs_audit_and_scan(runtime, root):
         assert row.startswith(b"VEVENT ") and b"Audit event" not in row, row
 
     local = root / "local"
-    directory = "ui/rtbbs/en"
-    put(local, f"{directory}/lists/file-boards-row.txt", "Board ${ITEM_TITLE}\n")
-    put(
-        local,
-        f"{directory}/lists/file-categories-row.txt",
-        "Category ${ITEM_TITLE}: ${ROW_FILE_COUNT}\n",
-    )
-    put(
-        local,
-        f"{directory}/lists/file-audit-row.txt",
-        "Audit event ${ROW_NUMBER} ${ROW_ACTION_LABEL} [${ROW_BEFORE} -> ${ROW_AFTER}]\n",
-    )
-    put(local, f"{directory}/reader/mail-heading.txt", "Scan mail ${ITEM_ID} ${ITEM_TITLE}\n")
-    put(
-        local,
-        f"{directory}/messages.txt",
-        "GUIDE_RT_SCAN_STOP=Custom scan stop\nGUIDE_RT_NO_PAGE=Custom final page\n"
-        "GUIDE_RT_HISTORY_VCATEGORY=Moved\nGUIDE_RT_HISTORY_VEDIT=Edited\nGUIDE_RT_HISTORY_EMPTY=unset\n",
-    )
-    put(local, f"{directory}/reader/mail-scan-end.txt", "Scan finished by template\n")
+    _write_audit_and_scan_overrides(local)
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
     with (
         closing(
@@ -336,73 +451,10 @@ def check_rtbbs_audit_and_scan(runtime, root):
         closing(Client(server.port)) as reader,
         closing(Client(server.port)) as admin,
     ):
-        # Finish negotiation on both peers before starting a secret dialogue.
-        for client in (reader, admin):
-            client.until()
-        for client, user in ((reader, "reader"), (admin, "owner")):
-            client.cmd("LOGIN " + user, b"Password (8-128 bytes)> ")
-            previous = client.sock.gettimeout()
-            try:
-                client.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 10))
-                result = client.cmd(password)
-            except TimeoutError:
-                raise AssertionError(
-                    f"audit login timeout, received={len(client.buf)}, state={client.state}"
-                ) from None
-            finally:
-                client.sock.settimeout(previous)
-            assert b"[" + user.encode() + b" | " in result and password.encode() not in client.wire
-        mail = b"Mail (L list/N date/T newest/E send/R reply/K delete/number/+/0 exit)> "
-        first = reader.cmd("MAIL SCAN ASC", mail)
-        assert (
-            f"Scan mail {first_id} first visible".encode() in first and b"scan body one" in first
-        ), first
-        assert b"Custom scan stop" in reader.cmd("STOP", mail)
-        reader.cmd("MAIL SCAN ASC", mail)
-        repeat = reader.cmd("L", mail)
-        assert f"Scan mail {first_id} first visible".encode() in repeat, repeat
-        second = reader.cmd("CONTINUE", mail)
-        assert (
-            f"Scan mail {last_id} second visible".encode() in second and b"scan body two" in second
-        ), second
-        end = reader.cmd("CONTINUE", mail)
-        assert (
-            b"Scan finished by template" in end
-            and b"private body" not in first + repeat + second + end
-        ), end
-        reader.cmd("MAIL SCAN DESC", mail)
-        automatic = reader.cmd("F", mail)
-        assert f"Scan mail {first_id} first visible".encode() in automatic, automatic
-        assert b"Scan finished by template" in automatic and b"private body" not in automatic, (
-            automatic
-        )
-        reader.cmd("0")
-        boards = reader.cmd("FILEBOARDS") + reader.cmd("+")
-        assert (
-            b"Board BOX0" in boards and b"Board BOX9" in boards and b"Board BOX10" not in boards
-        ), boards
-        assert b"Custom final page" in reader.cmd("+")
-        categories = reader.cmd("FILECATEGORIES") + reader.cmd("+")
-        assert b"Category BOX1: 2" in categories and b"Category BOX9: 1" in categories, categories
-        assert b"Category BOX10:" not in categories, categories
-        denied = reader.cmd("FILEAUDIT")
-        assert (
-            b"Audit event" not in denied
-            and b"You do not have permission for this vault operation." in denied
-        ), denied
-        report = admin.cmd("FILEAUDIT")
-        ids = re.findall(rb"(?m)^Audit event (\d+) ", report)
-        assert ids, report
-        following = admin.cmd("+")
-        next_ids = re.findall(rb"(?m)^Audit event (\d+) ", following)
-        assert next_ids and not set(ids).intersection(next_ids), (report, following)
-        report += following
-        for _ in range(6):
-            if b"Moved [BOX0 -> BOX1]" in report and b"Edited [unset -> unset]" in report:
-                break
-            report += admin.cmd("+")
-        assert b"Moved [BOX0 -> BOX1]" in report and b"Edited [unset -> unset]" in report, report
-        assert b"confidential description" not in report, report
+        _login_audit_peers(reader, admin, password)
+        _check_private_mail_scan(reader, first_id, last_id)
+        _check_reader_vault_visibility(reader)
+        _check_owner_audit_pages(admin)
 
 
 def check_rtbbs_reply_resources(runtime, root):
