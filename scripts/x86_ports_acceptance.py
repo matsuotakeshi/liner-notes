@@ -116,13 +116,10 @@ def _member_digest(data, name, member_name):
     header = data.read(20)
     if name != "liner-notes" or member_name == BBS_RUNTIME:
         require(
-            header[:8] == b"\x7fELF\x01\x01\x01\x09"
-            and header[18:20] == b"\x03\x00",
+            header[:8] == b"\x7fELF\x01\x01\x01\x09" and header[18:20] == b"\x03\x00",
             f"{member_name} is not a FreeBSD i386 ELF",
         )
-    return hashlib.file_digest(
-        data, lambda: hashlib.sha256(header)
-    ).hexdigest()
+    return hashlib.file_digest(data, lambda: hashlib.sha256(header)).hexdigest()
 
 
 def _check_pkg_identity(name, version, origin, manifest, members):
