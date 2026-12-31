@@ -361,6 +361,24 @@ def _mode_bits(st, uid, groups):
     return st.st_mode & 7
 
 
+def _elf_requirements(dynamic, prefix):
+    needed = re.findall(r'\(NEEDED\).*?\[([A-Za-z0-9_.+\-]+)\]', dynamic)
+    search = ['/lib', '/lib64', '/usr/lib', '/usr/lib64', prefix + '/lib']
+    for value in re.findall(r'\((?:RPATH|RUNPATH)\).*?\[([^\]]+)\]', dynamic):
+        search += [x for x in value.split(':') if x.startswith('/') and '$' not in x]
+    return needed, search
+
+
+def _elf_library_found(library, search, cache):
+    if any((Path(folder) / library).is_file() for folder in search):
+        return True
+    if cache and cache[0] == 0:
+        return bool(
+            re.search(r'(?<![\w.])' + re.escape(library) + r'(?![\w.])', cache[1])
+        )
+    return False
+
+
 class Doctor:
     def __init__(self, args):
         self.args = args
@@ -820,21 +838,14 @@ class Doctor:
         """Report dependencies from the dynamic section and loader cache without ldd."""
         result = self.command('readelf', ['-d', str(binary)]) if binary.is_file() else None
         if result and result[0] == 0:
-            needed = re.findall(r'\(NEEDED\).*?\[([A-Za-z0-9_.+\-]+)\]', result[1])
-            search = ['/lib', '/lib64', '/usr/lib', '/usr/lib64', self.prefix + '/lib']
-            for value in re.findall(r'\((?:RPATH|RUNPATH)\).*?\[([^\]]+)\]', result[1]):
-                search += [x for x in value.split(':') if x.startswith('/') and '$' not in x]
+            needed, search = _elf_requirements(result[1], self.prefix)
             cache = (
                 self.command('ldconfig', ['-p'] if self.system == 'Linux' else ['-r'])
                 if self.system in {'Linux', 'FreeBSD'}
                 else None
             )
             for library in needed:
-                found = any((Path(folder) / library).is_file() for folder in search)
-                if not found and cache and cache[0] == 0:
-                    found = bool(
-                        re.search(r'(?<![\w.])' + re.escape(library) + r'(?![\w.])', cache[1])
-                    )
+                found = _elf_library_found(library, search, cache)
                 self.add(
                     'config',
                     'ok' if found else 'library',
