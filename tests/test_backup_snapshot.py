@@ -1,6 +1,7 @@
 """The stopped station must remain unchanged, including SQLite WAL sidecars."""
 
 from contextlib import closing
+import gzip
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -119,6 +120,53 @@ class RestorePublication(unittest.TestCase):
             tools.restore(self.archive, self.output)
         self.assertTrue(marker.is_file())
         self.assertEqual(self.archive.read_bytes(), self.original)
+
+    def test_truncated_gzip_footer_does_not_reserve_output(self):
+        partial = self.root / "truncated.tgz"
+        partial.write_bytes(self.original[:-1])
+        with self.assertRaises((EOFError, gzip.BadGzipFile)):
+            tools.restore(partial, self.output)
+        self.assertFalse(self.output.exists())
+        self.assertEqual(partial.read_bytes(), self.original[:-1])
+
+    def test_repacked_archive_during_extraction_stops_before_import(self):
+        # Identical TAR payload and manifest, but not the verified archive bytes.
+        repacked = self.root / "repacked.tgz"
+        repacked.write_bytes(gzip.compress(gzip.decompress(self.original), mtime=1))
+        inspect = tools.maintenance.inspect_archive
+        before, after = inspect(self.archive), inspect(repacked)
+        self.assertNotEqual(before.pop("archive_sha256"), after.pop("archive_sha256"))
+        self.assertEqual(before, after)
+
+        def swap_on_extract(path, output=None):
+            return inspect(path if output is None else repacked, output)
+
+        with (
+            patch.object(tools.maintenance, "inspect_archive", side_effect=swap_on_extract),
+            patch.object(tools, "import_copy") as convert,
+            self.assertRaisesRegex(ValueError, "Backup changed during restore"),
+        ):
+            tools.restore(self.archive, self.output)
+        convert.assert_not_called()
+        self.check_incomplete(database_exists=False)
+        self.check_fresh_restore()
+
+    def test_competing_database_is_not_replaced(self):
+        final = self.output / "liner.sqlite"
+        convert = tools._import_copy
+
+        def reserve_after_verification(*args, **kwargs):
+            result = convert(*args, **kwargs)
+            with final.open("xb") as other:
+                other.write(b"other owner")
+            return result
+
+        with patch.object(tools, "_import_copy", side_effect=reserve_after_verification):
+            with self.assertRaises(FileExistsError):
+                tools.restore(self.archive, self.output)
+        self.check_incomplete(database_exists=True)
+        self.check_fresh_restore()
+        self.assertEqual(final.read_bytes(), b"other owner")
 
     def test_failed_stream_check_leaves_no_published_database(self):
         with patch.object(tools, "_verify_import_streams", side_effect=ValueError("stream error")):
