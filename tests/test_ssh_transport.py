@@ -391,6 +391,13 @@ def check_mmm_and_mash(connect, screen):
     assert b'PONG' in screen(connect('bob')).cmd('PING')
 
 
+def enter_member_ui(connect, screen, ui, prompt):
+    profile = screen(connect('bob'))
+    profile.cmd('UI ' + ui, b'UI preference saved.')
+    profile.until(prompt)
+    return profile
+
+
 def return_to_rtbbs_and_close(profile):
     profile.cmd('UI rtbbs', b'UI PREF SAVED rtbbs')
     profile.until()
@@ -398,9 +405,7 @@ def return_to_rtbbs_and_close(profile):
 
 
 def check_ktbbs(connect, screen):
-    kt = screen(connect('bob'))
-    kt.cmd('UI ktbbs', b'UI preference saved.')
-    kt.until(b'MAIN> ')
+    kt = enter_member_ui(connect, screen, 'ktbbs', b'MAIN> ')
     kt.cmd('R 1', b'READ> ')
     assert b'SSH article body' in kt.cmd('I 1', b'ARTICLE> ')
     kt.channel.sendall(b'0')
@@ -410,9 +415,7 @@ def check_ktbbs(connect, screen):
 
 
 def check_big_model(connect, screen):
-    big = screen(connect('bob'))
-    big.cmd('UI big-model', b'UI preference saved.')
-    big.until(b'BIG> ')
+    big = enter_member_ui(connect, screen, 'big-model', b'BIG> ')
     big.cmd('B', b'SIG> ')
     big.cmd('1', b'BOARD> ')
     assert b'NUM ' in big.cmd('R', b'LIST> ')
@@ -423,9 +426,7 @@ def check_big_model(connect, screen):
 
 
 def check_net_cock(connect, screen):
-    net = screen(connect('bob'))
-    net.cmd('UI net-cock', b'UI preference saved.')
-    net.until(b'Menu> ')
+    net = enter_member_ui(connect, screen, 'net-cock', b'Menu> ')
     initial = net.cmd('B #1', b'Read> ')
     assert b'SSH article' in initial and b'SSH article body' not in initial, initial
     assert b'SSH article body' in net.cmd('R', b'Read> ')
@@ -434,9 +435,7 @@ def check_net_cock(connect, screen):
 
 
 def check_vs(connect, screen):
-    vs = screen(connect('bob'))
-    vs.cmd('UI vs', b'UI preference saved.')
-    vs.until(b'VS> ')
+    vs = enter_member_ui(connect, screen, 'vs', b'VS> ')
     vs.cmd('B #1', b'Message> ')
     assert b'SSH article body' in vs.cmd('R 1', b'Read> ')
     vs.cmd('Q', b'Message> ')
@@ -445,10 +444,8 @@ def check_vs(connect, screen):
 
 
 def check_wwiv(connect, screen):
-    wwiv = screen(connect('bob'))
     wwiv_main = b'[1][General]: '
-    wwiv.cmd('UI wwiv', b'UI preference saved.')
-    wwiv.until(wwiv_main)
+    wwiv = enter_member_ui(connect, screen, 'wwiv', wwiv_main)
     assert b'SSH article' in wwiv.cmd('ST', b'Read: ')
     assert b'SSH article body' in wwiv.cmd('1', b'Read: ')
     wwiv.cmd('Q', wwiv_main)
@@ -464,9 +461,7 @@ def check_wwiv(connect, screen):
 
 
 def check_erika_k(connect, screen):
-    erika = screen(connect('bob'))
-    erika.cmd('UI erika-k', b'UI preference saved.')
-    erika.until(b'MAIN> ')
+    erika = enter_member_ui(connect, screen, 'erika-k', b'MAIN> ')
     erika.channel.resize_pty(width=60, height=24)
     assert b'Boards / Forums' in erika.cmd('BM', b'BOARD> ')
     assert b'SSH article body' in erika.cmd('BR 1', b'APPEND> ')
