@@ -120,7 +120,10 @@ def check_failed_send_and_logout(alice, bob, other_bob, carol):
 
 def check_live_delivery(binary, data, members):
     server = Server(binary, data, members=members, menu=True, telnet=True, language='en')
-    with closing(server), connected_clients(Telnet, server.port, 4) as (alice, bob, other_bob, carol):
+    with (
+        closing(server),
+        connected_clients(Telnet, server.port, 4) as (alice, bob, other_bob, carol),
+    ):
         login_terminals(alice, bob, other_bob, carol)
         check_partial_line(alice, bob, other_bob, carol)
         check_editor_deferral(alice, bob, other_bob)
