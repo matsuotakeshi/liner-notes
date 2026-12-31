@@ -119,7 +119,9 @@ def check_removal_after_acl_loss(binary, board, args, config):
 
 
 def check_telnet_drafts(binary, board, args):
-    with station_client(Server(binary, board, **args, menu=True, telnet=True, language='en'), TelnetClient) as alice:
+    with station_client(
+        Server(binary, board, **args, menu=True, telnet=True, language='en'), TelnetClient
+    ) as alice:
         login_member(alice, 'alice', PASSWORD)
         alice.cmd('POST empty', b'Body > ')
         assert b'revision 4' in alice.cmd('/SAVE', b'Body > ')
@@ -164,7 +166,9 @@ def check_partial_write(binary, board, users, args, raw, snapshot):
     size_limit = journal_write_limit(limit)
 
     with (
-        closing(Server(binary, board, **args, preexec_fn=size_limit, options=["--user-log", "-"])) as server,
+        closing(
+            Server(binary, board, **args, preexec_fn=size_limit, options=["--user-log", "-"])
+        ) as server,
         connected_clients(Client, server.port, 2) as (alice, guest),
     ):
         auth(alice, 'alice')
