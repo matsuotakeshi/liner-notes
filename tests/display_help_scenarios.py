@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import shutil
 
-from display_resource_fixture import defaults, put, validate
+from display_resource_fixture import defaults, put, stage_stock_display, validate
 from test_board import Server
 from test_mail_resources import MailConnector
 from test_members import PASSWORD, auth
@@ -111,11 +111,7 @@ def check_rtbbs_three_notices(runtime, root):
 
 
 def check_installed_help_and_selector(runtime, root):
-    exe = root / "bin" / Path(runtime).name
-    exe.parent.mkdir()
-    shutil.copy2(runtime, exe)
-    stock = root / "share/liner-notes/display"
-    shutil.copytree(defaults, stock)
+    exe, stock = stage_stock_display(runtime, root)
     board, members = root / "board", root / "members"
     with closing(Server(runtime, board, members=members)) as seed:
         for lang in ("ja", "en"):

@@ -3,10 +3,9 @@
 from contextlib import closing
 from pathlib import Path
 import re
-import shutil
 import subprocess
 
-from display_resource_fixture import PROFILES, PROMPTS, defaults, put
+from display_resource_fixture import PROFILES, PROMPTS, defaults, put, stage_stock_display
 from test_board import Server, post
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
@@ -460,11 +459,7 @@ def _check_legacy_role_guides(server):
 def check_stock_settings_and_role_guides(runtime, root):
     # Relocate the executable beside an installed stock tree. Exercise the path
     # without --display-dir, which previously ignored the settings catalog.
-    installed = root / "bin" / Path(runtime).name
-    installed.parent.mkdir()
-    shutil.copy2(runtime, installed)
-    stock = root / "share/liner-notes/display"
-    shutil.copytree(defaults, stock)
+    installed, stock = stage_stock_display(runtime, root)
     for lang in ("ja", "en"):
         _customize_stock_settings(stock, lang)
         board, members = root / ("board-" + lang), root / ("members-" + lang)
@@ -570,11 +565,7 @@ def _check_legacy_report_visibility(admin, reader, missing, notice):
 
 
 def check_legacy_admin_reports(runtime, root):
-    exe = root / "bin" / Path(runtime).name
-    exe.parent.mkdir()
-    shutil.copy2(runtime, exe)
-    stock = root / "share/liner-notes/display"
-    shutil.copytree(defaults, stock)
+    exe, stock = stage_stock_display(runtime, root)
     board, members, admins = root / "board", root / "members", root / "admins"
     with closing(Server(runtime, board, members=members)) as server:
         for name in ("operator", "reader"):
