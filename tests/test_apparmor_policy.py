@@ -199,6 +199,35 @@ class Policy(unittest.TestCase):
         self.assertIn('RestrictAddressFamilies=\nRestrictAddressFamilies=AF_UNIX', launcher)
 
 
+class AreaWorkload(unittest.TestCase):
+    def test_only_one_live_door_process_is_accepted(self):
+        with patch.object(sys, 'path', [str(ROOT), *sys.path]):
+            from ci import apparmor_workloads
+        with patch.object(apparmor_workloads, 'Path') as path:
+            statuses = []
+            path.return_value.glob.return_value = statuses
+            for pid, value in enumerate(
+                (FileNotFoundError, ProcessLookupError, 'Uid:\t1000\t1000\n', 'Uid:\t100\t100\n'),
+                start=1,
+            ):
+                status = Mock()
+                status.parent.name = str(pid)
+                if isinstance(value, str):
+                    status.read_text.return_value = value
+                else:
+                    status.read_text.side_effect = value
+                statuses.append(status)
+            self.assertEqual(apparmor_workloads._area_door_pid(100), 4)
+            with self.assertRaises(ValueError):
+                apparmor_workloads._area_door_pid(101)
+            statuses[2].read_text.return_value = 'Uid:\t100\t100\n'
+            with self.assertRaises(ValueError):
+                apparmor_workloads._area_door_pid(100)
+            statuses[2].read_text.side_effect = PermissionError
+            with self.assertRaises(PermissionError):
+                apparmor_workloads._area_door_pid(100)
+
+
 class MaintenanceWorkload(unittest.TestCase):
     def setUp(self):
         with patch.object(sys, 'path', [str(ROOT), *sys.path]):
