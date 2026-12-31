@@ -6,8 +6,7 @@ import hashlib
 import subprocess
 import sys
 import tempfile
-from member_fixture import register_with_admin
-from test_board import Server
+from member_fixture import member_server_factory, register_with_admin
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_stage58 import cmd, receive, counts
@@ -192,16 +191,14 @@ def run(binary, ctl, sqlite):
         vault, admins = root / 'vault', root / 'admins'
         payload = seed_vault(ctl, root, vault)
 
-        def start():
-            return Server(
-                binary,
-                root / 'notes',
-                members=root / 'members',
-                vault=vault,
-                language='en',
-                admins=admins if admins.exists() else None,
-                options=['--database', str(root / 'store.sqlite')] if sqlite else [],
-            )
+        start = member_server_factory(
+            binary,
+            root / 'notes',
+            members=root / 'members',
+            admins=admins,
+            vault=vault,
+            database=root / 'store.sqlite' if sqlite else None,
+        )
 
         register_with_admin(start, admins, ('admin', 'sigop', 'owner', 'reader'))
         check_management(start, vault, payload)

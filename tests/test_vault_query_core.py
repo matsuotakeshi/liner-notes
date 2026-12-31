@@ -5,8 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from member_fixture import register_vault_pair
-from test_board import Server
+from member_fixture import member_server_factory, register_vault_pair
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd
@@ -159,16 +158,14 @@ def run(binary, ctl, sqlite):
         vault, admins = root / 'vault', root / 'admins'
         import_files(root, ctl, vault)
 
-        def start():
-            return Server(
-                binary,
-                root / 'notes',
-                members=root / 'members',
-                vault=vault,
-                language='en',
-                admins=admins if admins.exists() else None,
-                options=['--database', str(root / 'store.sqlite')] if sqlite else [],
-            )
+        start = member_server_factory(
+            binary,
+            root / 'notes',
+            members=root / 'members',
+            admins=admins,
+            vault=vault,
+            database=root / 'store.sqlite' if sqlite else None,
+        )
 
         register_vault_pair(start, admins)
         check_vault_queries(start)

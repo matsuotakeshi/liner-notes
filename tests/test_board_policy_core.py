@@ -5,8 +5,8 @@ from pathlib import Path
 import sys
 import tempfile
 import time
-from member_fixture import register_with_admin
-from test_board import Server, post, read
+from member_fixture import member_server_factory, register_with_admin
+from test_board import post, read
 from test_catalog import boards
 from test_runtime import Client
 from test_members import auth
@@ -307,15 +307,13 @@ def run(binary, sqlite):
         store = root / 'notes'
         admins = root / 'admins'
 
-        def start():
-            return Server(
-                binary,
-                store,
-                members=root / 'members',
-                language='en',
-                admins=admins if admins.exists() else None,
-                options=['--database', str(root / 'database.sqlite')] if sqlite else [],
-            )
+        start = member_server_factory(
+            binary,
+            store,
+            members=root / 'members',
+            admins=admins,
+            database=root / 'database.sqlite' if sqlite else None,
+        )
 
         register_with_admin(start, admins, ('admin', 'manager', 'member'))
         article = setup_managed_board(start, store, sqlite)

@@ -5,8 +5,8 @@ from pathlib import Path
 import sqlite3
 import sys
 import tempfile
-from member_fixture import register_with_admin
-from test_board import Server, post, read
+from member_fixture import member_server_factory, register_with_admin
+from test_board import post, read
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd
@@ -188,15 +188,13 @@ def run(binary, sqlite):
         database = root / 'database.sqlite'
         features = database if sqlite else Path(str(store) + '.features.sqlite')
 
-        def start():
-            return Server(
-                binary,
-                store,
-                members=root / 'members',
-                language='en',
-                admins=admins if admins.exists() else None,
-                options=['--database', str(database)] if sqlite else [],
-            )
+        start = member_server_factory(
+            binary,
+            store,
+            members=root / 'members',
+            admins=admins,
+            database=database if sqlite else None,
+        )
 
         # sqlite3's transaction context does not close a connection. Release
         # every handle before reopening the server or deleting the fixture.

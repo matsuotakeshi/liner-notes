@@ -2,8 +2,25 @@
 
 from contextlib import closing
 
+from test_board import Server
 from test_members import auth
 from test_runtime import Client
+
+
+def member_server_factory(binary, store, *, members, admins, database, vault=None):
+    """Recheck the admin file on each start, including the first restart after registration."""
+    def start():
+        return Server(
+            binary,
+            store,
+            members=members,
+            vault=vault,
+            language='en',
+            admins=admins if admins.exists() else None,
+            options=['--database', str(database)] if database is not None else [],
+        )
+
+    return start
 
 
 def register_with_admin(start, admins, names, *, encoding='ascii'):

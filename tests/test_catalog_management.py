@@ -5,8 +5,7 @@ from pathlib import Path
 import os
 import sys
 import tempfile
-from member_fixture import register_with_admin
-from test_board import Server
+from member_fixture import member_server_factory, register_with_admin
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd, rows
@@ -140,15 +139,13 @@ def run(binary, sqlite):
         store = root / 'notes'
         admins = root / 'admins'
 
-        def start():
-            return Server(
-                binary,
-                store,
-                members=root / 'members',
-                language='en',
-                admins=admins if admins.exists() else None,
-                options=['--database', str(root / 'database.sqlite')] if sqlite else [],
-            )
+        start = member_server_factory(
+            binary,
+            store,
+            members=root / 'members',
+            admins=admins,
+            database=root / 'database.sqlite' if sqlite else None,
+        )
 
         register_with_admin(start, admins, ('admin', 'sigop', 'member'))
         with closing(start()) as server, ExitStack() as stack:
