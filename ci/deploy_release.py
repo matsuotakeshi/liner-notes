@@ -535,9 +535,7 @@ def _controller_deployment_run():
     # New controller code needs its own executed safety tests, even when the
     # package is an older release. No build is dispatched from this controller.
     controller_sha = os.environ['GITHUB_SHA']
-    runs = api(
-        f'repos/{REPO}/actions/workflows/deployment-safety.yml/runs?head_sha={controller_sha}&per_page=100'
-    )
+    runs = _workflow_runs('deployment-safety.yml', controller_sha)
     controller_run = latest_full_run(runs, controller_sha, 'push', 'controller_deployment')
     jobs = api(f'repos/{REPO}/actions/runs/{controller_run}/jobs?filter=latest&per_page=100')
     successful_execution(jobs, GATES['deployment'][2])
