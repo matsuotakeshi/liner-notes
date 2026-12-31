@@ -238,8 +238,7 @@ def _checked_inventory(folder, runtime):
     )
     binary_folder = regular_path(folder / "ports-packages", directory=True)
     require(
-        {entry.name for entry in binary_folder.iterdir()}
-        == {release_filename(n) for n in PORTS},
+        {entry.name for entry in binary_folder.iterdir()} == {release_filename(n) for n in PORTS},
         "missing or unexpected Ports package files",
     )
     return archives, live_files, binary_folder
@@ -264,8 +263,7 @@ def _ports_candidate(name, measured, build, binary_folder):
     require(
         measured["filename"] == name + ".pkg"
         and all(
-            built[k] == measured[k]
-            for k in ("filename", "origin", "size", "sha256", "version")
+            built[k] == measured[k] for k in ("filename", "origin", "size", "sha256", "version")
         ),
         f"{name} installed archive differs from build receipt",
     )
