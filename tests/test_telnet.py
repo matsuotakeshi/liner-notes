@@ -10,6 +10,11 @@ from test_board import Server
 from test_runtime import test_wait_timeout
 
 IAC = 255
+WILL, WONT, DO, DONT = 251, 252, 253, 254
+SB, SE = 250, 240
+BINARY, ECHO, SUPPRESS_GO_AHEAD, NAWS = 0, 1, 3, 31
+
+_DATA, _COMMAND, _OPTION, _SUBNEGOTIATION, _SUBCOMMAND = range(5)
 
 
 def naws_frame(columns, rows):
@@ -22,7 +27,7 @@ class Client:
         self.sock = socket.create_connection((host, port), timeout=10)
         self.buf = b''
         self.wire = b''
-        self.state = 0
+        self.state = _DATA
         self.verb = 0
         self.echo = echo
         self.options = []
@@ -30,41 +35,47 @@ class Client:
     def send(self, data):
         self.sock.sendall(data)
 
+    def _read_command(self, command):
+        if command == IAC:
+            self.buf += b'\xff'
+            self.state = _DATA
+        elif command in (WILL, WONT, DO, DONT):
+            self.verb = command
+            self.state = _OPTION
+        elif command == SB:
+            self.state = _SUBNEGOTIATION
+        else:
+            self.state = _DATA
+
+    def _read_option(self, option):
+        self.options.append((self.verb, option))
+        if self.verb == WILL:
+            accept = option in (BINARY, SUPPRESS_GO_AHEAD) or (option == ECHO and self.echo)
+            self.send(bytes([IAC, DO if accept else DONT, option]))
+        elif self.verb == DO:
+            accept = option in (BINARY, SUPPRESS_GO_AHEAD, NAWS)
+            self.send(bytes([IAC, WILL if accept else WONT, option]))
+        self.state = _DATA
+
     def receive(self):
         data = self.sock.recv(8192)
         assert data, 'unexpected disconnect'
         self.wire += data
         for b in data:
-            if self.state == 0:
-                if b == 255:
-                    self.state = 1
+            if self.state == _DATA:
+                if b == IAC:
+                    self.state = _COMMAND
                 else:
                     self.buf += bytes([b])
-            elif self.state == 1:
-                if b == 255:
-                    self.buf += b'\xff'
-                    self.state = 0
-                elif b in [251, 252, 253, 254]:
-                    self.verb = b
-                    self.state = 2
-                elif b == 250:
-                    self.state = 3
-                else:
-                    self.state = 0
-            elif self.state == 2:
-                self.options.append((self.verb, b))
-                if self.verb == 251:
-                    self.send(
-                        bytes([255, 253 if b in [0, 3] or (b == 1 and self.echo) else 254, b])
-                    )
-                elif self.verb == 253:
-                    self.send(bytes([255, 251 if b in [0, 3, 31] else 252, b]))
-                self.state = 0
-            elif self.state == 3:
-                if b == 255:
-                    self.state = 4
-            elif self.state == 4:
-                self.state = 0 if b == 240 else 3
+            elif self.state == _COMMAND:
+                self._read_command(b)
+            elif self.state == _OPTION:
+                self._read_option(b)
+            elif self.state == _SUBNEGOTIATION:
+                if b == IAC:
+                    self.state = _SUBCOMMAND
+            elif self.state == _SUBCOMMAND:
+                self.state = _DATA if b == SE else _SUBNEGOTIATION
 
     def until(self, marker=b'] > '):
         while marker not in self.buf:
