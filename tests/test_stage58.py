@@ -3,6 +3,7 @@
 from contextlib import closing
 from connection_fixture import crash_with_clients, station_client
 import pathlib
+import socket
 import sys
 import tempfile
 import subprocess
@@ -252,15 +253,11 @@ def check_userlog_write_failure(binary, journal_write_limit):
             members=data_dir / 'users',
             preexec_fn=journal_write_limit(128),
         )
-        import socket
-
-        client = socket.create_connection(('127.0.0.1', server.port), timeout=3)
-        try:
-            assert client.recv(100) == b''
-        finally:
-            client.close()
-        assert server.proc.wait(timeout=5) != 0
-        assert 'userlog:' in server.proc.stderr.read()
+        with server.observe_exit() as proc:
+            with closing(socket.create_connection(('127.0.0.1', server.port), timeout=3)) as client:
+                assert client.recv(100) == b''
+            assert proc.wait(timeout=5) != 0
+            assert 'userlog:' in proc.stderr.read()
         path = data_dir / 'users.userlog'
         bad = path.read_bytes()
         assert len(bad) == 128

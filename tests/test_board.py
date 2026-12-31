@@ -1,7 +1,7 @@
 """Stage 2 real-socket and on-disk acceptance tests; no third-party modules."""
 
 import concurrent.futures
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, contextmanager
 import pathlib
 import subprocess
 import sys
@@ -52,13 +52,25 @@ class Server:
         self.port = self._wait_for_listener()
         self.expected_errors = []
 
-    def _reap_failed_start(self):
+    def _reap_child(self):
         # EOF can mean a child crash. Retain its exit status before any kill.
         status = self.proc.poll()
         if status is None:
             self.proc.kill()
         self.proc.wait()
         return status
+
+    @contextmanager
+    def observe_exit(self):
+        """Let a fault test check its own exit status and stderr before closing the pipes."""
+        with closing(self.proc.stdout), closing(self.proc.stderr):
+            try:
+                yield self.proc
+                if self.proc.returncode is None:
+                    raise AssertionError('test did not wait for the server to exit')
+            finally:
+                if self.proc.returncode is None:
+                    self._reap_child()
 
     def _wait_for_listener(self):
         result = []
@@ -76,10 +88,10 @@ class Server:
                     failed.pop_all()
                     return port
             except BaseException:
-                self._reap_failed_start()
+                self._reap_child()
                 raise
 
-            exit_before_cleanup = self._reap_failed_start()
+            exit_before_cleanup = self._reap_child()
             raise AssertionError(
                 (
                     'startup',
