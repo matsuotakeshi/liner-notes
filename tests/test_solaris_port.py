@@ -4,6 +4,7 @@
 import ast
 from pathlib import Path
 import importlib.util
+import json
 from contextlib import redirect_stdout
 from io import StringIO
 import os
@@ -23,6 +24,54 @@ import solaris_ci
 spec = importlib.util.spec_from_file_location("build_lrzsz", ROOT / "scripts/build-lrzsz.py")
 build_lrzsz = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(build_lrzsz)
+
+
+class SolarisCapabilities(unittest.TestCase):
+    def test_link_failure_preserves_web_success_and_stops_before_zmodem(self):
+        def fail_on_link(command):
+            if "tests/test_link_tls.py" in command:
+                raise subprocess.CalledProcessError(2, command)
+
+        output = StringIO()
+        with (
+            redirect_stdout(output),
+            patch.object(solaris_ci, "configure_native_build", return_value=["gmake", "PYTHON=old"]),
+            patch.object(solaris_ci, "run", side_effect=fail_on_link) as run,
+            patch.object(solaris_ci, "sys", version_info=(3, 11), executable="python3"),
+            patch.object(Path, "exists", return_value=False),
+            self.assertRaises(subprocess.CalledProcessError) as failure,
+        ):
+            solaris_ci.test()
+        self.assertEqual(failure.exception.returncode, 2)
+        self.assertEqual(run.call_args.args[0], failure.exception.cmd)
+        python = str(ROOT / "build/solaris-python/bin/python")
+        run.assert_any_call(["gmake", "PYTHON=" + python, "test-web"])
+        status = self.capabilities(output)
+        self.assertEqual(status["webui"], "passed")
+        self.assertEqual(status["link"], "not-tested")
+        self.assertEqual(status["zmodem"], "not-tested")
+
+    def test_old_python_keeps_zmodem_and_reports_unverified_suites(self):
+        output = StringIO()
+        with (
+            redirect_stdout(output),
+            patch.object(solaris_ci, "configure_native_build", return_value=["gmake"]),
+            patch.object(solaris_ci, "run") as run,
+            patch.object(solaris_ci, "sys", version_info=(3, 10), executable="python3"),
+            patch.object(Path, "exists", return_value=False),
+            patch.object(solaris_ci.shutil, "which", side_effect=["/bin/lrz", "/bin/lsz"]),
+        ):
+            solaris_ci.test()
+        self.assertEqual(run.call_args.args[0], ["gmake", "test-zmodem", "LRZ=/bin/lrz", "LSZ=/bin/lsz"])
+        status = self.capabilities(output)
+        self.assertEqual(status["webui"], "unverified: requires Python >=3.11")
+        self.assertEqual(status["link"], "unverified: requires Python >=3.11")
+        self.assertEqual(status["zmodem"], "passed")
+
+    def capabilities(self, output):
+        line, = output.getvalue().splitlines()
+        self.assertTrue(line.startswith("SOLARIS_CAPABILITIES "))
+        return json.loads(line.removeprefix("SOLARIS_CAPABILITIES "))
 
 
 class SolarisContracts(unittest.TestCase):
