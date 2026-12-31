@@ -52,6 +52,9 @@ EXTRA_HEADERS = (
     "connection_labels.h",
     "binary_v1.h",
     "connector_core.h",
+    "transfer_protocol.h",
+    "download_protocol.h",
+    "download_core.h",
 )
 COMPACTION = {
     "members_compact",
