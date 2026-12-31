@@ -642,6 +642,75 @@ class DoctorTests(unittest.TestCase):
         obj.account = lambda name: (123456, {123456})
         self.assertFalse(obj.access(p, 'other', 4))
 
+    def _check_link_key_mismatch(self, cfg, board):
+        obj = self.instance('--check-links')
+        before = self.state()
+        obj.check_link_certificates(cfg, {board: 1})
+        self.assertFalse(any(r['status'] == 'error' for r in obj.results), obj.results)
+        self.assertEqual(before, self.state())
+        key = self.root / 'identity/identity.key'
+        key.write_bytes((self.root / 'peer/identity.key').read_bytes())
+        obj.results = []
+        obj.check_link_certificates(cfg, {board: 1})
+        self.assertTrue(any(r['code'] == 'certificate' for r in obj.results))
+
+    def _write_link_fixture(self, board):
+        (self.root / 'identity').chmod(0o700)
+        self.write('/etc/liner-notes/link-accounts.conf', '1 17\n')
+        self.write('/link/bbs-password', 'SYNTHETIC-SECRET\n')
+        (self.root / 'link').chmod(0o700)
+        with closing(sqlite3.connect(self.root / 'link/link.sqlite')) as db:
+            db.executescript(
+                'CREATE TABLE events(seq INTEGER); CREATE TABLE cursors(peer TEXT,sequence INTEGER);'
+            )
+            db.commit()
+        (self.root / 'link/link.sqlite').chmod(0o600)
+        self.write(
+            '/etc/liner-notes/link.toml',
+            f'''[node]
+identity="/identity"
+database="/link/link.sqlite"
+port=9044
+[bbs]
+host="127.0.0.1"
+port=2222
+login="linkfixture"
+password_file="/link/bbs-password"
+[[boards]]
+id="{board}"
+local=1
+[[peers]]
+host="example.invalid"
+certificate="/peer/identity.crt"
+boards=["{board}"]
+''',
+        )
+
+    def _check_link_write_permissions(self, obj):
+        database = self.root / 'link/link.sqlite'
+        database.chmod(0o400)
+        obj.results = []
+        obj.check_links()
+        self.assertTrue(
+            any(
+                r['code'] == 'permission' and r['location'] == '/link/link.sqlite'
+                for r in obj.results
+            )
+        )
+        database.chmod(0o600)
+        config = self.root / 'etc/liner-notes/link.toml'
+        config.write_text(
+            config.read_text().replace('[node]\n', '[node]\nrotate_tls=true\n'),
+            encoding='utf-8',
+        )
+        (self.root / 'identity').chmod(0o500)
+        obj.results = []
+        obj.check_links()
+        self.assertTrue(
+            any(r['code'] == 'permission' and r['location'] == '/identity' for r in obj.results)
+        )
+        (self.root / 'identity').chmod(0o700)
+
     @unittest.skipIf(
         os.name == 'nt', 'POSIX secret protection required; full certificate tests run in hosted CI'
     )
@@ -694,48 +763,10 @@ class DoctorTests(unittest.TestCase):
                 )
             ],
         )
-        obj = self.instance('--check-links')
-        before = self.state()
-        obj.check_link_certificates(cfg, {board: 1})
-        self.assertFalse(any(r['status'] == 'error' for r in obj.results), obj.results)
-        self.assertEqual(before, self.state())
-        key = self.root / 'identity/identity.key'
-        key.write_bytes((self.root / 'peer/identity.key').read_bytes())
-        obj.results = []
-        obj.check_link_certificates(cfg, {board: 1})
-        self.assertTrue(any(r['code'] == 'certificate' for r in obj.results))
+        self._check_link_key_mismatch(cfg, board)
         generate('/identity')
         generate('/peer')
-        (self.root / 'identity').chmod(0o700)
-        self.write('/etc/liner-notes/link-accounts.conf', '1 17\n')
-        self.write('/link/bbs-password', 'SYNTHETIC-SECRET\n')
-        (self.root / 'link').chmod(0o700)
-        with closing(sqlite3.connect(self.root / 'link/link.sqlite')) as db:
-            db.executescript(
-                'CREATE TABLE events(seq INTEGER); CREATE TABLE cursors(peer TEXT,sequence INTEGER);'
-            )
-            db.commit()
-        (self.root / 'link/link.sqlite').chmod(0o600)
-        self.write(
-            '/etc/liner-notes/link.toml',
-            f'''[node]
-identity="/identity"
-database="/link/link.sqlite"
-port=9044
-[bbs]
-host="127.0.0.1"
-port=2222
-login="linkfixture"
-password_file="/link/bbs-password"
-[[boards]]
-id="{board}"
-local=1
-[[peers]]
-host="example.invalid"
-certificate="/peer/identity.crt"
-boards=["{board}"]
-''',
-        )
+        self._write_link_fixture(board)
         obj = self.instance('--check-links', '--link-config', '/etc/liner-notes/link.toml')
         obj.load()
         obj.core['link-accounts'] = '/etc/liner-notes/link-accounts.conf'
@@ -746,29 +777,7 @@ boards=["{board}"]
         self.assertNotIn('SYNTHETIC-SECRET', json.dumps(obj.results))
         self.assertEqual(before, self.state())
         if os.getuid() != 0:
-            database = self.root / 'link/link.sqlite'
-            database.chmod(0o400)
-            obj.results = []
-            obj.check_links()
-            self.assertTrue(
-                any(
-                    r['code'] == 'permission' and r['location'] == '/link/link.sqlite'
-                    for r in obj.results
-                )
-            )
-            database.chmod(0o600)
-            config = self.root / 'etc/liner-notes/link.toml'
-            config.write_text(
-                config.read_text().replace('[node]\n', '[node]\nrotate_tls=true\n'),
-                encoding='utf-8',
-            )
-            (self.root / 'identity').chmod(0o500)
-            obj.results = []
-            obj.check_links()
-            self.assertTrue(
-                any(r['code'] == 'permission' and r['location'] == '/identity' for r in obj.results)
-            )
-            (self.root / 'identity').chmod(0o700)
+            self._check_link_write_permissions(obj)
         generate('/identity')
         generate('/peer', expired=True)
         obj.results = []
