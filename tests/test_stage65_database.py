@@ -4,6 +4,7 @@ import sys
 import tempfile
 import sqlite3
 import subprocess
+from connection_fixture import crash_with_clients, station_client
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth
@@ -11,18 +12,13 @@ from test_stage58 import cmd, rows
 
 
 def seed_article_and_mail(start):
-    server = start()
-    alice = Client(server.port)
-    try:
+    with station_client(start(), Client) as alice:
         auth(alice, 'alice', True)
         for i in range(140):
             post(alice, 'cache ' + str(i), 'body needle ' + str(i))
         assert cmd(alice, 'MAIL SEND alice cached').startswith(b'MAIL EDIT')
         alice.send(b'mail-body\n')
         assert cmd(alice, '.').startswith(b'MAIL SENT')
-    finally:
-        alice.close()
-        server.close()
 
 
 def check_cache_format(board):
@@ -32,38 +28,25 @@ def check_cache_format(board):
 
 
 def check_reused_cache(start):
-    server = start()
-    alice = Client(server.port)
-    try:
+    with station_client(start(), Client) as alice:
         auth(alice, 'alice')
         assert read(alice, 140)[2] == 'body needle 139\r\n'
         result = rows(alice, 'SEARCH needle')
         assert any(b'cache ' in r for r in result)
         assert b'mail-body' in rows(alice, 'MAIL READ 1', b'MAIL END')
-    finally:
-        alice.close()
-        server.close()
 
 
 def append_and_crash(start):
     # Journal append followed by a crash cannot reuse the prior cache.
-    server = start()
-    alice = Client(server.port)
-    auth(alice, 'alice')
-    assert post(alice, 'after checkpoint', 'crash safe') == 141
-    server.close(crash=True)
-    alice.close()
+    with crash_with_clients(start(), Client, 1) as (alice,):
+        auth(alice, 'alice')
+        assert post(alice, 'after checkpoint', 'crash safe') == 141
 
 
 def check_replay(start):
-    server = start()
-    alice = Client(server.port)
-    try:
+    with station_client(start(), Client) as alice:
         auth(alice, 'alice')
         assert read(alice, 141)[2] == 'crash safe\r\n'
-    finally:
-        alice.close()
-        server.close()
 
 
 def check_corruption(binary, board, members):

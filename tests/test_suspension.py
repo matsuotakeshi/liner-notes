@@ -1,10 +1,12 @@
 """Account lifecycle: persistent suspension, all sessions revoked, safe restore."""
 
+from contextlib import closing
 import os
 import pathlib
 import struct
 import sys
 import tempfile
+from connection_fixture import connected_clients, crash_with_clients, reconnect_client
 from runtime_startup_fixture import probe_startup
 from test_runtime import Client
 from test_board import Server, post, read
@@ -31,21 +33,13 @@ def closed(c):
 
 def seed_members_and_post(binary, board, users):
     bbs = Server(binary, board, members=users)
-    alice, bob = Client(bbs.port), Client(bbs.port)
-    try:
+    with closing(bbs), connected_clients(Client, bbs.port, 2) as (alice, bob):
         auth(alice, 'alice', True)
         auth(bob, 'bob', True)
         assert post(bob, 'Before suspension', 'Body retained') == 1
         for i in range(3, 11):
-            other_session = Client(bbs.port)
-            try:
+            with closing(Client(bbs.port)) as other_session:
                 auth(other_session, f'user{i}', True)
-            finally:
-                other_session.close()
-    finally:
-        alice.close()
-        bob.close()
-        bbs.close()
 
 
 def check_member_access(alice, bob, guest, journal):
@@ -91,22 +85,15 @@ def check_resume_revokes_old_sessions(alice, bob, other_session, waiting_session
 
 def check_live_suspension(binary, board, users, admins, journal):
     bbs = Server(binary, board, members=users, admins=admins)
-    alice, bob, other_session, waiting_session, guest = (
-        Client(bbs.port),
-        Client(bbs.port),
-        Client(bbs.port),
-        Client(bbs.port),
-        Client(bbs.port),
-    )
-    try:
+    with crash_with_clients(bbs, Client, 5) as clients:
+        alice, bob, other_session, waiting_session, guest = clients
         auth(alice, 'alice')
         auth(bob, 'bob')
         auth(other_session, 'bob')
         auth(waiting_session, 'bob')
         check_member_access(alice, bob, guest, journal)
         check_resume_revokes_old_sessions(alice, bob, other_session, waiting_session, journal)
-        bob.close()
-        bob = Client(bbs.port)
+        bob = reconnect_client(clients, bob, Client, bbs.port)
         auth(bob, 'bob')
         assert read(bob, 1)[1:] == ('Before suspension', 'Body retained\r\n') and unread(bob) == [1]
         assert post(bob, 'After resume', 'Restored access') == 2
@@ -117,8 +104,7 @@ def check_live_suspension(binary, board, users, admins, journal):
         guest.send((PASSWORD + '\n').encode())
         guest.expect(b'ERR authentication')
         expect(guest, 'ACCOUNT', 'ERR login required')
-        guest.close()
-        guest = Client(bbs.port)
+        guest = reconnect_client(clients, guest, Client, bbs.port)
         expect(guest, 'REGISTER bob\n' + PASSWORD, 'PASSWORD')
         guest.expect(b'ERR authentication')
         print(
@@ -130,32 +116,23 @@ def check_live_suspension(binary, board, users, admins, journal):
         print(
             'PASS: new login required after resume; suspension does not delete posts or read state'
         )
-    finally:
-        bbs.close(crash=True)
-        for client in [alice, bob, other_session, waiting_session, guest]:
-            client.close()
 
 
 def check_suspension_after_crash(binary, board, users, admins):
     bbs = Server(binary, board, members=users, admins=admins)
-    alice, bob = Client(bbs.port), Client(bbs.port)
-    try:
+    with closing(bbs), connected_clients(Client, bbs.port, 2) as clients:
+        alice, bob = clients
         auth(alice, 'alice')
         expect(alice, 'MEMBER 2', 'MEMBER 2 bob suspended')
         bob.send(b'LOGIN bob\n' + PASSWORD.encode() + b'\n')
         bob.expect(b'PASSWORD')
         bob.expect(b'ERR authentication')
         expect(alice, 'RESUME 2', 'RESUMED 2')
-        bob.close()
-        bob = Client(bbs.port)
+        bob = reconnect_client(clients, bob, Client, bbs.port)
         auth(bob, 'bob')
         assert unread(bob) == [1, 2]
         expect(alice, 'SUSPEND 2', 'SUSPENDED 2')
         closed(bob)
-    finally:
-        alice.close()
-        bob.close()
-        bbs.close()
     print(
         'PASS: forced restart retains suspension; existing password and unread holes survive restore'
     )
@@ -195,8 +172,7 @@ def check_rejected_restarts(binary, board, users, admins, journal, raw):
 def check_telnet_suspension(binary, board, users, admins):
     # Menu and Telnet use the same session revocation path.
     bbs = Server(binary, board, members=users, admins=admins, menu=True, telnet=True, language='en')
-    alice, bob = TelnetClient(bbs.port), TelnetClient(bbs.port)
-    try:
+    with closing(bbs), connected_clients(TelnetClient, bbs.port, 2) as (alice, bob):
         alice.until()
         bob.until()
         alice.cmd('LOGIN alice', b'> ')
@@ -212,10 +188,6 @@ def check_telnet_suspension(binary, board, users, admins):
         assert b'connection is closing' in bob.until(b'connection is closing')
         assert '利用停止'.encode() in alice.cmd('MEMBER 2')
         assert '解除'.encode() in alice.cmd('RESUME 2')
-    finally:
-        alice.close()
-        bob.close()
-        bbs.close()
     print('PASS: English/Japanese member management and Telnet victim notification/closure')
 
 
@@ -235,8 +207,7 @@ def check_suspend_short_write(binary, board, users, admins, journal, snapshot):
         preexec_fn=size_limit,
         options=["--user-log", "-"],
     )
-    alice, bob, guest = Client(bbs.port), Client(bbs.port), Client(bbs.port)
-    try:
+    with closing(bbs), connected_clients(Client, bbs.port, 3) as (alice, bob, guest):
         auth(alice, 'alice')
         auth(bob, 'bob')
         expect(alice, 'SUSPEND 2', 'ERR moderation storage uncertain')
@@ -245,11 +216,6 @@ def check_suspend_short_write(binary, board, users, admins, journal, snapshot):
         guest.expect(b'PASSWORD')
         guest.expect(b'ERR moderation storage unavailable')
         expect(bob, 'PING', 'PONG')
-    finally:
-        alice.close()
-        bob.close()
-        guest.close()
-        bbs.close()
     assert (
         journal.stat().st_size == limit
         and board.read_bytes() == snapshot
