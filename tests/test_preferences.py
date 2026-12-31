@@ -101,25 +101,23 @@ def check_short_write(binary, data, users, raw, board):
     limit = len(raw) + 64
 
     server = limited_journal_server(binary, data, users, limit)
-    client, peer = Client(server.port), Client(server.port)
     try:
-        auth(client, 'alice')
-        expect(client, 'PAGER OFF', 'PAGER OFF')
-        expect(client, 'PREFS SAVE', 'ERR member storage unavailable')
-        expect(client, 'PREFS LOAD', 'ERR member storage unavailable')
-        expect(client, 'READ 1', 'ERR member storage unavailable')
-        peer.send(b'LOGIN alice\n' + PASSWORD.encode() + b'\n')
-        peer.expect(b'PASSWORD')
-        peer.expect(b'ERR member storage unavailable')
-        expect(client, 'PING', 'PONG')
+        with connected_clients(Client, server.port, 2) as (client, peer):
+            auth(client, 'alice')
+            expect(client, 'PAGER OFF', 'PAGER OFF')
+            expect(client, 'PREFS SAVE', 'ERR member storage unavailable')
+            expect(client, 'PREFS LOAD', 'ERR member storage unavailable')
+            expect(client, 'READ 1', 'ERR member storage unavailable')
+            peer.send(b'LOGIN alice\n' + PASSWORD.encode() + b'\n')
+            peer.expect(b'PASSWORD')
+            peer.expect(b'ERR member storage unavailable')
+            expect(client, 'PING', 'PONG')
     finally:
-        client.close()
-        peer.close()
-        # The injected short write also makes disconnect autosave fail.
         server.proc.terminate()
         server.proc.wait(timeout=5)
         diagnostic = server.proc.stderr.read()
-        assert diagnostic == 'disconnect preferences: ERR member storage unavailable\n', diagnostic
+    # The injected short write also makes disconnect autosave fail.
+    assert diagnostic == 'disconnect preferences: ERR member storage unavailable\n', diagnostic
     assert users.stat().st_size == limit and data.read_bytes() == board
     result = probe_startup(binary, data, users)
     assert result.returncode and users.stat().st_size == limit
