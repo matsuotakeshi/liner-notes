@@ -4,6 +4,7 @@ import pathlib
 import sys
 import tempfile
 import time
+from member_fixture import login_with_hidden_notice, retry_telnet_login
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -53,9 +54,7 @@ def check_owner_after_acl_change(binary, board, users, args, config):
     server = Server(binary, board, **args, menu=True, language='ja')
     client = Menu(server.port)
     try:
-        assert EN not in client.until()
-        assert EN not in client.cmd('LOGIN alice', '> ')
-        out = client.cmd(PASSWORD)
+        out = login_with_hidden_notice(client, 'alice', PASSWORD, EN)
         assert out.count(EN) == 1 and 'revision 1' in out and JA not in out
         assert 'private-title' not in out and 'private-body' not in out
         assert out.index('Logged in as alice') < out.index(EN) < out.index('] > ')
@@ -88,13 +87,7 @@ def check_telnet_reminders(binary, board, users, args):
     server = Server(binary, board, **args, menu=True, telnet=True, language='en')
     client = TelnetClient(server.port)
     try:
-        client.until()
-        client.cmd('LOGIN alice', b'> ')
-        out = client.cmd('wrong-password')
-        assert EN.encode() not in out and JA.encode() not in out
-        time.sleep(1.05)
-        client.cmd('LOGIN alice', b'> ')
-        out = client.cmd(PASSWORD)
+        out = retry_telnet_login(client, 'alice', PASSWORD, hidden_notices=(EN, JA))
         assert out.count(JA.encode()) == 1 and EN.encode() not in out and '版 1'.encode() in out
         client.cmd('LOGOUT')
         time.sleep(1.05)

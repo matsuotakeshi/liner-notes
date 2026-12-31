@@ -1,6 +1,7 @@
 """Member setup for integration tests that supply their own server factory."""
 
 from contextlib import closing
+import time
 
 from test_board import Server
 from test_members import auth
@@ -11,6 +12,23 @@ def login_member(client, name, password, *, prompt=b"> "):
     """Start at the default menu prompt and return the reply after password entry."""
     client.until()
     client.cmd("LOGIN " + name, prompt)
+    return client.cmd(password)
+
+
+def login_with_hidden_notice(client, name, password, notice):
+    """Menu login must not show the private notice before authentication."""
+    assert notice not in client.until()
+    assert notice not in client.cmd("LOGIN " + name, "> ")
+    return client.cmd(password)
+
+
+def retry_telnet_login(client, name, password, *, hidden_notices):
+    """Neither locale may disclose the notice on a failed Telnet login."""
+    denied = login_member(client, name, "wrong-password")
+    for notice in hidden_notices:
+        assert notice.encode() not in denied
+    time.sleep(1.05)
+    client.cmd("LOGIN " + name, b"> ")
     return client.cmd(password)
 
 

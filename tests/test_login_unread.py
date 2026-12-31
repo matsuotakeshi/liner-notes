@@ -1,8 +1,8 @@
 import pathlib
 import sys
 import tempfile
-import time
 from reader_fixture import prepare_reader_boards, store_snapshot
+from member_fixture import login_with_hidden_notice, retry_telnet_login
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, mark, PASSWORD
@@ -53,9 +53,7 @@ def check_draft_notice_order(binary, data, server_options):
     server = Server(binary, data, **server_options, menu=True, language='ja')
     client = Menu(server.port)
     try:
-        assert EN not in client.until()
-        assert EN not in client.cmd('LOGIN alice', '> ')
-        out = client.cmd(PASSWORD)
+        out = login_with_hidden_notice(client, 'alice', PASSWORD, EN)
         assert out.count(EN) == 1 and 'Unread articles: 5 / Boards with unread articles: 4.' in out
         assert JA not in out and 'secret-title' not in out and 'draft-secret' not in out
         assert out.index('Logged in as alice') < out.index(EN) < out.index('You have a saved draft')
@@ -69,13 +67,7 @@ def check_telnet_login_retry(binary, data, server_options):
     server = Server(binary, data, **server_options, menu=True, telnet=True, language='en')
     client = TelnetClient(server.port)
     try:
-        client.until()
-        client.cmd('LOGIN bob', b'> ')
-        out = client.cmd('wrong-password')
-        assert EN.encode() not in out and JA.encode() not in out
-        time.sleep(1.05)
-        client.cmd('LOGIN bob', b'> ')
-        out = client.cmd(PASSWORD)
+        out = retry_telnet_login(client, 'bob', PASSWORD, hidden_notices=(EN, JA))
         assert (
             out.count(JA.encode()) == 1 and '未読記事: 2 件 / 未読のあるボード: 2。'.encode() in out
         )
