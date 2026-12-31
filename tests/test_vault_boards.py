@@ -1,5 +1,6 @@
 """File board hierarchy, live ACL enforcement and private upload publication."""
 
+from contextlib import contextmanager
 import hashlib
 import pathlib
 import sys
@@ -121,23 +122,29 @@ def check_upload_resume(bbs, cli, root, vault_dir, src):
     cli('board-set', vault_dir, 'private2', 'none', 'member')
 
 
+@contextmanager
+def _vault_menu(server, lang):
+    bbs = server(menu=True, language=lang)
+    terminal = Menu(bbs.port)
+    try:
+        terminal.until()
+        terminal.cmd('LOGIN bob', '> ')
+        terminal.cmd(PASSWORD)
+        terminal.cmd('PAGER OFF')
+        yield terminal
+    finally:
+        terminal.close()
+        bbs.close()
+
+
 def check_bilingual_menus(server):
     for lang in ['en', 'ja']:
-        bbs = server(menu=True, language=lang)
-        terminal = Menu(bbs.port)
-        try:
-            terminal.until()
-            terminal.cmd('LOGIN bob', '> ')
-            terminal.cmd(PASSWORD)
-            terminal.cmd('PAGER OFF')
+        with _vault_menu(server, lang) as terminal:
             text = terminal.cmd('FILEBOARDS')
             assert 'private/docs' in text and 'private2' not in text
             assert 'FILESIN' in terminal.cmd('2')
             terminal.cmd('VAULT')
             assert 'private/docs' in terminal.cmd('FILEBOARDS')
-        finally:
-            terminal.close()
-            bbs.close()
 
 
 def check_empty_board_pages(server, cli, vault_dir):
@@ -159,20 +166,11 @@ def check_empty_board_pages(server, cli, vault_dir):
     finally:
         reader.close()
         bbs.close()
-    bbs = server(menu=True, language='en')
-    terminal = Menu(bbs.port)
-    try:
-        terminal.until()
-        terminal.cmd('LOGIN bob', '> ')
-        terminal.cmd(PASSWORD)
-        terminal.cmd('PAGER OFF')
+    with _vault_menu(server, 'en') as terminal:
         terminal.cmd('VAULT')
         text = terminal.cmd('FILEBOARDS')
         text += terminal.cmd('+')
         assert all(f'empty{i:02}' in text for i in range(12))
-    finally:
-        terminal.close()
-        bbs.close()
 
 
 def check_damaged_policy(cli, vault_dir):
