@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -140,6 +141,50 @@ class ReadOnlyRestoreTests(unittest.TestCase):
             self.source.chmod(0o700)
             for path in self.source.iterdir():
                 path.chmod(0o600)
+
+    def test_missing_scratch_space_fails_before_connect_or_output(self):
+        self.create(wal=True)
+        before = self.state()
+        destination = self.root / 'copy.sqlite'
+        with (
+            patch.object(restore.shutil, 'disk_usage', return_value=SimpleNamespace(free=0)),
+            self.observe_snapshot_connections() as seen,
+        ):
+            for operation in (
+                lambda: restore.snapshot_rows(self.database, 'SELECT * FROM records'),
+                lambda: restore.backup_database_snapshot(self.database, destination),
+            ):
+                with self.assertRaisesRegex(ValueError, 'Insufficient space'):
+                    operation()
+        self.assertEqual(seen, [])
+        self.assertFalse(destination.exists())
+        self._assert_wal_source_untouched(before)
+
+    def test_expired_backup_does_not_reuse_an_incomplete_output(self):
+        self.create(wal=True)
+        before = self.state()
+        destination = self.root / 'expired.sqlite'
+        with patch.object(restore, 'time') as clock:
+            clock.monotonic.return_value = 0
+
+            def expire():
+                # The private copy has finished. Expire during SQLite backup.
+                clock.monotonic.return_value = 121
+
+            with self.observe_snapshot_connections(after_copy=expire) as seen:
+                with self.assertRaisesRegex(ValueError, 'Database backup exceeded'):
+                    restore.backup_database_snapshot(self.database, destination)
+            self.assertEqual(len(seen), 2)
+        self._assert_wal_source_untouched(before)
+
+        failed = destination.read_bytes()
+        with self.assertRaises(FileExistsError):
+            restore.backup_database_snapshot(self.database, destination)
+        self.assertEqual(destination.read_bytes(), failed)
+        fresh = self.root / 'fresh.sqlite'
+        restore.backup_database_snapshot(self.database, fresh)
+        self._assert_committed_copy(fresh)
+        self._assert_wal_source_untouched(before)
 
     def test_backup_refuses_existing_output_and_rollback_source(self):
         self.create()
