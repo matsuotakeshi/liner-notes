@@ -37,9 +37,7 @@ def decode_screen(name, payload, title):
     screen = "\r\n".join(
         line
         for line in screen.split("\r\n")
-        if not any(
-            message in line for message in PREFERENCE_SAVED
-        )
+        if not any(message in line for message in PREFERENCE_SAVED)
     )
     assert PASSWORD not in screen
     return screen
@@ -154,6 +152,7 @@ def capture_ktbbs(client, prompt, record, language, index):
 
 def screen_recorder(output, records, language, index, width, height, *, baseline):
     """Validate and optionally save screens for one language and terminal size."""
+
     def record(name, payload, title=None):
         screen = decode_screen(name, payload, title)
         widths = [cell_count(line) for line in screen.splitlines()]
@@ -192,9 +191,7 @@ def capture_switched_profiles(client, record, language, index, *, baseline):
         record(
             profile,
             payload,
-            titles[index]
-            if titles and (not baseline or profile != "mmm")
-            else None,
+            titles[index] if titles and (not baseline or profile != "mmm") else None,
         )
         if profile == "mmm":
             capture_mmm(client, prompt, record)
@@ -238,9 +235,7 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                     closing(Client(server.port)) as client,
                 ):
                     capture_rtbbs(client, width, height, record)
-                    capture_switched_profiles(
-                        client, record, language, index, baseline=baseline
-                    )
+                    capture_switched_profiles(client, record, language, index, baseline=baseline)
     write_screen_index(output, records)
     print("PASS terminal menu capture: 8 profiles, 2 languages and 5 sizes")
 
