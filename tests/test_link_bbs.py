@@ -224,16 +224,16 @@ async def check_migrated_snapshot(binary, p, dirs, stores, ids):
             str(dirs[1] / 'accounts'),
         ],
     )
-    probe = await Core(
-        {'port': restored.port, 'login': 'link', 'password_file': str(dirs[1] / 'secret')}
-    ).open()
-    try:
-        await probe.select(1)
-        item = await probe.snapshot(3, True)
-        assert item['origin'] == ids[0] and item['revision'] == 1 and len(item['body']) == 262144
-    finally:
-        await probe.close()
-        restored.close()
+    with closing(restored):
+        probe = await Core(
+            {'port': restored.port, 'login': 'link', 'password_file': str(dirs[1] / 'secret')}
+        ).open()
+        try:
+            await probe.select(1)
+            item = await probe.snapshot(3, True)
+            assert item['origin'] == ids[0] and item['revision'] == 1 and len(item['body']) == 262144
+        finally:
+            await probe.close()
 
 
 async def check_uncommitted_intent(binary, dirs, cores, servers):
@@ -318,9 +318,7 @@ async def exercise(binary, p):
             'PASS three real BBS links: ring/star, origin author, reply mapping, retitle, withdraw, 256KiB payload, replay, restart, interrupted intent recovery, unauthorized-account refusal'
         )
     finally:
-        for user in users:
-            await user.close()
-        await close_link_stations(cores, servers, stores)
+        await close_link_stations(cores, servers, stores, clients=users)
 
 
 if __name__ == '__main__':

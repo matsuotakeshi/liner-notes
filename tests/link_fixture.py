@@ -1,6 +1,6 @@
 """Accounts, identities and one-board peer lists for local link tests."""
 
-from contextlib import asynccontextmanager, closing, contextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, closing, contextmanager
 
 from connection_fixture import close_in_order
 from link_store import Ed25519PrivateKey, Store, identity, public_bytes
@@ -51,15 +51,22 @@ def relay_batches(stores, edges, *, reverse=False, check_duplicates=False):
         receiver.acknowledge(sender.node, cursor)
 
 
-async def close_link_stations(cores, servers, stores):
-    """After all clients disconnect, stop the link cores before their BBS and store."""
-    for core in cores:
-        await core.close()
-    for server in servers:
-        if server.proc.poll() is None:
-            server.close()
-    for store in stores:
-        store.close()
+def _stop_running_station(server):
+    if server.proc.poll() is None:
+        server.close()
+
+
+async def close_link_stations(cores, servers, stores, *, clients):
+    """Disconnect readers, links, runtimes and then stores, even if one close fails."""
+    async with AsyncExitStack() as pending:
+        # Unwind each group in connection order. Check liveness only after logout.
+        pending.callback(close_in_order, stores)
+        for server in reversed(servers):
+            pending.callback(_stop_running_station, server)
+        for core in reversed(cores):
+            pending.push_async_callback(core.close)
+        for client in reversed(clients):
+            pending.push_async_callback(client.close)
 
 
 @asynccontextmanager

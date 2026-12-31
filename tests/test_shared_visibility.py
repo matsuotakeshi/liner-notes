@@ -5,6 +5,7 @@ production server is contacted. Signatures use ephemeral Ed25519 keys.
 """
 
 import asyncio
+from contextlib import ExitStack, asynccontextmanager, closing
 import hashlib
 import json
 import sys
@@ -308,6 +309,16 @@ async def _check_concealed_commands(client, numbers):
         assert 'needle-' not in text, (query, text)
 
 
+@asynccontextmanager
+async def joining_probe(binary, directory, source):
+    with closing(start_joining_station(binary, directory, source)) as server:
+        probe = await open_link_core(server, directory)
+        try:
+            yield probe
+        finally:
+            await probe.close()
+
+
 async def check_snapshot_replay(
     binary, directory, *, source_dir, source_store, cores, board, origins, ids, old_events
 ):
@@ -316,38 +327,36 @@ async def check_snapshot_replay(
     new_origins = dict(
         origins, **{node: dict(public=public_bytes(key.public_key()), boards={board})}
     )
-    fresh = Store(directory / 'link.sqlite', key, new_origins, origins)
-    new_server = start_joining_station(binary, directory, source_dir)
-    probe = await open_link_core(new_server, directory)
-    try:
-        envelopes = [
-            json.loads(row[0])
-            for row in source_store.db.execute('SELECT envelope FROM events ORDER BY seq')
-        ]
-        for envelope in reversed(envelopes):
-            fresh.accept(envelope, ids[0])
-        # Exercise the actual portable snapshot importer, retaining the
-        # reversed arrival order and resetting application receipts.
-        assert snapshot(fresh, directory / 'snapshot') == 6
-        fresh.close()
-        assert (
-            bootstrap(directory / 'snapshot', directory / 'boot.sqlite', key, new_origins, origins)
-            == 6
-        )
-        fresh = Store(directory / 'boot.sqlite', key, new_origins, origins)
-        await apply_pending(fresh, probe, {board: 2})
-        await probe.close()
-        new_server.close()
-        fresh.close()
-        fresh = Store(directory / 'boot.sqlite', key, new_origins, origins)
-        new_server = start_joining_station(binary, directory, source_dir)
-        probe = await open_link_core(new_server, directory)
-        items = await _check_replayed_state(fresh, probe, board, old_events, ids)
-        await check_parent_mapping(cores, items, ids, board)
-    finally:
-        await probe.close()
-        new_server.close()
-        fresh.close()
+
+    def open_store(name):
+        return closing(Store(directory / name, key, new_origins, origins))
+
+    # Keep the probe connected across the database replacement, then stop it
+    # before closing the imported database and restarting the station.
+    with ExitStack() as databases:
+        fresh = databases.enter_context(open_store('link.sqlite'))
+        async with joining_probe(binary, directory, source_dir) as probe:
+            envelopes = [
+                json.loads(row[0])
+                for row in source_store.db.execute('SELECT envelope FROM events ORDER BY seq')
+            ]
+            for envelope in reversed(envelopes):
+                fresh.accept(envelope, ids[0])
+            # Exercise the actual portable snapshot importer, retaining the
+            # reversed arrival order and resetting application receipts.
+            assert snapshot(fresh, directory / 'snapshot') == 6
+            databases.close()
+            assert (
+                bootstrap(directory / 'snapshot', directory / 'boot.sqlite', key, new_origins, origins)
+                == 6
+            )
+            imported = databases.enter_context(open_store('boot.sqlite'))
+            await apply_pending(imported, probe, {board: 2})
+
+    with open_store('boot.sqlite') as reopened:
+        async with joining_probe(binary, directory, source_dir) as probe:
+            items = await _check_replayed_state(reopened, probe, board, old_events, ids)
+            await check_parent_mapping(cores, items, ids, board)
 
 
 async def exercise(binary, root):
@@ -422,10 +431,8 @@ async def exercise(binary, root):
             'PASS mixed-origin 4-level star/ring; origin author/admin/inherited SIGOP; receiver local hide; HTTP redaction; delayed reply; reversed checkpoints; replay and restart'
         )
     finally:
-        for group in clients:
-            for b in group.values():
-                await b.close()
-        await close_link_stations(cores, servers, stores)
+        readers = [client for group in clients for client in group.values()]
+        await close_link_stations(cores, servers, stores, clients=readers)
 
 
 if __name__ == '__main__':
