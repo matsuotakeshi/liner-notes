@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise connection encodings with real Telnet, persistence and RAW sockets."""
 
+from contextlib import closing
 import os
 from pathlib import Path
 import socket
@@ -126,14 +127,10 @@ def post_encoded_article(client, codec):
 
 def check_raw_login(binary, root, password, body):
     raw_server = Server(binary, root / "board", members=root / "members")
-    raw = RawClient(raw_server.port)
-    try:
+    with closing(raw_server), closing(RawClient(raw_server.port)) as raw:
         auth(raw, "kana", password=password)
         raw.send(b"ECHO " + body.encode() + b"\n")
         raw.expect(body.encode())
-    finally:
-        raw.close()
-        raw_server.close()
 
 
 def check_restored_charset(client, codec, password, body):
@@ -184,19 +181,14 @@ def check_default_charset(binary, root, codec, banner):
         telnet=True,
         options=["--charset", codec, "--banner", str(banner)],
     )
-    client = Client(server.port)
-    try:
+    with closing(server), closing(Client(server.port)) as client:
         welcome = client.until()
         assert "日本語の案内".encode(codec) in welcome
         independent_charsets(server.port, client, codec)
-    finally:
-        client.close()
-        server.close()
 
 
 def check_raw_passthrough(binary, root, codec):
-    server = Server(binary, root / "raw", options=["--charset", codec])
-    try:
+    with closing(Server(binary, root / "raw", options=["--charset", codec])) as server:
         opaque = "日本語①".encode()
         with socket.create_connection(("127.0.0.1", server.port), timeout=5) as sock:
             sock.sendall(b"ECHO " + opaque + b"\n")
@@ -206,8 +198,6 @@ def check_raw_passthrough(binary, root, codec):
                 assert packet, data
                 data += packet
             assert b"RTBBS-PROBE" in data
-    finally:
-        server.close()
 
 
 def reject_invalid_option(binary):
@@ -217,50 +207,50 @@ def reject_invalid_option(binary):
     assert rejected.returncode == 2 and b"invalid --charset" in rejected.stderr
 
 
+def check_available_charsets(client):
+    """Exercise every supported codec and use the first for persistence checks."""
+    choices = check_charset_commands(client)
+    selected = None
+    for codec in ("CP932", "Shift_JIS", "EUC-JP"):
+        if codec.encode() not in choices:
+            assert not os.environ.get("LINER_NOTES_REQUIRE_CHARSETS"), choices
+            print(f"UNAVAILABLE: {codec} in this system iconv")
+            continue
+        check_split_input(client, codec)
+        if selected is None:
+            selected = codec
+    assert b"CHARSET UTF-8\r\n" in client.cmd("CHARSET UTF-8")
+    return selected
+
+
+def check_reconnects(port, codec, password, body):
+    """Use fresh connections to distinguish saved settings from session overrides."""
+    with closing(Client(port)) as client:
+        switch = check_restored_charset(client, codec, password, body)
+    with closing(Client(port)) as client:
+        check_override(client, password, switch, body)
+    with closing(Client(port)) as client:
+        check_reset(client, password, switch)
+
+
 def run(binary):
     with tempfile.TemporaryDirectory(prefix="ln-charset-") as folder:
         root = Path(folder)
         banner = root / "banner.txt"
         banner.write_text("日本語の案内\n", encoding="utf-8")
         options = ["--banner", str(banner), "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mmm"]
-        server = start_terminal(binary, root, options)
-        client = Client(server.port)
-        try:
-            choices = check_charset_commands(client)
-            for codec in ("CP932", "Shift_JIS", "EUC-JP"):
-                if codec.encode() not in choices:
-                    assert not os.environ.get("LINER_NOTES_REQUIRE_CHARSETS"), choices
-                    print(f"UNAVAILABLE: {codec} in this system iconv")
-                    continue
-                check_split_input(client, codec)
-            assert b"CHARSET UTF-8\r\n" in client.cmd("CHARSET UTF-8")
-            codec = next(
-                (name for name in ("CP932", "Shift_JIS", "EUC-JP") if name.encode() in choices),
-                None,
-            )
+        with closing(start_terminal(binary, root, options)) as server, closing(Client(server.port)) as client:
+            codec = check_available_charsets(client)
             if codec:
                 check_invalid_input(client, codec)
                 password = save_member_charset(client, codec)
                 body = post_encoded_article(client, codec)
-                client.close()
-                server.close()
-                check_raw_login(binary, root, password, body)
-                server = start_terminal(binary, root, options)
-                client = Client(server.port)
-                switch = check_restored_charset(client, codec, password, body)
-                client.close()
-                client = Client(server.port)
-                check_override(client, password, switch, body)
-                client.close()
-                client = Client(server.port)
-                check_reset(client, password, switch)
-        finally:
-            client.close()
-            server.close()
 
         if codec:
+            check_raw_login(binary, root, password, body)
+            with closing(start_terminal(binary, root, options)) as server:
+                check_reconnects(server.port, codec, password, body)
             check_default_charset(binary, root, codec, banner)
-
             check_raw_passthrough(binary, root, codec)
 
         reject_invalid_option(binary)
