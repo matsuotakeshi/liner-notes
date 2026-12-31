@@ -84,6 +84,9 @@ class InterruptedJournal(unittest.TestCase):
             self.run_interrupted_receiver(root)
             (work,) = root.glob("pending-*")
             self.assertEqual(len(list(root.glob("**/engine.log"))), 2)
+            # On Solaris the lock holder may observe EOF after the receiver exits.
+            # Wait for the lease to clear. Resume must succeed on the first call.
+            target.wait_for_partials(root, ["part.bin"])
             ledger = Ledger()
             result = vault_zmodem.runtime_receive(
                 ledger, Resume(), "host", 2222, "alice", root, batch=True, resume=True
