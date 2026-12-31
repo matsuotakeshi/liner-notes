@@ -7,7 +7,6 @@ import subprocess
 import time
 import hashlib
 import os
-import signal
 from member_fixture import register_in_order
 from test_board import Server, post
 from test_runtime import Client
@@ -253,15 +252,11 @@ def check_damaged_journals(binary, vault, admins, board, users):
         path.write_bytes(original)
 
 
-def check_userlog_write_failure(binary, resource):
+def check_userlog_write_failure(binary, journal_write_limit):
     with tempfile.TemporaryDirectory(prefix='userlog-failure-') as directory:
         data_dir = pathlib.Path(directory)
 
-        def limited():
-            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-            resource.setrlimit(resource.RLIMIT_FSIZE, (128, 128))
-
-        server = Server(binary, data_dir / 'notes', members=data_dir / 'users', preexec_fn=limited)
+        server = Server(binary, data_dir / 'notes', members=data_dir / 'users', preexec_fn=journal_write_limit(128))
         import socket
 
         client = socket.create_connection(('127.0.0.1', server.port), timeout=3)
@@ -327,9 +322,9 @@ def run(binary, ctl):
         check_crash_record(binary, board, server_options)
         check_damaged_journals(binary, vault, admins, board, users)
     if os.name == 'posix':
-        import fault_io as resource
+        from fault_io import journal_write_limit
 
-        check_userlog_write_failure(binary, resource)
+        check_userlog_write_failure(binary, journal_write_limit)
     print(
         'PASS: download receipts/counts/idempotence/privacy/partial and binary paths; online board policies/ACL/draft recheck/restart; USERLOG privacy/login counts/usage/crash and corrupt-tail refusal'
     )
