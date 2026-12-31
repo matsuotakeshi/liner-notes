@@ -51,6 +51,17 @@ SELINUX_ALLOW_CHECKS = {"bbs", "ssh", "web", "link", "transfer", "backup-restore
 SELINUX_DENY_CHECKS = {"web-bbs-data", "door-bbs-data", "door-ssh-key", "ssh-exec"}
 
 
+def _verify_manifest(folder, *, source_sha, platform, version):
+    return verify(
+        SimpleNamespace(
+            manifest=str(folder / "RELEASE-MANIFEST.json"),
+            source_sha=source_sha,
+            platform=platform,
+            version=version,
+        )
+    )
+
+
 def check_sha256sums(root, metadata):
     expected = {entry["filename"]: entry["sha256"] for entry in metadata["packages"].values()}
     path = root / "SHA256SUMS"
@@ -313,13 +324,8 @@ def _verify_x86_receipt(folder, platform, source_sha, metadata):
 def verify_x86(folder, platform, source_sha, version, evidence=None, notes=None):
     if folder.is_symlink() or not folder.is_dir():
         raise ValueError("Missing or unsafe 32-bit candidate: " + platform)
-    metadata = verify(
-        SimpleNamespace(
-            manifest=str(folder / "RELEASE-MANIFEST.json"),
-            platform=platform,
-            source_sha=source_sha,
-            version=None,
-        )
+    metadata = _verify_manifest(
+        folder, source_sha=source_sha, platform=platform, version=None
     )
     if metadata["version"].split("-", 1)[0] != version:
         raise ValueError("32-bit candidate version differs from release set: " + platform)
@@ -406,13 +412,8 @@ def _verify_base_platforms(base, source_sha, incremental):
                 raise ValueError("Unexpected reuse reference for " + platform)
             reference, evaluation = verify_reuse(folder, platform, source_sha)
             platform_sha = reference["source_sha"]
-        metadata = verify(
-            SimpleNamespace(
-                manifest=str(folder / "RELEASE-MANIFEST.json"),
-                source_sha=platform_sha,
-                platform=platform,
-                version=None,
-            )
+        metadata = _verify_manifest(
+            folder, source_sha=platform_sha, platform=platform, version=None
         )
         versions.add(metadata["version"].split("-", 1)[0])
         check_sha256sums(folder, metadata)
@@ -443,13 +444,8 @@ def _verify_and_add_selinux(base, source_sha, summary, require_selinux):
     if component.exists() or component.is_symlink():
         if component.is_symlink() or not component.is_dir():
             raise ValueError("Unsafe SELinux candidate component")
-        metadata = verify(
-            SimpleNamespace(
-                manifest=str(component / "RELEASE-MANIFEST.json"),
-                source_sha=source_sha,
-                platform="rocky10-selinux",
-                version=None,
-            )
+        metadata = _verify_manifest(
+            component, source_sha=source_sha, platform="rocky10-selinux", version=None
         )
         check_sha256sums(component, metadata)
         check_build_info(component, source_sha)
@@ -471,13 +467,8 @@ def _verify_and_add_apparmor(base, source_sha, summary, require_apparmor):
         if apparmor.is_symlink() or not apparmor.is_dir():
             raise ValueError("Missing or unsafe AppArmor candidate component")
         version = summary["platforms"]["debian13"]["version"]
-        metadata = verify(
-            SimpleNamespace(
-                manifest=str(apparmor / "RELEASE-MANIFEST.json"),
-                source_sha=source_sha,
-                platform=APPARMOR_PLATFORM,
-                version=version,
-            )
+        metadata = _verify_manifest(
+            apparmor, source_sha=source_sha, platform=APPARMOR_PLATFORM, version=version
         )
         check_sha256sums(apparmor, metadata)
         check_build_info(apparmor, source_sha)
