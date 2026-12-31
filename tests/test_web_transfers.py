@@ -71,24 +71,27 @@ async def check_mail_draft_and_attachment(a, b, outsider, post, base, session, h
     assert not (await post(a, 'input', {'line': 'PING'}))['state']['editing']
 
 
-async def benchmark_transfer_modes(a, b, base, app, session, original, headers, payload):
-    bsession = next(s for s in app['sessions'].values() if s.bridge.state['username'] == 'bob')
-    bread = bsession.bridge.exchange
-
-    async def legacy_a(command=None, **kw):
-        r = await original(command, **kw)
+def _legacy_exchange(session, exchange):
+    # Hide the negotiated block size only after a successful exchange.
+    async def without_block_size(command=None, **kwargs):
+        result = await exchange(command, **kwargs)
         session.bridge.state.pop('transfer_block', None)
-        return r
+        return result
 
-    async def legacy_b(command=None, **kw):
-        r = await bread(command, **kw)
-        bsession.bridge.state.pop('transfer_block', None)
-        return r
+    return without_block_size
+
+
+async def benchmark_transfer_modes(a, b, base, app, session, original, headers, payload):
+    bob_session = next(s for s in app['sessions'].values() if s.bridge.state['username'] == 'bob')
+    bob_exchange = bob_session.bridge.exchange
+
+    legacy_a = _legacy_exchange(session, original)
+    legacy_b = _legacy_exchange(bob_session, bob_exchange)
 
     timings = {}
     for mode in ('legacy', 'block'):
         session.bridge.exchange = legacy_a if mode == 'legacy' else original
-        bsession.bridge.exchange = legacy_b if mode == 'legacy' else bread
+        bob_session.bridge.exchange = legacy_b if mode == 'legacy' else bob_exchange
         at = time.monotonic()
         async with a.post(base + 'upload', data=payload, headers=headers) as r:
             assert r.status == 200, await r.text()
