@@ -23,9 +23,14 @@ def test_wait_timeout(name, default):
 class Client:
     def __init__(self, port):
         self.sock = socket.create_connection(('127.0.0.1', port), timeout=2)
-        self.buf = b''
-        self.greeting = self.line()
-        assert self.greeting.startswith(b'RTBBS-PROBE '), self.greeting
+        try:
+            self.buf = b''
+            self.greeting = self.line()
+            assert self.greeting.startswith(b'RTBBS-PROBE '), self.greeting
+        except BaseException:
+            # The caller cannot own the socket until the greeting succeeds.
+            self.sock.close()
+            raise
 
     def send(self, data):
         self.sock.sendall(data)

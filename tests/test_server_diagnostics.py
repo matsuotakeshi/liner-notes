@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 
 import test_board
 import test_members
+import test_runtime
 from test_runtime import test_wait_timeout
 
 
@@ -159,6 +160,61 @@ class DiagnosticsTests(unittest.TestCase):
         lines, _ = self.start_failure(child)
         self.assertEqual(lines, ['not a listener\n'])
         child.kill.assert_called_once_with()
+
+    def test_invalid_port_reaps_live_child(self):
+        child = process(stdout='LISTEN 127.0.0.1 invalid\n')
+        with (
+            patch.object(test_board.subprocess, 'Popen', return_value=child),
+            patch.object(test_board.threading, 'Thread', ImmediateThread),
+            self.assertRaises(ValueError),
+        ):
+            test_board.Server('unused-runtime', Path('unused-store'))
+        child.kill.assert_called_once_with()
+        child.wait.assert_called_once_with()
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    def test_reader_failure_preserves_exited_child_status(self):
+        child = process(code=17)
+        with (
+            patch.object(test_board.subprocess, 'Popen', return_value=child),
+            patch.object(test_board.threading, 'Thread', side_effect=RuntimeError('reader')),
+            self.assertRaisesRegex(RuntimeError, 'reader'),
+        ):
+            test_board.Server('unused-runtime', Path('unused-store'))
+        child.kill.assert_not_called()
+        child.wait.assert_called_once_with()
+        self.assertEqual(child.returncode, 17)
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    def test_failed_greeting_closes_unclaimed_socket(self):
+        for packets, error in (
+            ([b'RTBBS-', b''], AssertionError),
+            ([b'unexpected\r\n'], AssertionError),
+            ([TimeoutError('greeting')], TimeoutError),
+        ):
+            sock = Mock()
+            sock.recv.side_effect = packets
+            with self.subTest(error=error, packets=packets):
+                with (
+                    patch('test_runtime.socket.create_connection', return_value=sock),
+                    self.assertRaises(error),
+                ):
+                    test_runtime.Client(1234)
+                sock.close.assert_called_once_with()
+
+    def test_greeting_leaves_following_line_for_the_caller(self):
+        sock = Mock()
+        sock.recv.side_effect = [b'RTBBS-', b'PROBE 1\r\nPONG\r\n']
+        with patch('test_runtime.socket.create_connection', return_value=sock) as connect:
+            client = test_runtime.Client(1234)
+        try:
+            connect.assert_called_once_with(('127.0.0.1', 1234), timeout=2)
+            sock.close.assert_not_called()
+            self.assertEqual(client.greeting, b'RTBBS-PROBE 1')
+            self.assertEqual(client.line(), b'PONG')
+        finally:
+            client.close()
+        sock.close.assert_called_once_with()
 
     def shutdown_failure(self, ps_result=None, ps_error=None, wait=5):
         child = process(stderr='synthetic shutdown failure\n')
