@@ -22,42 +22,46 @@ def _snapshot_header():
     return canonical({'format': 'liner-notes-link-snapshot', 'version': 1}) + b'\n'
 
 
+def _write_snapshot_events(store, stream, peer, digest):
+    """Hash only records written for this recipient, in database sequence order."""
+    count = 0
+    for board, origin, raw in store.db.execute(
+        'SELECT board,origin,envelope FROM events ORDER BY seq'
+    ):
+        if board not in store.origins.get(origin, {}).get('boards', set()):
+            continue
+        if peer is not None and board not in store.peers[peer]['boards']:
+            continue
+        line = raw.encode('utf8') + b'\n'
+        stream.write(line)
+        digest.update(line)
+        count += 1
+    return count
+
+
+def _signed_snapshot_footer(store, count, digest):
+    end = dict(
+        format='liner-notes-link-snapshot-end',
+        count=count,
+        sha256=digest.hexdigest(),
+        node=store.node,
+    )
+    signature = base64.b64encode(store.key.sign(canonical(end))).decode()
+    return canonical(dict(end=end, signature=signature)) + b'\n'
+
+
 def snapshot(store, destination, peer=None):
     """No private key, credentials, local IDs or peer cursors in the archive."""
     destination = Path(destination)
     if peer is not None and peer not in store.peers:
         raise ValueError('Unknown snapshot recipient')
     fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    count = 0
     digest = hashlib.sha256()
     try:
         with os.fdopen(fd, 'wb') as stream:
             stream.write(_snapshot_header())
-            for board, origin, raw in store.db.execute(
-                'SELECT board,origin,envelope FROM events ORDER BY seq'
-            ):
-                if board not in store.origins.get(origin, {}).get('boards', set()):
-                    continue
-                if peer is not None and board not in store.peers[peer]['boards']:
-                    continue
-                line = raw.encode('utf8') + b'\n'
-                stream.write(line)
-                digest.update(line)
-                count += 1
-            end = dict(
-                format='liner-notes-link-snapshot-end',
-                count=count,
-                sha256=digest.hexdigest(),
-                node=store.node,
-            )
-            stream.write(
-                canonical(
-                    dict(
-                        end=end, signature=base64.b64encode(store.key.sign(canonical(end))).decode()
-                    )
-                )
-                + b'\n'
-            )
+            count = _write_snapshot_events(store, stream, peer, digest)
+            stream.write(_signed_snapshot_footer(store, count, digest))
             stream.flush()
             os.fsync(stream.fileno())
     except BaseException:
