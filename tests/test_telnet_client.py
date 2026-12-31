@@ -1,5 +1,6 @@
 """Exercise the host's real Telnet client through a pseudo terminal (POSIX)."""
 
+from contextlib import closing
 import os
 import pathlib
 import select
@@ -44,6 +45,40 @@ def confirm_quit(fd, until):
     until(b'Thank you. Goodbye.')
 
 
+def _terminal_reader(fd, client):
+    """Keep bytes beyond the prompt for the next dialogue step."""
+    buffer = b''
+
+    def until(marker, timeout=10, phase="dialogue"):
+        nonlocal buffer
+        deadline = time.monotonic() + timeout
+        while marker not in buffer:
+            left = deadline - time.monotonic()
+            details = ("native Telnet timeout", phase, timeout, client, buffer)
+            assert left > 0, details
+            ready, _, _ = select.select([fd], [], [], left)
+            assert ready, details
+            chunk = os.read(fd, 8192)
+            assert chunk, buffer
+            buffer += chunk
+        end = buffer.index(marker) + len(marker)
+        result, buffer = buffer[:end], buffer[end:]
+        return result
+
+    return until
+
+
+def _reap_client(pid, fd):
+    try:
+        os.close(fd)
+    finally:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        os.waitpid(pid, 0)
+
+
 def run(binary, entry=None):
     if os.name != 'posix':
         print('SKIP: native Telnet PTY check requires POSIX')
@@ -66,45 +101,31 @@ def run(binary, entry=None):
             menu=True,
             language='en',
         )
-        pid, fd = pty.fork()
+        parent_pid = os.getpid()
+        try:
+            pid, fd = pty.fork()
+        except BaseException:
+            if os.getpid() == parent_pid:
+                server.close()
+            raise
         if pid == 0:
             os.environ['TERM'] = 'xterm'
             if entry:
                 os.execv('/bin/sh', ['/bin/sh', entry, str(server.port)])
             os.execv(client, [client, '-8', '127.0.0.1', str(server.port)])
-        buffer = b''
 
-        def until(marker, timeout=10, phase="dialogue"):
-            nonlocal buffer
-            deadline = time.monotonic() + timeout
-            while marker not in buffer:
-                left = deadline - time.monotonic()
-                details = ("native Telnet timeout", phase, timeout, client, buffer)
-                assert left > 0, details
-                ready, _, _ = select.select([fd], [], [], left)
-                assert ready, details
-                chunk = os.read(fd, 8192)
-                assert chunk, buffer
-                buffer += chunk
-            end = buffer.index(marker) + len(marker)
-            result, buffer = buffer[:end], buffer[end:]
-            return result
-
-        try:
-            check_registration(fd, until, start_wait, entry)
-            check_post_and_read(fd, until)
-            confirm_quit(fd, until)
-            print(
-                'PASS: native Telnet client via PTY: register, no local password echo, post/read and quit'
-            )
-        finally:
-            os.close(fd)
+        # Only the parent owns the BBS process.
+        with closing(server):
             try:
-                os.kill(pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            os.waitpid(pid, 0)
-            server.close()
+                until = _terminal_reader(fd, client)
+                check_registration(fd, until, start_wait, entry)
+                check_post_and_read(fd, until)
+                confirm_quit(fd, until)
+                print(
+                    'PASS: native Telnet client via PTY: register, no local password echo, post/read and quit'
+                )
+            finally:
+                _reap_client(pid, fd)
 
 
 if __name__ == '__main__':
