@@ -239,7 +239,10 @@ def run(binary):
         banner = root / "banner.txt"
         banner.write_text("日本語の案内\n", encoding="utf-8")
         options = ["--banner", str(banner), "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mmm"]
-        with closing(start_terminal(binary, root, options)) as server, closing(Client(server.port)) as client:
+        with (
+            closing(start_terminal(binary, root, options)) as server,
+            closing(Client(server.port)) as client,
+        ):
             codec = check_available_charsets(client)
             if codec:
                 check_invalid_input(client, codec)
