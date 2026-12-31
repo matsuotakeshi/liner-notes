@@ -8,7 +8,12 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from connection_fixture import connected_clients, reconnect_client, station_client, tracked_connections
+from connection_fixture import (
+    connected_clients,
+    reconnect_client,
+    station_client,
+    tracked_connections,
+)
 import test_board
 import test_members
 import test_runtime

@@ -29,6 +29,7 @@ def _connection_group():
 def tracked_connections():
     """Register each opened connection immediately, then close them in registration order."""
     with _connection_group() as clients:
+
         def track(client):
             clients.append(client)
             return client
