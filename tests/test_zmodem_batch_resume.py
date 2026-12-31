@@ -22,6 +22,48 @@ from transfer_connectors import LineConnector
 from posix_locks import file_lock
 
 
+def _relay_until_cut(c, left, pending, cut, deadline):
+    sent = 0
+    while sent < cut:
+        assert time.monotonic() < deadline
+        reads, writes, _ = select.select([left, c.sock], [left] if pending else [], [], 0.01)
+        if left in writes:
+            try:
+                n = left.send(pending)
+                del pending[:n]
+            except BlockingIOError:
+                pass
+        if left in reads:
+            data = left.recv(min(8192, cut - sent))
+            assert data
+            c.send(data.replace(b'\xff', b'\xff\xff'))
+            sent += len(data)
+        if c.sock in reads:
+            c.receive()
+            pending.extend(c.buf)
+            c.buf = b''
+
+
+def _wait_for_staged_receiver(spool, name, deadline):
+    # The client byte count includes bytes still buffered by TCP or the relay.
+    # Wait for the interrupted file itself to reach the receiver's staging area.
+    staged_name = name if isinstance(name, str) else name[-1]
+    while True:
+        partials = list(spool.glob('pending-*/data/' + staged_name))
+        try:
+            if len(partials) == 1 and partials[0].stat().st_size > 1024:
+                break
+        except FileNotFoundError:
+            pass
+        remaining = deadline - time.monotonic()
+        assert remaining > 0, f'receiver did not stage {staged_name} before disconnect'
+        time.sleep(min(0.05, remaining))
+    work = partials[0].parents[1]
+    assert len(list(work.glob('liner-zmodem-log-*'))) == 1, (
+        'receiver journal not scoped to pending transfer'
+    )
+
+
 def interrupt(c, sender, source, name, *, spool, cut=1400000):
     left, right = socket.socketpair()
     proc = subprocess.Popen(
@@ -35,45 +77,11 @@ def interrupt(c, sender, source, name, *, spool, cut=1400000):
     right.close()
     pending = bytearray(c.buf)
     c.buf = b''
-    sent = 0
     deadline = time.monotonic() + 20
     left.setblocking(False)
     try:
-        while sent < cut:
-            assert time.monotonic() < deadline
-            reads, writes, _ = select.select([left, c.sock], [left] if pending else [], [], 0.01)
-            if left in writes:
-                try:
-                    n = left.send(pending)
-                    del pending[:n]
-                except BlockingIOError:
-                    pass
-            if left in reads:
-                data = left.recv(min(8192, cut - sent))
-                assert data
-                c.send(data.replace(b'\xff', b'\xff\xff'))
-                sent += len(data)
-            if c.sock in reads:
-                c.receive()
-                pending.extend(c.buf)
-                c.buf = b''
-        # The client byte count includes bytes still buffered by TCP or the relay.
-        # Wait for the interrupted file itself to reach the receiver's staging area.
-        staged_name = name if isinstance(name, str) else name[-1]
-        while True:
-            partials = list(spool.glob('pending-*/data/' + staged_name))
-            try:
-                if len(partials) == 1 and partials[0].stat().st_size > 1024:
-                    break
-            except FileNotFoundError:
-                pass
-            remaining = deadline - time.monotonic()
-            assert remaining > 0, f'receiver did not stage {staged_name} before disconnect'
-            time.sleep(min(0.05, remaining))
-        work = partials[0].parents[1]
-        assert len(list(work.glob('liner-zmodem-log-*'))) == 1, (
-            'receiver journal not scoped to pending transfer'
-        )
+        _relay_until_cut(c, left, pending, cut, deadline)
+        _wait_for_staged_receiver(spool, name, deadline)
         c.close()  # Actual TCP interruption while the runtime helper owns the wire.
     finally:
         left.close()
