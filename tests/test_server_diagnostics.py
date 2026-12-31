@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from connection_fixture import connected_clients, reconnect_client, station_client
+from connection_fixture import connected_clients, reconnect_client, station_client, tracked_connections
 import test_board
 import test_members
 import test_runtime
@@ -53,6 +53,24 @@ def exited_server(stderr):
 
 
 class ConnectionFixtureTests(unittest.TestCase):
+    def test_mixed_connections_close_in_order_after_partial_setup(self):
+        closed = []
+
+        def disconnect(name):
+            closed.append(name)
+            if name == 'terminal':
+                raise OSError('disconnect')
+
+        terminal = SimpleNamespace(close=lambda: disconnect('terminal'))
+        transfer = SimpleNamespace(close=lambda: disconnect('transfer'))
+        with self.assertRaisesRegex(OSError, 'disconnect') as error:
+            with tracked_connections() as track:
+                self.assertIs(track(terminal), terminal)
+                self.assertIs(track(transfer), transfer)
+                raise RuntimeError('setup')
+        self.assertIsInstance(error.exception.__context__, RuntimeError)
+        self.assertEqual(closed, ['terminal', 'transfer'])
+
     def test_single_connection_releases_server_on_failure(self):
         for stage in ('connect', 'operation', 'close'):
             with self.subTest(stage=stage):
@@ -95,6 +113,17 @@ class ConnectionFixtureTests(unittest.TestCase):
                 self.fail('partial client group was exposed')
         first.close.assert_called_once_with()
         second.close.assert_called_once_with()
+
+    def test_failed_group_cleanup_preserves_connection_error(self):
+        first = Mock()
+        first.close.side_effect = OSError('disconnect')
+        failure = ConnectionError('second connection')
+        factory = Mock(side_effect=[first, failure])
+        with self.assertRaisesRegex(OSError, 'disconnect') as error:
+            with connected_clients(factory, 1234, 2):
+                self.fail('partial client group was exposed')
+        self.assertIs(error.exception.__context__, failure)
+        first.close.assert_called_once_with()
 
     def test_replacement_keeps_shutdown_position(self):
         closed = []
