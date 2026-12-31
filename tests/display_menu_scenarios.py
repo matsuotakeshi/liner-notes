@@ -262,9 +262,7 @@ def _check_mmm_management_access(admin, reader):
     admin.cmd("UI mmm", b"UI preference saved.")
     admin.until(b"MAIN>> ")
     rejected = admin.cmd("LN MANAGE extra", b"MAIN>> ")
-    assert (
-        b"Local management" not in rejected and b"Local member administration" not in rejected
-    )
+    assert b"Local management" not in rejected and b"Local member administration" not in rejected
     admin_view = admin.cmd("LN MANAGE", b"MANAGE>> ")
     assert b"Local management" in admin_view and b"Local member administration" in admin_view, (
         admin_view
@@ -290,9 +288,9 @@ def _check_wani_topic_input(admin):
     admin.cmd("topic -w", b"Local topic text> ")
     admin.cmd("THEME monochrome", wani)
     display = admin.cmd("topic all", wani)
-    assert (
-        b"Notice " in display and b"operator" in display and b"THEME monochrome" in display
-    ), display
+    assert b"Notice " in display and b"operator" in display and b"THEME monochrome" in display, (
+        display
+    )
     assert b"THEME contrast" in admin.cmd("THEME", wani)
 
 
