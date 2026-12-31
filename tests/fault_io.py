@@ -54,9 +54,7 @@ def limited_journal_server(binary, data, members, limit):
     from test_board import Server
 
     size_limit = journal_write_limit(limit)
-    return Server(
-        binary, data, members=members, preexec_fn=size_limit, options=["--user-log", "-"]
-    )
+    return Server(binary, data, members=members, preexec_fn=size_limit, options=["--user-log", "-"])
 
 
 def __getattr__(name):
