@@ -3,7 +3,6 @@ import sys
 import tempfile
 import subprocess
 import os
-import signal
 import struct
 from journal_fixture import journal_checksum
 from test_board import Server, post
@@ -114,13 +113,11 @@ def check_corrupt_records(binary, data, users, raw):
 
 
 def check_short_write(binary, data, users, raw, board):
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
     limit = len(raw) + 64
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     server = Server(binary, data, members=users, preexec_fn=size_limit, options=["--user-log", "-"])
     client, peer = Client(server.port), Client(server.port)

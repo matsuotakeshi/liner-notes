@@ -2,7 +2,6 @@
 
 import os
 import pathlib
-import signal
 import struct
 import subprocess
 import sys
@@ -155,14 +154,12 @@ def grow_journal(binary, data, args):
 
 
 def check_partial_write(binary, admins, data, users, args, journal, raw):
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
     grow_journal(binary, data, args)
     limit = journal.stat().st_size + 16
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     server = Server(binary, data, preexec_fn=size_limit, options=["--user-log", "-"], **args)
     alice, bob = Client(server.port), Client(server.port)

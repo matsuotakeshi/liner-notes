@@ -2,7 +2,6 @@
 
 import os
 import pathlib
-import signal
 import struct
 import subprocess
 import sys
@@ -163,13 +162,11 @@ def check_malformed_journal(binary, data, users, original, raw):
 
 
 def check_short_write(binary, data, users, raw):
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
     limit = len(raw) + 64
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     server = Server(binary, data, members=users, preexec_fn=size_limit, options=["--user-log", "-"])
     bob = connect(server, 'bob')

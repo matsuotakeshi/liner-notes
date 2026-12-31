@@ -6,7 +6,6 @@ import tempfile
 import subprocess
 import struct
 import os
-import signal
 import sqlite3
 from contextlib import closing
 from journal_fixture import journal_checksum
@@ -256,13 +255,11 @@ def check_damaged_journals(binary, data, members, journal, raw):
 
 
 def check_partial_write(binary, data, members, journal, raw):
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
     limit = len(raw) + 100
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     server = Server(
         binary, data, members=members, preexec_fn=size_limit, options=["--user-log", "-"]

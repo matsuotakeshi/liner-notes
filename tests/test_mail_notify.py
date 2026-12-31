@@ -6,7 +6,6 @@ import tempfile
 import subprocess
 import struct
 import os
-import signal
 import socket
 from journal_fixture import journal_checksum
 from test_board import Server
@@ -122,13 +121,11 @@ def _check_damaged_records(binary, data, members, raw):
 
 
 def _check_failed_append(binary, data, members, raw):
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
     limit = len(raw) + 64
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     s = Server(binary, data, members=members, preexec_fn=size_limit, options=["--user-log", "-"])
     b = Client(s.port)

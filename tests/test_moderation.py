@@ -2,7 +2,6 @@
 
 import os
 import pathlib
-import signal
 import struct
 import sys
 import tempfile
@@ -304,13 +303,11 @@ def check_telnet_moderation(binary, data, users, catalog, admins):
 
 
 def check_restore_short_write(binary, data, users, catalog, admins, journal, before):
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
     limit = journal.stat().st_size + 16
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     bbs = Server(
         binary,

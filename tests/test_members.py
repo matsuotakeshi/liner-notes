@@ -6,7 +6,6 @@ import subprocess
 import concurrent.futures
 import hashlib
 import os
-import signal
 import shutil
 from test_runtime import Client, test_wait_timeout
 from test_board import Server, post, read
@@ -217,7 +216,7 @@ def check_truncated_journal(binary, board, members, path):
 
 
 def check_short_write(binary, board, members, path):
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
     failed_board = path / 'failure-board.dat'
     failed_members = path / 'failure-members.dat'
@@ -225,9 +224,7 @@ def check_short_write(binary, board, members, path):
     shutil.copyfile(members, failed_members)
     limit = failed_members.stat().st_size + 64
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     server = Server(
         binary,

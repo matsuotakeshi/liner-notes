@@ -8,7 +8,6 @@ import tempfile
 import threading
 import time
 import os
-import signal
 from test_runtime import Client, test_wait_timeout
 
 
@@ -325,11 +324,9 @@ def check_damaged_stores(binary, root, store):
 
 
 def check_short_write(binary, root):
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
-    def limited_file_size():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (128, 128))
+    limited_file_size = journal_write_limit(128)
 
     broken = root / 'limited.dat'
     server = Server(binary, broken, preexec_fn=limited_file_size, options=["--user-log", "-"])

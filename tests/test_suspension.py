@@ -2,7 +2,6 @@
 
 import os
 import pathlib
-import signal
 import struct
 import sys
 import tempfile
@@ -222,13 +221,11 @@ def check_telnet_suspension(binary, board, users, admins):
 
 def check_suspend_short_write(binary, board, users, admins, journal, snapshot):
     original_users = users.read_bytes()  # after the earlier UI preference saves
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
     limit = journal.stat().st_size + 16
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     bbs = Server(
         binary,

@@ -2,7 +2,6 @@ import pathlib
 import tempfile
 import sys
 import os
-import signal
 import struct
 from contextlib import closing
 from journal_fixture import journal_checksum
@@ -330,13 +329,11 @@ def check_invalid_records(binary, data, users, catalog):
 
 
 def check_short_write(binary, data, users, admins, catalog, original):
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
     limit = len(original) + 64
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     bbs = Server(
         binary,

@@ -5,7 +5,6 @@ import sys
 import tempfile
 import subprocess
 import os
-import signal
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -143,13 +142,11 @@ def restart_incomplete(binary, data, members):
 
 
 def check_partial_save(binary, data, members, directory, raw):
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
     limit = len(raw) + 100
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     server = Server(
         binary, data, members=members, preexec_fn=size_limit, options=["--user-log", "-"]

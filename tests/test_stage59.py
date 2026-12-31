@@ -235,15 +235,12 @@ def check_truncated_journals(binary, board, members, admins):
 
 
 def check_reset_write_failure(binary, board, members, admins):
-    import fault_io as resource
-    import signal
+    from fault_io import journal_write_limit
 
     original = members.read_bytes()
     limit = len(original) + 64
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     server = Server(
         binary,

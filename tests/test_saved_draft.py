@@ -3,7 +3,6 @@ import sys
 import tempfile
 import subprocess
 import os
-import signal
 import struct
 from journal_fixture import journal_checksum
 from test_board import Server, post, read
@@ -169,13 +168,11 @@ def check_damaged_records(binary, board, users, raw):
 
 
 def check_partial_write(binary, board, users, args, raw, snapshot):
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
     limit = len(raw) + 576
 
-    def size_limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    size_limit = journal_write_limit(limit)
 
     server = Server(binary, board, **args, preexec_fn=size_limit, options=["--user-log", "-"])
     alice, guest = Client(server.port), Client(server.port)

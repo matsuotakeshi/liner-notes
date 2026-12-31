@@ -4,7 +4,6 @@ import sys
 import tempfile
 import struct
 import os
-import signal
 from journal_fixture import journal_checksum
 from test_board import Server, post, read
 from runtime_startup_fixture import probe_startup
@@ -332,13 +331,11 @@ def check_invalid_extras(binary, data, users, catalog_path, extra):
 def check_retitle_short_write(
     binary, data, users, catalog_path, extra, args, original, other_article
 ):
-    import fault_io as resource
+    from fault_io import journal_write_limit
 
     limit = len(original) + 256
 
-    def fail_write():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+    fail_write = journal_write_limit(limit)
 
     bbs = Server(binary, data, **args, preexec_fn=fail_write, options=["--user-log", "-"])
     alice, guest = Client(bbs.port), Client(bbs.port)
