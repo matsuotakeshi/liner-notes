@@ -230,7 +230,10 @@ class DocumentationTests(unittest.TestCase):
                 '<script>const s = \'<a id="anchor"></a>\';</script>',
             ):
                 page.write_text(content, encoding="utf-8")
-                with self.subTest(content=content), self.assertRaisesRegex(ValueError, "HTML target"):
+                with (
+                    self.subTest(content=content),
+                    self.assertRaisesRegex(ValueError, "HTML target"),
+                ):
                     api_docs.check_html_targets(page, "api", [function])
 
     def test_links_must_resolve(self):
