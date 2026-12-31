@@ -6,6 +6,7 @@ import pathlib
 import struct
 import sys
 import tempfile
+from member_fixture import register_alice
 from test_board import Server
 from test_runtime import Client
 from test_members import auth
@@ -29,13 +30,7 @@ def reserve(cli, vault, payload, name='staged.bin', hash_=None):
 
 
 def register_and_snapshot(binary, data, users, root):
-    server = Server(binary, data, members=users)
-    client = Client(server.port)
-    try:
-        auth(client, 'alice', True)
-    finally:
-        client.close()
-        server.close()
+    register_alice(binary, data, users)
     stores = {
         f: f.read_bytes()
         for f in root.iterdir()

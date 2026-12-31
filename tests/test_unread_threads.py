@@ -2,6 +2,7 @@ from preference_assertions import assert_preferences_only
 import pathlib
 import sys
 import tempfile
+from member_fixture import register_alice
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, mark, PASSWORD
@@ -23,13 +24,7 @@ def filtered(c):
 
 
 def register_admin(binary, data, users, admins):
-    server = Server(binary, data, members=users)
-    alice = Client(server.port)
-    try:
-        auth(alice, 'alice', True)
-    finally:
-        alice.close()
-        server.close()
+    register_alice(binary, data, users)
     admins.write_text('1\n')
 
 

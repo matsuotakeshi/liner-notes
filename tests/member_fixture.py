@@ -24,6 +24,16 @@ def member_server_factory(binary, store, *, members, admins, database, vault=Non
     return start
 
 
+def register_alice(binary, board, users):
+    server = Server(binary, board, members=users)
+    member = Client(server.port)
+    try:
+        auth(member, 'alice', True)
+    finally:
+        member.close()
+        server.close()
+
+
 def register_in_order(server, names):
     """Register one account per connection in ID order. The caller owns the server."""
     for name in names:

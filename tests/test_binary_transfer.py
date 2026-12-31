@@ -5,22 +5,16 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+from member_fixture import register_alice
 from test_board import Server
-from test_runtime import Client
-from test_members import auth, PASSWORD
+from test_members import PASSWORD
 from test_network_transfer import uploader, fails
 from transfer_connectors import BinaryConnector, LineConnector, FrameProtocol
 
 
 def prepare_member(ctl, vault, binary, data, users):
     subprocess.run([ctl, 'init', str(vault)], check=True, capture_output=True)
-    server = Server(binary, data, members=users)
-    client = Client(server.port)
-    try:
-        auth(client, 'alice', True)
-    finally:
-        client.close()
-        server.close()
+    register_alice(binary, data, users)
 
 
 def start_transfer_server(binary, data, users, vault, telnet):
