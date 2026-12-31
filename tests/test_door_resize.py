@@ -6,7 +6,7 @@ import re
 import shlex
 import sys
 import tempfile
-import time
+from door_fixture import assert_door_exited, write_python_door
 from test_board import Server
 from test_telnet import Client, naws_frame
 
@@ -25,13 +25,7 @@ def size(client, expected):
 
 
 def gone(pid):
-    for _ in range(50):
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return
-        time.sleep(0.02)
-    raise AssertionError(('Door survived termination', pid))
+    assert_door_exited(pid, 0.02, ('Door survived termination', pid))
 
 
 def start_size_probe(c, number=1):
@@ -53,10 +47,9 @@ def check_return_and_exit(client, pid):
 
 def write_size_probe(root):
     game = root / 'size-door'
-    game.write_text(
-        '#!'
-        + sys.executable
-        + '''\nimport os,signal,sys
+    write_python_door(
+        game,
+        '''import os,signal,sys
 signals=0
 def resized(signum,frame):
     global signals
@@ -75,7 +68,6 @@ for line in sys.stdin:
     print('DOOR> ',end='',flush=True)
 '''
     )
-    game.chmod(0o700)
     return game
 
 
@@ -97,10 +89,9 @@ def write_stty_probe(root):
 
 def write_selector(root):
     selector = root / 'frontend-selector'
-    selector.write_text(
-        '#!'
-        + sys.executable
-        + '''\nimport os
+    write_python_door(
+        selector,
+        '''import os
 import tty
 
 tty.setraw(0)
@@ -113,7 +104,6 @@ if os.read(0, 1) != b"x":
 os.write(1, b"INPUT OK\\r\\n")
 '''
     )
-    selector.chmod(0o700)
     return selector
 
 

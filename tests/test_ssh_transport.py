@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import paramiko
+from door_fixture import assert_door_exited, write_python_door
 from test_board import Server
 from test_runtime import Client as Raw
 from test_members import auth, PASSWORD
@@ -93,10 +94,9 @@ def check_socket_flags(pid, ports):
 
 def prepare_ssh_doors(root):
     game = root / 'game'
-    game.write_text(
-        '#!'
-        + sys.executable
-        + '''\nimport os,sys
+    write_python_door(
+        game,
+        '''import os,sys
 print('SSH_DOOR_USER='+os.environ['LINER_USER'],flush=True)
 print('SSH_DOOR_PID='+str(os.getpid()),flush=True)
 print('DOOR> ',end='',flush=True)
@@ -109,7 +109,6 @@ for line in sys.stdin:
     print('DOOR> ',end='',flush=True)
 '''
     )
-    game.chmod(0o700)
     doors = root / 'doors'
     doors.write_text(f'1|0|30|{game}|{root}|SSH PTY test\n2|0|1|{game}|{root}|Timeout test\n')
     return doors
@@ -296,14 +295,7 @@ def check_openssh_compatibility(root, private, ssh_port, host):
 
 
 def wait_for_door_exit(pid, reason):
-    for _ in range(50):
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            break
-        time.sleep(0.1)
-    else:
-        raise AssertionError(reason)
+    assert_door_exited(pid, 0.1, reason)
 
 
 def check_door_lifecycle(alice, bob):
