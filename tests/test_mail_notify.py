@@ -1,11 +1,13 @@
 """Persistent per-member arrival settings, multi-session propagation and journal failures."""
 
+from contextlib import closing
 import pathlib
 import sys
 import tempfile
 import struct
 import os
 import socket
+from connection_fixture import connected_clients
 from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
 from test_board import Server
@@ -18,92 +20,86 @@ from test_telnet import Client as Telnet, disconnected
 
 
 def _check_notification_writes(binary, data, members):
-    s = Server(binary, data, members=members)
-    a, b, g = Client(s.port), Client(s.port), Client(s.port)
-    try:
-        auth(a, 'alice', True)
-        auth(b, 'bob', True)
-        command(g, 'MAIL NOTIFY OFF', b'ERR login required')
+    with (
+        closing(Server(binary, data, members=members)) as server,
+        connected_clients(Client, server.port, 3) as (alice, bob, guest),
+    ):
+        auth(alice, 'alice', True)
+        auth(bob, 'bob', True)
+        command(guest, 'MAIL NOTIFY OFF', b'ERR login required')
         before = members.stat().st_size
-        command(b, 'MAIL NOTIFY', b'MAIL NOTIFY ON')
-        command(b, 'MAIL NOTIFY ON', b'MAIL NOTIFY ON')
+        command(bob, 'MAIL NOTIFY', b'MAIL NOTIFY ON')
+        command(bob, 'MAIL NOTIFY ON', b'MAIL NOTIFY ON')
         assert members.stat().st_size == before
-        command(b, 'MAIL NOTIFY OFF', b'MAIL NOTIFY OFF')
+        command(bob, 'MAIL NOTIFY OFF', b'MAIL NOTIFY OFF')
         assert members.stat().st_size == before + 128
         before = members.stat().st_size
-        command(b, 'MAIL NOTIFY OFF', b'MAIL NOTIFY OFF')
+        command(bob, 'MAIL NOTIFY OFF', b'MAIL NOTIFY OFF')
         assert members.stat().st_size == before
-        command(a, 'MAIL NOTIFY', b'MAIL NOTIFY ON')
-        command(b, 'MAIL NOTIFY', b'MAIL NOTIFY OFF')
+        command(alice, 'MAIL NOTIFY', b'MAIL NOTIFY ON')
+        command(bob, 'MAIL NOTIFY', b'MAIL NOTIFY OFF')
         assert members.stat().st_size == before
-    finally:
-        a.close()
-        b.close()
-        g.close()
-        s.close()
+
+
+def _login_with_gap(alice, bob, gap, second_bob):
+    for client, name in ((alice, 'alice'), (bob, 'bob'), (second_bob, 'bob')):
+        login_member(client, name, PASSWORD)
+    # Leave a vacant slot between the two signed-in sessions. The setting
+    # change must reach both, and a later delivery must cross the gap.
+    gap.until()
+    gap.sock.shutdown(socket.SHUT_WR)
+    disconnected(gap)
+
 
 
 def _check_notifications_across_sessions(binary, data, members):
-    s = Server(binary, data, members=members, menu=True, telnet=True, language='en')
-    a, b, gap, b2 = [Telnet(s.port) for _ in range(4)]
-    try:
-        for x, name in [(a, 'alice'), (b, 'bob'), (b2, 'bob')]:
-            login_member(x, name, PASSWORD)
-        # Leave a vacant slot between the two signed-in sessions. The setting
-        # change must reach both, and a later delivery must cross the gap.
-        gap.until()
-        gap.sock.shutdown(socket.SHUT_WR)
-        disconnected(gap)
-        assert b'OFF' in b.cmd('MAIL NOTIFY', MP)
-        b.cmd('0')
-        send(a)
-        quiet(b)
-        quiet(b2)
-        assert b'ON' in b2.cmd('MAIL NOTIFY ON', MP)
-        b2.cmd('0')
-        quiet(b)
-        quiet(b2)
-        send(a)
-        notice(b)
-        notice(b2)
-        b.cmd('POST draft', b'Body > ')
-        send(a)
-        notice(b2)
-        quiet(b)
-        assert b'OFF' in b2.cmd('MAIL NOTIFY OFF', MP)
-        b2.cmd('0')
-        b.cmd('/CANCEL')
-        quiet(b)
-        b2.cmd('LANG ja')
-        assert '新着メール通知: ON'.encode() in b2.cmd('MAIL NOTIFY ON', '0終了)> '.encode())
-        b2.cmd('0')
-        quiet(b)
-        quiet(b2)
-        send(a)
-        notice(b)
-        notice(b2, JA)
-        b2.cmd('MAIL NOTIFY OFF', '0終了)> '.encode())
-        b2.cmd('0')
-    finally:
-        a.close()
-        b.close()
-        gap.close()
-        b2.close()
-        s.close()
+    with (
+        closing(Server(binary, data, members=members, menu=True, telnet=True, language='en')) as server,
+        connected_clients(Telnet, server.port, 4) as (alice, bob, gap, second_bob),
+    ):
+        _login_with_gap(alice, bob, gap, second_bob)
+        assert b'OFF' in bob.cmd('MAIL NOTIFY', MP)
+        bob.cmd('0')
+        send(alice)
+        quiet(bob)
+        quiet(second_bob)
+        assert b'ON' in second_bob.cmd('MAIL NOTIFY ON', MP)
+        second_bob.cmd('0')
+        quiet(bob)
+        quiet(second_bob)
+        send(alice)
+        notice(bob)
+        notice(second_bob)
+        bob.cmd('POST draft', b'Body > ')
+        send(alice)
+        notice(second_bob)
+        quiet(bob)
+        assert b'OFF' in second_bob.cmd('MAIL NOTIFY OFF', MP)
+        second_bob.cmd('0')
+        bob.cmd('/CANCEL')
+        quiet(bob)
+        second_bob.cmd('LANG ja')
+        assert '新着メール通知: ON'.encode() in second_bob.cmd('MAIL NOTIFY ON', '0終了)> '.encode())
+        second_bob.cmd('0')
+        quiet(bob)
+        quiet(second_bob)
+        send(alice)
+        notice(bob)
+        notice(second_bob, JA)
+        second_bob.cmd('MAIL NOTIFY OFF', '0終了)> '.encode())
+        second_bob.cmd('0')
 
 
 def _check_preferences_after_restart(binary, data, members):
-    s = Server(binary, data, members=members)
-    b = Client(s.port)
-    try:
-        auth(b, 'bob')
-        command(b, 'MAIL NOTIFY', b'MAIL NOTIFY OFF')
-        command(b, '0', b'MAIL CLOSED')
-        command(b, 'PREFS SAVE', b'PREFS SAVED')
-        command(b, 'MAIL NOTIFY', b'MAIL NOTIFY OFF')
-    finally:
-        b.close()
-        s.close()
+    with (
+        closing(Server(binary, data, members=members)) as server,
+        closing(Client(server.port)) as bob,
+    ):
+        auth(bob, 'bob')
+        command(bob, 'MAIL NOTIFY', b'MAIL NOTIFY OFF')
+        command(bob, '0', b'MAIL CLOSED')
+        command(bob, 'PREFS SAVE', b'PREFS SAVED')
+        command(bob, 'MAIL NOTIFY', b'MAIL NOTIFY OFF')
 
 
 def _check_damaged_records(binary, data, members, raw):
@@ -124,14 +120,12 @@ def _check_failed_append(binary, data, members, raw):
 
     limit = len(raw) + 64
 
-    s = limited_journal_server(binary, data, members, limit)
-    b = Client(s.port)
-    try:
-        auth(b, 'bob')
-        command(b, 'MAIL NOTIFY ON', b'ERR member storage unavailable')
-    finally:
-        b.close()
-        s.close()
+    with (
+        closing(limited_journal_server(binary, data, members, limit)) as server,
+        closing(Client(server.port)) as bob,
+    ):
+        auth(bob, 'bob')
+        command(bob, 'MAIL NOTIFY ON', b'ERR member storage unavailable')
     assert members.stat().st_size == limit
     r = probe_startup(binary, data, members)
     assert r.returncode
