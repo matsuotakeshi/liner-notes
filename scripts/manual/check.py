@@ -71,14 +71,7 @@ def check_captures(source, bundle, references, fail):
     return len(active)
 
 
-def check(out):
-    errors = []
-    m = json.loads((DOC / 'manifest.json').read_text(encoding='utf8'))
-    book = out / 'manual'
-
-    def fail(text):
-        errors.append(text)
-
+def _check_release_metadata(m, fail):
     if (DOC / 'LICENSE').read_bytes() != (ROOT / 'LICENSE').read_bytes():
         fail('Canonical license copy differs')
     if set(p['chapter'] for p in m['pages']) != set(range(1, 8)):
@@ -96,6 +89,9 @@ def check(out):
             fail('Manual version differs from ' + name)
     if m['source_commit'] != 'v' + m['version']:
         fail('Manual target tag differs from version')
+
+
+def _check_migration_inventory(out, fail):
     inventories = ROOT / 'docs/development/manual-consolidation/inventory.json'
     if inventories.exists():
         inventory = json.loads(inventories.read_text(encoding='utf8'))
@@ -120,6 +116,9 @@ def check(out):
                 fail('Unclassified HELP topic: ' + p.name)
     else:
         fail('Missing migration inventory')
+
+
+def _check_source_lock(fail):
     sources = json.loads(
         (ROOT / 'docs/development/manual-consolidation/source-lock.json').read_text(encoding='utf8')
     )
@@ -127,6 +126,9 @@ def check(out):
         p = ROOT / name
         if not p.exists() or sha(p) != digest:
             fail('Source changed: review manual and refresh source-lock: ' + name)
+
+
+def _check_html_links(out, fail):
     allpages = {p.resolve(): Page(p.read_text(encoding='utf8')) for p in out.rglob('*.html')}
     screenshot_refs = set()
     assets = (out / 'assets').resolve()
@@ -150,6 +152,10 @@ def check(out):
                 fail(str(p) + ': missing ' + href)
             elif u.fragment and q in allpages and unquote(u.fragment) not in allpages[q].ids:
                 fail(str(p) + ': missing anchor ' + href)
+    return allpages, screenshot_refs, linkcount
+
+
+def _check_canonical_pages(book, m, fail):
     for p in m['pages']:
         name = p['id']
         text = (DOC / (name + '.md')).read_text(encoding='utf8')
@@ -183,6 +189,9 @@ def check(out):
                 and unquote(u.fragment) not in Page(convert(q.read_text(encoding='utf8'))).ids
             ):
                 fail('Missing Markdown anchor in ' + name + ': ' + href)
+
+
+def _check_search_index(book, m, allpages, fail):
     search = (book / 'search-data.js').read_text(encoding='utf8')
     entries = json.loads(search.removeprefix('window.LINER_MANUAL_SEARCH=').rstrip('\n;'))
     current = {p['id'] + '.html' for p in m['pages']}
@@ -193,6 +202,10 @@ def check(out):
             fail('Non-current search result ' + x['url'])
         elif u.fragment and u.fragment not in allpages[p].ids:
             fail('Search anchor missing ' + x['url'])
+    return entries
+
+
+def _check_legacy_redirects(book, allpages, fail):
     redirects = json.loads((book / 'redirects.json').read_text(encoding='utf8'))
     fragments = 0
     legacy_anchor_entries = 0
@@ -208,6 +221,10 @@ def check(out):
                 fail('Broken redirect ' + dest)
             elif u.fragment and q in allpages and u.fragment not in allpages[q].ids:
                 fail('Broken redirect anchor ' + dest)
+    return redirects, fragments, legacy_anchor_entries
+
+
+def _check_obsolete_claims(m, fail):
     # Historical claims must not regress into current instructions.
     combined = '\n'.join((DOC / (p['id'] + '.md')).read_text(encoding='utf8') for p in m['pages'])
     for forbidden in (
@@ -220,6 +237,9 @@ def check(out):
     ):
         if forbidden in combined:
             fail('Obsolete/invalid claim: ' + forbidden)
+
+
+def _check_bundle_hashes(out, fail):
     lock = json.loads((out / 'bundle-hashes.json').read_text(encoding='utf8'))
     actual = {
         p.relative_to(out).as_posix(): sha(p)
@@ -228,6 +248,25 @@ def check(out):
     }
     if actual != lock:
         fail('Bundle hashes differ')
+
+
+def check(out):
+    errors = []
+    m = json.loads((DOC / 'manifest.json').read_text(encoding='utf8'))
+    book = out / 'manual'
+
+    def fail(text):
+        errors.append(text)
+
+    _check_release_metadata(m, fail)
+    _check_migration_inventory(out, fail)
+    _check_source_lock(fail)
+    allpages, screenshot_refs, linkcount = _check_html_links(out, fail)
+    _check_canonical_pages(book, m, fail)
+    entries = _check_search_index(book, m, allpages, fail)
+    redirects, fragments, legacy_anchor_entries = _check_legacy_redirects(book, allpages, fail)
+    _check_obsolete_claims(m, fail)
+    _check_bundle_hashes(out, fail)
     captures = check_captures(DOC / 'assets', out / 'assets', screenshot_refs, fail)
     report = dict(
         ui_screenshots=captures,
