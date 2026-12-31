@@ -225,19 +225,9 @@ telnet = true
         fixture.stop(unit)
 
 
-def maintenance_probe(fixture, source, core, copy):
-    root = fixture.path
-    backups = fixture.layout('var/backups/liner-notes', 0o700, fixture.bbs)
-    tools = root / 'usr/bin'
-    copy(source / 'dbconvert', tools / 'liner-notes-dbconvert')
-    archive, restored, done = backups / 'fixture.tar.gz', core / 'restored', backups / 'result'
+def _maintenance_commands(root, core, tools, archive, restored):
     scripts = root / 'usr/share/liner-notes/scripts'
-    fixture.file(
-        'etc/liner-notes/liner-notes.env',
-        'LINER_NOTES_OPTIONS="--database-structured /var/lib/liner-notes/liner.sqlite '
-        '2323 notes.dat members.dat"\n',
-    )
-    commands = [
+    return [
         (
             str(scripts / 'doctor.py'),
             '--root',
@@ -276,16 +266,34 @@ def maintenance_probe(fixture, source, core, copy):
             str(tools),
         ),
     ]
-    entry = fixture.file(
-        'usr/bin/liner-notes-admin',
+
+
+def _maintenance_launcher(commands, backups, done):
+    return (
         '#!/usr/bin/python3 -B\n'
         'import os, subprocess, sys\nfrom pathlib import Path\n'
         f'commands = {commands!r}\n'
         f'os.environ["TMPDIR"] = {str(backups)!r}\n'
         'for arguments in commands:\n'
         '    subprocess.run([sys.executable, "-B", *arguments], check=True)\n'
-        f'Path({str(done)!r}).write_text("verified\\n")\n',
-        0o755,
+        f'Path({str(done)!r}).write_text("verified\\n")\n'
+    )
+
+
+def maintenance_probe(fixture, source, core, copy):
+    root = fixture.path
+    backups = fixture.layout('var/backups/liner-notes', 0o700, fixture.bbs)
+    tools = root / 'usr/bin'
+    copy(source / 'dbconvert', tools / 'liner-notes-dbconvert')
+    archive, restored, done = backups / 'fixture.tar.gz', core / 'restored', backups / 'result'
+    fixture.file(
+        'etc/liner-notes/liner-notes.env',
+        'LINER_NOTES_OPTIONS="--database-structured /var/lib/liner-notes/liner.sqlite '
+        '2323 notes.dat members.dat"\n',
+    )
+    commands = _maintenance_commands(root, core, tools, archive, restored)
+    entry = fixture.file(
+        'usr/bin/liner-notes-admin', _maintenance_launcher(commands, backups, done), 0o755
     )
     unit = fixture.start(
         'backup-restore',
