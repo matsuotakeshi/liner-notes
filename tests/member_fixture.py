@@ -49,51 +49,36 @@ def member_server_factory(binary, store, *, members, admins, database, vault=Non
     return start
 
 
-def register_alice(binary, board, users):
-    """Seed one account, then close the registration connection before stopping the server."""
-    server = Server(binary, board, members=users)
-    member = Client(server.port)
-    try:
-        auth(member, 'alice', True)
-    finally:
-        member.close()
-        server.close()
-
-
-def register_station_members(binary, data, members, names):
-    """Own the server and each connection, including cleanup if a registration fails."""
-    server = Server(binary, data, members=members)
-    try:
-        for name in names:
-            client = Client(server.port)
-            try:
-                auth(client, name, True)
-            finally:
-                client.close()
-    finally:
-        server.close()
-
-
-def register_in_order(server, names):
-    """Register one account per connection in ID order. The caller owns the server."""
-    for name in names:
-        client = Client(server.port)
-        auth(client, name, True)
-        client.close()
-
-
-def seed_admin_station(server, admins, names):
-    """Register the first member as admin only after the supplied server stops."""
-    register_in_order(server, names)
-    server.close()
-    admins.write_text('1\n')
-
-
 def register_raw_members(server, names):
     """Use a separate RAW connection per member and close it even on failure."""
     for name in names:
         with closing(Client(server.port)) as client:
             auth(client, name, True)
+
+
+
+
+def register_in_order(server, names):
+    """Register one account per connection in ID order. The caller owns the server."""
+    register_raw_members(server, names)
+
+
+def register_station_members(binary, data, members, names):
+    """Own the server and each connection, including cleanup if a registration fails."""
+    with closing(Server(binary, data, members=members)) as server:
+        register_raw_members(server, names)
+
+
+def register_alice(binary, board, users):
+    """Seed one account, then close the registration connection before stopping the server."""
+    register_station_members(binary, board, users, ('alice',))
+
+
+def seed_admin_station(server, admins, names):
+    """Register the first member as admin only after the supplied server stops."""
+    with closing(server):
+        register_in_order(server, names)
+    admins.write_text('1\n')
 
 
 def register_with_admin(start, admins, names, *, encoding='ascii'):
