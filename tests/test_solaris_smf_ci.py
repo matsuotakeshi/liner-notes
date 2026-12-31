@@ -20,7 +20,7 @@ import prepare_solaris_smf as prepare
 import solaris_smf_method as method
 
 
-class Fake:
+class FakeSmf:
     def __init__(self, present=False):
         self.present = present
         self.state = "disabled"
@@ -28,8 +28,6 @@ class Fake:
         self.commands = []
 
     def __call__(self, args, check=True):
-        from types import SimpleNamespace
-
         self.commands.append(args)
         if args[0] == control.SVCS:
             return SimpleNamespace(
@@ -39,22 +37,29 @@ class Fake:
         if args[0] == control.SVCPROP:
             return SimpleNamespace(returncode=0, stdout=self.enabled)
         if args[0] == control.SVCCFG:
-            if args[1] == "list":
-                return SimpleNamespace(
-                    returncode=0,
-                    stderr="",
-                    stdout="application/liner-notes-ci\n" if self.present else "",
-                )
-            if args[1] == "import":
-                self.present = True
-            if args[1] == "delete":
-                self.present = False
+            return self._configure(args[1])
         if args[0] == control.SVCADM:
-            if args[1] == "enable":
-                self.state, self.enabled = "online", "true"
-            if args[1] == "disable":
-                self.state, self.enabled = "disabled", "false"
+            self._administer(args[1])
         return SimpleNamespace(returncode=0, stdout="")
+
+    def _configure(self, action):
+        if action == "list":
+            return SimpleNamespace(
+                returncode=0,
+                stderr="",
+                stdout="application/liner-notes-ci\n" if self.present else "",
+            )
+        if action == "import":
+            self.present = True
+        if action == "delete":
+            self.present = False
+        return SimpleNamespace(returncode=0, stdout="")
+
+    def _administer(self, action):
+        if action == "enable":
+            self.state, self.enabled = "online", "true"
+        if action == "disable":
+            self.state, self.enabled = "disabled", "false"
 
 
 class SmfTests(unittest.TestCase):
@@ -161,7 +166,7 @@ class SmfTests(unittest.TestCase):
                     control.act(action)
 
     def test_fixed_actions_never_accept_targets_or_recursive_enable(self):
-        fake = Fake(True)
+        fake = FakeSmf(True)
         with patch.object(control, "command", fake):
             for action in ("enable", "disable", "restart", "clear", "status", "ping"):
                 control.act(action)
@@ -170,7 +175,7 @@ class SmfTests(unittest.TestCase):
             self.assertNotIn("-r", command)
 
     def test_preexisting_service_is_not_adopted_or_modified(self):
-        fake = Fake(True)
+        fake = FakeSmf(True)
         with (
             patch.object(control, "command", fake),
             self.assertRaisesRegex(ValueError, "already exists"),
@@ -205,7 +210,7 @@ class SmfTests(unittest.TestCase):
                 read, write = os.pipe()
                 os.write(write, wire)
                 os.close(write)
-                fake = Fake()
+                fake = FakeSmf()
                 try:
                     with patch.object(control, "command", fake), patch.object(control, "send"):
                         if error:
@@ -222,7 +227,7 @@ class SmfTests(unittest.TestCase):
                 self.assertIn([control.SVCCFG, "delete", control.SERVICE], fake.commands)
 
     def test_lost_heartbeat_cleans_without_accepting_commands(self):
-        fake = Fake()
+        fake = FakeSmf()
         with (
             patch.object(control, "command", fake),
             patch.object(control, "send"),
@@ -232,7 +237,7 @@ class SmfTests(unittest.TestCase):
         self.assertFalse(fake.present)
 
     def test_partial_import_failure_still_cleans_owned_service(self):
-        fake = Fake()
+        fake = FakeSmf()
 
         def partial(args, check=True):
             result = fake(args, check)
@@ -249,7 +254,7 @@ class SmfTests(unittest.TestCase):
         self.assertIn([control.SVCCFG, "delete", control.SERVICE], fake.commands)
 
     def test_disable_failure_preserves_service_for_administrator_review(self):
-        fake = Fake()
+        fake = FakeSmf()
 
         def failure(args, check=True):
             result = fake(args, check)
@@ -350,7 +355,7 @@ class SmfTests(unittest.TestCase):
     def test_partial_line_cannot_block_heartbeat_deadline(self):
         read, write = os.pipe()
         os.write(write, b"en")  # leave writer open: readline would block here
-        fake = Fake()
+        fake = FakeSmf()
         try:
             with (
                 patch.object(control, "command", fake),
@@ -393,7 +398,7 @@ class SmfTests(unittest.TestCase):
             os.close(write)
 
     def test_reply_failure_cleans_owned_service(self):
-        fake = Fake()
+        fake = FakeSmf()
         with (
             patch.object(control, "command", fake),
             patch.object(control, "send", side_effect=TimeoutError("reply reader stalled")),
