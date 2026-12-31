@@ -16,6 +16,27 @@ from link_bbs import Core, export_board
 from unittest.mock import AsyncMock
 
 
+def _export_source():
+    keys, ids = station_keys(1)
+    board = 'a' * 64
+    return keys[0], board, board_origins(keys, ids, board)
+
+
+def _live_article(ident, title, body):
+    return dict(
+        id=ident,
+        parent=0,
+        created=1,
+        state='LIVE',
+        origin='-',
+        article='-',
+        revision=0,
+        author='alice',
+        title=title,
+        body=body,
+    )
+
+
 class Links(unittest.TestCase):
     def test_snapshot_preserves_length_framed_body(self):
         core = Core({})
@@ -27,22 +48,8 @@ class Links(unittest.TestCase):
         self.assertIsNone(asyncio.run(core.snapshot(2, True)))
 
     def test_export_checks_body_snapshot_identity_and_state(self):
-        row = dict(
-            id=1,
-            parent=0,
-            created=1,
-            state='LIVE',
-            origin='-',
-            article='-',
-            revision=0,
-            author='alice',
-            title='article',
-            body='',
-        )
-        key = Ed25519PrivateKey.generate()
-        node = identity(key.public_key())
-        board = 'a' * 64
-        origins = {node: {'public': public_bytes(key.public_key()), 'boards': {board}}}
+        row = _live_article(1, 'article', '')
+        key, board, origins = _export_source()
         for fresh, expected in [
             (None, 0),
             (dict(row, id=2, body='later'), 0),
@@ -119,24 +126,14 @@ class Links(unittest.TestCase):
                     return None
                 if body:
                     self.bodies += 1
-                return dict(
-                    id=cursor,
-                    parent=0,
-                    created=1,
-                    state='LIVE',
-                    origin='-',
-                    article='-',
-                    revision=0,
-                    author='alice',
-                    title=self.title if cursor == 1 else 'article',
-                    body='body\r\n' if body else '',
+                return _live_article(
+                    cursor,
+                    self.title if cursor == 1 else 'article',
+                    'body\r\n' if body else '',
                 )
 
         with tempfile.TemporaryDirectory() as tmp:
-            key = Ed25519PrivateKey.generate()
-            node = identity(key.public_key())
-            board = 'a' * 64
-            origins = {node: {'public': public_bytes(key.public_key()), 'boards': {board}}}
+            key, board, origins = _export_source()
             path = Path(tmp) / 'store'
             core = ExportSource()
             store = Store(path, key, origins, {})
