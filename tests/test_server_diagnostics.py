@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from connection_fixture import connected_clients, reconnect_client
 import test_board
 import test_members
 import test_runtime
@@ -49,6 +50,53 @@ def exited_server(stderr):
     server.proc = process(stderr=stderr, code=0)
     server.expected_errors = []
     return server
+
+
+class ConnectionFixtureTests(unittest.TestCase):
+    def test_partial_group_closes_every_open_client(self):
+        first, second = Mock(), Mock()
+        factory = Mock(side_effect=[first, second, OSError('connect')])
+        with self.assertRaisesRegex(OSError, 'connect'):
+            with connected_clients(factory, 1234, 3):
+                self.fail('partial client group was exposed')
+        first.close.assert_called_once_with()
+        second.close.assert_called_once_with()
+
+    def test_replacement_keeps_shutdown_position(self):
+        closed = []
+
+        def client(name):
+            return SimpleNamespace(close=lambda: closed.append(name))
+
+        factory = Mock(side_effect=[client(name) for name in ('admin', 'reader', 'guest', 'new')])
+        with connected_clients(factory, 1234, 3) as clients:
+            replacement = reconnect_client(clients, clients[1], factory, 1234)
+            self.assertIs(clients[1], replacement)
+            self.assertEqual(closed, ['reader'])
+        self.assertEqual(closed, ['reader', 'admin', 'new', 'guest'])
+
+    def test_failed_reconnect_does_not_close_twice(self):
+        for stage in ('close', 'connect'):
+            with self.subTest(stage=stage):
+                original, peer = Mock(), Mock()
+                if stage == 'close':
+                    original.close.side_effect = OSError('close')
+                factory = Mock(side_effect=[original, peer, OSError('connect')])
+                with self.assertRaisesRegex(OSError, stage):
+                    with connected_clients(factory, 1234, 2) as clients:
+                        reconnect_client(clients, original, factory, 1234)
+                original.close.assert_called_once_with()
+                peer.close.assert_called_once_with()
+                self.assertEqual(factory.call_count, 2 if stage == 'close' else 3)
+
+    def test_cleanup_continues_after_one_close_fails(self):
+        first, second = Mock(), Mock()
+        first.close.side_effect = OSError('close')
+        with self.assertRaisesRegex(OSError, 'close'):
+            with connected_clients(Mock(side_effect=[first, second]), 1234, 2):
+                pass
+        first.close.assert_called_once_with()
+        second.close.assert_called_once_with()
 
 
 class DiagnosticsTests(unittest.TestCase):
