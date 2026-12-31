@@ -30,17 +30,7 @@ class Page(HTMLParser):
                 self.links.append(a[key])
 
 
-def check_captures(source, bundle, references, fail):
-    """Match the current manual's actual screenshots to their recorded origins."""
-    manifest = 'ui-capture-provenance.json'
-    if (
-        not (source / manifest).is_file()
-        or not (bundle / manifest).is_file()
-        or sha(source / manifest) != sha(bundle / manifest)
-    ):
-        fail('Missing or stale capture inventory in bundle')
-        return
-    doc = json.loads((source / manifest).read_bytes())
+def _capture_inventory(doc, fail):
     active = {}
     # Previous editions may describe different images with the same filenames.
     groups = [doc] + [group for name, group in doc.items() if name.endswith('_capture')]
@@ -59,13 +49,32 @@ def check_captures(source, bundle, references, fail):
             active[name] = digest
     if not active:
         fail('Empty screenshot inventory')
+    return active
+
+
+def _check_capture_files(folder, active, fail):
+    actual = {path.name for path in folder.glob('ui-*.png')}
+    for name in sorted(actual ^ active.keys()):
+        fail('Screenshot inventory mismatch: ' + name)
+    for name in sorted(actual & active.keys()):
+        if sha(folder / name) != active[name]:
+            fail('Screenshot digest mismatch: ' + name)
+
+
+def check_captures(source, bundle, references, fail):
+    """Match the current manual's actual screenshots to their recorded origins."""
+    manifest = 'ui-capture-provenance.json'
+    if (
+        not (source / manifest).is_file()
+        or not (bundle / manifest).is_file()
+        or sha(source / manifest) != sha(bundle / manifest)
+    ):
+        fail('Missing or stale capture inventory in bundle')
+        return
+    doc = json.loads((source / manifest).read_bytes())
+    active = _capture_inventory(doc, fail)
     for folder in (source, bundle):
-        actual = {path.name for path in folder.glob('ui-*.png')}
-        for name in sorted(actual ^ active.keys()):
-            fail('Screenshot inventory mismatch: ' + name)
-        for name in sorted(actual & active.keys()):
-            if sha(folder / name) != active[name]:
-                fail('Screenshot digest mismatch: ' + name)
+        _check_capture_files(folder, active, fail)
     for name in sorted(active.keys() ^ references):
         fail('Screenshot reference mismatch: ' + name)
     return len(active)
