@@ -113,7 +113,10 @@ def compact_copy(root, original_dir, data, mail, compact):
 
 
 def check_compacted_data(binary, compacted, expected):
-    with closing(Server(binary, compacted / 'board', members=compacted / 'users')) as server, connected_clients(Client, server.port, 3) as (alice, bob, carol):
+    with (
+        closing(Server(binary, compacted / 'board', members=compacted / 'users')) as server,
+        connected_clients(Client, server.port, 3) as (alice, bob, carol),
+    ):
         for client, name in ((alice, 'alice'), (bob, 'bob'), (carol, 'carol')):
             auth(client, name)
         assert read(alice, 2) == (1, 'large', expected)
@@ -220,7 +223,10 @@ def check_legacy_upgrade(root, tool, compact, binary, body):
 
     legacy.write_bytes(b'RTBOARD1' + sealed(row))
     compact('board', legacy, root / 'upgraded')
-    with closing(Server(binary, root / 'upgraded')) as server, closing(Client(server.port)) as alice:
+    with (
+        closing(Server(binary, root / 'upgraded')) as server,
+        closing(Client(server.port)) as alice,
+    ):
         assert read(alice, 1) == (0, 'A', 'x\r\n')
         assert post(alice, 'long', body) == 2
 
@@ -246,7 +252,10 @@ def run(binary):
         data = original_dir / 'board'
         users = original_dir / 'users'
         mail = original_dir / 'users.mail'
-        with closing(Server(binary, data, members=users)) as server, connected_clients(Client, server.port, 3) as (alice, bob, carol):
+        with (
+            closing(Server(binary, data, members=users)) as server,
+            connected_clients(Client, server.port, 3) as (alice, bob, carol),
+        ):
             for client, name in ((alice, 'alice'), (bob, 'bob'), (carol, 'carol')):
                 auth(client, name, True)
             check_large_article_and_preview(alice, body, expected)
