@@ -540,6 +540,87 @@ def close_ssh_server(transports, server):
     return errors
 
 
+def _ssh_connections(ssh_port, host):
+    """Keep each server's endpoint and cleanup list bound to its own connector."""
+    transports = []
+
+    def connect(name='alice', password=PASSWORD, public=None):
+        t = loopback_transport(ssh_port)
+        transports.append(t)
+        t.start_client(timeout=10)
+        # Verify the dedicated host key, never trust arbitrary remote hosts.
+        expected = (host.with_suffix('.pub')).read_text().split()[1]
+        assert t.get_remote_server_key().get_base64() == expected
+        if public is not None:
+            t.auth_publickey(name, public)
+        else:
+            t.auth_password(name, password, fallback=False)
+        assert t.is_authenticated()
+        return t
+
+    def screen(t, marker=b'] > '):
+        ch = t.open_session(timeout=10)
+        ch.get_pty(term='xterm', width=80, height=24)
+        ch.invoke_shell()
+        s = Screen(ch)
+        s.until(marker)
+        return s
+
+    return transports, connect, screen
+
+
+def _check_capped_server(binary, root, admins, options, host, ssh_port, fingerprint):
+    # A small configured cap is shared by Telnet and SSH, including clients
+    # that disconnect mid-handshake. No host-wide connection flood is used.
+    limits = root / 'limits'
+    limits.write_text('connections=4\n')
+    server = Server(
+        binary,
+        root / 'notes',
+        members=root / 'members',
+        telnet=True,
+        menu=True,
+        language='en',
+        admins=admins,
+        options=options + ['--limits', str(limits)],
+    )
+    transports, connect, screen = _ssh_connections(ssh_port, host)
+    telnet = Telnet(server.port)
+    try:
+        telnet.until()
+        survivors = [screen(connect()) for _ in range(3)]
+        check_shared_slots(survivors, connect, telnet, ssh_port)
+        replacement = screen(connect())
+        assert b'PONG' in replacement.cmd('PING')
+        print('PASS shared four-connection cap, aborted handshakes and SSH slot reuse')
+    finally:
+        telnet.close()
+        errors = close_ssh_server(transports, server)
+        assert PASSWORD not in errors and fingerprint not in errors, 'credential leaked'
+
+
+def _check_password_server(binary, root, host):
+    # A dedicated server host key is required, but members need no key file.
+    # Exercise the password-only configuration independently of the mixed suite.
+    ssh_port = port()
+    server = Server(
+        binary,
+        root / 'notes',
+        members=root / 'members',
+        telnet=True,
+        menu=True,
+        language='en',
+        options=['--ssh-port', str(ssh_port), '--ssh-host-key', str(host)],
+    )
+    transports, connect, screen = _ssh_connections(ssh_port, host)
+    try:
+        check_password_only_login(connect, screen, transports)
+    finally:
+        errors = close_ssh_server(transports, server)
+        assert PASSWORD not in errors and 'wrong-password' not in errors, 'credential leaked'
+    print('PASS SSH password-only member login, wrong password rejected, PTY PONG')
+
+
 def run(binary):
     binary = str(Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='ln-ssh-') as tmp:
@@ -578,29 +659,7 @@ def run(binary):
             vault=vault,
             options=options,
         )
-        transports = []
-
-        def connect(name='alice', password=PASSWORD, public=None):
-            t = loopback_transport(ssh_port)
-            transports.append(t)
-            t.start_client(timeout=10)
-            # Verify the dedicated host key, never trust arbitrary remote hosts.
-            expected = (host.with_suffix('.pub')).read_text().split()[1]
-            assert t.get_remote_server_key().get_base64() == expected
-            if public is not None:
-                t.auth_publickey(name, public)
-            else:
-                t.auth_password(name, password, fallback=False)
-            assert t.is_authenticated()
-            return t
-
-        def screen(t, marker=b'] > '):
-            ch = t.open_session(timeout=10)
-            ch.get_pty(term='xterm', width=80, height=24)
-            ch.invoke_shell()
-            s = Screen(ch)
-            s.until(marker)
-            return s
+        transports, connect, screen = _ssh_connections(ssh_port, host)
 
         telnet = Telnet(server.port)
         try:
@@ -644,52 +703,8 @@ def run(binary):
             assert PASSWORD not in errors and fingerprint not in errors, 'credential leaked'
             assert all(line.startswith('SSH auth ') for line in errors.splitlines()), errors
         check_user_log_restart(binary, root)
-        # A small configured cap is shared by Telnet and SSH, including clients
-        # that disconnect mid-handshake. No host-wide connection flood is used.
-        limits = root / 'limits'
-        limits.write_text('connections=4\n')
-        server = Server(
-            binary,
-            root / 'notes',
-            members=root / 'members',
-            telnet=True,
-            menu=True,
-            language='en',
-            admins=admins,
-            options=options + ['--limits', str(limits)],
-        )
-        transports = []
-        telnet = Telnet(server.port)
-        try:
-            telnet.until()
-            survivors = [screen(connect()) for _ in range(3)]
-            check_shared_slots(survivors, connect, telnet, ssh_port)
-            replacement = screen(connect())
-            assert b'PONG' in replacement.cmd('PING')
-            print('PASS shared four-connection cap, aborted handshakes and SSH slot reuse')
-        finally:
-            telnet.close()
-            errors = close_ssh_server(transports, server)
-            assert PASSWORD not in errors and fingerprint not in errors, 'credential leaked'
-        # A dedicated server host key is required, but members need no key file.
-        # Exercise the password-only configuration independently of the mixed suite.
-        ssh_port = port()
-        server = Server(
-            binary,
-            root / 'notes',
-            members=root / 'members',
-            telnet=True,
-            menu=True,
-            language='en',
-            options=['--ssh-port', str(ssh_port), '--ssh-host-key', str(host)],
-        )
-        transports = []
-        try:
-            check_password_only_login(connect, screen, transports)
-        finally:
-            errors = close_ssh_server(transports, server)
-            assert PASSWORD not in errors and 'wrong-password' not in errors, 'credential leaked'
-        print('PASS SSH password-only member login, wrong password rejected, PTY PONG')
+        _check_capped_server(binary, root, admins, options, host, ssh_port, fingerprint)
+        _check_password_server(binary, root, host)
     print('SSH integration passed')
 
 
