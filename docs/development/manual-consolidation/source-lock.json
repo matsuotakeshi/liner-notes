@@ -451,7 +451,7 @@
   "docs/development/release-ci/RELEASE-NOTES-v0.78-x86.md": "718b1cb7ec98afa0520e5a6dd20a3042545faac07f5f4a7acdc343cedeeaf184",
   "docs/development/release-ci/RELEASE-NOTES-v0.77-x86.md": "b06227c0755afc442365454604e945c644b6918df256c1eed3b4d4837346ed63",
   "scripts/x86_ports_acceptance.py": "55f496920a79440eb081a574c57aeb945d18018e40da58dced1b09a4821e0bb7",
-  "scripts/x86_service_acceptance.py": "7b55e100906bd74619a56ee8a33d597b0fc02dba37fc86005cf6beb83cd8cdcc",
+  "scripts/x86_service_acceptance.py": "149e0913f0e9e76b94d10e8a486c8b8cf4ff03366bf17da3a0c3e4e48c44a0aa",
   "src/article_post_core.c": "b10643025c3bdd36e0204f3f65056fa407a0b61e36302d34b03e1daa4fa07dc7",
   "src/article_board_core.c": "5505cd4a91871ac3564faec0a960b8e61c9a741cdc57b3cf1d9bc05e663a2fc8",
   "src/article_moderation_core.c": "92869b0bdeb0020e5f141a0d882a7526947933abe2635d99ec44f8cb71e98d7a",
