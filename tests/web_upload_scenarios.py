@@ -277,6 +277,13 @@ class UploadScenarios:
         self.assert_no_staged_uploads()
         self.assert_no_resume_records()
 
+    async def start_background_upload(self, headers, checkpoint):
+        response = await self.client.post('/notes/api/upload', headers=headers, data=b'data')
+        self.assertEqual(response.status, 202)
+        token = (await response.json())['transfer']
+        await asyncio.wait_for(checkpoint.wait(), 5)
+        return token
+
     async def check_progress_visibility(self, headers, route, item):
         own = await self.client.get('/notes/api/progress', headers=headers)
         self.assertEqual(await own.json(), {'transfers': [item]})
@@ -312,10 +319,7 @@ class UploadScenarios:
 
         self.bridge.exchange = exchange
         try:
-            response = await self.client.post('/notes/api/upload', headers=headers, data=b'data')
-            self.assertEqual(response.status, 202)
-            token = (await response.json())['transfer']
-            await asyncio.wait_for(finishing.wait(), 5)
+            token = await self.start_background_upload(headers, finishing)
             route = '/notes/api/transfer/' + token
             progress = await self.client.get(route, headers=headers)
             item = await progress.json()
@@ -355,12 +359,7 @@ class UploadScenarios:
                     raise error
 
                 self.bridge.exchange = exchange
-                accepted = await self.client.post(
-                    '/notes/api/upload', headers=headers, data=b'data'
-                )
-                self.assertEqual(accepted.status, 202)
-                token = (await accepted.json())['transfer']
-                await asyncio.wait_for(interrupted.wait(), 5)
+                token = await self.start_background_upload(headers, interrupted)
                 response = await self.client.get('/notes/api/transfer/' + token, headers=headers)
                 item = await response.json()
                 self.assertTrue(item['done'])
