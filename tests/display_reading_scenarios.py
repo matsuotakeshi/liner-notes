@@ -35,9 +35,9 @@ def _check_mmm_visible_children(client, saved):
     parent = client.cmd("1", b"NOTES>> ")
     assert "移動先: General".encode() in parent and "子ボード".encode() in parent, parent
     children = client.cmd("3", b"NOTES>> ")
-    assert (
-        "選択 1 / #2 Public child".encode() in children and b"Hidden child" not in children
-    ), children
+    assert "選択 1 / #2 Public child".encode() in children and b"Hidden child" not in children, (
+        children
+    )
     client.cmd("/", b"MAIN>> ")
 
 
@@ -45,9 +45,7 @@ def _check_wwiv_article_overrides(client, saved, article, title):
     client.cmd("UI wwiv", saved)
     client.until(b"][General]: ")
     titles = client.cmd("ST", b"Read: ")
-    assert f"題名 {article:04}  {title}\r\n".encode() in titles and b"\x1b" not in titles, (
-        titles
-    )
+    assert f"題名 {article:04}  {title}\r\n".encode() in titles and b"\x1b" not in titles, titles
     assert "登録済みの読書画面".encode() in client.cmd("?", b"Read: ")
     opened = client.cmd(str(article), b"Read: ")
     expected = f"記事 {article} / 掲示板 1 / reader\r\n{title}\r\n".encode()
