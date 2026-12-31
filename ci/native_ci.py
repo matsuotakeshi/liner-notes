@@ -483,8 +483,7 @@ def source_archive(archive, sha, suite):
             raise RuntimeError("Could not archive the exact commit")
 
 
-def main():
-    parser = argparse.ArgumentParser()
+def _parse_arguments(parser):
     parser.add_argument("--target", choices=["all", *TARGETS], default="all")
     parser.add_argument("--suite", choices=("core", "ssh", "package", *X86_SUITES), default="core")
     parser.add_argument("--output", required=True, type=Path)
@@ -512,6 +511,30 @@ def main():
         and os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
     ):
         parser.error("Telnet startup override requires a manual workflow")
+    defaults = X86_TARGETS if x86 else DEFAULT_TARGETS
+    targets = list(defaults) if args.target == "all" else [args.target]
+    return args, targets
+
+
+def _write_report(output, report):
+    (output / "results.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf8") as stream:
+            stream.write(
+                f"## Native CI: {report['source_sha']}\n\n"
+                "| OS | Result | Seconds |\n| --- | --- | --- |\n"
+            )
+            for row in report["results"]:
+                seconds = row.get("duration_seconds", "-")
+                stream.write(f"| {row['target']} | {row['status']} | {seconds} |\n")
+            stream.write(f"\nElapsed time: {report['duration_seconds']} seconds.\n")
+    print(json.dumps(report), flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    args, targets = _parse_arguments(parser)
     controller_sha = os.environ.get("GITHUB_SHA", "")
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     require_trusted_main(os.environ, controller_sha, head)
@@ -545,9 +568,6 @@ def main():
     cancelled = threading.Event()
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, lambda signum, frame: cancelled.set())
-    targets = (
-        list(X86_TARGETS if x86 else DEFAULT_TARGETS) if args.target == "all" else [args.target]
-    )
     started = time.monotonic()
 
     def native(target):
@@ -582,25 +602,7 @@ def main():
     }
     if args.published_solaris_source is not None:
         report["controller_sha"] = controller_sha
-    (output / "results.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
-        with open(summary, "a", encoding="utf8") as stream:
-            stream.write(
-                "## Native CI: " + sha + "\n\n| OS | Result | Seconds |\n| --- | --- | --- |\n"
-            )
-            for row in results:
-                stream.write(
-                    "| "
-                    + row["target"]
-                    + " | "
-                    + row["status"]
-                    + " | "
-                    + str(row.get("duration_seconds", "-"))
-                    + " |\n"
-                )
-            stream.write("\nElapsed time: " + str(report["duration_seconds"]) + " seconds.\n")
-    print(json.dumps(report), flush=True)
+    _write_report(output, report)
     return 0 if ok else 1
 
 
