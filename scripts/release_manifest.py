@@ -158,10 +158,7 @@ def verify_component_rpm(doc, root):
         raise ValueError("Policy RPM name, version or architecture differs from manifest")
 
 
-def create(args):
-    root = Path(args.directory).resolve(strict=True)
-    if not root.is_dir():
-        raise ValueError("Missing artifact directory")
+def _parse_package_arguments(args):
     names = {}
     for entry in args.package:
         name, delimiter, filename = entry.partition("=")
@@ -170,6 +167,14 @@ def create(args):
         names[name] = filename
     if set(names) != set(PLATFORMS[args.platform]):
         raise ValueError("Incomplete package set")
+    return names
+
+
+def create(args):
+    root = Path(args.directory).resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("Missing artifact directory")
+    names = _parse_package_arguments(args)
     packages = {}
     for name, filename in sorted(names.items()):
         path = artifact(root, filename)
@@ -192,6 +197,15 @@ def create(args):
     return doc
 
 
+def _check_requested_identity(args, doc):
+    if args.platform is not None and doc["platform"] != args.platform:
+        raise ValueError("Platform mismatch")
+    if args.source_sha is not None and doc["source_sha"] != args.source_sha:
+        raise ValueError("Source revision mismatch")
+    if args.version is not None and doc["version"] != args.version:
+        raise ValueError("Release version mismatch")
+
+
 def verify(args):
     path = Path(args.manifest)
     if path.is_symlink() or not path.is_file():
@@ -200,12 +214,7 @@ def verify(args):
     with path.open(encoding="utf-8") as stream:
         doc = json.load(stream)
     schema(doc)
-    if args.platform is not None and doc["platform"] != args.platform:
-        raise ValueError("Platform mismatch")
-    if args.source_sha is not None and doc["source_sha"] != args.source_sha:
-        raise ValueError("Source revision mismatch")
-    if args.version is not None and doc["version"] != args.version:
-        raise ValueError("Release version mismatch")
+    _check_requested_identity(args, doc)
     for name, info in doc["packages"].items():
         path = artifact(root, info["filename"])
         if path.stat().st_size != info["size"] or sha256(path) != info["sha256"]:
