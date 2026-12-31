@@ -185,6 +185,75 @@ async def check_cursor_replay_and_lock(dirs, services, configs, control, stop, s
     return health
 
 
+async def _register_link_account(binary, d):
+    seed = Server(binary, d / 'notes', members=d / 'members', telnet=True)
+    b = await Bridge('127.0.0.1', seed.port).open()
+    await b.command('REGISTER link')
+    await b.command('link-test-password')
+    await b.close()
+    seed.close()
+    (d / 'accounts').write_text('1 1\n')
+    (d / 'secret').write_text('link-test-password\n')
+    (d / 'secret').chmod(0o600)
+
+
+async def _start_station_with_user(binary, d, servers, users):
+    server = Server(
+        binary,
+        d / 'notes',
+        members=d / 'members',
+        telnet=True,
+        options=['--link-accounts', str(d / 'accounts')],
+    )
+    servers.append(server)
+    b = await Bridge('127.0.0.1', server.port).open()
+    await b.command('REGISTER alice')
+    await b.command('user-test-password')
+    users.append(b)
+
+
+async def _check_sink_recovery(user, control, wait_for, processes, connector_pid, node_before):
+    async def recovered():
+        article = response_data((await user.command('READ 5'))['text']).get('article', {})
+        return (
+            article.get('title') == 'post while BBS is stopped'
+            and (await control(1, 'status'))['pending'] == 0
+        )
+
+    await wait_for(recovered)
+    assert processes[1].pid == connector_pid
+    assert (await control(1, 'status'))['node'] == node_before
+
+
+async def _check_peer_upgrade(upgraded, wait_for, control, node_before):
+    async def caught_up():
+        article = response_data((await upgraded.command('READ 7'))['text']).get(
+            'article', {}
+        )
+        return article.get('title') == 'during upgrade'
+
+    await wait_for(caught_up)
+    assert (await control(1, 'status'))['node'] == node_before
+    assert 'WITHDRAWN 6' in (await upgraded.command('READ 6'))['text']
+
+
+async def _check_reply_acknowledged(users, control, wait_for):
+    async def acknowledged():
+        article = response_data((await users[0].command('READ 8'))['text']).get(
+            'article', {}
+        )
+        if article.get('parent') != 7 or article.get('title') != 'after upgrade':
+            return False
+        for i in range(2):
+            final = await control(i, 'status')
+            assert final['protocol'] == 2
+            if final['pending']:
+                return False
+        return True
+
+    await wait_for(acknowledged)
+
+
 async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=None):
     service = (
         [str(link_cli)]
@@ -245,27 +314,8 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
             dirs.append(d)
             tls.generate(d / 'identity', 'test ' + str(i))
             logs.append(open(d / 'service.log', 'wb'))
-            seed = Server(binaries[i], d / 'notes', members=d / 'members', telnet=True)
-            b = await Bridge('127.0.0.1', seed.port).open()
-            await b.command('REGISTER link')
-            await b.command('link-test-password')
-            await b.close()
-            seed.close()
-            (d / 'accounts').write_text('1 1\n')
-            (d / 'secret').write_text('link-test-password\n')
-            (d / 'secret').chmod(0o600)
-            server = Server(
-                binaries[i],
-                d / 'notes',
-                members=d / 'members',
-                telnet=True,
-                options=['--link-accounts', str(d / 'accounts')],
-            )
-            servers.append(server)
-            b = await Bridge('127.0.0.1', server.port).open()
-            await b.command('REGISTER alice')
-            await b.command('user-test-password')
-            users.append(b)
+            await _register_link_account(binaries[i], d)
+            await _start_station_with_user(binaries[i], d, servers, users)
 
         await seed_withdrawal_cases(users, post)
         configure_peers(reservations, dirs, configs, board, servers, services)
@@ -323,16 +373,7 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
 
         user = await reconnect(binaries[1])
 
-        async def recovered():
-            article = response_data((await user.command('READ 5'))['text']).get('article', {})
-            return (
-                article.get('title') == 'post while BBS is stopped'
-                and (await control(1, 'status'))['pending'] == 0
-            )
-
-        await wait_for(recovered)
-        assert processes[1].pid == connector_pid
-        assert (await control(1, 'status'))['node'] == node_before
+        await _check_sink_recovery(user, control, wait_for, processes, connector_pid, node_before)
 
         await check_reverse_withdrawal(users, post, wait_for)
         health = await check_cursor_replay_and_lock(dirs, services, configs, control, stop, start)
@@ -358,31 +399,10 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
             upgraded = await reconnect(binary)
             start(1)
 
-            async def caught_up():
-                article = response_data((await upgraded.command('READ 7'))['text']).get(
-                    'article', {}
-                )
-                return article.get('title') == 'during upgrade'
-
-            await wait_for(caught_up)
-            assert (await control(1, 'status'))['node'] == node_before
-            assert 'WITHDRAWN 6' in (await upgraded.command('READ 6'))['text']
+            await _check_peer_upgrade(upgraded, wait_for, control, node_before)
             await post(upgraded, 'after upgrade', 'online again', 7)
 
-            async def acknowledged():
-                article = response_data((await users[0].command('READ 8'))['text']).get(
-                    'article', {}
-                )
-                if article.get('parent') != 7 or article.get('title') != 'after upgrade':
-                    return False
-                for i in range(2):
-                    final = await control(i, 'status')
-                    assert final['protocol'] == 2
-                    if final['pending']:
-                        return False
-                return True
-
-            await wait_for(acknowledged)
+            await _check_reply_acknowledged(users, control, wait_for)
             checks.update(
                 peer_upgraded=True, node_preserved=True, catch_up=True, reply_after_upgrade=True
             )
