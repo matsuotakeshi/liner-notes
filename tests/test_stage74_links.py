@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from link_store import Store, Ed25519PrivateKey, identity, public_bytes
+from link_store import Store
+from link_fixture import board_origins, other_stations, station_keys
 from link_maintenance import snapshot, bootstrap, report
 
 
@@ -14,19 +15,12 @@ class Checkpoints(unittest.TestCase):
     def test_compaction_bootstrap(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            keys = [Ed25519PrivateKey.generate() for _ in range(3)]
-            ids = [identity(k.public_key()) for k in keys]
+            keys, ids = station_keys(3)
             board = 'a' * 64
-            origins = {
-                n: dict(public=public_bytes(k.public_key()), boards={board})
-                for n, k in zip(ids, keys)
-            }
+            origins = board_origins(keys, ids, board)
 
-            def peers(n):
-                return {k: v for k, v in origins.items() if k != n}
-
-            a = Store(root / 'a', keys[0], origins, peers(ids[0]))
-            b = Store(root / 'b', keys[1], origins, peers(ids[1]))
+            a = Store(root / 'a', keys[0], origins, other_stations(origins, ids[0]))
+            b = Store(root / 'b', keys[1], origins, other_stations(origins, ids[1]))
             secret = 'REMOVED-BODY-74-MUST-NOT-SURVIVE'
             event = dict(
                 version=1,
@@ -65,24 +59,24 @@ class Checkpoints(unittest.TestCase):
             self.assertEqual(b.compact(), 0, 'unapplied checkpoint must not remove predecessors')
             self.assertEqual(snapshot(a, root / 'snapshot'), 2)
             self.assertEqual(
-                bootstrap(root / 'snapshot', root / 'c', keys[2], origins, peers(ids[2])), 2
+                bootstrap(root / 'snapshot', root / 'c', keys[2], origins, other_stations(origins, ids[2])), 2
             )
-            c = Store(root / 'c', keys[2], origins, peers(ids[2]))
+            c = Store(root / 'c', keys[2], origins, other_stations(origins, ids[2]))
             self.assertEqual(len(c.pending()), 2)
             self.assertNotIn(secret, (root / 'snapshot').read_text())
             self.assertEqual(report(c)['pending'], 2)
             with self.assertRaises(ValueError):
-                bootstrap(root / 'snapshot', root / 'c', keys[2], origins, peers(ids[2]))
+                bootstrap(root / 'snapshot', root / 'c', keys[2], origins, other_stations(origins, ids[2]))
             damaged = (root / 'snapshot').read_text().replace('remaining', 'tampered')
             (root / 'bad').write_text(damaged)
             with self.assertRaises(Exception):
-                bootstrap(root / 'bad', root / 'failed', keys[2], origins, peers(ids[2]))
+                bootstrap(root / 'bad', root / 'failed', keys[2], origins, other_stations(origins, ids[2]))
             self.assertFalse((root / 'failed').exists())
             (root / 'truncated').write_bytes(
                 b'\n'.join((root / 'snapshot').read_bytes().split(b'\n')[:-2]) + b'\n'
             )
             with self.assertRaises(ValueError):
-                bootstrap(root / 'truncated', root / 'incomplete', keys[2], origins, peers(ids[2]))
+                bootstrap(root / 'truncated', root / 'incomplete', keys[2], origins, other_stations(origins, ids[2]))
             self.assertFalse(
                 (root / 'incomplete').exists(),
                 'newline-aligned truncation must not publish a partial snapshot',

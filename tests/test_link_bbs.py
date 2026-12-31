@@ -13,7 +13,8 @@ from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT))
-from link_store import Store, Ed25519PrivateKey, identity, public_bytes
+from link_store import Store
+from link_fixture import board_origins, other_stations, station_keys
 from link_bbs import Core, export_board, apply_pending
 from webui.bridge import Bridge, response_data
 from test_board import Server
@@ -259,11 +260,8 @@ async def exercise(binary, p):
     stores = []
     dirs = []
     board = hashlib.sha256(b'shared').hexdigest()
-    keys = [Ed25519PrivateKey.generate() for _ in range(3)]
-    ids = [identity(k.public_key()) for k in keys]
-    origins = {
-        n: {'public': public_bytes(k.public_key()), 'boards': {board}} for n, k in zip(ids, keys)
-    }
+    keys, ids = station_keys(3)
+    origins = board_origins(keys, ids, board)
     try:
         for i in range(3):
             d = p / str(i)
@@ -293,7 +291,7 @@ async def exercise(binary, p):
                     d / 'link.sqlite',
                     keys[i],
                     origins,
-                    {n: v for n, v in origins.items() if n != ids[i]},
+                    other_stations(origins, ids[i]),
                 )
             )
 

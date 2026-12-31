@@ -9,24 +9,19 @@ from pathlib import Path
 from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'scripts'))
-from link_store import Store, Ed25519PrivateKey, identity, public_bytes
+from link_store import Store
+from link_fixture import board_origins, other_stations, station_keys
 from link_maintenance import snapshot, bootstrap
 
 with tempfile.TemporaryDirectory(prefix='ln74-scale-') as tmp:
     p = Path(tmp)
-    keys = [Ed25519PrivateKey.generate() for _ in range(2)]
-    ids = [identity(k.public_key()) for k in keys]
+    keys, ids = station_keys(2)
     board = 'a' * 64
-    origins = {
-        n: dict(public=public_bytes(k.public_key()), boards={board}) for n, k in zip(ids, keys)
-    }
-
-    def peers(n):
-        return {k: v for k, v in origins.items() if k != n}
+    origins = board_origins(keys, ids, board)
 
     before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     t = time.monotonic()
-    a = Store(p / 'a', keys[0], origins, peers(ids[0]), max_bytes=1024**3)
+    a = Store(p / 'a', keys[0], origins, other_stations(origins, ids[0]), max_bytes=1024**3)
     for n in range(10050):
         event = dict(
             version=1,
@@ -49,10 +44,10 @@ with tempfile.TemporaryDirectory(prefix='ln74-scale-') as tmp:
     assert removed == 11055
     assert a.db.execute('SELECT total FROM event_totals').fetchone() == (10050,)
     assert snapshot(a, p / 'snapshot') == 10050
-    assert bootstrap(p / 'snapshot', p / 'b', keys[1], origins, peers(ids[1])) == 10050
+    assert bootstrap(p / 'snapshot', p / 'b', keys[1], origins, other_stations(origins, ids[1])) == 10050
     a.close()
-    a = Store(p / 'a', keys[0], origins, peers(ids[0]))
-    b = Store(p / 'b', keys[1], origins, peers(ids[1]))
+    a = Store(p / 'a', keys[0], origins, other_stations(origins, ids[0]))
+    b = Store(p / 'b', keys[1], origins, other_stations(origins, ids[1]))
     count = 0
     while True:
         rows, cursor = a.batch(ids[1], b.cursor(ids[0]))

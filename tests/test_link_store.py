@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from link_store import Store, Ed25519PrivateKey, identity, public_bytes
+from link_fixture import board_origins, other_stations, station_keys
 from cryptography.exceptions import InvalidSignature
 from link_bbs import Core, export_board
 from unittest.mock import AsyncMock
@@ -154,20 +155,16 @@ class Links(unittest.TestCase):
 
     def test_topology(self):
         with tempfile.TemporaryDirectory() as tmp:
-            keys = [Ed25519PrivateKey.generate() for _ in range(3)]
-            ids = [identity(k.public_key()) for k in keys]
+            keys, ids = station_keys(3)
             board = hashlib.sha256(b'shared-board').hexdigest()
-            origins = {
-                n: {'public': public_bytes(k.public_key()), 'boards': {board}}
-                for n, k in zip(ids, keys)
-            }
+            origins = board_origins(keys, ids, board)
 
             def open_node(i):
                 return Store(
                     Path(tmp) / str(i),
                     keys[i],
                     origins,
-                    {n: v for n, v in origins.items() if n != ids[i]},
+                    other_stations(origins, ids[i]),
                 )
 
             stores = [open_node(i) for i in range(len(keys))]

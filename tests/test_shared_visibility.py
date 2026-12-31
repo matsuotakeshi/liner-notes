@@ -19,6 +19,7 @@ from liner_test_paths import ROOT
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT))
 from link_store import Store, Ed25519PrivateKey, identity, public_bytes
+from link_fixture import board_origins, other_stations, station_keys
 from link_bbs import Core, export_board, apply_pending
 from link_maintenance import snapshot, bootstrap
 from webui.bridge import Bridge, response_data
@@ -250,12 +251,9 @@ async def _check_replayed_state(fresh, probe, board, old_events, ids):
 async def exercise(binary, root):
     names = ('link', 'admin', 'sigop', 'alice', 'other')
     password = 'visibility-test-password'
-    keys = [Ed25519PrivateKey.generate() for _ in range(3)]
-    ids = [identity(k.public_key()) for k in keys]
+    keys, ids = station_keys(3)
     board = hashlib.sha256(b'visibility-board').hexdigest()
-    origins = {
-        n: dict(public=public_bytes(k.public_key()), boards={board}) for n, k in zip(ids, keys)
-    }
+    origins = board_origins(keys, ids, board)
     servers, cores, clients, stores, directories = [], [], [], [], []
     ring = [(0, 1), (1, 2), (2, 0)]
     star = [(0, 1), (1, 0), (0, 2), (2, 0)]
@@ -350,7 +348,7 @@ async def exercise(binary, root):
                     d / 'link.sqlite',
                     keys[i],
                     origins,
-                    {n: v for n, v in origins.items() if n != ids[i]},
+                    other_stations(origins, ids[i]),
                 )
             )
 
