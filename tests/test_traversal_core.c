@@ -45,52 +45,69 @@ static void navigation(void) {
     reader_complete(&a, 1, 0, 0);
     assert(!a.active);
 }
+
+typedef struct {
+    const char *selector;
+    unsigned kind;
+    int scope;
+    const char *key;
+} CheckCase;
+
+static void checkpoint_window(const CheckCase *test) {
+    CheckTraversal c = {0};
+    CheckCommit commit;
+    unsigned kind = check_traversal_select(&c, test->selector, 42);
+    assert(kind == test->kind && c.board == 42 && !strcmp(c.key, test->key));
+    assert(c.scope == test->scope);
+    check_traversal_begin(&c, kind, 100, 200);
+    assert(c.cursor == (kind == 0 ? 1u : 0u) && c.since == 100 && c.until == 200);
+    memset(&commit, 0xff, sizeof(commit));
+    assert(!check_traversal_commit(&c, &commit));
+    assert(!commit.kind && !commit.until && !commit.key[0]);
+    c.pending = 1;
+    check_traversal_response(&c, "item\r\nEND NEXT 17\r\n");
+    assert(!c.pending && c.cursor == 17 && !c.finished);
+    check_traversal_response(&c, "ERR storage\r\n");
+    assert(!c.finished);
+    check_traversal_response(&c, "END NEXT 0\r\n");
+    assert(c.finished);
+    assert(check_traversal_commit(&c, &commit));
+    assert(commit.kind == kind && commit.until == 200 && !strcmp(commit.key, test->key));
+    for (unsigned mask = 0; mask < 64; mask++) {
+        c.automatic = !!(mask & 1);
+        c.finished = !!(mask & 2);
+        assert(check_traversal_auto_ready(&c, mask & 4, mask & 8, mask & 16, mask & 32) ==
+               (mask == 35));
+    }
+    c.finished = 1;
+    c.automatic = 1;
+    c.committing = 1;
+    check_traversal_committed(&c, 0);
+    assert(c.active && c.finished && !c.automatic && !c.committing);
+    assert(check_traversal_commit(&c, &commit)); /* explicit retry retains window */
+    c.committing = 1;
+    check_traversal_committed(&c, 1);
+    assert(!c.active && !c.committing && !check_traversal_commit(&c, &commit));
+    c.automatic = 1;
+    check_traversal_begin(&c, kind, 300, 400);
+    c.pending = 1;
+    check_traversal_reset(&c);
+    assert(!c.active && !c.pending && !c.finished && !c.since && !c.until && !c.cursor &&
+           c.automatic);
+}
+
 static void checkpoint_commit_and_retry(void) {
-    const char *kinds[] = {"ARTICLES", "ARTICLES ALL", "ARTICLES HERE",     "ARTICLES SUBTREE",
-                           "MAIL",     "FILES",        "FILES tools/日本語"};
-    const unsigned numbers[] = {0, 0, 0, 0, 1, 2, 2};
-    const char *keys[] = {"", "", "42:0", "42:2", "", "", "tools/日本語"};
-    for (unsigned i = 0; i < sizeof(kinds) / sizeof(*kinds); i++) {
-        CheckTraversal c = {0};
-        CheckCommit commit;
-        unsigned kind = check_traversal_select(&c, kinds[i], 42);
-        assert(kind == numbers[i] && c.board == 42 && !strcmp(c.key, keys[i]));
-        assert(c.scope == (i == 2 ? 0 : i == 3 ? 2 : 1));
-        check_traversal_begin(&c, kind, 100, 200);
-        assert(c.cursor == (kind == 0 ? 1u : 0u) && c.since == 100 && c.until == 200);
-        memset(&commit, 0xff, sizeof(commit));
-        assert(!check_traversal_commit(&c, &commit));
-        assert(!commit.kind && !commit.until && !commit.key[0]);
-        c.pending = 1;
-        check_traversal_response(&c, "item\r\nEND NEXT 17\r\n");
-        assert(!c.pending && c.cursor == 17 && !c.finished);
-        check_traversal_response(&c, "ERR storage\r\n");
-        assert(!c.finished);
-        check_traversal_response(&c, "END NEXT 0\r\n");
-        assert(c.finished);
-        assert(check_traversal_commit(&c, &commit));
-        assert(commit.kind == kind && commit.until == 200 && !strcmp(commit.key, keys[i]));
-        for (unsigned mask = 0; mask < 64; mask++) {
-            c.automatic = !!(mask & 1);
-            c.finished = !!(mask & 2);
-            assert(check_traversal_auto_ready(&c, mask & 4, mask & 8, mask & 16, mask & 32) ==
-                   (mask == 35));
-        }
-        c.finished = 1;
-        c.automatic = 1;
-        c.committing = 1;
-        check_traversal_committed(&c, 0);
-        assert(c.active && c.finished && !c.automatic && !c.committing);
-        assert(check_traversal_commit(&c, &commit)); /* explicit retry retains window */
-        c.committing = 1;
-        check_traversal_committed(&c, 1);
-        assert(!c.active && !c.committing && !check_traversal_commit(&c, &commit));
-        c.automatic = 1;
-        check_traversal_begin(&c, kind, 300, 400);
-        c.pending = 1;
-        check_traversal_reset(&c);
-        assert(!c.active && !c.pending && !c.finished && !c.since && !c.until && !c.cursor &&
-               c.automatic);
+    const CheckCase cases[] = {
+        {"ARTICLES", 0, 1, ""},
+        {"ARTICLES ALL", 0, 1, ""},
+        {"ARTICLES HERE", 0, 0, "42:0"},
+        {"ARTICLES SUBTREE", 0, 2, "42:2"},
+        {"MAIL", 1, 1, ""},
+        {"FILES", 2, 1, ""},
+        {"FILES tools/日本語", 2, 1, "tools/日本語"},
+    };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        checkpoint_window(&cases[i]);
     }
 }
 
