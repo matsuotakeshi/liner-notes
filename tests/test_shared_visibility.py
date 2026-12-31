@@ -347,7 +347,9 @@ async def check_snapshot_replay(
             assert snapshot(fresh, directory / 'snapshot') == 6
             databases.close()
             assert (
-                bootstrap(directory / 'snapshot', directory / 'boot.sqlite', key, new_origins, origins)
+                bootstrap(
+                    directory / 'snapshot', directory / 'boot.sqlite', key, new_origins, origins
+                )
                 == 6
             )
             imported = databases.enter_context(open_store('boot.sqlite'))

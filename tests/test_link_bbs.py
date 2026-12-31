@@ -231,7 +231,9 @@ async def check_migrated_snapshot(binary, p, dirs, stores, ids):
         try:
             await probe.select(1)
             item = await probe.snapshot(3, True)
-            assert item['origin'] == ids[0] and item['revision'] == 1 and len(item['body']) == 262144
+            assert (
+                item['origin'] == ids[0] and item['revision'] == 1 and len(item['body']) == 262144
+            )
         finally:
             await probe.close()
 
