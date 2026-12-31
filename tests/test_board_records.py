@@ -1,6 +1,6 @@
 """Independent RTBOARD fixtures for replay, append and failed startup."""
 
-from contextlib import closing, contextmanager
+from contextlib import closing
 import os
 from pathlib import Path
 import sqlite3
@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 
+from connection_fixture import station_client
 from test_board import Server, post, read, reject_store
 from test_members import auth
 from test_runtime import Client, test_wait_timeout
@@ -38,12 +39,9 @@ def lines(size):
     return "x" * 500 + "\n" + "y" * (size - 504)
 
 
-@contextmanager
 def board_client(binary, path, **options):
     """Reopen the store for one session and stop it before inspecting bytes."""
-    with closing(Server(binary, path, **options)) as server:
-        with closing(Client(server.port)) as client:
-            yield client
+    return station_client(Server(binary, path, **options), Client)
 
 
 def check_appended_records(saved, original, version, sizes):
