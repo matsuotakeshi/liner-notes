@@ -30,7 +30,9 @@ def publish_and_compact(publisher, board, origin):
         )
         publisher.accept(publisher.sign(event))
         if n % 10 == 0:
-            publisher.accept(publisher.sign(dict(event, revision=2, kind='withdraw', body='', title='')))
+            publisher.accept(
+                publisher.sign(dict(event, revision=2, kind='withdraw', body='', title=''))
+            )
     assert publisher.make_checkpoints() == 10050
     removed = publisher.compact()
     assert removed == 11055
