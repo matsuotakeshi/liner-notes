@@ -10,8 +10,8 @@ import hashlib
 import time
 import os
 from test_board import Server
-from test_runtime import Client
-from test_members import auth, PASSWORD
+from test_members import PASSWORD
+from zmodem_fixture import register_uploader
 from test_telnet import Client as Telnet
 from test_zmodem_menu import transfer, zmodem_host_command
 from test_zupload_retry import cut_sender
@@ -44,14 +44,6 @@ def prepare_receiver(station, root, receiver, sender, spool):
     )
     helper.chmod(0o700)
     return receipt, helper
-
-
-def register_sender(binary, notes, users):
-    server = Server(binary, notes, members=users)
-    member = Client(server.port)
-    auth(member, 'alice', True)
-    member.close()
-    server.close()
 
 
 def enter_file_board(terminal, payload_file):
@@ -129,7 +121,7 @@ def run(binary, ctl, receiver, sender, payload_file=None):
         users = station / 'users'
         prepare_vault(ctl, vault)
         receipt, helper = prepare_receiver(station, root, receiver, sender, spool)
-        register_sender(binary, notes, users)
+        register_uploader(binary, notes, users)
         server = Server(
             binary,
             notes,

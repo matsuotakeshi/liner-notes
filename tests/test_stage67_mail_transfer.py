@@ -14,7 +14,7 @@ from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 from transfer_connectors import MailConnector, RemoteError
-from test_zmodem_mail import MailCommands
+from zmodem_fixture import MailCommands
 from chat_fixture import command
 
 

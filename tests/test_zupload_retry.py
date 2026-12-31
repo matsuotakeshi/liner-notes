@@ -10,8 +10,8 @@ import socket
 import select
 import time
 from test_board import Server
-from test_runtime import Client
-from test_members import auth, PASSWORD
+from test_members import PASSWORD
+from zmodem_fixture import register_uploader
 from test_telnet import Client as Telnet
 from test_zmodem_menu import transfer, write_transfer_helper
 from transfer_connectors import LineConnector
@@ -75,14 +75,6 @@ def write_transfer_helpers(directory, receiver, sender, root, spool):
     wrapper.chmod(0o700)
     helper = write_transfer_helper(directory, root, str(wrapper), sender, spool, timeout=5)
     return count, helper
-
-
-def register_uploader(binary, notes, users):
-    server = Server(binary, notes, members=users)
-    member = Client(server.port)
-    auth(member, 'alice', True)
-    member.close()
-    server.close()
 
 
 def login(client):

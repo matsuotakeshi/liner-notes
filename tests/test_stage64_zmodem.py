@@ -6,38 +6,12 @@ import pathlib
 import sys
 import tempfile
 from test_board import Server
-from test_runtime import Client
-from test_members import auth, PASSWORD
+from test_members import PASSWORD
+from zmodem_fixture import MailCommands, register_mail_users
 from test_telnet import Client as Telnet
 from chat_fixture import command
 from test_zmodem_menu import transfer, write_transfer_helper
 from transfer_connectors import MailConnector
-
-
-class MailCommands:
-    def __init__(self, connector):
-        self.connector = connector
-
-    def send(self, data):
-        self.connector.protocol.wire.send_bytes(data)
-
-    def line(self):
-        return self.connector.protocol.line()
-
-    def close(self):
-        self.connector.close()
-
-
-def _register_mail_users(binary, data, members):
-    s = Server(binary, data, members=members)
-    clients = [Client(s.port) for _ in range(3)]
-    try:
-        for c, n in zip(clients, ('alice', 'bob', 'carol')):
-            auth(c, n, True)
-    finally:
-        for c in clients:
-            c.close()
-        s.close()
 
 
 def _send_duplicate_names(writer, name, raw):
@@ -108,7 +82,7 @@ def run(binary, ctl, receiver, sender):
         for path in (spool, source, target):
             path.mkdir()
         helper = write_transfer_helper(p, root, receiver, sender, spool, timeout=5)
-        _register_mail_users(binary, data, members)
+        register_mail_users(binary, data, members)
         admins = p / 'admins'
         admins.write_text('3\n')
         s = Server(
