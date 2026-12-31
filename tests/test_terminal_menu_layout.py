@@ -1,8 +1,6 @@
 """Capture real terminal menus with matching Telnet dimensions and synthetic data."""
 
-import argparse
 from contextlib import closing
-import json
 from pathlib import Path
 import re
 import struct
@@ -11,6 +9,7 @@ import tempfile
 import time
 import unicodedata
 
+from menu_capture_fixture import capture_arguments, write_screen_index
 from test_board import Server
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
@@ -266,20 +265,10 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                             capture_mmm(client, prompt, record)
                         if profile == "ktbbs":
                             capture_ktbbs(client, prompt, record, language, index)
-    if output:
-        (output / "screens.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
+    write_screen_index(output, records)
     print("PASS terminal menu capture: 8 profiles, 2 languages and 5 sizes")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=lambda value: Path(value).resolve())
-    parser.add_argument(
-        "--menu-dir", type=lambda value: Path(value).resolve(), default=Path("menus").resolve()
-    )
-    parser.add_argument("--output", type=Path)
-    parser.add_argument("--baseline", action="store_true")
-    args = parser.parse_args()
-    if args.output:
-        args.output.mkdir(parents=True, exist_ok=False)
+    args = capture_arguments(__doc__, allow_menu_dir=True)
     run(args.binary, args.menu_dir, args.output, baseline=args.baseline)

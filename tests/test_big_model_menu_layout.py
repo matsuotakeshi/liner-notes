@@ -1,14 +1,13 @@
 """Capture BIG-Model's menus over Telnet in a disposable BBS."""
 
-import argparse
 from contextlib import ExitStack, closing
-import json
 from pathlib import Path
 import re
 import subprocess
 import tempfile
 import time
 
+from menu_capture_fixture import capture_arguments, write_screen_index
 from test_big_model_ui import ARTICLE, BOARD, ID, INDEX, MAIN, ids
 from test_board import Server
 from test_members import PASSWORD, auth
@@ -212,17 +211,10 @@ def run(binary, output, baseline):
             for width, rows in ((40, 24), (60, 24), (80, 24), (120, 40)):
                 capture_pair(server, language, width, rows, baseline, output, records)
 
-    if output:
-        (output / "screens.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf8")
+    write_screen_index(output, records)
     print("PASS BIG-Model Telnet screens: 2 languages, 4 sizes, 2 roles, standard/expert")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=lambda name: Path(name).resolve())
-    parser.add_argument("--output", type=Path)
-    parser.add_argument("--baseline", action="store_true")
-    args = parser.parse_args()
-    if args.output:
-        args.output.mkdir(parents=True, exist_ok=False)
+    args = capture_arguments(__doc__)
     run(args.binary, args.output, args.baseline)

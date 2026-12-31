@@ -1,13 +1,12 @@
 """Capture WANI-BBS menus on real Telnet connections with disposable data."""
 
-import argparse
 from contextlib import ExitStack, closing
-import json
 from pathlib import Path
 import subprocess
 import tempfile
 import time
 
+from menu_capture_fixture import capture_arguments, write_screen_index
 from test_board import Server
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
@@ -155,17 +154,10 @@ def capture(binary, output, baseline):
                         capture_flat_board(client, save, baseline, lang)
                         capture_mail_and_pool(client, save)
                         capture_topic_and_settings(client, save)
-    if output:
-        (output / "screens.json").write_text(json.dumps(reports, indent=2) + "\n", encoding="utf8")
+    write_screen_index(output, reports)
     print("PASS WANI-BBS terminal menus: 2 languages, 4 dimensions, 2 roles")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=lambda name: Path(name).resolve())
-    parser.add_argument("--output", type=Path)
-    parser.add_argument("--baseline", action="store_true")
-    args = parser.parse_args()
-    if args.output:
-        args.output.mkdir(parents=True, exist_ok=False)
+    args = capture_arguments(__doc__)
     capture(args.binary, args.output, args.baseline)
