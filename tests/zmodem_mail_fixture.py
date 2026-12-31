@@ -1,8 +1,36 @@
 """Private mail over Telnet with ZMODEM and a separate SYSOP connection."""
 
 from chat_fixture import command
+from test_board import Server
 from test_members import PASSWORD
-from test_zmodem_menu import transfer
+from test_zmodem_menu import transfer, write_transfer_helper
+from zmodem_fixture import register_mail_users
+
+
+def start_mail_server(binary, directory, root, receiver, sender):
+    data = directory / 'bbs'
+    members = directory / 'members'
+    spool = directory / 'spool'
+    source = directory / 'source'
+    target = directory / 'target'
+    for path in (spool, source, target):
+        path.mkdir()
+    helper = write_transfer_helper(directory, root, receiver, sender, spool, timeout=5)
+    register_mail_users(binary, data, members)
+    admins = directory / 'admins'
+    admins.write_text('3\n')
+    server = Server(
+        binary,
+        data,
+        members=members,
+        admins=admins,
+        zhelper=helper,
+        menu=True,
+        telnet=True,
+        language='en',
+        options=['--disable', 'vault'],
+    )
+    return server, spool, source, target
 
 
 def login_members(bob, alice, sysop):

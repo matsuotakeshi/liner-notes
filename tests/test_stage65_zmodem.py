@@ -5,26 +5,19 @@ import hashlib
 import pathlib
 import sys
 import tempfile
-from test_board import Server
 from test_members import PASSWORD
-from zmodem_fixture import MailCommands, register_mail_users
+from zmodem_fixture import MailCommands
 from test_telnet import Client as Telnet
-from test_zmodem_menu import transfer, write_transfer_helper
+from test_zmodem_menu import transfer
 from transfer_connectors import MailConnector
 from zmodem_mail_fixture import (
     check_batch_download,
     check_revocation,
     check_single_download,
     login_members,
+    start_mail_server,
     send_batch,
 )
-
-
-def register_members(binary, data, members, workspace):
-    register_mail_users(binary, data, members)
-    admins = workspace / 'admins'
-    admins.write_text('3\n')
-    return admins
 
 
 def prepare_attachments(source):
@@ -92,26 +85,7 @@ def run(binary, ctl, receiver, sender):
     root = pathlib.Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix='mail-zmodem-') as directory:
         workspace = pathlib.Path(directory)
-        data = workspace / 'bbs'
-        members = workspace / 'members'
-        spool = workspace / 'spool'
-        source = workspace / 'source'
-        target = workspace / 'target'
-        for path in (spool, source, target):
-            path.mkdir()
-        helper = write_transfer_helper(workspace, root, receiver, sender, spool, timeout=5)
-        admins = register_members(binary, data, members, workspace)
-        server = Server(
-            binary,
-            data,
-            members=members,
-            admins=admins,
-            zhelper=helper,
-            menu=True,
-            telnet=True,
-            language='en',
-            options=['--disable', 'vault'],
-        )
+        server, spool, source, target = start_mail_server(binary, workspace, root, receiver, sender)
         session = Telnet(server.port)
         recipient = Telnet(server.port)
         sysop = Telnet(server.port)
