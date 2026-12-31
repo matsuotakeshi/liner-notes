@@ -381,24 +381,7 @@ def verify_reuse(folder, platform, source_sha):
     return origin, evaluation
 
 
-def verify_set(
-    root,
-    source_sha,
-    require_selinux=False,
-    *,
-    require_solaris=False,
-    require_apparmor=False,
-    require_x86=False,
-    x86_evidence=None,
-    incremental=False,
-):
-    if not HEX_SHA.fullmatch(source_sha):
-        raise ValueError("A complete lowercase source SHA is required")
-    base = Path(root).resolve(strict=True)
-    if not base.is_dir():
-        raise ValueError("Release set root must be a directory")
-    if incremental and (require_apparmor or require_solaris or require_x86):
-        raise ValueError("Release-only components require an exact source revision")
+def _verify_base_platforms(base, source_sha, incremental):
     versions = set()
     summary = {"schema": 1, "source_sha": source_sha, "platforms": {}}
     if incremental:
@@ -445,7 +428,10 @@ def verify_set(
     if len(versions) != 1:
         raise ValueError("Incompatible base versions across OS packages")
     summary["version"] = versions.pop()
-    summary["components"] = {}
+    return summary
+
+
+def _verify_and_add_selinux(base, source_sha, summary, require_selinux):
     component = base / "rocky10-selinux"
     if component.exists() or component.is_symlink():
         if component.is_symlink() or not component.is_dir():
@@ -470,6 +456,9 @@ def verify_set(
             summary["components"]["rocky10-selinux"]["acceptance"] = acceptance
     elif require_selinux:
         raise ValueError("Required SELinux candidate component was not generated")
+
+
+def _verify_and_add_apparmor(base, source_sha, summary, require_apparmor):
     apparmor = base / APPARMOR_PLATFORM
     if require_apparmor or apparmor.exists() or apparmor.is_symlink():
         if apparmor.is_symlink() or not apparmor.is_dir():
@@ -490,11 +479,9 @@ def verify_set(
             "version": version,
             "packages": metadata["packages"],
         }
-    solaris = base / SOLARIS_PLATFORM
-    if require_solaris or solaris.exists() or solaris.is_symlink():
-        summary["components"][SOLARIS_PLATFORM] = verify_solaris(
-            solaris, source_sha, summary["version"]
-        )
+
+
+def _verify_and_add_x86(base, source_sha, summary, require_x86, x86_evidence):
     if x86_evidence is not None and (not require_x86 or summary["version"] not in NOTE_PINS):
         raise ValueError("Supplementary evidence requires a conditional 32-bit release set")
     if require_x86:
@@ -513,6 +500,36 @@ def verify_set(
             summary["components"][platform] = verify_x86(
                 base / platform, platform, source_sha, summary["version"], x86_evidence, notes
             )
+
+
+def verify_set(
+    root,
+    source_sha,
+    require_selinux=False,
+    *,
+    require_solaris=False,
+    require_apparmor=False,
+    require_x86=False,
+    x86_evidence=None,
+    incremental=False,
+):
+    if not HEX_SHA.fullmatch(source_sha):
+        raise ValueError("A complete lowercase source SHA is required")
+    base = Path(root).resolve(strict=True)
+    if not base.is_dir():
+        raise ValueError("Release set root must be a directory")
+    if incremental and (require_apparmor or require_solaris or require_x86):
+        raise ValueError("Release-only components require an exact source revision")
+    summary = _verify_base_platforms(base, source_sha, incremental)
+    summary["components"] = {}
+    _verify_and_add_selinux(base, source_sha, summary, require_selinux)
+    _verify_and_add_apparmor(base, source_sha, summary, require_apparmor)
+    solaris = base / SOLARIS_PLATFORM
+    if require_solaris or solaris.exists() or solaris.is_symlink():
+        summary["components"][SOLARIS_PLATFORM] = verify_solaris(
+            solaris, source_sha, summary["version"]
+        )
+    _verify_and_add_x86(base, source_sha, summary, require_x86, x86_evidence)
     return summary
 
 
