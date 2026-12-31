@@ -59,6 +59,39 @@ def _wait_for_transfer_reply(c, prompt, deadline_seconds, publication_seconds):
     return output
 
 
+def _relay_peer(c, proc, peer_input, peer_output, pending, send, *, deadline, send_rate):
+    """Relay bytes until the peer exits and return any unread reply to the terminal."""
+    input_open = output_open = True
+    while proc.poll() is None:
+        if time.monotonic() > deadline:
+            raise AssertionError('peer timed out')
+        readers = [peer_output, c.sock] if output_open else [c.sock]
+        writers = [peer_input] if input_open and pending else []
+        reads, writes, _ = select.select(readers, writers, [], 0.02)
+        if peer_input in writes:
+            try:
+                n = os.write(peer_input, pending)
+                del pending[:n]
+            except BlockingIOError:
+                pass
+            except BrokenPipeError:
+                input_open = False
+        if peer_output in reads:
+            data = os.read(peer_output, 65536)
+            if data:
+                send(data)
+                if send_rate:
+                    time.sleep(len(data) / send_rate)
+            else:
+                output_open = False
+        if c.sock in reads:
+            c.receive()
+            pending.extend(c.buf)
+            c.buf = b''
+    _drain_peer_output(peer_output, output_open, send)
+    c.buf = bytes(pending) + c.buf
+
+
 def transfer(
     c,
     executable,
@@ -96,36 +129,10 @@ def transfer(
     pending = bytearray(c.buf)
     c.buf = b''
     deadline = time.monotonic() + deadline_seconds
-    input_open = output_open = True
     try:
-        while proc.poll() is None:
-            if time.monotonic() > deadline:
-                raise AssertionError('peer timed out')
-            readers = [peer_output, c.sock] if output_open else [c.sock]
-            writers = [peer_input] if input_open and pending else []
-            reads, writes, _ = select.select(readers, writers, [], 0.02)
-            if peer_input in writes:
-                try:
-                    n = os.write(peer_input, pending)
-                    del pending[:n]
-                except BlockingIOError:
-                    pass
-                except BrokenPipeError:
-                    input_open = False
-            if peer_output in reads:
-                data = os.read(peer_output, 65536)
-                if data:
-                    send(data)
-                    if send_rate:
-                        time.sleep(len(data) / send_rate)
-                else:
-                    output_open = False
-            if c.sock in reads:
-                c.receive()
-                pending.extend(c.buf)
-                c.buf = b''
-        _drain_peer_output(peer_output, output_open, send)
-        c.buf = bytes(pending) + c.buf
+        _relay_peer(
+            c, proc, peer_input, peer_output, pending, send, deadline=deadline, send_rate=send_rate
+        )
         error = proc.stderr.read()
         try:
             output = _wait_for_transfer_reply(c, prompt, deadline_seconds, publication_seconds)
