@@ -1,5 +1,6 @@
 """Real Telnet upload/resume/cancel, connector replacement and auth isolation."""
 
+from contextlib import closing
 import hashlib
 import importlib.util
 import json
@@ -36,15 +37,12 @@ def register_members(binary, data, users):
 
 
 def check_anonymous_upload(server, empty_hash):
-    guest = Protocol('127.0.0.1', server.port)
-    try:
+    with closing(Protocol('127.0.0.1', server.port)) as guest:
         guest.request('RAW', lambda x: x == b'RAW')
         fails(
             lambda: guest.request(f'FILESTART 0 {empty_hash} eA== -', lambda x: False),
             'login required',
         )
-    finally:
-        guest.close()
 
 
 def interrupt_first_upload(send, interrupt, state):
@@ -59,14 +57,11 @@ def interrupt_first_upload(send, interrupt, state):
 
 
 def check_reservation_access(connect, ident, admin):
-    carol = connect('carol')
-    try:
+    with closing(connect('carol')) as carol:
         fails(lambda: carol.status(ident), 'denied')
         fails(lambda: carol.write(ident, 672, b'x'), 'denied')
         fails(lambda: carol.finish(ident), 'denied')
         fails(lambda: carol.cancel(ident), 'denied')
-    finally:
-        carol.close()
     fails(lambda: admin.write(ident, 672, b'x'), 'denied')
     assert admin.status(ident)[1] == 672
     fails(lambda: admin.info(ident), 'no file')
@@ -160,9 +155,8 @@ def check_suspended_upload(work_dir, admin, send):
 
 def check_malformed_frames(connect, journal, empty_hash):
     # Malformed binary/metadata frames cannot mutate the journal.
-    line = connect('bob')
-    prior = journal.read_bytes()
-    try:
+    with closing(connect('bob')) as line:
+        prior = journal.read_bytes()
         for command in [
             'FILEPUT 1 0 /x==',
             'FILEPUT 1 0 -',
@@ -172,8 +166,6 @@ def check_malformed_frames(connect, journal, empty_hash):
         ]:
             fails(lambda: line.protocol.request(command, lambda x: False), 'syntax')
         assert journal.read_bytes() == prior
-    finally:
-        line.close()
 
 
 def check_cli_progress(work_dir, server):
@@ -209,6 +201,14 @@ def check_cli_progress(work_dir, server):
     )
 
 
+def upload_sender(port, source, state):
+    """Bind uploads to the selected listener even after a server restart."""
+    def send(path=state, **kwargs):
+        return uploader.upload('127.0.0.1', port, 'bob', PASSWORD, source, path, **kwargs)
+
+    return send
+
+
 def run(binary, ctl):
     binary = str(pathlib.Path(binary).resolve())
     ctl = str(pathlib.Path(ctl).resolve())
@@ -229,21 +229,17 @@ def run(binary, ctl):
         state = work_dir / 'upload.json'
         journal = vault / 'index.dat'
         empty_hash = hashlib.sha256(b'').hexdigest()
-        server = Server(binary, data, **args, menu=True, telnet=True)
-        admin = LineConnector('127.0.0.1', server.port, 'alice', PASSWORD)
+        with (
+            closing(Server(binary, data, **args, menu=True, telnet=True)) as server,
+            closing(LineConnector('127.0.0.1', server.port, 'alice', PASSWORD)) as admin,
+        ):
+            def connect(user):
+                return LineConnector('127.0.0.1', server.port, user, PASSWORD)
 
-        def connect(user):
-            return LineConnector('127.0.0.1', server.port, user, PASSWORD)
+            def cancel(path):
+                return uploader.cancel('127.0.0.1', server.port, 'bob', PASSWORD, path)
 
-        def send(path=state, **kwargs):
-            return uploader.upload(
-                '127.0.0.1', server.port, 'bob', PASSWORD, source, path, **kwargs
-            )
-
-        def cancel(path):
-            return uploader.cancel('127.0.0.1', server.port, 'bob', PASSWORD, path)
-
-        try:
+            send = upload_sender(server.port, source, state)
             check_anonymous_upload(server, empty_hash)
 
             def interrupt(done, total):
@@ -262,19 +258,14 @@ def run(binary, ctl):
             check_suspended_upload(work_dir, admin, send)
             check_malformed_frames(connect, journal, empty_hash)
             check_cli_progress(work_dir, server)
-        finally:
-            admin.close()
-            server.close()
         assert all(f.read_bytes() == content for f, content in before.items())
         # A plain socket uses the same connector, independent of Telnet framing.
-        server = Server(binary, data, **args)
-        try:
-            send(work_dir / 'plain.json')
+        with closing(Server(binary, data, **args)) as plain:
+            send_plain = upload_sender(plain.port, source, state)
+            send_plain(work_dir / 'plain.json')
             downloader.download(
-                '127.0.0.1', server.port, 'bob', PASSWORD, ident, work_dir / 'plain-download'
+                '127.0.0.1', plain.port, 'bob', PASSWORD, ident, work_dir / 'plain-download'
             )
-        finally:
-            server.close()
         print(
             'PASS: real raw/Telnet transfer, resume/progress/cancel, metadata/hash validation, ambiguous START and lost commit handling, ownership/admin isolation, suspension and secret-free state'
         )
