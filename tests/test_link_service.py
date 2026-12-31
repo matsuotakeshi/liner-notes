@@ -336,9 +336,7 @@ async def _restart_sink_with_pending_post(binary, servers, users, daemons):
     node_before = (await daemons.control(1, 'status'))['node']
     await users.pop().close()
     servers.pop().close()
-    await _post_article(
-        users[0], 'post while BBS is stopped', 'must survive in the pending queue'
-    )
+    await _post_article(users[0], 'post while BBS is stopped', 'must survive in the pending queue')
 
     async def queued():
         return (await daemons.control(1, 'status'))['pending'] > 0
