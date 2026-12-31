@@ -15,6 +15,47 @@ from test_telnet import Client
 from terminal_screen_fixture import resize
 
 
+def _write_board_and_reader_overrides(local):
+    put(local, "ui/mmm/ja/menus/board-enter-heading.txt", "移動先: ${ITEM_TITLE}\n")
+    put(local, "ui/mmm/ja/lists/board-row.txt", "選択 ${ROW_NUMBER} / #${ITEM_ID} ${ITEM_TITLE}\n")
+    put(local, "ui/wwiv/ja/lists/article-row.txt", "題名 ${ITEM_ID:04}  ${ITEM_TITLE}\n")
+    put(
+        local,
+        "ui/wwiv/ja/reader/article-header.txt",
+        "記事 ${ITEM_ID} / 掲示板 ${READ_SCOPE_BOARD} / ${ROW_AUTHOR}\n${ITEM_TITLE}\n",
+    )
+    put(local, "ui/wwiv/ja/menus/reader.txt", "登録済みの読書画面\n")
+
+
+def _check_mmm_visible_children(client, saved):
+    client.cmd("UI mmm", saved)
+    client.until(b"MAIN>> ")
+    root_boards = client.cmd("notes", b"NOTES>> ")
+    assert "選択 1 / #1 General".encode() in root_boards, root_boards
+    parent = client.cmd("1", b"NOTES>> ")
+    assert "移動先: General".encode() in parent and "子ボード".encode() in parent, parent
+    children = client.cmd("3", b"NOTES>> ")
+    assert (
+        "選択 1 / #2 Public child".encode() in children and b"Hidden child" not in children
+    ), children
+    client.cmd("/", b"MAIN>> ")
+
+
+def _check_wwiv_article_overrides(client, saved, article, title):
+    client.cmd("UI wwiv", saved)
+    client.until(b"][General]: ")
+    titles = client.cmd("ST", b"Read: ")
+    assert f"題名 {article:04}  {title}\r\n".encode() in titles and b"\x1b" not in titles, (
+        titles
+    )
+    assert "登録済みの読書画面".encode() in client.cmd("?", b"Read: ")
+    opened = client.cmd(str(article), b"Read: ")
+    expected = f"記事 {article} / 掲示板 1 / reader\r\n{title}\r\n".encode()
+    assert expected in opened and b"Visible article body" in opened and b"\x1b" not in opened, (
+        opened
+    )
+
+
 def check_board_and_reader_overrides(runtime, root):
     catalog = root / "catalog"
     put(
@@ -33,15 +74,7 @@ def check_board_and_reader_overrides(runtime, root):
         auth(client, "reader", create=True, password=password)
         article = post(client, title, "Visible article body")
     local = root / "local"
-    put(local, "ui/mmm/ja/menus/board-enter-heading.txt", "移動先: ${ITEM_TITLE}\n")
-    put(local, "ui/mmm/ja/lists/board-row.txt", "選択 ${ROW_NUMBER} / #${ITEM_ID} ${ITEM_TITLE}\n")
-    put(local, "ui/wwiv/ja/lists/article-row.txt", "題名 ${ITEM_ID:04}  ${ITEM_TITLE}\n")
-    put(
-        local,
-        "ui/wwiv/ja/reader/article-header.txt",
-        "記事 ${ITEM_ID} / 掲示板 ${READ_SCOPE_BOARD} / ${ROW_AUTHOR}\n${ITEM_TITLE}\n",
-    )
-    put(local, "ui/wwiv/ja/menus/reader.txt", "登録済みの読書画面\n")
+    _write_board_and_reader_overrides(local)
     options = [
         "--display-dir",
         str(defaults),
@@ -73,29 +106,8 @@ def check_board_and_reader_overrides(runtime, root):
         client.cmd("LOGIN reader", b"> ")
         client.cmd(password)
         saved = "UIの希望設定を保存しました。".encode()
-        client.cmd("UI mmm", saved)
-        client.until(b"MAIN>> ")
-        root_boards = client.cmd("notes", b"NOTES>> ")
-        assert "選択 1 / #1 General".encode() in root_boards, root_boards
-        parent = client.cmd("1", b"NOTES>> ")
-        assert "移動先: General".encode() in parent and "子ボード".encode() in parent, parent
-        children = client.cmd("3", b"NOTES>> ")
-        assert (
-            "選択 1 / #2 Public child".encode() in children and b"Hidden child" not in children
-        ), children
-        client.cmd("/", b"MAIN>> ")
-        client.cmd("UI wwiv", saved)
-        client.until(b"][General]: ")
-        titles = client.cmd("ST", b"Read: ")
-        assert f"題名 {article:04}  {title}\r\n".encode() in titles and b"\x1b" not in titles, (
-            titles
-        )
-        assert "登録済みの読書画面".encode() in client.cmd("?", b"Read: ")
-        opened = client.cmd(str(article), b"Read: ")
-        expected = f"記事 {article} / 掲示板 1 / reader\r\n{title}\r\n".encode()
-        assert expected in opened and b"Visible article body" in opened and b"\x1b" not in opened, (
-            opened
-        )
+        _check_mmm_visible_children(client, saved)
+        _check_wwiv_article_overrides(client, saved, article, title)
 
 
 def _check_raw_board_and_tree(client, article, reply):
