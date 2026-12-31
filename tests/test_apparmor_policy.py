@@ -218,7 +218,11 @@ class ServiceExercises(unittest.TestCase):
             [
                 {'service': 'transfer', 'success': False, 'error': "TimeoutError('sender')"},
                 {'service': 'web-write', 'success': True},
-                {'service': 'backup-restore', 'success': False, 'error': "AssertionError('article')"},
+                {
+                    'service': 'backup-restore',
+                    'success': False,
+                    'error': "AssertionError('article')",
+                },
             ],
         )
         for check in checks.values():
