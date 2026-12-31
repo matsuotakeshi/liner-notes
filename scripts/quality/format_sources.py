@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 from formatting import executable
-from scope import C_INPUTS, classify, inventory
+from scope import C_INPUTS, classify, inventory, materialize
 
 ROOT = Path(__file__).resolve().parents[2]
 # Preserve spelling inside literals. Splice logical lines before tokenizing preprocessing input.
@@ -89,12 +89,7 @@ def formatted(files):
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp).resolve()
         for paths in groups.values():
-            for name in paths:
-                path = root / name
-                if not path.resolve().is_relative_to(root):
-                    raise ValueError(f"Invalid source path: {name}")
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(files[name])
+            materialize(root, files, names=paths, error_prefix="Invalid source path: ")
         apply_tools(root, groups)
         first = {name: (root / name).read_bytes() for paths in groups.values() for name in paths}
         apply_tools(root, groups)

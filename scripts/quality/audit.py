@@ -15,7 +15,7 @@ import zipfile
 from c_metrics import measure, new_parser
 from formatting import executable, measure_format
 from format_sources import check_equivalence, formatted
-from scope import C_INPUTS, EXCLUSIONS, build_inputs, classify, inventory
+from scope import C_INPUTS, EXCLUSIONS, build_inputs, classify, inventory, materialize
 
 BASE = "6b1cfc71ee8fc246dbc6a823a2e11473c60fc03c"
 HERE = Path(__file__).resolve().parent
@@ -116,12 +116,7 @@ def collect(files, directory):
         raise ValueError("Empty C, Python, header or build inventory")
     with tempfile.TemporaryDirectory() as temp:
         scratch = Path(temp).resolve()
-        for name in python + c_names:
-            target = scratch / name
-            if not target.resolve().is_relative_to(scratch):
-                raise ValueError(name)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(files[name])
+        materialize(scratch, files, names=python + c_names, error_prefix="")
         warnings.extend(python_warnings(scratch, python))
         changes = list(measure_format(scratch, ROOT, c_names, python, warnings))
     summary = summarize(scope, kinds, functions, declarations, warnings)
