@@ -31,7 +31,7 @@ def relay_batches(stores, edges, *, reverse=False, check_duplicates=False):
         receiver.acknowledge(sender.node, cursor)
 
 
-async def register_connector(binary, directory):
+async def register_link_member(binary, directory):
     # Store-only tests also import this module without the web connector.
     from test_board import Server
     from webui.bridge import Bridge
@@ -42,6 +42,10 @@ async def register_connector(binary, directory):
     await client.command('link-test-password')
     await client.close()
     seed.close()
+
+
+async def register_connector(binary, directory):
+    await register_link_member(binary, directory)
     (directory / 'accounts').write_text('1 1\n')
     (directory / 'secret').write_text('link-test-password\n')
     (directory / 'secret').chmod(0o600)

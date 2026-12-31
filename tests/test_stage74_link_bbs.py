@@ -11,17 +11,13 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT))
 from test_board import Server
 from webui.bridge import Bridge
-from link_store import Store, Ed25519PrivateKey, identity, public_bytes
+from link_store import Store
+from link_fixture import board_origins, register_link_member, station_keys
 from link_bbs import Core, apply_pending
 
 
 async def register_connector(binary, p):
-    server = Server(binary, p / 'notes', members=p / 'members', telnet=True)
-    reader = await Bridge('127.0.0.1', server.port).open()
-    await reader.command('REGISTER link')
-    await reader.command('link-test-password')
-    await reader.close()
-    server.close()
+    await register_link_member(binary, p)
     (p / 'accounts').write_text('1 1\n')
     (p / 'secret').write_text('link-test-password\n')
 
@@ -100,13 +96,9 @@ async def run(binary, p):
     )
     core = await Core(dict(port=server.port, login='link', password_file=str(p / 'secret'))).open()
     reader = await Bridge('127.0.0.1', server.port).open()
-    keys = [Ed25519PrivateKey.generate() for _ in range(2)]
-    ids = [identity(key.public_key()) for key in keys]
+    keys, ids = station_keys(2)
     board = 'a' * 64
-    origins = {
-        node: dict(public=public_bytes(key.public_key()), boards={board})
-        for node, key in zip(ids, keys)
-    }
+    origins = board_origins(keys, ids, board)
     source = Store(p / 'a', keys[0], origins, {ids[1]: origins[ids[1]]})
     replica = Store(p / 'b', keys[1], origins, {ids[0]: origins[ids[0]]})
     try:
