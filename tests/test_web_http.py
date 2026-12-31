@@ -559,7 +559,11 @@ async def check_upload_cancellation(a, b, post, payload, digest):
         raw = await post(
             a,
             'input',
-            {'line': f'{prefix}START {len(payload)} {digest} ' + encode_file_field('cancel.bin') + ' -'},
+            {
+                'line': f'{prefix}START {len(payload)} {digest} '
+                + encode_file_field('cancel.bin')
+                + ' -'
+            },
         )
         cancel_id = str(int(raw['text'].split()[1]))
         status = {'action': area + '.upload_status', 'values': {'id': cancel_id}}
