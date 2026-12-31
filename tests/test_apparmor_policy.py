@@ -199,6 +199,65 @@ class Policy(unittest.TestCase):
         self.assertIn('RestrictAddressFamilies=\nRestrictAddressFamilies=AF_UNIX', launcher)
 
 
+class ServiceExercises(unittest.TestCase):
+    def setUp(self):
+        with patch.object(sys, 'path', [str(ROOT), *sys.path]):
+            from ci import apparmor_services
+        self.services = apparmor_services
+
+    def test_failed_exercises_preserve_later_results(self):
+        fixture = SimpleNamespace(results=[])
+        checks = {
+            'transfer': Mock(side_effect=TimeoutError('sender')),
+            'web-write': Mock(),
+            'backup-restore': Mock(side_effect=AssertionError('article')),
+        }
+        self.services._run_exercises(fixture, checks)
+        self.assertEqual(
+            fixture.results,
+            [
+                {'service': 'transfer', 'success': False, 'error': "TimeoutError('sender')"},
+                {'service': 'web-write', 'success': True},
+                {'service': 'backup-restore', 'success': False, 'error': "AssertionError('article')"},
+            ],
+        )
+        for check in checks.values():
+            check.assert_called_once_with()
+
+    def test_restore_uses_fresh_paths_and_checks_web_article(self):
+        core = PurePosixPath('/private/data')
+        restored = core / 'restored'
+        fixture = Mock(bbs=417, web_article=53)
+        fixture.start.return_value = 'restored-unit'
+        with (
+            patch.object(self.services, 'maintenance_probe', return_value=restored),
+            patch.object(self.services, 'verify_restored') as verify,
+        ):
+            self.services._verify_backup(fixture, 'live', 'bbs', ['--telnet'], core, 2323)
+        fixture.start.assert_called_once_with(
+            'restored',
+            'bbs',
+            [
+                '--telnet',
+                '--vault-dir',
+                '/private/data/restored/vault',
+                '--database-structured',
+                '/private/data/restored/liner.sqlite',
+                '2323',
+                '/private/data/restored/notes.dat',
+                '/private/data/restored/members.dat',
+            ],
+            restored,
+            '',
+            role='liner-notes',
+            uid=417,
+        )
+        fixture.ready.assert_called_once_with(2323)
+        verify.assert_awaited_once_with(2323, 53)
+        stopped = [call.args for call in fixture.stop.call_args_list]
+        self.assertEqual(stopped, [('live',), ('restored-unit',)])
+
+
 class AreaWorkload(unittest.TestCase):
     def test_only_one_live_door_process_is_accepted(self):
         with patch.object(sys, 'path', [str(ROOT), *sys.path]):
