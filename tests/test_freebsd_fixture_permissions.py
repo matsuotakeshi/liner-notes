@@ -1,5 +1,6 @@
 """Real filesystem/child-process checks; hosted root uses private temp trees."""
 
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -320,7 +321,7 @@ class FixturePermissions(unittest.TestCase):
         item = root / 'approved'
         samples = {str(item): (7, hashlib.sha256(b'fixture').hexdigest())}
         for kind in ['symlink', 'directory-symlink', 'hardlink', 'fifo']:
-            with self.subTest(kind=kind):
+            with self.subTest(kind=kind), ExitStack() as cleanup:
                 if kind == 'symlink':
                     item.symlink_to(outside)
                 elif kind == 'directory-symlink':
@@ -329,10 +330,10 @@ class FixturePermissions(unittest.TestCase):
                     os.link(outside, item)
                 else:
                     os.mkfifo(item)
+                cleanup.callback(item.unlink)
                 with patch.object(Path, 'open', side_effect=AssertionError('Opened unsafe entry')):
                     with self.assertRaises(ValueError):
                         validate_retained_tree(root, {}, samples, {root})
-                item.unlink()
         self.assertEqual(outside.read_bytes(), b'fixture')
 
     def test_old_public_home_and_fresh_private_directory_checks(self):
