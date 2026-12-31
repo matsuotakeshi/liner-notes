@@ -192,7 +192,9 @@ def run(binary, ctl):
         board = directory / 'notes'
         admins = directory / 'admins'
         subprocess.run([ctl, 'init', str(vault)], check=True, capture_output=True)
-        seed_admin_station(Server(binary, board, members=users), admins, ('admin', 'sigop', 'alice', 'bob'))
+        seed_admin_station(
+            Server(binary, board, members=users), admins, ('admin', 'sigop', 'alice', 'bob')
+        )
 
         def start(policy=False):
             return Server(

@@ -159,7 +159,11 @@ def run(binary, ctl):
         vault_path = directory / 'vault'
         admins = directory / 'admins'
         prepare_vault(ctl, vault_path, directory)
-        seed_admin_station(Server(binary, board, members=members_path, vault=vault_path), admins, ('admin', 'alice', 'bob'))
+        seed_admin_station(
+            Server(binary, board, members=members_path, vault=vault_path),
+            admins,
+            ('admin', 'alice', 'bob'),
+        )
         server_options = dict(members=members_path, admins=admins, vault=vault_path)
         check_member_services(binary, board, members_path, server_options)
 

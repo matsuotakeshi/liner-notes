@@ -243,7 +243,9 @@ def run(binary):
         board = directory / 'notes'
         members = directory / 'members'
         admins = directory / 'admins'
-        seed_admin_station(Server(binary, board, members=members), admins, ('admin', 'alice', 'bob'))
+        seed_admin_station(
+            Server(binary, board, members=members), admins, ('admin', 'alice', 'bob')
+        )
         server_options = dict(members=members, admins=admins)
         root, reply, nested_reply = exercise_board_policies(binary, board, server_options)
         compact_board_and_logs(directory, board)

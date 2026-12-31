@@ -43,7 +43,9 @@ def closed(c):
 
 
 def prepare_accounts_and_vault(binary, board, members, admins, ctl, vault):
-    seed_admin_station(Server(binary, board, members=members), admins, ('admin', 'sigop', 'owner', 'other'))
+    seed_admin_station(
+        Server(binary, board, members=members), admins, ('admin', 'sigop', 'owner', 'other')
+    )
     subprocess.run([ctl, 'init', str(vault)], check=True, capture_output=True)
 
 
