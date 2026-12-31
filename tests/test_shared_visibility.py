@@ -235,9 +235,9 @@ async def check_parent_mapping(cores, items, ids, board):
 async def _check_replayed_state(fresh, probe, board, old_events, ids):
     for _ in range(8):
         await apply_pending(fresh, probe, {board: 2})
-    assert fresh.db.execute('SELECT count(*) FROM events WHERE applied=0').fetchone() == (
-        0,
-    ), list(fresh.db.execute('SELECT * FROM retry'))
+    assert fresh.db.execute('SELECT count(*) FROM events WHERE applied=0').fetchone() == (0,), list(
+        fresh.db.execute('SELECT * FROM retry')
+    )
     for envelope in old_events:
         assert fresh.accept(envelope, ids[0]) is False
     await probe.select(2)
