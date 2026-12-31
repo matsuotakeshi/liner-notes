@@ -144,7 +144,7 @@
   "tests/package_menu_flow.py": "2979ad344f1e128b4790eded9d68362dd5d761f79c6660f7a0422f2286cf0822",
   "tests/test_package_menu_flow.py": "74474d999d797755c8dc2bd4fa57099f7551775938af74261ba2531e3931ffcb",
   "tests/test_freebsd_jail_import.py": "afc5848de63de4e2a943d823c539a84a5d45e51443e5bfbb6bc576538f26259e",
-  "tests/test_zmodem.py": "b0be60f98793390121b60f9c5842bb29f3749c0622c6ba92c8b225f00633773c",
+  "tests/test_zmodem.py": "971899833f9bc21fdb335ab30deb1eb96ddc99d6a827737f7cc786d1796fe0f8",
   "tests/transfer_terminal_fixture.py": "c88511daa05938fa277ecb0ce63c86300fc442a203dac90f007cbf903104dffc",
   "tests/test_transfer_terminal.py": "93ebb25f8520d2ff8fad595bfc14be47798d8cca66d4997fc94d2cae7839cba0",
   "ci/freebsd_fixture_permissions.py": "7c421c1196c9aa4ea398216f3f5a7e7acccd76ee1f1f0d445e10f5b6343235de",
