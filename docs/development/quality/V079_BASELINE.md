@@ -87,12 +87,12 @@ GitHub-hosted の Linux compatibility では共通の範囲判定がビルドを
 | 79-04 | 計測中 | 制御の深さと波括弧。短絡・副作用は工程Bから検証 |
 | 79-05 | 計測中 | 規模超過ごとに分割または維持理由を記録 |
 | 79-06 | 一部確認 | [端末メニューの共通処理](V079_TERMINAL_COMMANDS.md) は日英の幅・折り返し、パネルと切替を照合。全 UI の全操作の順序は未確認 |
-| 79-07 | 未確認 | OS条件、動的な登録、互換経路を含む参照確認 |
+| 79-07 | 一部確認 | 以下の参照元調査で UI 登録・OS 別入口・別プロセスを確認。旧プロフィール検索のリポジトリ外利用は未確認 |
 | 79-08 | 計測中 | ヘッダ宣言と重要な内部関数の契約の精査 |
 | 79-09 | 一部確認 | [Web のセッションと転送](V079_WEB_OPERATIONS.md)、[Door の監督](V079_DOOR_ISOLATION.md)、[SQLite の異常時解放](V079_STORAGE_ROWS.md)。全 OS の全障害経路は未確認 |
 | 79-10 | 試験追加 | MMM の数値・範囲入力と失敗時の出力。全体の永続化失敗は未確認 |
 | 79-11 | 試験追加 | セッション境界の整形前後と禁止依存等の反例9件 |
-| 79-12 | 一部計測 | Ruff と構文木。ビルド条件別の clang-tidy・Cppcheck 等は未実施 |
+| 79-12 | 一部計測 | Ruff、構文木、UCRT64 の GCC 静的解析。ビルド条件別の clang-tidy・Cppcheck 等は未実施 |
 | 79-13 | 導入中 | 基準比較と異常系標本。全言語の厳密検査は未完了 |
 | 79-14 | 一部実施 | [会員 API 文書](V079_MEMBER_API.md)。生成後の宣言との照合を 4 ファイル・61 関数から会員関連の全 18 ファイル・140 関数へ拡大。他の公開 API は別途確認が必要 |
 | 79-15 | 試験追加 | [全UIと3保存方式の比較](V079_BEHAVIOR.md)。その他の通信・復旧の比較は継続 |
@@ -208,7 +208,7 @@ Linux・Web と、閉じた後に一時ファイルの権限を変更する Sola
   `style.css` は同一優先度の規則が記述順に依存する。配布単位は維持する。
   `stock_rtbbs` の対応表は前節の理由で維持する。
 - 本体の構造整理と、すべての公開 API の文書化、全障害経路の網羅、試験自体の整理は別に追跡する。
-  会員 API の現在の生成対象は 18 ファイル。既存の CI で宣言を突合する範囲は 4 ファイル。
+  当時の会員 API の生成対象は 18 ファイル、CI での突合は 4 ファイル。#367 で突合も 18 ファイルに拡大した。
   この変更に試験コードの修正は含めない。
 
 ## 保存データ・Door と書き込み障害の試験整理（2026-12-30）
@@ -238,3 +238,29 @@ Windows で実行できないロック継承と障害注入は GitHub の POSIX 
 変更前の [ロック試験](https://github.com/matsuotakeshi/liner-notes/actions/runs/52761863759/job/163304370931)
 では通常方式とレコードロック方式の両方の成功を確認した。
 Solaris 固有の contract と jail の検証用プログラムは、この整理には含めていない。
+
+## 参照元と静的解析の再確認（2027-01-01）
+
+#367 の `07adf774` を Windows で調べた。関数名が現れないという理由で削除せず、生成後のコード、別プロセス、OS 別の入口を確認した。ソース変更を伴わない確認であり、OS ごとの実行や全経路の到達性を保証するものではない。
+
+### C の定義と利用箇所
+
+品質検査の `files.csv` にある C 系 697 ファイルを同じ Tree-sitter で解析し、7,392 定義のうち `main` 123 件を除いて調べた。宣言、仮引数、ポインタ宣言、マクロ定義名などを除いた識別子を参照の候補とした。`.c` の static 関数は同じファイルで探し、ヘッダーなどは他のファイルも調べた。直接の呼び出しがなくても名前が使われる 256 件には関数ポインタの登録がある。同名の別関数や条件付きビルドはこの集計だけでは区別できない。
+
+| 構文木で参照候補がなかった 39 定義 | 件数 | 確認結果 |
+|---|---:|---|
+| `session_mmm.c` と個人用ファイル・転送の処理 | 24 | GCC の `-std=c11 -E -P -Isrc` で `session_mmm.c` を展開。`NOTES_ADAPTER` を使う 9 UI それぞれの初期化子に全 24 関数の代入を確認 |
+| `test_vault_publication.c` などの試験 | 13 | 保管庫の OS 別関数 9 件、保存初期化と ZMODEM の各 1 件はマクロで差し替える。Solaris jail の進捗 1 件もマクロ経由。`fault_write.c` の `setup` は constructor 属性で登録 |
+| `vaultctl.c` の `wmain` | 1 | Windows のワイド文字用開始点。UCRT64 のオブジェクトにも定義あり |
+| `extras_profile_match` | 1 | Git 追跡範囲で宣言と定義しか見つからなかった。ヘッダーに宣言があり、リポジトリ外からの利用は未確認。削除は保留 |
+
+プロフィールの検索は `member_profile_core.c` の `matches_profile` から `profile_store.c` の `profile_match` に進む。フィールドを検索するときは `profile_visible` を経由する。旧データを読む `extras_field` は引き続き必要であり、上記の参照不明な関数と区別する。
+
+Windows UCRT64、GCC 16.2.0 の `-std=c11 -Wall -Wextra -Werror -fanalyzer -Isrc -c` で `session_mmm.c`、`vaultctl.c`、`member_profile_core.c`、`profile_store.c`、`extras.c` を検査し、`nm` で定義と外部参照を照合した。最後の 2 件は Windows のヘッダーに `struct flock` がなくそのままでは警告がエラーとなるため、検査時だけ前方宣言 `struct flock;` を読み込ませた。5 件ともこの条件で診断なし。POSIX のロック処理と実際のリンク動作は検査対象外。
+
+### Python と別の入口
+
+Git が追跡する 523 本の `.py` で、モジュール直下の同期・非同期関数（`__` で始まる名前を除く）4,119 件を調べた。読み出しの名前、属性名、from import の対象名が全ファイルで見つからなかったのは次の 2 件。同名の別スコープでの参照は区別していない。
+
+- `ci/deploy_release.py` の `resolve_published_source` は `.github/workflows/solaris-build-test.yml` の埋め込み Python から利用する。
+- `tests/test_zmodem_cleanup_wait.py` の `interrupted_receiver` は POSIX の試験で同じファイルの `run_interrupted_receiver` が子プロセスの `-c` に渡す。
