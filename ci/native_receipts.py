@@ -202,9 +202,7 @@ def _write_release_fleet(args, results):
         int(os.environ["GITHUB_RUN_ATTEMPT"]),
     )
     fleet = {"profile": "release", "source_sha": args.sha, "results": results, "gate": gate}
-    verify_release(
-        fleet, args.sha, run_id=gate["run_id"], attempt=gate["aggregate_attempt"]
-    )
+    verify_release(fleet, args.sha, run_id=gate["run_id"], attempt=gate["aggregate_attempt"])
     write_json(args.root / "release-fleet.json", fleet)
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
