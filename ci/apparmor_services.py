@@ -101,19 +101,7 @@ def unused_slot_ids():
     raise RuntimeError('No unused test-only numeric identities')
 
 
-def policy_text(paths, names, root, venv):
-    """Keep the shipped allowlists. Relocate paths into the private staging tree."""
-
-    def fixture_stack(match):
-        parent, child = match.groups()
-        return '-> ' + names[parent] + '//&' + names[child]
-
-    policy = aa.assemble(
-        [STACK_TARGET.sub(fixture_stack, p.read_text()) for p in paths],
-        names,
-        root,
-        root / 'fixture-unused',
-    )
+def _relocate_service_paths(policy, root):
     policy = re.sub(
         r'(?m)^  owner link subset [^\n]+',
         lambda m: (
@@ -124,12 +112,15 @@ def policy_text(paths, names, root, venv):
         policy,
     )
     policy = policy.replace('  /var/backups/liner-notes/', f'  {root}/var/backups/liner-notes/')
-    policy = re.sub(
+    return re.sub(
         r'(?m)^(  (?:audit deny )?)(/usr/(?:share/liner-notes|'
         r'libexec/liner-notes|sbin/liner-notes|bin/liner-notes|\{,local/\}bin/\{lrz)[^ ]*)',
         lambda m: m[1] + root.as_posix() + m[2],
         policy,
     )
+
+
+def _fixture_rules(root, venv, fixture_stack, *, include_area):
     # The link comparison uses the same fixture dependency wheel set in both
     # implementations. No persistent Python profile is installed or modified.
     door_rules = (PROFILES / 'examples/door-launcher.local').read_text().splitlines()
@@ -163,7 +154,7 @@ def policy_text(paths, names, root, venv):
             if line.startswith('  ')
         ),
     }
-    if 'area-consumer' in names:
+    if include_area:
         game = f'{root}/usr/libexec/liner-notes/doors'
         ipc = f'{root}/run/area/area.sock'
         additions['liner-notes-door'] = (
@@ -172,8 +163,12 @@ def policy_text(paths, names, root, venv):
             'network unix stream,',
         )
         additions['liner-notes-door-launcher'] += (f'{game}/areapc88lobby rix,', f'{ipc} rw,')
-        policy += f'''
-profile {names['area-consumer']} {{
+    return additions
+
+
+def _area_consumer_profile(root, consumer):
+    return f'''
+profile {consumer} {{
   include <abstractions/base>
   {root}/usr/bin/areapc88d mr,
   {root}/var/lib/area/{{,**}} rwk,
@@ -185,6 +180,26 @@ profile {names['area-consumer']} {{
   signal (receive) peer=unconfined,
 }}
 '''
+
+
+def policy_text(paths, names, root, venv):
+    """Keep the shipped allowlists. Relocate paths into the private staging tree."""
+
+    def fixture_stack(match):
+        parent, child = match.groups()
+        return '-> ' + names[parent] + '//&' + names[child]
+
+    policy = aa.assemble(
+        [STACK_TARGET.sub(fixture_stack, p.read_text()) for p in paths],
+        names,
+        root,
+        root / 'fixture-unused',
+    )
+    policy = _relocate_service_paths(policy, root)
+    include_area = 'area-consumer' in names
+    additions = _fixture_rules(root, venv, fixture_stack, include_area=include_area)
+    if include_area:
+        policy += _area_consumer_profile(root, names['area-consumer'])
     for key, rules in additions.items():
         opening = rf'(?m)^profile {names[key]}[^\n]*\{{\n'
         policy = re.sub(opening, lambda m: m[0] + ''.join(f'  {rule}\n' for rule in rules), policy)
