@@ -64,6 +64,70 @@ def elf_dependencies(path, readelf):
     return parse_dynamic_libraries(result.stdout)
 
 
+def _library_identity(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def _read_provider(name, directories, readelf):
+    matches = [
+        (i, directory / name)
+        for i, directory in enumerate(directories)
+        if (directory / name).exists() or (directory / name).is_symlink()
+    ]
+    require(matches, 'Required library has no real host provider: ' + name)
+    index, alias = matches[0]
+    source = alias.resolve(strict=True)
+    require(
+        any(source.is_relative_to(p.resolve()) for p in directories),
+        'Library symlink escapes allowed roots',
+    )
+    before = source.stat()
+    require(
+        stat.S_ISREG(before.st_mode)
+        and not before.st_mode & 0o022
+        and 0 < before.st_size <= 64 * 1024**2,
+        'Unsafe library file or size',
+    )
+    identity = _library_identity(before)
+    soname, dependencies = elf_dependencies(source, readelf)
+    require(soname == name, 'Library SONAME differs from the required provider')
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+    with os.fdopen(os.open(source, flags), 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        require(
+            _library_identity(info)
+            == identity,
+            'Library changed during inspection',
+        )
+        content = stream.read(before.st_size + 1)
+    after = source.stat()
+    require(
+        len(content) == before.st_size
+        and alias.resolve(strict=True) == source
+        and _library_identity(after)
+        == identity,
+        'Library changed during copy',
+    )
+    return index, source, dependencies, content
+
+
+def _write_library(root, relative, content):
+    destination = root / relative
+    parent = root
+    for part in relative.parent.parts:
+        parent = parent / part
+        parent.mkdir(exist_ok=True)
+        require(
+            parent.is_dir()
+            and not parent.is_symlink()
+            and parent.resolve().is_relative_to(root),
+            'Fixture library directory escapes its private root',
+        )
+    with destination.open('xb') as stream:
+        stream.write(content)
+    destination.chmod(0o444)
+
+
 def seed_libraries(
     root, required, library_dirs=('/lib', '/usr/lib', '/usr/local/lib'), readelf='/usr/bin/readelf'
 ):
@@ -89,61 +153,11 @@ def seed_libraries(
         if name in records:
             continue
         require(len(records) < 128, 'ELF dependency closure exceeds budget')
-        matches = [
-            (i, directory / name)
-            for i, directory in enumerate(directories)
-            if (directory / name).exists() or (directory / name).is_symlink()
-        ]
-        require(matches, 'Required library has no real host provider: ' + name)
-        index, alias = matches[0]
-        source = alias.resolve(strict=True)
-        require(
-            any(source.is_relative_to(p.resolve()) for p in directories),
-            'Library symlink escapes allowed roots',
-        )
-        before = source.stat()
-        require(
-            stat.S_ISREG(before.st_mode)
-            and not before.st_mode & 0o022
-            and 0 < before.st_size <= 64 * 1024**2,
-            'Unsafe library file or size',
-        )
-        soname, dependencies = elf_dependencies(source, readelf)
-        require(soname == name, 'Library SONAME differs from the required provider')
-        flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
-        with os.fdopen(os.open(source, flags), 'rb') as stream:
-            info = os.fstat(stream.fileno())
-            require(
-                (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
-                == (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns),
-                'Library changed during inspection',
-            )
-            content = stream.read(before.st_size + 1)
-        after = source.stat()
-        require(
-            len(content) == before.st_size
-            and alias.resolve(strict=True) == source
-            and (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
-            == (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns),
-            'Library changed during copy',
-        )
+        index, source, dependencies, content = _read_provider(name, directories, readelf)
         total += len(content)
         require(total <= 512 * 1024**2, 'Library copy budget exceeded')
         relative = Path(prefixes[index]) / name
-        destination = root / relative
-        parent = root
-        for part in relative.parent.parts:
-            parent = parent / part
-            parent.mkdir(exist_ok=True)
-            require(
-                parent.is_dir()
-                and not parent.is_symlink()
-                and parent.resolve().is_relative_to(root),
-                'Fixture library directory escapes its private root',
-            )
-        with destination.open('xb') as stream:
-            stream.write(content)
-        destination.chmod(0o444)
+        _write_library(root, relative, content)
         records[name] = {
             'source': str(source),
             'path': str(relative),
