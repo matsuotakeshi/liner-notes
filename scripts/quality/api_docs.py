@@ -46,6 +46,9 @@ EXTRA_HEADERS = (
     "traversal_core.h",
     "traversal_protocol.h",
     "mmm_scan_cursor.h",
+    "connection_core.h",
+    "connection_protocol.h",
+    "connection_labels.h",
 )
 COMPACTION = {
     "members_compact",
