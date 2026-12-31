@@ -462,10 +462,7 @@ def check_rtbbs_reply_resources(runtime, root):
         assert rejected.returncode == 2 and b"errors.txt:1:" in rejected.stderr, rejected
 
 
-def check_activity_and_reading(runtime, root):
-    board, members, catalog, admins, local = (
-        root / name for name in ("board", "members", "catalog", "admins", "local")
-    )
+def _seed_activity_history(runtime, root, board, members, catalog, admins):
     put(root, "catalog", "1|0|all|member|Workshop\n")
     with closing(Server(runtime, board, members=members, catalog=catalog)) as server:
         for name in ("operator", "viewer", "delegate"):
@@ -488,6 +485,9 @@ def check_activity_and_reading(runtime, root):
 
             for _ in range(9):
                 read(client, 1)
+
+
+def _write_activity_overrides(local):
     assets = {
         "erika-k/en/notices/board-selected.txt": "Selected ${ITEM_TITLE} (#${ITEM_ID})\n",
         "erika-k/en/lists/scan-order-row.txt": "Tour ${ITEM_TITLE} (#${ITEM_ID})\n",
@@ -546,28 +546,9 @@ def check_activity_and_reading(runtime, root):
         "common/en/reports/userstats.txt",
         "Account ${REPORT_MEMBER} has ${REPORT_COUNT} logins\n",
     )
-    options = [
-        "--display-dir",
-        str(defaults),
-        "--display-local-dir",
-        str(local),
-        "--ui-policy",
-        "FIXED",
-    ]
 
-    def terminal(ui):
-        return Server(
-            runtime,
-            board,
-            members=members,
-            catalog=catalog,
-            admins=admins,
-            menu=True,
-            telnet=True,
-            language="en",
-            options=[*options, "--ui-default", ui, "--ui-allow", ui],
-        )
 
+def _check_rtbbs_activity_scopes(terminal):
     with closing(terminal("rtbbs")) as server:
         for name, member in (("operator", 1), ("viewer", 2)):
             with closing(Client(server.port)) as client:
@@ -614,6 +595,8 @@ def check_activity_and_reading(runtime, root):
                             assert b"Administrator privileges are required." in denied, denied
                             assert b"fixture" not in denied and b"Usage for" not in denied, denied
 
+
+def _check_wwiv_session_pages(terminal):
     # WWIV's L uses today's session page. Ordinary members see their own rows,
     # and SYSOP's L + continues the all-member page.
     from test_wwiv_ui import login as wwiv_login
@@ -635,6 +618,8 @@ def check_activity_and_reading(runtime, root):
                     assert len(rows) == 8 and b"2" in rows, page
                     assert b"Today member " in client.cmd("L +", wwiv_prompt)
 
+
+def _check_erika_visits_and_tour(terminal):
     from test_erika_k_ui import login as erika_login
 
     with closing(terminal("erika-k")) as server, closing(Client(server.port)) as client:
@@ -651,6 +636,8 @@ def check_activity_and_reading(runtime, root):
         client.cmd("BM", b"BOARD> ")
         assert b"Selected Workshop (#1)" in client.cmd("1", b"BOARD> ")
 
+
+def _check_ktbbs_terminal_and_counts(terminal):
     with closing(terminal("ktbbs")) as server, closing(Client(server.port)) as client:
         client.until(b"User ID > ")
         client.cmd("viewer", b"Password> ")
@@ -660,6 +647,8 @@ def check_activity_and_reading(runtime, root):
         client.cmd("R 1", b"READ> ")
         assert b"Available articles 1" in client.cmd("#", b"READ> ")
 
+
+def _check_mmm_and_vs_status(terminal):
     for profile, gate, prompt, command, marker in (
         ("mmm", b"LOGIN>> ", b"MAIN>> ", "pfile", b"Used 0 of 10240 bytes"),
         ("vs", b"VS ID> ", b"VS> ", "I", b"VS info fixture Liner notes "),
@@ -677,6 +666,8 @@ def check_activity_and_reading(runtime, root):
                 targets = client.cmd("*", b"Tree> ")
                 assert targets.count(b"VS target 1: Workshop") == 1, targets
 
+
+def _check_net_cock_header_and_scan(terminal):
     with closing(terminal("net-cock")) as server, closing(Client(server.port)) as client:
         client.until(b"ID> ")
         client.cmd("LOGIN viewer", b"Password> ")
@@ -705,6 +696,8 @@ def check_activity_and_reading(runtime, root):
         scan = client.cmd("RNALL N", b"> ")
         assert b"Scanning 1/1 #1" in scan and b"A line to save." in scan, scan
 
+
+def _check_wani_member_session(terminal):
     with closing(terminal("wani-bbs")) as server, closing(Client(server.port)) as client:
         client.until(b"Login> ")
         assert b"Public welcome fixture" in client.cmd("?", b"Login> ")
@@ -749,6 +742,8 @@ def check_activity_and_reading(runtime, root):
         assert b"Excerpt bytes" in client.cmd("files", b"/board/1 read> ")
         assert b"A line to save." in client.cmd("type", b"/board/1 read> ")
 
+
+def _check_wani_management_roles(terminal):
     with closing(terminal("wani-bbs")) as server, closing(Client(server.port)) as admin:
         admin.until(b"Login> ")
         admin.cmd("login operator", b"Password> ")
@@ -771,6 +766,44 @@ def check_activity_and_reading(runtime, root):
         assert b"Management command unavailable fixture" in denied and b"Report " not in denied, (
             denied
         )
+
+
+def check_activity_and_reading(runtime, root):
+    board, members, catalog, admins, local = (
+        root / name for name in ("board", "members", "catalog", "admins", "local")
+    )
+    _seed_activity_history(runtime, root, board, members, catalog, admins)
+    _write_activity_overrides(local)
+    options = [
+        "--display-dir",
+        str(defaults),
+        "--display-local-dir",
+        str(local),
+        "--ui-policy",
+        "FIXED",
+    ]
+
+    def terminal(ui):
+        return Server(
+            runtime,
+            board,
+            members=members,
+            catalog=catalog,
+            admins=admins,
+            menu=True,
+            telnet=True,
+            language="en",
+            options=[*options, "--ui-default", ui, "--ui-allow", ui],
+        )
+
+    _check_rtbbs_activity_scopes(terminal)
+    _check_wwiv_session_pages(terminal)
+    _check_erika_visits_and_tour(terminal)
+    _check_ktbbs_terminal_and_counts(terminal)
+    _check_mmm_and_vs_status(terminal)
+    _check_net_cock_header_and_scan(terminal)
+    _check_wani_member_session(terminal)
+    _check_wani_management_roles(terminal)
 
 
 def check_classic_reading_guides(runtime, root):
