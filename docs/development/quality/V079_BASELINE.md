@@ -89,7 +89,7 @@ GitHub-hosted の Linux compatibility では共通の範囲判定がビルドを
 | 79-06 | 一部確認 | [端末メニューの共通処理](V079_TERMINAL_COMMANDS.md) は日英の幅・折り返し、パネルと切替を照合。全 UI の全操作の順序は未確認 |
 | 79-07 | 一部確認 | 以下の参照元調査で UI 登録・OS 別入口・別プロセスを確認。旧プロフィール検索のリポジトリ外利用は未確認 |
 | 79-08 | 一部確認 | [ストリームの契約とヘッダの調査](V079_STORAGE_ROWS.md)で 16 宣言を実装と照合。他のヘッダと重要な内部関数は精査を継続 |
-| 79-09 | 一部確認 | [Web のセッションと転送](V079_WEB_OPERATIONS.md)、[Door の監督](V079_DOOR_ISOLATION.md)、[SQLite の異常時解放](V079_STORAGE_ROWS.md)。全 OS の全障害経路は未確認 |
+| 79-09 | 一部確認 | [Web のセッションと転送](V079_WEB_OPERATIONS.md)、[Door の監督](V079_DOOR_ISOLATION.md)、[SQLite の異常時解放](V079_STORAGE_ROWS.md)、[バックアップ検査から復元先の確定まで](V079_TEST_SCENARIOS.md)。全 OS の全障害経路は未確認 |
 | 79-10 | 試験追加 | MMM の数値・範囲入力、[SQLite の更新情報が欠けた場合の復旧](V079_STORAGE_ROWS.md)と未確定書込みの区別。全体の永続化失敗は未確認 |
 | 79-11 | 試験追加 | [境界検査](V079_BEHAVIOR.md)で固定版・整形済み固定版・候補版の各 12 反例と登録先・SSH の各 2 反例を検出 |
 | 79-12 | 一部計測 | Ruff、構文木、UCRT64 の GCC 静的解析。ビルド条件別の clang-tidy・Cppcheck 等は未実施 |
