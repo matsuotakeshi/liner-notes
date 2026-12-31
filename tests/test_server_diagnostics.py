@@ -228,6 +228,40 @@ class DiagnosticsTests(unittest.TestCase):
                 with self.assertRaises(TimeoutError):
                     test_members.auth(client, 'bob', True)
 
+    def test_observed_exit_keeps_status_and_diagnostic_until_checked(self):
+        server = object.__new__(test_board.Server)
+        child = server.proc = process(stderr='userlog: failure', code=23)
+        with server.observe_exit() as proc:
+            self.assertEqual(proc.wait(timeout=5), 23)
+            self.assertEqual(proc.stderr.read(), 'userlog: failure')
+        child.kill.assert_not_called()
+        child.wait.assert_called_once_with(timeout=5)
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    def test_exit_timeout_is_not_a_successful_fault_probe(self):
+        server = object.__new__(test_board.Server)
+        child = server.proc = process()
+        timeout = subprocess.TimeoutExpired('test', 5)
+        child.wait.side_effect = [timeout, -9]
+        with self.assertRaises(subprocess.TimeoutExpired) as caught:
+            with server.observe_exit() as proc:
+                proc.wait(timeout=5)
+        self.assertIs(caught.exception, timeout)
+        child.kill.assert_called_once_with()
+        self.assertEqual(child.wait.call_count, 2)
+        child.wait.assert_called_with()
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    def test_missing_exit_observation_fails_and_reaps_the_writer(self):
+        server = object.__new__(test_board.Server)
+        child = server.proc = process()
+        with self.assertRaisesRegex(AssertionError, 'did not wait'):
+            with server.observe_exit():
+                pass
+        child.kill.assert_called_once_with()
+        child.wait.assert_called_once_with()
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
     def test_extended_shutdown_still_fails_and_keeps_diagnostics(self):
         with patch.dict(os.environ, {'LINER_TEST_STOP_TIMEOUT': '30'}):
             evidence = self.shutdown_failure(SimpleNamespace(stdout=' D 344064 00:35'), wait=30)
