@@ -930,8 +930,16 @@ async def exercise(bbs, tmp):
     controls = []
 
     controller = await _start_link_controller(controls, config, tmp)
-    app = create_app(config)
-    runner = await start_web_app(app, port)
+    async with controller:
+        app = create_app(config)
+        runner = await start_web_app(app, port)
+        try:
+            await _exercise_clients(origin, base, controls)
+        finally:
+            await runner.cleanup()
+
+
+async def _exercise_clients(origin, base, controls):
     clients = []
 
     async def client(name):
@@ -993,9 +1001,6 @@ async def exercise(bbs, tmp):
         )
     finally:
         await asyncio.gather(*(c.close() for c in clients))
-        await runner.cleanup()
-        controller.close()
-        await controller.wait_closed()
 
 
 async def automatic_registration(bbs, folder, mode, detailed=False):

@@ -54,5 +54,10 @@ def web_endpoint():
 async def start_web_app(app, port):
     runner = web.AppRunner(app)
     await runner.setup()
-    await web.TCPSite(runner, '127.0.0.1', port).start()
+    try:
+        await web.TCPSite(runner, '127.0.0.1', port).start()
+    except BaseException:
+        # The caller cannot clean up a runner it never received.
+        await runner.cleanup()
+        raise
     return runner
