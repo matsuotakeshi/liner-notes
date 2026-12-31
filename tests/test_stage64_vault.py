@@ -6,7 +6,7 @@ import tempfile
 import subprocess
 import hashlib
 import time
-from member_fixture import member_server_factory
+from member_fixture import member_server_factory, register_in_order
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_stage58 import cmd, rows, receive, counts
@@ -27,10 +27,7 @@ def seed_vault(ctl, vault, root):
 
 def register_roles(start, admins):
     server = start()
-    for login in ('admin', 'sigop', 'reader'):
-        client = Client(server.port)
-        auth(client, login, True)
-        client.close()
+    register_in_order(server, ('admin', 'sigop', 'reader'))
     server.close()
     admins.write_text('1\n')
 

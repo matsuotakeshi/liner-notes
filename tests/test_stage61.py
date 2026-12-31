@@ -4,6 +4,7 @@ import pathlib
 import sys
 import tempfile
 import subprocess
+from member_fixture import register_in_order
 from test_board import Server, read
 from test_runtime import Client
 from test_members import auth
@@ -23,10 +24,7 @@ def prepare_vault(ctl, vault_path, directory):
 
 def register_members(binary, board, members_path, vault_path, admins):
     server = Server(binary, board, members=members_path, vault=vault_path)
-    for name in ('admin', 'alice', 'bob'):
-        client = Client(server.port)
-        auth(client, name, True)
-        client.close()
+    register_in_order(server, ('admin', 'alice', 'bob'))
     server.close()
     admins.write_text('1\n')
 

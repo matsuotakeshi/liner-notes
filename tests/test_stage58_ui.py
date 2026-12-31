@@ -4,19 +4,16 @@ import pathlib
 import sys
 import tempfile
 import subprocess
+from member_fixture import register_in_order
 from test_board import Server
-from test_runtime import Client
-from test_members import auth, PASSWORD
+from test_members import PASSWORD
 from contextlib import closing
 from test_stage58 import LineConnector, receive
 
 
 def register_members(binary, data, users, admins):
     station = Server(binary, data, members=users)
-    for name in ('alice', 'bob'):
-        connection = Client(station.port)
-        auth(connection, name, True)
-        connection.close()
+    register_in_order(station, ('alice', 'bob'))
     station.close()
     admins.write_text('1\n')
 

@@ -24,6 +24,14 @@ def member_server_factory(binary, store, *, members, admins, database, vault=Non
     return start
 
 
+def register_in_order(server, names):
+    """Register one account per connection in ID order. The caller owns the server."""
+    for name in names:
+        client = Client(server.port)
+        auth(client, name, True)
+        client.close()
+
+
 def register_with_admin(start, admins, names, *, encoding='ascii'):
     """Register in order, one connection at a time. Member 1 becomes the administrator."""
     with closing(start()) as server:

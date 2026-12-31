@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 from runtime_startup_fixture import probe_startup
+from member_fixture import register_in_order
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import assert_password_record, auth, PASSWORD
@@ -43,10 +44,7 @@ def closed(c):
 
 def prepare_accounts_and_vault(binary, board, members, admins, ctl, vault):
     server = Server(binary, board, members=members)
-    for name in ('admin', 'sigop', 'owner', 'other'):
-        client = Client(server.port)
-        auth(client, name, True)
-        client.close()
+    register_in_order(server, ('admin', 'sigop', 'owner', 'other'))
     server.close()
     admins.write_text('1\n')
     subprocess.run([ctl, 'init', str(vault)], check=True, capture_output=True)

@@ -6,7 +6,7 @@ import tempfile
 import subprocess
 import sqlite3
 import contextlib
-from member_fixture import member_server_factory
+from member_fixture import member_server_factory, register_in_order
 from test_board import post
 from test_runtime import Client
 from test_members import auth
@@ -26,10 +26,7 @@ def cmd(c, text):
 
 def register_members(start, admins):
     server = start()
-    for name in ('admin', 'sigop', 'alice', 'bob'):
-        client = Client(server.port)
-        auth(client, name, True)
-        client.close()
+    register_in_order(server, ('admin', 'sigop', 'alice', 'bob'))
     server.close()
     admins.write_text('1\n')
 

@@ -6,6 +6,7 @@ import tempfile
 import time
 import subprocess
 import importlib.util
+from member_fixture import register_in_order
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth
@@ -30,10 +31,7 @@ def enter(c, board, value=SECRET):
 
 def register_members(binary, board, members, admins):
     server = Server(binary, board, members=members)
-    for name in ('admin', 'alice', 'bob'):
-        member = Client(server.port)
-        auth(member, name, True)
-        member.close()
+    register_in_order(server, ('admin', 'alice', 'bob'))
     server.close()
     admins.write_text('1\n')
 

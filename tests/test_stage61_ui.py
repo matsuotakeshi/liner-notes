@@ -6,6 +6,7 @@ import tempfile
 import time
 import shutil
 import subprocess
+from member_fixture import register_in_order
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -17,10 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 def register_members(binary, board, members, admins):
     server = Server(binary, board, members=members)
-    for name in ('admin', 'alice'):
-        member = Client(server.port)
-        auth(member, name, True)
-        member.close()
+    register_in_order(server, ('admin', 'alice'))
     server.close()
     admins.write_text('1\n')
 

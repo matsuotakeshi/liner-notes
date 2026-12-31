@@ -8,6 +8,7 @@ import time
 import hashlib
 import os
 import signal
+from member_fixture import register_in_order
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -60,10 +61,7 @@ def receive(c, ident):
 
 def register_members(binary, board, users):
     server = Server(binary, board, members=users)
-    for name in ('alice', 'bob', 'carol'):
-        client = Client(server.port)
-        auth(client, name, True)
-        client.close()
+    register_in_order(server, ('alice', 'bob', 'carol'))
     server.close()
 
 

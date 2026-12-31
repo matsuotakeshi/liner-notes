@@ -6,6 +6,7 @@ import tempfile
 import subprocess
 import hashlib
 import time
+from member_fixture import register_in_order
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -19,10 +20,7 @@ from transfer_connectors import LineConnector
 
 def register_members(binary, board, users, admins):
     server = Server(binary, board, members=users)
-    for name in ('admin', 'sigop', 'alice', 'bob'):
-        client = Client(server.port)
-        auth(client, name, True)
-        client.close()
+    register_in_order(server, ('admin', 'sigop', 'alice', 'bob'))
     server.close()
     admins.write_text('1\n')
 

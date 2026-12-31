@@ -6,6 +6,7 @@ import tempfile
 import subprocess
 import os
 import signal
+from member_fixture import register_in_order
 from test_board import Server, read
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -29,10 +30,7 @@ def prepare_text_file(ctl, vault_dir, work_dir):
 
 def register_members(binary, board, member_path, vault_dir):
     server = Server(binary, board, members=member_path, vault=vault_dir)
-    for name in ('admin', 'alice', 'bob'):
-        client = Client(server.port)
-        auth(client, name, True)
-        client.close()
+    register_in_order(server, ('admin', 'alice', 'bob'))
     server.close()
 
 

@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from member_fixture import register_in_order
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -24,10 +25,7 @@ import maintenance
 
 def register_accounts(start, root):
     bbs = start(root)
-    for name in ('admin', 'alice', 'bob', 'retiring', 'deleted'):
-        client = Client(bbs.port)
-        auth(client, name, True)
-        client.close()
+    register_in_order(bbs, ('admin', 'alice', 'bob', 'retiring', 'deleted'))
     bbs.close()
     (root / 'admins').write_text('1\n')
 
