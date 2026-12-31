@@ -800,7 +800,7 @@ def check_connection_lists(runtime, root):
         _check_erika_stale_target(ui, viewer, memo, receiver, ready)
 
 
-def check_call_and_vault_notices(runtime, root):
+def _prepare_call_and_vault(runtime, root):
     board, members, local, vault = (root / key for key in ("board", "members", "local", "vault"))
     put(root, "admins", "1\n")
     put(root, "payload", "Test payload\n")
@@ -823,6 +823,18 @@ def check_call_and_vault_notices(runtime, root):
         for name in ("operator", "caller"):
             with closing(Raw(server.port)) as member:
                 auth(member, name, create=True)
+    return board, members, local, vault
+
+
+def _confirm_erika_file_removal(client):
+    client.cmd("UI erika-k", b"UI preference saved.")
+    client.until(b"MAIN> ")
+    client.cmd("FKILL 1", b"[Y/N]> ")
+    return client.cmd("Y", b"FILE> ")
+
+
+def check_call_and_vault_notices(runtime, root):
+    board, members, local, vault = _prepare_call_and_vault(runtime, root)
     options = [
         "--display-dir",
         str(defaults),
@@ -865,17 +877,11 @@ def check_call_and_vault_notices(runtime, root):
         operator.cmd("", b"FILE> ")
         report = operator.cmd("H", b"FILE> ")
         assert b"Library - [all]" in report and b"Order 7, keep 13" in report, report
-        caller.cmd("UI erika-k", b"UI preference saved.")
-        caller.until(b"MAIN> ")
-        caller.cmd("FKILL 1", b"[Y/N]> ")
-        refused = caller.cmd("Y", b"FILE> ")
+        refused = _confirm_erika_file_removal(caller)
         assert b"Removed file" not in refused, refused
         assert b"sample.txt" in operator.cmd("L", b"FILE> ")
         operator.cmd("0", b"MAIN> ")
-        operator.cmd("UI erika-k", b"UI preference saved.")
-        operator.until(b"MAIN> ")
-        operator.cmd("FKILL 1", b"[Y/N]> ")
-        receipt = operator.cmd("Y", b"FILE> ")
+        receipt = _confirm_erika_file_removal(operator)
         assert b"Removed file #1" in receipt, receipt
         assert b"sample.txt" not in operator.cmd("FX", b"FILE> ")
     print("PASS: customized SYSOP call, vault settings and authorized delete receipt")
