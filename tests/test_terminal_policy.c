@@ -125,7 +125,7 @@ static void layout_widths(void) {
     assert(terminal_text_width("\xf0\xa0\x80\x80") == 2);
 }
 
-static void pages(void) {
+static void wrapping_prefixes(void) {
     const char sequence[] = "\xe3\x81\x82";
     for (size_t span = 0; span < sizeof(sequence); span++) {
         assert(terminal_wrap_prefix(sequence, span, 8) == span);
@@ -135,6 +135,9 @@ static void pages(void) {
     const char *styled = "ab\033[31mcd\033[0me";
     assert(terminal_wrap_prefix(styled, strlen(styled), 4) == strlen(styled) - 1);
     assert(terminal_wrap_prefix(styled, strlen(styled), 2) == 7);
+}
+
+static void page_lines(void) {
     size_t offset = 0;
     char out[128];
     assert(terminal_pager_render("a\nb\nc\n", &offset, 20, 5, out, sizeof(out)) == 1);
@@ -161,6 +164,11 @@ static void pages(void) {
     assert(!terminal_pager_render("\xe3\x81", &offset, 20, 5, out, sizeof(out)) && offset == 2);
     offset = 0;
     assert(!terminal_pager_render("", &offset, 0, 0, out, sizeof(out)) && !*out);
+}
+
+static void page_capacity(void) {
+    size_t offset;
+    char out[128];
     /* Insufficient capacity never consumes input or overwrites guards. */
     for (size_t cap = 0; cap < 5; cap++) {
         char guard[10];
@@ -180,12 +188,17 @@ static void pages(void) {
         }
     } while (1);
     assert(!strcmp(joined, "日本語ABC"));
+}
+
+static void independent_pages(void) {
+    size_t offset = 0;
     size_t other = 0;
-    offset = 0;
+    char out[128];
     assert(terminal_pager_render("a\nb\nc", &offset, 20, 5, out, sizeof(out)) == 1);
     assert(!terminal_pager_render("other", &other, 80, 24, out, sizeof(out)) && other == 5 &&
            offset == 4);
 }
+
 static void page_breaks(void) {
     const char *inputs[] = {"1234567890123456789\r\nA", "1234567890123456789日"};
     char out[32];
@@ -246,7 +259,10 @@ int main(void) {
     dimensions();
     dimension_boundaries();
     layout_widths();
-    pages();
+    wrapping_prefixes();
+    page_lines();
+    page_capacity();
+    independent_pages();
     page_breaks();
     selection();
     puts(
