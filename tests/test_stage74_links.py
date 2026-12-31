@@ -6,8 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from link_store import Store
-from link_fixture import board_origins, other_stations, station_keys
+from link_fixture import board_origins, other_stations, station_keys, station_stores
 from link_maintenance import snapshot, bootstrap, report
 
 
@@ -76,34 +75,33 @@ class Checkpoints(unittest.TestCase):
             board = 'a' * 64
             origins = board_origins(keys, ids, board)
 
-            a = Store(root / 'a', keys[0], origins, other_stations(origins, ids[0]))
-            b = Store(root / 'b', keys[1], origins, other_stations(origins, ids[1]))
-            secret = 'REMOVED-BODY-74-MUST-NOT-SURVIVE'
-            first = self._post_withdraw_and_reply(a, board, ids, secret)
-            self.assertEqual(a.make_checkpoints(), 2)
-            self.assertEqual(a.make_checkpoints(), 0)
-            self.assertEqual(a.compact(), 3)
-            self.assertNotIn(secret.encode(), (root / 'a').read_bytes())
-            self._check_offline_peer(a, b, ids, first)
+            with station_stores(root, keys, ids, origins) as open_store:
+                a = open_store('a', 0)
+                b = open_store('b', 1)
+                secret = 'REMOVED-BODY-74-MUST-NOT-SURVIVE'
+                first = self._post_withdraw_and_reply(a, board, ids, secret)
+                self.assertEqual(a.make_checkpoints(), 2)
+                self.assertEqual(a.make_checkpoints(), 0)
+                self.assertEqual(a.compact(), 3)
+                self.assertNotIn(secret.encode(), (root / 'a').read_bytes())
+                self._check_offline_peer(a, b, ids, first)
 
-            def restore(source, destination):
-                return bootstrap(
-                    root / source,
-                    root / destination,
-                    keys[2],
-                    origins,
-                    other_stations(origins, ids[2]),
-                )
+                def restore(source, destination):
+                    return bootstrap(
+                        root / source,
+                        root / destination,
+                        keys[2],
+                        origins,
+                        other_stations(origins, ids[2]),
+                    )
 
-            self.assertEqual(snapshot(a, root / 'snapshot'), 2)
-            self.assertEqual(restore('snapshot', 'c'), 2)
-            c = Store(root / 'c', keys[2], origins, other_stations(origins, ids[2]))
-            self.assertEqual(len(c.pending()), 2)
-            self.assertNotIn(secret, (root / 'snapshot').read_text())
-            self.assertEqual(report(c)['pending'], 2)
-            self._check_rejected_snapshots(root, restore)
-            for store in (a, b, c):
-                store.close()
+                self.assertEqual(snapshot(a, root / 'snapshot'), 2)
+                self.assertEqual(restore('snapshot', 'c'), 2)
+                c = open_store('c', 2)
+                self.assertEqual(len(c.pending()), 2)
+                self.assertNotIn(secret, (root / 'snapshot').read_text())
+                self.assertEqual(report(c)['pending'], 2)
+                self._check_rejected_snapshots(root, restore)
 
 
 if __name__ == '__main__':

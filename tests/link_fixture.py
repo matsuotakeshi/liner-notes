@@ -1,8 +1,9 @@
 """Accounts, identities and one-board peer lists for local link tests."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager
 
-from link_store import Ed25519PrivateKey, identity, public_bytes
+from connection_fixture import close_in_order
+from link_store import Ed25519PrivateKey, Store, identity, public_bytes
 
 
 def station_keys(count):
@@ -19,6 +20,23 @@ def board_origins(keys, ids, board):
 
 def other_stations(origins, local_id):
     return {n: v for n, v in origins.items() if n != local_id}
+
+
+@contextmanager
+def station_stores(root, keys, ids, origins):
+    """Open stores as each peer comes online. Close only those successfully opened."""
+    stores = []
+
+    def open_store(name, index, **options):
+        peers = other_stations(origins, ids[index])
+        store = Store(root / name, keys[index], origins, peers, **options)
+        stores.append(store)
+        return store
+
+    try:
+        yield open_store
+    finally:
+        close_in_order(stores)
 
 
 def relay_batches(stores, edges, *, reverse=False, check_duplicates=False):
