@@ -254,10 +254,7 @@ def _check_previous_debs(record, metadata, old, prior):
     schema(prior_manifest)
     previous_packages = {k: v["sha256"] for k, v in prior_manifest["packages"].items()}
     require(
-        all(
-            h != metadata["packages"][role]["sha256"]
-            for role, h in previous_packages.items()
-        ),
+        all(h != metadata["packages"][role]["sha256"] for role, h in previous_packages.items()),
         "old Debian package equals current package",
     )
     return previous_packages
