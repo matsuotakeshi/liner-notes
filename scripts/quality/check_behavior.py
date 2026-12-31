@@ -2,7 +2,6 @@
 
 import hashlib
 from itertools import product
-import json
 import os
 from pathlib import Path
 import shutil
@@ -12,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from audit import BASE, OUTPUT, ROOT, reference
+from audit import BASE, OUTPUT, ROOT, reference, write_json_report
 from scope import inventory, materialize
 
 DRIVER = ROOT / "tests/behavior_capture.py"
@@ -206,7 +205,7 @@ def main():
             check_pair(Path(tmp).resolve(), report)
         report["matched"] = True
     finally:
-        (OUTPUT / "behavior.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        write_json_report(OUTPUT / "behavior.json", report)
     print("PASS 223 identical observations across ten terminal UIs and three storage modes")
 
 

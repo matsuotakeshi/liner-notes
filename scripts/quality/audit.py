@@ -80,6 +80,12 @@ def write_table(directory, name, fields, rows):
         writer.writerows(rows)
 
 
+def write_json_report(path, report, **options):
+    """Keep report line endings independent of the host, as for CSV tables."""
+    text = json.dumps(report, indent=2, **options)
+    path.write_text(text + "\n", encoding="utf-8", newline="\n")
+
+
 def source_lines(data, kind):
     """Use Ruff's Python line numbers and tree-sitter's LF rows for C.
 
@@ -143,9 +149,7 @@ def collect(files, directory):
     write_table(directory, "functions.csv", "path function body_line lines depth", functions)
     write_table(directory, "headers.csv", "path kind line declaration", declarations)
     write_table(directory, "warnings.csv", "path line rule message", sorted(warnings))
-    (directory / "counts.json").write_text(
-        json.dumps(summary, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8"
-    )
+    write_json_report(directory / "counts.json", summary, ensure_ascii=False, sort_keys=True)
     return fingerprints(files, warnings) + [((name, tool, "", ""), 1) for name, tool in changes]
 
 
@@ -237,7 +241,7 @@ def main():
         ],
     )
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    (OUTPUT / "revisions.txt").write_text(f"{BASE}\n{revision}\n", encoding="ascii")
+    (OUTPUT / "revisions.txt").write_text(f"{BASE}\n{revision}\n", encoding="ascii", newline="\n")
     new = list(additions(before, after))
     write_table(OUTPUT, "new.csv", "path line rule", new)
     print(
