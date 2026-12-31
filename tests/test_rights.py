@@ -4,7 +4,7 @@ import sys
 import os
 import struct
 from contextlib import closing
-from connection_fixture import connected_clients
+from connection_fixture import connected_clients, reconnect_client
 from journal_fixture import journal_checksum
 from test_board import Server, post
 from test_notes import page
@@ -109,20 +109,12 @@ def check_invalid_rights(alice):
         cmd(alice, command, b'ERR')
 
 
-def reconnect_participant(clients, port):
-    """Keep the admin connected and track the replacement for ordered cleanup."""
-    clients.pop().close()
-    participant = Client(port)
-    clients.append(participant)
-    return participant
-
-
 def check_live_rights(server, users):
     with closing(server()) as bbs, connected_clients(Client, bbs.port, 2) as clients:
         alice, bob = clients
 
         def reconnect_bob():
-            connection = reconnect_participant(clients, bbs.port)
+            connection = reconnect_client(clients, bob, Client, bbs.port)
             auth(connection, 'bob')
             return connection
 
@@ -202,11 +194,11 @@ def check_approval(server, users):
         cmd(applicant, PASSWORD, b'APPLICATION SAVED')
         cmd(applicant, 'ACCOUNT', b'ERR login required')
 
-        applicant = reconnect_participant(clients, bbs.port)
+        applicant = reconnect_client(clients, applicant, Client, bbs.port)
         check_pending_access(alice, applicant, bbs.port)
         approve_after_invalid_requests(alice)
 
-        applicant = reconnect_participant(clients, bbs.port)
+        applicant = reconnect_client(clients, applicant, Client, bbs.port)
         auth(applicant, 'charlie')
         approved_size = users.stat().st_size
         cmd(alice, 'APPROVE 3', b'ERR rights syntax')

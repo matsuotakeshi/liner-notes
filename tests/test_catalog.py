@@ -1,7 +1,9 @@
 import concurrent.futures
+from contextlib import closing, contextmanager
 import pathlib
 import sys
 import tempfile
+from connection_fixture import connected_clients, reconnect_client
 from runtime_startup_fixture import probe_startup
 from test_runtime import Client
 from test_board import Server, post, read
@@ -55,16 +57,13 @@ def board_ids(client):
 
 def provision_accounts(binary, data, users):
     # Provision actual accounts before an ACL can grant their immutable IDs.
-    server = Server(binary, data, members=users)
-    alice, bob = Client(server.port), Client(server.port)
-    try:
+    with (
+        closing(Server(binary, data, members=users)) as server,
+        connected_clients(Client, server.port, 2) as (alice, bob),
+    ):
         auth(alice, 'alice', True)
         auth(bob, 'bob', True)
         assert post(alice, 'public', 'public body') == 1
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
 
 
 def check_board_visibility(alice, bob, guest):
@@ -168,15 +167,19 @@ def check_concurrent_posts(server, bob):
     print('PASS: concurrent posts stay in selected boards; unread sets follow board selection')
 
 
+@contextmanager
+def catalog_member(binary, data, users, config, login):
+    with (
+        closing(Server(binary, data, members=users, catalog=config)) as server,
+        closing(Client(server.port)) as client,
+    ):
+        auth(client, login)
+        yield client
+
+
 def check_unread_after_restart(binary, data, users, config):
-    server = Server(binary, data, members=users, catalog=config)
-    bob = Client(server.port)
-    try:
-        auth(bob, 'bob')
+    with catalog_member(binary, data, users, config, 'bob') as bob:
         check_parallel_unread_counts(bob)
-    finally:
-        bob.close()
-        server.close()
     print('PASS: board membership and per-user read state survive restart')
 
 
@@ -188,48 +191,33 @@ def check_forward_parent_reference(binary, data, users, config):
     )
     assert forward != CONFIG
     config.write_text(forward, encoding='utf-8')
-    server = Server(binary, data, members=users, catalog=config)
-    alice = Client(server.port)
-    try:
-        auth(alice, 'alice')
+    with catalog_member(binary, data, users, config, 'alice') as alice:
         assert board_ids(alice) == [1, 2, 3, 4, 5, 6, 7]
         switch(alice, 4)
-    finally:
-        alice.close()
-        server.close()
 
 
 def check_padded_ids(binary, data, users, config):
     padded = CONFIG.replace('3|2|u1|u1|', '0003|0002|u0001|u0001|')
     padded += '0008|0001|l00|l05+g0100|Padded\n'
     config.write_text(padded, encoding='utf-8')
-    server = Server(binary, data, members=users, catalog=config)
-    alice, bob = Client(server.port), Client(server.port)
-    try:
+    with (
+        closing(Server(binary, data, members=users, catalog=config)) as server,
+        connected_clients(Client, server.port, 2) as (alice, bob),
+    ):
         auth(alice, 'alice')
         auth(bob, 'bob')
         switch(alice, 3)
         denied(bob, 'BOARD 3', b'ERR board unavailable')
         switch(bob, 8)
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
     print('PASS: zero-padded board, parent and ACL numbers retain their meaning')
 
 
 def check_shared_paths(binary, data, users, config):
     deep = shared_paths()
     config.write_text(deep, encoding='utf-8')
-    server = Server(binary, data, members=users, catalog=config)
-    alice = Client(server.port)
-    try:
-        auth(alice, 'alice')
+    with catalog_member(binary, data, users, config, 'alice') as alice:
         switch(alice, 8)
         switch(alice, 9)
-    finally:
-        alice.close()
-        server.close()
     return deep
 
 
@@ -273,15 +261,9 @@ def check_invalid_catalogs(binary, data, users, config, deep):
 
 def check_ancestor_revocation(binary, data, users, config):
     config.write_text(CONFIG.replace('3|2|u1|u1|', '3|2|none|none|'), encoding='utf-8')
-    server = Server(binary, data, members=users, catalog=config)
-    alice = Client(server.port)
-    try:
-        auth(alice, 'alice')
+    with catalog_member(binary, data, users, config, 'alice') as alice:
         denied(alice, 'BOARD 3', b'ERR board unavailable')
         denied(alice, 'BOARD 4', b'ERR board unavailable')
-    finally:
-        alice.close()
-        server.close()
     print(
         'PASS: invalid ACL/cycle/missing stored board rejected unchanged; restart applies revocation'
     )
@@ -296,16 +278,17 @@ def run(binary):
         config = root / 'boards.conf'
         provision_accounts(binary, data, users)
         config.write_text(CONFIG, encoding='utf-8')
-        server = Server(binary, data, members=users, catalog=config)
-        alice, bob, guest = Client(server.port), Client(server.port), Client(server.port)
-        try:
+        with (
+            closing(Server(binary, data, members=users, catalog=config)) as server,
+            connected_clients(Client, server.port, 3) as clients,
+        ):
+            alice, bob, guest = clients
             check_board_visibility(alice, bob, guest)
             ids = check_posting_permissions(alice, bob)
             check_cross_board_access(bob, ids)
             check_next_board_scan(bob, guest, ids)
             check_private_read_after_logout(alice, ids)
-            alice.close()
-            alice = Client(server.port)
+            alice = reconnect_client(clients, alice, Client, server.port)
             auth(alice, 'alice')
             print(
                 'PASS: hierarchy visibility, ancestor read inheritance, read-only and named-ID posting ACLs'
@@ -315,11 +298,6 @@ def run(binary):
             )
 
             check_concurrent_posts(server, bob)
-        finally:
-            alice.close()
-            bob.close()
-            guest.close()
-            server.close()
         check_unread_after_restart(binary, data, users, config)
         check_forward_parent_reference(binary, data, users, config)
         check_padded_ids(binary, data, users, config)

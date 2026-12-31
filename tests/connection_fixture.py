@@ -20,3 +20,12 @@ def connected_clients(factory, port, count):
         yield clients
     finally:
         close_in_order(clients)
+
+
+def reconnect_client(clients, current, factory, port):
+    """Drop the old connection before opening its replacement in the same position."""
+    position = next(i for i, client in enumerate(clients) if client is current)
+    clients.pop(position).close()
+    replacement = factory(port)
+    clients.insert(position, replacement)
+    return replacement

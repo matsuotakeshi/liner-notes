@@ -1,10 +1,12 @@
 """Administrator controls act on guest/transfer sessions and stop child engines."""
 
+from contextlib import closing
 import pathlib
 import sys
 import tempfile
 import subprocess
 import socket
+from connection_fixture import close_in_order, reconnect_client
 from reader_fixture import register_readers
 from test_board import Server
 from test_members import PASSWORD
@@ -71,6 +73,28 @@ def check_shutdown(api, server, terminal):
     disconnected(terminal)
 
 
+def check_control_sessions(server):
+    """Keep the admin API connected while testing two distinct active uploads."""
+    clients = []
+    try:
+        clients.append(LineConnector('127.0.0.1', server.port, 'alice', PASSWORD))
+        clients.append(Telnet(server.port))
+        clients.append(Telnet(server.port))
+        api, terminal, guest = clients
+        terminal.until()
+        guest.until()
+        start_upload(terminal)
+        check_transfer_disconnect(api, terminal)
+        check_guest_disconnect(api, guest)
+
+        terminal = reconnect_client(clients, terminal, Telnet, server.port)
+        terminal.until()
+        start_upload(terminal)
+        check_shutdown(api, server, terminal)
+    finally:
+        close_in_order(clients)
+
+
 def run(binary, ctl):
     binary = str(pathlib.Path(binary).resolve())
     ctl = str(pathlib.Path(ctl).resolve())
@@ -94,26 +118,8 @@ def run(binary, ctl):
             telnet=True,
             language='en',
         )
-        api = LineConnector('127.0.0.1', server.port, 'alice', PASSWORD)
-        terminal = Telnet(server.port)
-        guest = Telnet(server.port)
-
-        try:
-            terminal.until()
-            guest.until()
-            start_upload(terminal)
-            check_transfer_disconnect(api, terminal)
-            check_guest_disconnect(api, guest)
-            terminal.close()
-            terminal = Telnet(server.port)
-            terminal.until()
-            start_upload(terminal)
-            check_shutdown(api, server, terminal)
-        finally:
-            api.close()
-            terminal.close()
-            guest.close()
-            server.close()
+        with closing(server):
+            check_control_sessions(server)
     print(
         'PASS: admin disconnect of ZMODEM and guest connections; announcements never enter transfer wire; scheduled stop reaps active child'
     )
