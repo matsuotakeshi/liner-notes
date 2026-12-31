@@ -35,7 +35,9 @@ class SolarisCapabilities(unittest.TestCase):
         output = StringIO()
         with (
             redirect_stdout(output),
-            patch.object(solaris_ci, "configure_native_build", return_value=["gmake", "PYTHON=old"]),
+            patch.object(
+                solaris_ci, "configure_native_build", return_value=["gmake", "PYTHON=old"]
+            ),
             patch.object(solaris_ci, "run", side_effect=fail_on_link) as run,
             patch.object(solaris_ci, "sys", version_info=(3, 11), executable="python3"),
             patch.object(Path, "exists", return_value=False),
@@ -62,14 +64,16 @@ class SolarisCapabilities(unittest.TestCase):
             patch.object(solaris_ci.shutil, "which", side_effect=["/bin/lrz", "/bin/lsz"]),
         ):
             solaris_ci.test()
-        self.assertEqual(run.call_args.args[0], ["gmake", "test-zmodem", "LRZ=/bin/lrz", "LSZ=/bin/lsz"])
+        self.assertEqual(
+            run.call_args.args[0], ["gmake", "test-zmodem", "LRZ=/bin/lrz", "LSZ=/bin/lsz"]
+        )
         status = self.capabilities(output)
         self.assertEqual(status["webui"], "unverified: requires Python >=3.11")
         self.assertEqual(status["link"], "unverified: requires Python >=3.11")
         self.assertEqual(status["zmodem"], "passed")
 
     def capabilities(self, output):
-        line, = output.getvalue().splitlines()
+        (line,) = output.getvalue().splitlines()
         self.assertTrue(line.startswith("SOLARIS_CAPABILITIES "))
         return json.loads(line.removeprefix("SOLARIS_CAPABILITIES "))
 
