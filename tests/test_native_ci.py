@@ -630,6 +630,43 @@ class PolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             remote_directory_command("solaris;id", "/usr/bin/python3")
 
+    def test_worker_inputs_follow_target_and_suite(self):
+        cases = (
+            ("freebsd", "core", False, False),
+            ("freebsd", "ssh", True, False),
+            ("solaris", "ssh", True, False),
+            ("rocky", "ssh", False, False),
+            ("solaris", "package", False, False),
+            ("opensuse-i586", "x86-package", False, True),
+            ("freebsd14-i386", "x86-core", False, False),
+        )
+        log, cancelled = io.BytesIO(), threading.Event()
+        for target, suite, wheels, backup in cases:
+            directory = "/tmp/ci/native-" + target + "-abc"
+            with (
+                self.subTest(target=target, suite=suite),
+                patch.dict(native_ci.TARGETS, {target: ("guest", "key")}),
+                patch.object(native_ci, "run_setup") as setup,
+                patch.object(native_ci, "copy_offline_ssh_wheels") as copy,
+            ):
+                native_ci._upload_inputs(target, suite, Path("source"), directory, log, cancelled)
+                transfers = [["source", "guest:" + directory + "/source.tar.gz"]]
+                if backup:
+                    transfers.append(
+                        [
+                            str(ROOT / "build/x86-amd64-backup.tar.gz"),
+                            "guest:" + directory + "/x86-amd64-backup.tar.gz",
+                        ]
+                    )
+                self.assertEqual(
+                    [call.args for call in setup.call_args_list],
+                    [(["scp", *ssh_options("key"), *pair], log, cancelled) for pair in transfers],
+                )
+                if wheels:
+                    copy.assert_called_once_with("guest", "key", directory, log, cancelled)
+                else:
+                    copy.assert_not_called()
+
     def test_native_directory_accepts_solaris_underscore_only(self):
         good = "/export/home/ci-test/ci/native-solaris-XX1U_6Wa"
         self.assertEqual(validate_remote_directory("solaris", good), good)
