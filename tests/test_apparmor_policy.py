@@ -2,11 +2,14 @@
 """Source checks for the optional Debian AppArmor policy package."""
 
 from pathlib import Path, PurePosixPath
+import ast
 import importlib.util
 import re
 import sys
 import unittest
-from unittest.mock import patch
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICY = ROOT / 'linux/apparmor'
@@ -194,6 +197,77 @@ class Policy(unittest.TestCase):
             self.assertNotIn('AppArmorProfile=', (ROOT / 'linux' / unit).read_text())
         launcher = (POLICY / 'systemd/liner-notes-door-isolation.service.conf').read_text()
         self.assertIn('RestrictAddressFamilies=\nRestrictAddressFamilies=AF_UNIX', launcher)
+
+
+class MaintenanceWorkload(unittest.TestCase):
+    def setUp(self):
+        with patch.object(sys, 'path', [str(ROOT), *sys.path]):
+            from ci.apparmor_workloads import maintenance_probe
+        self.probe = maintenance_probe
+        tmp = self.enterContext(TemporaryDirectory())
+        self.root = Path(tmp) / "site's fixture"
+        self.core = self.root / 'var/lib/liner-notes'
+        self.backups = self.root / 'var/backups/liner-notes'
+        self.backups.mkdir(parents=True)
+        self.done = self.backups / 'result'
+        self.fixture = Mock(path=self.root, bbs=417)
+        self.fixture.layout.return_value = self.backups
+        self.fixture.file.return_value = self.root / 'usr/bin/liner-notes-admin'
+        self.fixture.start.return_value = 'fixture-unit'
+        self.wait = Mock()
+        self.enterContext(
+            patch.dict(sys.modules, test_door_broker_linux=SimpleNamespace(wait_for=self.wait))
+        )
+
+    def test_restore_only_after_verified_result(self):
+        self.done.write_text('verified\n')
+        restored = self.probe(self.fixture, self.root / 'src', self.core, Mock())
+        self.assertEqual(restored, self.core / 'restored')
+        self.fixture.start.assert_called_once_with(
+            'backup-restore',
+            self.fixture.file.return_value,
+            [],
+            self.core,
+            '',
+            role='liner-notes-admin',
+            uid=417,
+            internet=False,
+            remain=True,
+        )
+        ready = self.wait.call_args.args[0]
+        self.assertTrue(ready())
+        self.done.unlink()
+        self.assertFalse(ready())
+        self.assertEqual(self.wait.call_args.kwargs, {'seconds': 45})
+        self.fixture.stop.assert_called_once_with('fixture-unit')
+
+        name, launcher, mode = self.fixture.file.call_args.args
+        self.assertEqual((name, mode), ('usr/bin/liner-notes-admin', 0o755))
+        assignments = {
+            node.targets[0].id: node.value
+            for node in ast.parse(launcher).body
+            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+        }
+        doctor, backup, verify, restore = ast.literal_eval(assignments['commands'])
+        scripts = self.root / 'usr/share/liner-notes/scripts'
+        self.assertEqual(doctor[0], str(scripts / 'doctor.py'))
+        self.assertIn('--check-database', doctor)
+        maintenance = str(scripts / 'maintenance.py')
+        archive = str(self.backups / 'fixture.tar.gz')
+        self.assertEqual(backup[:2], (maintenance, 'db-backup'))
+        self.assertEqual(backup[-1], archive)
+        self.assertEqual(verify, (maintenance, 'verify', archive))
+        self.assertEqual(restore[:4], (maintenance, 'db-restore', archive, str(restored)))
+
+    def test_timeout_and_partial_result_stop_the_unit(self):
+        for failure in (TimeoutError, AssertionError):
+            with self.subTest(failure=failure):
+                self.fixture.stop.reset_mock()
+                self.wait.side_effect = TimeoutError if failure is TimeoutError else None
+                self.done.write_text('partial\n')
+                with self.assertRaises(failure):
+                    self.probe(self.fixture, self.root / 'src', self.core, Mock())
+                self.fixture.stop.assert_called_once_with('fixture-unit')
 
 
 if __name__ == '__main__':
