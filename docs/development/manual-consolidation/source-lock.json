@@ -413,7 +413,7 @@
   "src/session_web_view.c": "3872beb838f25878f467bd1778b434825c521a5d9f26d226fba77099238a0adf",
   "tests/test_web_connector.py": "639d91c16c53c82f76447167a6186c0612952b350cfb9e085aee9644f5385c4b",
   "tests/test_web_http.py": "83a7fcd39291c0e0326577ae495e176276f11ee290175d90cd69b70609900f9e",
-  "ci/solaris_package.py": "c11b3e61a6e56c3caca00fce33bce13e8275fe6c560da523737c2db04337625a",
+  "ci/solaris_package.py": "253479554dd78f024d0abb707411404f32f295ee78c728800a45ebc7fa2a4953",
   ".github/workflows/solaris-package.yml": "d69c66ac69829023039177bdcfc0e5f92158a9518d3148b14caddd5be99d4d66",
   "src/session_ktbbs.c": "a0b696ae15d7b67932cbbcceb09f717b0c0b30d507499e61ed81084921939e34",
   "src/ktbbs_input.c": "46225eaa0161de87dd1b29f6a290290bf87ad7f2d3de90ef60cd4799f93409d3",
