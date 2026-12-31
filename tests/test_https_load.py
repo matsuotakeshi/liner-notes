@@ -13,6 +13,7 @@ import ssl
 import subprocess
 import sys
 import time
+from contextlib import AsyncExitStack
 from pathlib import Path
 import aiohttp
 from liner_test_paths import ROOT
@@ -278,58 +279,66 @@ def write_report(options, root, digest, latencies, measurements):
     print(json.dumps(report), flush=True)
 
 
+def _stop_proxy(apache):
+    apache.terminate()
+    apache.wait(timeout=20)
+
+
+async def _monitor_responsiveness(probe, stop, latencies):
+    while not stop.is_set():
+        t = time.monotonic()
+        assert 'PONG' in (await probe.command('PING'))['text']
+        latencies.append(time.monotonic() - t)
+        await asyncio.sleep(0.25)
+
+
 async def exercise(a):
     root = a.output.absolute()
     root.mkdir(mode=0o755)
     fixture, digest = create_fixture(a, root)
-    server = start_bbs(a, root)
-    backend = port()
-    front = port()
-    origin = f'https://127.0.0.1:{front}'
-    base = origin + '/notes/api/'
-    cert, config = prepare_proxy(root, backend, front)
-    runner = await start_connector(root, origin, server, backend)
-    apache = subprocess.Popen(
-        ['/usr/sbin/httpd', '-f', str(config), '-DFOREGROUND'],
-        stdout=subprocess.DEVNULL,
-        stderr=open(root / 'httpd-start.log', 'wb'),
-    )
-    clients = []
-    probe = None
-    monitor = None
-    latencies = []
-    stop = asyncio.Event()
-    try:
-        ctx = await wait_for_https(root, front, cert, apache)
-        await register_clients(a, clients, origin, ctx, base)
-        probe = await Bridge('127.0.0.1', server.port, telnet=True).open()
+    async with AsyncExitStack() as cleanup:
+        server = start_bbs(a, root)
+        cleanup.callback(server.close)
+        backend = port()
+        front = port()
+        origin = f'https://127.0.0.1:{front}'
+        base = origin + '/notes/api/'
+        cert, config = prepare_proxy(root, backend, front)
+        runner = await start_connector(root, origin, server, backend)
+        cleanup.push_async_callback(runner.cleanup)
+        with (root / 'httpd-start.log').open('wb') as log:
+            apache = subprocess.Popen(
+                ['/usr/sbin/httpd', '-f', str(config), '-DFOREGROUND'],
+                stdout=subprocess.DEVNULL,
+                stderr=log,
+            )
+            cleanup.callback(_stop_proxy, apache)
 
-        async def monitoring():
-            while not stop.is_set():
-                t = time.monotonic()
-                assert 'PONG' in (await probe.command('PING'))['text']
-                latencies.append(time.monotonic() - t)
-                await asyncio.sleep(0.25)
+        clients = []
+        probe = None
+        monitor = None
+        latencies = []
+        stop = asyncio.Event()
+        try:
+            ctx = await wait_for_https(root, front, cert, apache)
+            await register_clients(a, clients, origin, ctx, base)
+            probe = await Bridge('127.0.0.1', server.port, telnet=True).open()
 
-        monitor = asyncio.create_task(monitoring())
+            monitor = asyncio.create_task(_monitor_responsiveness(probe, stop, latencies))
 
-        measurements = await measure_transfers(a, clients, fixture, base, digest)
-        stop.set()
-        await monitor
-        write_report(a, root, digest, latencies, measurements)
-    finally:
-        stop.set()
-        if monitor:
-            monitor.cancel()
-            await asyncio.gather(monitor, return_exceptions=True)
-        if probe:
-            await probe.close()
-        for client in clients:
-            await client.close()
-        apache.terminate()
-        apache.wait(timeout=20)
-        await runner.cleanup()
-        server.close()
+            measurements = await measure_transfers(a, clients, fixture, base, digest)
+            stop.set()
+            await monitor
+            write_report(a, root, digest, latencies, measurements)
+        finally:
+            stop.set()
+            if monitor:
+                monitor.cancel()
+                await asyncio.gather(monitor, return_exceptions=True)
+            if probe:
+                await probe.close()
+            for client in clients:
+                await client.close()
 
 
 if __name__ == '__main__':
