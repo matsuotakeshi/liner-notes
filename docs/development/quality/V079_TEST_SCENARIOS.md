@@ -2116,3 +2116,17 @@ Solaris の `tests/solaris_door_jail_probe.c` は通常のソース検査のほ�
   `test-connector-core` 相当と `connector_core.c` の静的解析が成功した。通信経路全体の試験は別に行う。
 - `9b068c95` で [追加 API 検査](V079_MEMBER_API.md) を 16 ヘッダー・140 関数に広げた。
   ファイル索引の欠落を 16 通り検出し、追加分の文書生成に失敗した場合も会員 API の ZIP を保持した。
+
+## バッチと XMODEM の個別試験の後処理（2027-01-01）
+
+- `3d61cdd5` で Stage 68 のバッチ転送と Stage 69 の XMODEM 転送の試験に
+  `tracked_connections` を適用した。転送の確認後は端末、照合用コネクタ、試験局の順で閉じる。
+  バッチ用会員の登録中や、転送後の再起動に続く接続中の失敗も終了処理に含めた。
+- `9b068c95` と変更後でサーバー・転送・通信を模して呼び出しを比較し、通常の手順は
+  バッチ 20 件、XMODEM 34 件が一致した。例外を発生させた 16 通りと 29 通りのうち、
+  従来は各 3 通りで開いた対象が残ったが、変更後はすべて閉じた。
+- `make test-stage68` は `test_stage68.py`、`make test-stage69` は
+  `test_stage69.py` と `test_stage69_ui.py` を起動する。
+  今回の `test_stage68_batch.py` と `test_stage69_transfer.py` はいずれも別の試験で、
+  runtime・vaultctl・受信プログラム・送信プログラムの指定を要する。
+  前者の一部成功後の再試行と後者の 3 方式の転送・再起動について、実通信は未確認。

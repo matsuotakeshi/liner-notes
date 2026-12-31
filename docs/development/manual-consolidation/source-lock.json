@@ -267,7 +267,7 @@
   "src/batch_protocol.c": "39393e16c8ced4a5545decbc3ecc1435da6e844999ac0db32f7aca778ed6959b",
   "src/batch_protocol.h": "14db739562633c3d5fd5d65880efff862fb86ea719007c504176c2711f7145dd",
   "tests/test_batch_core.c": "716ac6ab68f4ebb8ea229512c4f144bcf0aa7529b9870926e9f610d7e0e197a0",
-  "tests/test_stage68_batch.py": "1bd44ecd6b08937c0fe480be8247d24aeea78b934373ecad5f0a3c910e771568",
+  "tests/test_stage68_batch.py": "44d23ee7c31ef7b623b4aa8804731643059d0926b81b5f356b4b8118ed8f16a5",
   "src/traversal_core.c": "712de8bf9dd9060a6efa655da0f5782c791b1c5469c895a764928ac479bfdf5b",
   "src/traversal_core.h": "1cf4fa197df8eb58f1bfd7799ad7476b87d49f77f1af8366bebf3b646c42703f",
   "src/traversal_protocol.c": "979e3843b6e7f26d5827431f8fa041c75c8f3c200cdbd29606200ed0928ed41b",
