@@ -201,6 +201,25 @@ static sqlite3_int64 stream_revision(Store *s) {
     return revision;
 }
 
+/* Missing metadata must invalidate a checkpoint, not select the file fallback.
+ * Change only the disposable database and restore the row before testing sync. */
+static void verify_revision_recovery(int fd, const unsigned char expected[32]) {
+    Store *s = lookup(fd);
+    unsigned char digest[32];
+    assert(s && !s->dirty && sqlite3_get_autocommit(s->db));
+    DbCheckpointSignature before = db_checkpoint_signature(&fd, 1);
+    assert(before.valid);
+    assert(sql(s->db, "BEGIN;DELETE FROM storage_meta WHERE id=1"));
+    assert(sqlite3_changes(s->db) == 1);
+    assert(storage_signature(fd, digest) == -1);
+    assert(!db_checkpoint_signature(&fd, 1).valid);
+    idle_statements(s->db);
+    assert(sql(s->db, "ROLLBACK"));
+    assert(storage_signature(fd, digest) == 1 && !memcmp(expected, digest, sizeof(digest)));
+    DbCheckpointSignature after = db_checkpoint_signature(&fd, 1);
+    assert(after.valid && !memcmp(before.digest, after.digest, sizeof(before.digest)));
+}
+
 static void reject_sync_update(int fd, unsigned char digest[32]) {
     Store *s = lookup(fd);
     assert(s && !s->dirty);
@@ -209,11 +228,14 @@ static void reject_sync_update(int fd, unsigned char digest[32]) {
     assert(storage_write(fd, "bc", 2) == 2 && !storage_sync(fd));
     assert(!storage_sync(fd) && stream_revision(s) == before + 2);
     assert(s->committed == 3 && storage_signature(fd, digest) == 1);
+    verify_revision_recovery(fd, digest);
 
     /* Block writes succeed. Reject the metadata change that would publish them. */
     assert(sql(s->db, "CREATE TEMP TRIGGER reject_length BEFORE UPDATE ON streams "
                       "BEGIN SELECT RAISE(ABORT,'length'); END"));
     assert(storage_write(fd, "def", 3) == 3);
+    unsigned char pending[32];
+    assert(storage_signature(fd, pending) == 0);
     assert(storage_sync(fd) < 0 && errno == EIO);
     assert(s->broken && s->dirty && s->committed == 3);
     assert(sqlite3_get_autocommit(s->db) && stream_revision(s) == before + 2);
