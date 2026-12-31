@@ -73,7 +73,8 @@ class SmfTests(unittest.TestCase):
         self.assertTrue(script.startswith(f'#!{sys.executable}\n'))
         module = ast.parse(script)
         assignment = next(
-            node for node in module.body
+            node
+            for node in module.body
             if isinstance(node, ast.Assign) and node.targets[0].id == 'pidfile'
         )
         self.assertEqual(ast.literal_eval(assignment.value.args[0]), str(pidfile))
