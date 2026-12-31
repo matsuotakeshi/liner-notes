@@ -322,7 +322,9 @@ def run(binary, ctl, receiver, sender):
         )
         with closing(server), ExitStack() as controls:
             with transfer_terminal(server.port) as terminal:
-                api = controls.enter_context(closing(LineConnector('127.0.0.1', server.port, 'alice', PASSWORD)))
+                api = controls.enter_context(
+                    closing(LineConnector('127.0.0.1', server.port, 'alice', PASSWORD))
+                )
                 login_on_terminal(terminal)
                 payloads = check_initial_batch(terminal, sender, source, api, spool)
                 check_denied_batch(terminal, spool)
