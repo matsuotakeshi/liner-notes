@@ -53,14 +53,14 @@ typedef struct {
     const char *key;
 } CheckCase;
 
-static void checkpoint_window(const CheckCase *test) {
+static void checkpoint_window(const CheckCase *test, uint64_t since, uint64_t until) {
     CheckTraversal c = {0};
     CheckCommit commit;
     unsigned kind = check_traversal_select(&c, test->selector, 42);
     assert(kind == test->kind && c.board == 42 && !strcmp(c.key, test->key));
     assert(c.scope == test->scope);
-    check_traversal_begin(&c, kind, 100, 200);
-    assert(c.cursor == (kind == 0 ? 1u : 0u) && c.since == 100 && c.until == 200);
+    check_traversal_begin(&c, kind, since, until);
+    assert(c.cursor == (kind == 0 ? 1u : 0u) && c.since == since && c.until == until);
     memset(&commit, 0xff, sizeof(commit));
     assert(!check_traversal_commit(&c, &commit));
     assert(!commit.kind && !commit.until && !commit.key[0]);
@@ -72,7 +72,7 @@ static void checkpoint_window(const CheckCase *test) {
     check_traversal_response(&c, "END NEXT 0\r\n");
     assert(c.finished);
     assert(check_traversal_commit(&c, &commit));
-    assert(commit.kind == kind && commit.until == 200 && !strcmp(commit.key, test->key));
+    assert(commit.kind == kind && commit.until == until && !strcmp(commit.key, test->key));
     for (unsigned mask = 0; mask < 64; mask++) {
         c.automatic = !!(mask & 1);
         c.finished = !!(mask & 2);
@@ -84,7 +84,11 @@ static void checkpoint_window(const CheckCase *test) {
     c.committing = 1;
     check_traversal_committed(&c, 0);
     assert(c.active && c.finished && !c.automatic && !c.committing);
-    assert(check_traversal_commit(&c, &commit)); /* explicit retry retains window */
+    assert(c.since == since && c.until == until);
+    assert(!check_traversal_auto_ready(&c, 0, 0, 0, 1));
+    CheckCommit retry;
+    assert(check_traversal_commit(&c, &retry));
+    assert(retry.kind == kind && retry.until == until && !strcmp(retry.key, test->key));
     c.committing = 1;
     check_traversal_committed(&c, 1);
     assert(!c.active && !c.committing && !check_traversal_commit(&c, &commit));
@@ -107,7 +111,8 @@ static void checkpoint_commit_and_retry(void) {
         {"FILES tools/日本語", 2, 1, "tools/日本語"},
     };
     for (unsigned i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
-        checkpoint_window(&cases[i]);
+        checkpoint_window(&cases[i], 100, 200);
+        checkpoint_window(&cases[i], UINT64_C(4294967297), UINT64_C(4294967496));
     }
 }
 
