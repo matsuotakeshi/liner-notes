@@ -50,7 +50,14 @@ def start_joining_station(binary, directory, source):
     )
 
 
-async def seed_accounts(binary, directory, names, command, password):
+async def command(client, text, expected=None):
+    result = (await client.command(text))['text']
+    if expected is not None:
+        assert expected in result, (text, result)
+    return result
+
+
+async def seed_accounts(binary, directory, names, password):
     seed = Server(binary, directory / 'notes', members=directory / 'members', telnet=True)
     for name in names:
         b = await Bridge('127.0.0.1', seed.port).open()
@@ -60,9 +67,9 @@ async def seed_accounts(binary, directory, names, command, password):
     seed.close()
 
 
-async def prepare_moderated_station(binary, directory, command, password):
+async def prepare_moderated_station(binary, directory, password):
     names = ('link', 'admin', 'sigop', 'alice', 'other')
-    await seed_accounts(binary, directory, names, command, password)
+    await seed_accounts(binary, directory, names, password)
     (directory / 'admins').write_text('2\n')
     (directory / 'catalog').write_text('1|0|all|member|Forum\n2|1|all|member|Shared\n')
     (directory / 'accounts').write_text('2 1\n')
@@ -70,8 +77,8 @@ async def prepare_moderated_station(binary, directory, command, password):
     (directory / 'secret').chmod(0o600)
 
 
-async def prepare_joining_station(binary, directory, command, password):
-    await seed_accounts(binary, directory, ('link',), command, password)
+async def prepare_joining_station(binary, directory, password):
+    await seed_accounts(binary, directory, ('link',), password)
     (directory / 'accounts').write_text('2 1\n')
     (directory / 'secret').write_text(password + '\n')
 
@@ -91,7 +98,7 @@ async def seed_mixed_origin_tree(post, sync, ring, star):
     await sync(ring)
 
 
-async def check_local_moderation(clients, stores, ids, command, sync, star, concealed):
+async def check_local_moderation(clients, stores, ids, sync, star, concealed):
     for i in range(3):
         await command(clients[i]['other'], 'WITHDRAW 1 CONFIRM', 'ERR article owner')
         await command(clients[i]['other'], 'HIDE 1', 'ERR admin required')
@@ -128,7 +135,7 @@ async def restart_moderated_station(
     await concealed(1, (1, 2, 3))
 
 
-async def check_late_reply(clients, command, post, sync, ring, concealed):
+async def check_late_reply(clients, post, sync, ring, concealed):
     for i in (0, 2):
         assert response_data(await command(clients[i]['alice'], 'READ 3'))['article']['parent'] == 2
     # A reply arriving below a locally hidden parent must still be stored.
@@ -139,7 +146,7 @@ async def check_late_reply(clients, command, post, sync, ring, concealed):
     assert response_data(await command(clients[1]['alice'], 'READ 4'))['article']['parent'] == 3
 
 
-async def check_http_withdrawal(root, servers, clients, command, sync, star, password):
+async def check_http_withdrawal(root, servers, clients, sync, star, password):
     # HTTP uses the same core decision, including the administrator view.
     listener = socket.socket()
     listener.bind(('127.0.0.1', 0))
@@ -192,7 +199,7 @@ async def check_http_withdrawal(root, servers, clients, command, sync, star, pas
         await runner.cleanup()
 
 
-async def check_withdrawal_authority(clients, command, sync, ring, concealed, post):
+async def check_withdrawal_authority(clients, sync, ring, concealed, post):
     for i in range(3):
         await concealed(i, (1, 2, 3, 4))
         await command(clients[i]['admin'], 'RESTORE 1', 'ERR article withdrawn')
@@ -264,7 +271,7 @@ async def _check_replayed_state(fresh, probe, board, old_events, ids):
     return items
 
 
-async def _check_concealed_commands(client, numbers, command):
+async def _check_concealed_commands(client, numbers):
     """Check direct requests, lists, search and new-message views as an ordinary reader."""
     for number in numbers:
         text = await command(client, f'READ {number}')
@@ -338,12 +345,6 @@ async def exercise(binary, root):
     ring = [(0, 1), (1, 2), (2, 0)]
     star = [(0, 1), (1, 0), (0, 2), (2, 0)]
 
-    async def command(client, text, expected=None):
-        result = (await client.command(text))['text']
-        if expected is not None:
-            assert expected in result, (text, result)
-        return result
-
     async def connect(server, name):
         b = await Bridge('127.0.0.1', server.port).open()
         await command(b, 'LOGIN ' + name)
@@ -373,7 +374,7 @@ async def exercise(binary, root):
             await deliver(edges, reverse)
 
     async def concealed(node, numbers):
-        await _check_concealed_commands(clients[node]['other'], numbers, command)
+        await _check_concealed_commands(clients[node]['other'], numbers)
         await cores[node].select(2)
         for number in numbers:
             item = await cores[node].snapshot(number, True)
@@ -384,7 +385,7 @@ async def exercise(binary, root):
             d = root / str(i)
             d.mkdir()
             directories.append(d)
-            await prepare_moderated_station(binary, d, command, password)
+            await prepare_moderated_station(binary, d, password)
             server = start_moderated_station(binary, d)
             servers.append(server)
             admin = await connect(server, 'admin')
@@ -403,19 +404,19 @@ async def exercise(binary, root):
             )
 
         await seed_mixed_origin_tree(post, sync, ring, star)
-        await check_local_moderation(clients, stores, ids, command, sync, star, concealed)
+        await check_local_moderation(clients, stores, ids, sync, star, concealed)
         await restart_moderated_station(
             binary, directories, clients, cores, servers, connect, concealed
         )
-        await check_late_reply(clients, command, post, sync, ring, concealed)
+        await check_late_reply(clients, post, sync, ring, concealed)
 
-        await check_http_withdrawal(root, servers, clients, command, sync, star, password)
-        await check_withdrawal_authority(clients, command, sync, ring, concealed, post)
+        await check_http_withdrawal(root, servers, clients, sync, star, password)
+        await check_withdrawal_authority(clients, sync, ring, concealed, post)
 
         old_events = await prepare_checkpoints(stores, ids, sync, star)
         d = root / 'new'
         d.mkdir()
-        await prepare_joining_station(binary, d, command, password)
+        await prepare_joining_station(binary, d, password)
         await check_snapshot_replay(
             binary,
             d,
