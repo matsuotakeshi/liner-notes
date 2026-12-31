@@ -3,7 +3,9 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
+import zipfile
 
 import api_docs
 from scope import classify
@@ -23,10 +25,13 @@ CONTRACT = """
 
 class SourceInventoryTests(unittest.TestCase):
     def setUp(self):
+        self.populate(api_docs.SOURCES)
+
+    def populate(self, sources):
         self.config = ET.Element("doxyfile")
         self.inputs = ET.SubElement(self.config, "option", id="INPUT")
         self.index = ET.Element("doxygenindex")
-        for number, name in enumerate(api_docs.SOURCES):
+        for number, name in enumerate(sources):
             ET.SubElement(self.inputs, "value").text = "src/" + name
             entry = ET.SubElement(self.index, "compound", kind="file", refid=f"page_{number}")
             ET.SubElement(entry, "name").text = name
@@ -38,6 +43,21 @@ class SourceInventoryTests(unittest.TestCase):
         self.assertEqual(set(pages), set(api_docs.SOURCES))
         self.assertIn("group_epoch_internal.h", pages)
         self.assertIn("application_repository.h", pages)
+
+    def test_extra_headers_have_their_own_inventory(self):
+        headers = api_docs.EXTRA_HEADERS
+        self.assertTrue(set(headers).isdisjoint(api_docs.SOURCES))
+        with self.assertRaisesRegex(ValueError, "INPUT"):
+            api_docs.documentation_files(self.config, self.index, headers)
+
+        self.populate(headers)
+        pages = api_docs.documentation_files(self.config, self.index, headers)
+        self.assertEqual(set(pages), set(headers))
+        with self.assertRaisesRegex(ValueError, "INPUT"):
+            api_docs.documentation_files(self.config, self.index)
+        del self.index[-1]
+        with self.assertRaisesRegex(ValueError, "missing from documentation"):
+            api_docs.documentation_files(self.config, self.index, headers)
 
     def test_disappearing_input_and_page_are_not_a_smaller_contract(self):
         del self.inputs[-1]
@@ -108,6 +128,40 @@ class SourceInventoryTests(unittest.TestCase):
 
 
 class DocumentationTests(unittest.TestCase):
+    def test_archive_lifecycle(self):
+        def write_page(config, output):
+            output.mkdir()
+            (output / "index.html").write_text(config, encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "Doxyfile").write_text("member configuration", encoding="utf-8")
+            target = root / "build/quality/member-api.zip"
+            with (
+                patch("builtins.print"),
+                patch.object(api_docs, "ROOT", root),
+                patch.object(api_docs, "build", side_effect=write_page),
+                patch.object(api_docs, "verify") as members,
+                patch.object(api_docs, "verify_pages", return_value=63) as additional,
+            ):
+                api_docs.main()
+                members.assert_called_once()
+                additional.assert_not_called()
+                api_docs.main(extra_headers=True)
+                self.assertEqual(members.call_count, 2)
+                additional.assert_called_once()
+                self.assertEqual(additional.call_args.args[1], api_docs.EXTRA_HEADERS)
+                with zipfile.ZipFile(target) as archive:
+                    self.assertEqual(archive.namelist(), ["index.html"])
+                    self.assertEqual(archive.read("index.html"), b"member configuration")
+
+                before = target.read_bytes()
+                (root / "Doxyfile").write_text("changed configuration", encoding="utf-8")
+                additional.side_effect = ValueError("missing page")
+                with self.assertRaisesRegex(ValueError, "missing page"):
+                    api_docs.main(extra_headers=True)
+                self.assertEqual(target.read_bytes(), before)
+
     def test_exact_configuration_path(self):
         self.assertEqual(classify(Path("Doxyfile"), b""), "data")
         with self.assertRaises(ValueError):

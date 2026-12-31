@@ -1,5 +1,6 @@
 """Check the member journal API contract against C declarations and generated documentation."""
 
+import argparse
 from pathlib import Path
 import re
 import shutil
@@ -31,6 +32,16 @@ SOURCES = (
     "member_keys.h",
     "application_repository.h",
     "group_epoch_internal.h",
+)
+# Build these separately. They must not change the member API archive.
+EXTRA_HEADERS = (
+    "storage_sqlite.h",
+    "display_template.h",
+    "terminal_pager.h",
+    "batch_core.h",
+    "batch_protocol.h",
+    "list_navigation_core.h",
+    "list_navigation_protocol.h",
 )
 COMPACTION = {
     "members_compact",
@@ -214,7 +225,14 @@ def build(config, output):
     )
 
 
-def main():
+def check_extra_headers(config, output):
+    inputs = " ".join(f"src/{name}" for name in EXTRA_HEADERS)
+    build(config + f"\nINPUT = {inputs}\n", output)
+    count = verify_pages(output, EXTRA_HEADERS)
+    print(f"Additional API: {count} functions, {len(EXTRA_HEADERS)} headers, HTML and XML verified")
+
+
+def main(*, extra_headers=False):
     """Build from scratch so a stale graph or XML file cannot satisfy the checks."""
     artifacts = ROOT / "build" / "quality"
     artifacts.mkdir(parents=True, exist_ok=True)
@@ -223,9 +241,17 @@ def main():
         output = Path(scratch) / "api"
         build(config, output)
         verify(output)
+        if extra_headers:
+            check_extra_headers(config, Path(scratch) / "extra")
         archive = shutil.make_archive(str(Path(scratch) / "member-api"), "zip", output)
         Path(archive).replace(artifacts / "member-api.zip")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--extra-headers",
+        action="store_true",
+        help="also verify storage, display, paging, batch and list headers outside the archive",
+    )
+    main(extra_headers=parser.parse_args().extra_headers)
