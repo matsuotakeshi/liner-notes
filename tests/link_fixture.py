@@ -56,6 +56,19 @@ def relay_batches(stores, edges, *, reverse=False, check_duplicates=False):
         receiver.acknowledge(sender.node, cursor)
 
 
+async def sync_board_round(
+    stores, cores, board, edges, *, local_board, reverse=False, check_duplicates=False
+):
+    """Export all stations before delivering any batch, then apply each station's inbox."""
+    from link_bbs import apply_pending, export_board
+
+    for store, core in zip(stores, cores):
+        await export_board(store, core, board, local_board)
+    relay_batches(stores, edges, reverse=reverse, check_duplicates=check_duplicates)
+    for store, core in zip(stores, cores):
+        await apply_pending(store, core, {board: local_board})
+
+
 def _stop_running_station(server):
     if server.proc.poll() is None:
         server.close()
