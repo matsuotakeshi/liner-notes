@@ -70,34 +70,35 @@ def _prepare_book(out):
     return book
 
 
-def _page_renderer(m, pages):
-    def nav(current):
-        s = (
-            '<a class="manual-back" href="index.html">統合目次</a><p class="manual-version">Liner Notes '
-            + html.escape(m['version'])
-            + '<br>文書改訂 '
-            + m['revision']
-            + '</p>'
-        )
-        for no, title in enumerate(m['chapters'], 1):
-            subset = [p for p in pages if p['chapter'] == no]
-            opened = ' open' if any(p['id'] == current for p in subset) else ''
-            s += f'<details{opened}><summary>第{no}章 {html.escape(title)}</summary><ol>'
-            for p in subset:
-                attr = ' aria-current="page"' if p['id'] == current else ''
-                s += f'<li><a{attr} href="{p["id"]}.html">{html.escape(p["title"])}</a></li>'
-            s += '</ol></details>'
-        return s
+def _render_sidebar(m, pages, current, depth):
+    sidebar = (
+        '<a class="manual-back" href="index.html">統合目次</a><p class="manual-version">Liner Notes '
+        + html.escape(m['version'])
+        + '<br>文書改訂 '
+        + m['revision']
+        + '</p>'
+    )
+    for no, title in enumerate(m['chapters'], 1):
+        subset = [p for p in pages if p['chapter'] == no]
+        opened = ' open' if any(p['id'] == current for p in subset) else ''
+        sidebar += f'<details{opened}><summary>第{no}章 {html.escape(title)}</summary><ol>'
+        for p in subset:
+            attr = ' aria-current="page"' if p['id'] == current else ''
+            sidebar += f'<li><a{attr} href="{p["id"]}.html">{html.escape(p["title"])}</a></li>'
+        sidebar += '</ol></details>'
+    if depth:
+        sidebar = re.sub('href="(?!https)', 'href="../', sidebar)
+    return sidebar
 
+
+def _page_renderer(m, pages):
     search = '<div class="manual-filter"><label for="manual-search">このマニュアルを検索</label><input id="manual-search" type="search" placeholder="例：添付 再開、SIGOP、port 23" autocomplete="off"><p id="manual-search-result" role="status" aria-live="polite"></p><ol id="manual-search-results" hidden></ol></div>'
 
     def shell(title, body, current='', toc='', lang='ja', depth=''):
         # All book links and search data remain file:// compatible.
         prefix = '../' if not depth else '../../'
         bookprefix = '' if not depth else '../'
-        sidebar = nav(current)
-        if depth:
-            sidebar = re.sub('href="(?!https)', 'href="../', sidebar)
+        sidebar = _render_sidebar(m, pages, current, depth)
         return (
             '<!doctype html>\n<html lang="'
             + lang

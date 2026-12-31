@@ -100,31 +100,35 @@ def _check_release_metadata(m, fail):
         fail('Manual target tag differs from version')
 
 
+def _check_migration_document(document, fail):
+    if not document['destinations']:
+        fail('Missing document destination: ' + document['source'])
+    original = ROOT / document['archive']
+    if not original.exists() or sha(original) != document['sha256']:
+        fail('Original archive differs: ' + document['source'])
+    for destination in document['destinations']:
+        if not (DOC / (destination + '.md')).exists():
+            fail('Unknown inventory destination: ' + destination)
+
+
 def _check_migration_inventory(out, fail):
     inventories = ROOT / 'docs/development/manual-consolidation/inventory.json'
-    if inventories.exists():
-        inventory = json.loads(inventories.read_text(encoding='utf8'))
-        known = {x['source'] for x in inventory['documents']}
-        root_only = {'README.md', 'CHANGELOG.md', 'AGENTS.md', 'CODING_STYLE.md'}
-        for p in ROOT.glob('*.md'):
-            if p.name not in known and p.name not in root_only:
-                fail('Unclassified root document: ' + p.name)
-        if any(p.stem.lower() == 'coding_style' for p in out.rglob('*')):
-            fail('Development standard found in public manual')
-        for d in inventory['documents']:
-            if not d['destinations']:
-                fail('Missing document destination: ' + d['source'])
-            original = ROOT / d['archive']
-            if not original.exists() or sha(original) != d['sha256']:
-                fail('Original archive differs: ' + d['source'])
-            for x in d['destinations']:
-                if not (DOC / (x + '.md')).exists():
-                    fail('Unknown inventory destination: ' + x)
-        for p in (ROOT / 'help/ja').glob('*.txt'):
-            if p.as_posix().removeprefix(ROOT.as_posix() + '/') not in inventory['help_topics']:
-                fail('Unclassified HELP topic: ' + p.name)
-    else:
+    if not inventories.exists():
         fail('Missing migration inventory')
+        return
+    inventory = json.loads(inventories.read_text(encoding='utf8'))
+    known = {document['source'] for document in inventory['documents']}
+    root_only = {'README.md', 'CHANGELOG.md', 'AGENTS.md', 'CODING_STYLE.md'}
+    for p in ROOT.glob('*.md'):
+        if p.name not in known and p.name not in root_only:
+            fail('Unclassified root document: ' + p.name)
+    if any(p.stem.lower() == 'coding_style' for p in out.rglob('*')):
+        fail('Development standard found in public manual')
+    for document in inventory['documents']:
+        _check_migration_document(document, fail)
+    for p in (ROOT / 'help/ja').glob('*.txt'):
+        if p.as_posix().removeprefix(ROOT.as_posix() + '/') not in inventory['help_topics']:
+            fail('Unclassified HELP topic: ' + p.name)
 
 
 def _check_source_lock(fail):
