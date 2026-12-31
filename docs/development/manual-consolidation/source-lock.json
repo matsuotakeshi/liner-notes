@@ -639,7 +639,7 @@
   "src/member_fields.c": "1291b7444172d1d661698e6d475ce1faf2a67bb34ac47fbfebbdd1cfe1304a64",
   "src/utf8_plain.h": "d9f8dc4dc2b8c164e293a2749dcf33b36e17036d773c504ca3203bf673db8e23",
   "tests/test_member_fields.c": "ec4712c9de50703fbec2b8a49d3c02b973dea265e80e9d9d72b67b4e1e9dab3b",
-  "tests/test_profile_service.py": "667745d15cdb7274829afb48ab37f847e1d0d6dd85e4d59b29d59436877d95ed",
+  "tests/test_profile_service.py": "d4be25362a20d28028ea1522a73690dd7910b1ae8805600946e70ea4451b5627",
   "src/display_stock.c": "fcbfa4d54cb8cb5b4a1d7e3f22c7c85ae5984dfb8142d39af395a14c701ced02",
   "src/display_stock.h": "bdc82e4faf9a22aa589025b5232e74c389cb66332cc8036b8c5ab0fe868739aa",
   "src/vault_record.c": "53bc200879a0ea4efc7e97a7a506cdff3e047cc104bdaa8eae5879c270f2758f",
