@@ -351,15 +351,11 @@ def login_accounts(alice, bob, admin):
 
 
 def register_accounts(binary, root):
-    from test_runtime import Client
-    from test_members import auth
+    from member_fixture import register_in_order
 
     server = start_live_server(binary, root, False)
     try:
-        for name in ('admin', 'alice', 'bob'):
-            c = Client(server.port)
-            auth(c, name, True)
-            c.close()
+        register_in_order(server, ('admin', 'alice', 'bob'))
     finally:
         server.close()
     (root / 'admins').write_text('1\n')

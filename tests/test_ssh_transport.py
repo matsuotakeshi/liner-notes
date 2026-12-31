@@ -14,6 +14,7 @@ import tempfile
 import time
 import paramiko
 from door_fixture import assert_door_exited, write_python_door
+from member_fixture import register_in_order
 from test_board import Server
 from test_runtime import Client as Raw
 from test_members import auth, PASSWORD
@@ -116,10 +117,7 @@ for line in sys.stdin:
 
 def create_member_accounts(binary, root):
     seed = Server(binary, root / 'notes', members=root / 'members')
-    for name in ('alice', 'bob'):
-        c = Raw(seed.port)
-        auth(c, name, True)
-        c.close()
+    register_in_order(seed, ('alice', 'bob'))
     seed.close()
 
 

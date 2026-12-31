@@ -4,10 +4,10 @@ import pathlib
 import sys
 import tempfile
 import hashlib
+from member_fixture import register_in_order
 from test_board import Server
-from test_runtime import Client
 from test_telnet import Client as Telnet
-from test_members import auth, PASSWORD
+from test_members import PASSWORD
 from transfer_peer_fixture import send_xy, receive_xy, transfer_legacy
 from zmodem_host_fixture import write_transfer_helper
 
@@ -73,10 +73,7 @@ def run(binary, receiver, sender):
         source.mkdir()
         helper = write_transfer_helper(p, ROOT, receiver, sender, spool, timeout=15)
         s = Server(binary, p / 'notes', members=p / 'members')
-        for name in ('alice', 'bob', 'admin'):
-            c = Client(s.port)
-            auth(c, name, True)
-            c.close()
+        register_in_order(s, ('alice', 'bob', 'admin'))
         s.close()
         admins = p / 'admins'
         admins.write_text('3\n')
