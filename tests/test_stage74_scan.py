@@ -12,24 +12,18 @@ from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT))
-from test_board import Server
-from webui.bridge import Bridge
-from link_bbs import Core
-
-
-async def register_scan_member(server, command):
-    user = await Bridge('127.0.0.1', server.port).open()
-    await user.command(command)
-    await user.command('scan-test-password')
-    await user.close()
+from link_fixture import link_station, seed_link_members
 
 
 async def prepare_scan(binary, generator, p):
-    server = Server(binary, p / 'notes', members=p / 'members', telnet=True)
-    await register_scan_member(server, 'REGISTER alice')
     # The shared scale fixture also creates mail addressed to member 2.
-    await register_scan_member(server, 'REGISTER bob')
-    server.close()
+    await seed_link_members(
+        binary,
+        p,
+        ('alice', 'bob'),
+        'scan-test-password',
+        command=lambda client, text: client.command(text),
+    )
     subprocess.run([generator, str(p / 'notes'), str(p / 'members.mail'), '12000'], check=True)
     (p / 'accounts').write_text('1 1\n')
     (p / 'secret').write_text('scan-test-password\n')
@@ -68,23 +62,12 @@ def report_scan(total, pages, start):
 
 async def run(binary, generator, p):
     await prepare_scan(binary, generator, p)
-    server = Server(
-        binary,
-        p / 'notes',
-        members=p / 'members',
-        telnet=True,
-        options=['--link-accounts', str(p / 'accounts')],
-    )
-    core = await Core(dict(port=server.port, login='alice', password_file=str(p / 'secret'))).open()
-    try:
+    async with link_station(binary, p, 'alice') as (_, core):
         await core.select(1)
         start = time.monotonic()
         total, pages = await check_metadata(core)
         assert (await core.snapshot(12000, True))['body'].startswith('scaled-body')
         report_scan(total, pages, start)
-    finally:
-        await core.close()
-        server.close()
 
 
 if __name__ == '__main__':

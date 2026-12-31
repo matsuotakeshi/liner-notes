@@ -1,6 +1,6 @@
 """Accounts, identities and one-board peer lists for local link tests."""
 
-from contextlib import closing, contextmanager
+from contextlib import asynccontextmanager, closing, contextmanager
 
 from connection_fixture import close_in_order
 from link_store import Ed25519PrivateKey, Store, identity, public_bytes
@@ -62,21 +62,50 @@ async def close_link_stations(cores, servers, stores):
         store.close()
 
 
+@asynccontextmanager
+async def link_station(binary, directory, login):
+    """Keep the local BBS alive until its dedicated connector has closed."""
+    from test_board import Server
+    from link_bbs import Core
+
+    server = Server(
+        binary,
+        directory / 'notes',
+        members=directory / 'members',
+        telnet=True,
+        options=['--link-accounts', str(directory / 'accounts')],
+    )
+    with closing(server):
+        config = dict(port=server.port, login=login, password_file=str(directory / 'secret'))
+        core = await Core(config).open()
+        try:
+            yield server, core
+        finally:
+            await core.close()
+
+
+@asynccontextmanager
+async def link_reader(port):
+    from webui.bridge import Bridge
+
+    client = await Bridge('127.0.0.1', port).open()
+    try:
+        yield client
+    finally:
+        await client.close()
+
+
 async def seed_link_members(binary, directory, names, password, *, command):
     # Store-only tests also import this module without the web connector.
     from test_board import Server
-    from webui.bridge import Bridge
 
     with closing(
         Server(binary, directory / 'notes', members=directory / 'members', telnet=True)
     ) as seed:
         for name in names:
-            client = await Bridge('127.0.0.1', seed.port).open()
-            try:
+            async with link_reader(seed.port) as client:
                 await command(client, 'REGISTER ' + name)
                 await command(client, password)
-            finally:
-                await client.close()
 
 
 async def register_link_member(binary, directory):
