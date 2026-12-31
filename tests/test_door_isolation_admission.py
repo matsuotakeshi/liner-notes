@@ -203,6 +203,7 @@ class Admission(unittest.TestCase):
             config = dict(slots=[slot], state_dir=directory)
             timing = Mock()
             timing.mark.side_effect = phases.append
+
             def unused(uid):
                 self.assertEqual(phases, ['slot-uid-scan'])
                 self.assertEqual(uid, slot['uid'])
