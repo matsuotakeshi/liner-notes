@@ -230,7 +230,7 @@
   "src/chat_core.h": "eb134f7ea2b222d5e293a5507379c07d932b174e61631b8b32e7d969a9e61ee8",
   "src/chat_types.h": "82e09afaeba2503017a426ff8568d546bf014323f056b8bfa64fc776c93796a7",
   "tests/test_chat_core.c": "c1aa8a59522fb02097e71df74c6dc79b6b1e99a2c500a7b876e44a15e47a7dbf",
-  "tests/test_chat_core.py": "8f56545ce97652ab0a4f4e3b277836408302462521a19109c4a12b65d0097834",
+  "tests/test_chat_core.py": "86015be052b20a602b527d18ab8e9857650153b4df559f102ee368277acb4073",
   "help/en/chat.txt": "92b1bb856a98e35dec1c84dec797691e8f66e57b0f0d3f853fd8346c40f615de",
   "src/connection_core.c": "647b375139562215203b0b6b83fa65ba3b91a7b1b242edcc68e86077c1c3d912",
   "src/connection_core.h": "2ec0cc4968202365e0d072883aea2d20da02e44f4ec4a8a3c79e76aa47c5c1d2",
