@@ -230,12 +230,7 @@ def linux_link(folder, metadata, candidate, slug, run, producer):
     }
 
 
-def debian_trials(folder, cert, metadata):
-    expected_roles = set(SERVICES)
-    require(
-        set(cert["supported_package_lifecycle"]) == expected_roles,
-        "unexpected Debian service coverage",
-    )
+def _debian_upgrade_baseline(cert, metadata):
     prior = cert["previous_source_sha"]
     require(
         re.fullmatch("[a-f0-9]{40}", prior) and prior != metadata["source_sha"],
@@ -247,6 +242,76 @@ def debian_trials(folder, cert, metadata):
         in (("0.76.4", "0.77"), ("0.77", "0.78")),
         "unexpected Debian upgrade",
     )
+    return prior, old
+
+
+def _check_previous_debs(record, metadata, old, prior):
+    fields(record["versions"], old=old)
+    fields(record, old_candidate_sha=prior)
+    prior_manifest = dict(
+        metadata, version=old, source_sha=prior, packages=record["packages"]["old"]
+    )
+    schema(prior_manifest)
+    previous_packages = {k: v["sha256"] for k, v in prior_manifest["packages"].items()}
+    require(
+        all(
+            h != metadata["packages"][role]["sha256"]
+            for role, h in previous_packages.items()
+        ),
+        "old Debian package equals current package",
+    )
+    return previous_packages
+
+
+def _check_debian_install(record, metadata, name, stages):
+    fields(
+        record,
+        schema=1,
+        result="passed",
+        source_sha=metadata["source_sha"],
+        scenario=name,
+        pid1="systemd",
+        kernel_arch="i686",
+        dpkg_arch="i386",
+        stages_passed=stages,
+        systemd_units=list(SERVICES),
+    )
+    fields(record["versions"], new=metadata["version"])
+    fields(record["packages"], new=metadata["packages"])
+
+
+def _check_debian_host(record, expected_roles, name):
+    uids = record["service_uids"]
+    require(
+        set(uids) == expected_roles
+        and all(type(v) is int and v > 0 for v in uids.values())
+        and len(set(uids.values())) == len(expected_roles),
+        "non-distinct or root Debian service user",
+    )
+    require(
+        record["guest_systemd_record"]
+        and all(
+            " i686 GNU/Linux 32 " in line and line.endswith(" systemd")
+            for line in record["guest_systemd_record"]
+        ),
+        "missing 32-bit systemd PID 1 evidence",
+    )
+    labels = ["new"] if name == "fresh" else ["old", "new"]
+    denials = record["bookworm_policy_denials"]
+    require(
+        [entry[0] for entry in denials] == labels
+        and all(re.fullmatch(r"3\.\d+[\w.+~-]*", r[1]) for r in denials),
+        "missing actual optional AppArmor dependency rejection",
+    )
+
+
+def debian_trials(folder, cert, metadata):
+    expected_roles = set(SERVICES)
+    require(
+        set(cert["supported_package_lifecycle"]) == expected_roles,
+        "unexpected Debian service coverage",
+    )
+    prior, old = _debian_upgrade_baseline(cert, metadata)
     previous_packages = {}
     for name in ("fresh", "upgrade"):
         stages = list(DEB_STAGES)
@@ -255,36 +320,10 @@ def debian_trials(folder, cert, metadata):
         record = document(path.read_bytes())
         if name == "upgrade":
             stages.insert(3, "version-upgrade-and-retention")
-            fields(record["versions"], old=old)
-            fields(record, old_candidate_sha=prior)
-            prior_manifest = dict(
-                metadata, version=old, source_sha=prior, packages=record["packages"]["old"]
-            )
-            schema(prior_manifest)
-            previous_packages = {k: v["sha256"] for k, v in prior_manifest["packages"].items()}
-            require(
-                all(
-                    h != metadata["packages"][role]["sha256"]
-                    for role, h in previous_packages.items()
-                ),
-                "old Debian package equals current package",
-            )
+            previous_packages = _check_previous_debs(record, metadata, old, prior)
         else:
             fields(record, old_candidate_sha=None)
-        fields(
-            record,
-            schema=1,
-            result="passed",
-            source_sha=metadata["source_sha"],
-            scenario=name,
-            pid1="systemd",
-            kernel_arch="i686",
-            dpkg_arch="i386",
-            stages_passed=stages,
-            systemd_units=list(SERVICES),
-        )
-        fields(record["versions"], new=metadata["version"])
-        fields(record["packages"], new=metadata["packages"])
+        _check_debian_install(record, metadata, name, stages)
         fields(
             tests,
             receipt_sha256=digest(path),
@@ -293,28 +332,7 @@ def debian_trials(folder, cert, metadata):
             pid1=record["guest_systemd_record"],
             policy_apt_solver_denials=record["bookworm_policy_denials"],
         )
-        uids = record["service_uids"]
-        require(
-            set(uids) == expected_roles
-            and all(type(v) is int and v > 0 for v in uids.values())
-            and len(set(uids.values())) == len(expected_roles),
-            "non-distinct or root Debian service user",
-        )
-        require(
-            record["guest_systemd_record"]
-            and all(
-                " i686 GNU/Linux 32 " in line and line.endswith(" systemd")
-                for line in record["guest_systemd_record"]
-            ),
-            "missing 32-bit systemd PID 1 evidence",
-        )
-        labels = ["new"] if name == "fresh" else ["old", "new"]
-        denials = record["bookworm_policy_denials"]
-        require(
-            [entry[0] for entry in denials] == labels
-            and all(re.fullmatch(r"3\.\d+[\w.+~-]*", r[1]) for r in denials),
-            "missing actual optional AppArmor dependency rejection",
-        )
+        _check_debian_host(record, expected_roles, name)
     return {
         "upgrade_from": old,
         "previous_source_sha": prior,
@@ -358,20 +376,7 @@ def suse_trials(folder, cert, candidate):
     }
 
 
-def freebsd_trials(folder, service, metadata, candidate, package):
-    previous = {"0.77": "0.76.4", "0.78": "0.77"}.get(metadata["version"])
-    require(previous is not None, "unsupported FreeBSD release")
-    fields(
-        service,
-        target="freebsd14-i386",
-        source_sha=metadata["source_sha"],
-        abi="FreeBSD:14:i386",
-        userland=candidate["os_version"],
-        candidate_version=metadata["version"],
-        prior_version=previous,
-        candidate_artifact_digest=package["sha256"],
-        candidate_pkg_sha256=metadata["packages"]["liner-notes"]["sha256"],
-    )
+def _check_freebsd_lifecycle(service, metadata):
     for key in (
         "prior_was_i386_candidate",
         "clean_candidate_pkg_add_then_login_post_read",
@@ -401,6 +406,9 @@ def freebsd_trials(folder, service, metadata, candidate, package):
         and service["old_pkg_sha256"] != service["candidate_pkg_sha256"],
         "invalid previous FreeBSD candidate identity",
     )
+
+
+def _check_preserved_directories(service):
     dirs = service["preserved_protected_dirs"]
     require(
         set(dirs) == set(SERVICES)
@@ -415,6 +423,9 @@ def freebsd_trials(folder, service, metadata, candidate, package):
         "FreeBSD account/permission evidence",
     )
     fields(service, directory_modes=dict.fromkeys(SERVICES, "0o700"))
+
+
+def _check_freebsd_link(folder, service, metadata):
     link = read(folder, "SIGNED-LINK.json")
     fields(link, source_sha=metadata["source_sha"], cleanup=True)
     local, peer = link["freebsd_i386"], link["linux_amd64"]
@@ -447,6 +458,26 @@ def freebsd_trials(folder, service, metadata, candidate, package):
             and end["independently_verified_ed25519_peer_events"] >= minimum,
             "FreeBSD peer identity/traffic",
         )
+    return local, peer
+
+
+def freebsd_trials(folder, service, metadata, candidate, package):
+    previous = {"0.77": "0.76.4", "0.78": "0.77"}.get(metadata["version"])
+    require(previous is not None, "unsupported FreeBSD release")
+    fields(
+        service,
+        target="freebsd14-i386",
+        source_sha=metadata["source_sha"],
+        abi="FreeBSD:14:i386",
+        userland=candidate["os_version"],
+        candidate_version=metadata["version"],
+        prior_version=previous,
+        candidate_artifact_digest=package["sha256"],
+        candidate_pkg_sha256=metadata["packages"]["liner-notes"]["sha256"],
+    )
+    _check_freebsd_lifecycle(service, metadata)
+    _check_preserved_directories(service)
+    local, peer = _check_freebsd_link(folder, service, metadata)
     return {
         "upgrade_from": service["prior_version"],
         "previous_source_sha": service["prior_source"],
@@ -456,6 +487,46 @@ def freebsd_trials(folder, service, metadata, candidate, package):
         "elf32_sha256": local["runtime_sha256"],
         "elf64_sha256": peer["runtime_sha256"],
     }
+
+
+def _check_linux_candidate(service, metadata, source_sha, platform):
+    fields(
+        service,
+        result="passed",
+        source_sha=source_sha,
+        platform=platform,
+        version=metadata["version"],
+        package_version_and_checksums=metadata,
+    )
+
+
+def _check_linux_producer(service, source_sha, run, jobs, package):
+    fields(
+        service["ci"],
+        source_sha=source_sha,
+        ci_run_id=run["id"],
+        producing_job_id=jobs["packages"]["id"],
+        job_conclusion="success",
+        artifact_id=package["id"],
+        artifact_sha256=package["sha256"],
+    )
+
+
+def _acceptance_checks(slug):
+    checks = dict.fromkeys(
+        (
+            *COMMON,
+            "sqlite-roundtrip",
+            "cross-arch-link",
+            "service-lifecycle",
+            "reinstall",
+            "remove",
+            "restore",
+        ),
+        "passed",
+    )
+    checks["upgrade"] = "unverified" if slug == "opensuse-i586" else "passed"
+    return checks
 
 
 def collect_acceptance(folder, candidate_folder, platform, source_sha, metadata):
@@ -497,23 +568,8 @@ def collect_acceptance(folder, candidate_folder, platform, source_sha, metadata)
             inputs.append("SIGNED-LINK.json")
             scope = freebsd_trials(folder, service, metadata, candidate, package)
         else:
-            fields(
-                service,
-                result="passed",
-                source_sha=source_sha,
-                platform=platform,
-                version=metadata["version"],
-                package_version_and_checksums=metadata,
-            )
-            fields(
-                service["ci"],
-                source_sha=source_sha,
-                ci_run_id=run["id"],
-                producing_job_id=jobs["packages"]["id"],
-                job_conclusion="success",
-                artifact_id=package["id"],
-                artifact_sha256=package["sha256"],
-            )
+            _check_linux_candidate(service, metadata, source_sha, platform)
+            _check_linux_producer(service, source_sha, run, jobs, package)
             if platform == "debian12-i386":
                 inputs += ["FRESH.json", "UPGRADE.json"]
                 scope = debian_trials(folder, service, metadata)
@@ -527,19 +583,7 @@ def collect_acceptance(folder, candidate_folder, platform, source_sha, metadata)
             scope["installed_link"] = linux_link(
                 folder, metadata, candidate, slug, run, jobs[transaction]
             )
-        checks = dict.fromkeys(
-            (
-                *COMMON,
-                "sqlite-roundtrip",
-                "cross-arch-link",
-                "service-lifecycle",
-                "reinstall",
-                "remove",
-                "restore",
-            ),
-            "passed",
-        )
-        checks["upgrade"] = "unverified" if slug == "opensuse-i586" else "passed"
+        checks = _acceptance_checks(slug)
         return {
             "schema": 1,
             "source_sha": source_sha,
