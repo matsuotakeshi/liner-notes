@@ -150,6 +150,84 @@ def configure_native_build(*, package=False):
     return flags
 
 
+def _stage_and_validate_manifest(filename, *options):
+    run([
+        sys.executable,
+        "scripts/install-solaris.py",
+        "--destdir",
+        "build/solaris-stage",
+        "--python",
+        sys.executable,
+        *options,
+    ])
+    run(["/usr/sbin/svccfg", "validate", "build/solaris-stage/opt/liner-notes/share/smf/" + filename])
+
+
+def _web_python():
+    # Match existing Linux CI's isolated dependency setup. Reuse installed
+    # cryptography, but never install into system Python or change the OS.
+    environment = ROOT / "build/solaris-python"
+    run([sys.executable, "-m", "venv", "--system-site-packages", str(environment)])
+    python = str(environment / "bin/python")
+    run(
+        [
+            python,
+            "-m",
+            "pip",
+            "install",
+            "--disable-pip-version-check",
+            "--no-input",
+            "--no-cache-dir",
+            "-r",
+            "webui/requirements.txt",
+            "-r",
+            "link-requirements.txt",
+        ]
+    )
+    run(
+        [
+            python,
+            "-c",
+            "import aiohttp,cryptography;print('aiohttp',aiohttp.__version__,'cryptography',cryptography.__version__)",
+        ]
+    )
+    return python
+
+
+def _check_links(python):
+    run([python, "tests/test_link_store.py"])
+    run([python, "tests/test_link_tls.py"])
+    run([python, "tests/test_link_bbs.py", "./runtime"])
+    run([python, "tests/test_link_service.py", "./runtime"])
+    run([python, "tests/test_stage74_links.py"])
+    run([python, "tests/test_stage74_link_bbs.py", "./runtime"])
+
+
+def _zmodem_tools(flags):
+    lrz, lsz = shutil.which("lrz"), shutil.which("lsz")
+    if lrz and lsz:
+        return lrz, lsz
+    engine = ROOT / "build/solaris-lrzsz"
+    try:
+        run(
+            [
+                sys.executable,
+                "scripts/build-lrzsz.py",
+                str(engine),
+                "--cc",
+                os.environ["CC"],
+                "--make",
+                flags[0],
+            ]
+        )
+    except subprocess.CalledProcessError:
+        log = engine / "build.txt"
+        if log.is_file():
+            print(log.read_text(errors="replace"), flush=True)
+        raise
+    return str(engine / "local/bin/lrz"), str(engine / "local/bin/lsz")
+
+
 def test():
     flags = configure_native_build()
     capabilities = {
@@ -172,42 +250,9 @@ def test():
         run([sys.executable, "tests/test_transfer_terminal.py"])
         capabilities["lock_lifetime"] = "passed"
         run([sys.executable, "tests/test_solaris_service.py"])
-        run(
-            [
-                sys.executable,
-                "scripts/install-solaris.py",
-                "--destdir",
-                "build/solaris-stage",
-                "--python",
-                sys.executable,
-            ]
-        )
-        run(
-            [
-                "/usr/sbin/svccfg",
-                "validate",
-                "build/solaris-stage/opt/liner-notes/share/smf/liner-notes.xml",
-            ]
-        )
+        _stage_and_validate_manifest("liner-notes.xml")
         run(flags + ["liner-notes-solaris-door-child"])
-        run(
-            [
-                sys.executable,
-                "scripts/install-solaris.py",
-                "--destdir",
-                "build/solaris-stage",
-                "--python",
-                sys.executable,
-                "--with-door-isolation",
-            ]
-        )
-        run(
-            [
-                "/usr/sbin/svccfg",
-                "validate",
-                "build/solaris-stage/opt/liner-notes/share/smf/liner-notes-door-isolation.xml",
-            ]
-        )
+        _stage_and_validate_manifest("liner-notes-door-isolation.xml", "--with-door-isolation")
         capabilities["smf_manifest"] = "passed"
         # Explicitly prepared fixed-target helper only. No sudo fallback, host
         # installation or authorization changes are performed by ordinary CI.
@@ -224,70 +269,19 @@ def test():
         run(flags + ["check"])
         run([sys.executable, "tests/test_stage73_database.py", "./runtime"])
         capabilities["core"] = "passed"
-        # Match existing Linux CI's isolated dependency setup. Reuse installed
-        # cryptography, but never install into system Python or change the OS.
         if sys.version_info >= (3, 11):
-            environment = ROOT / "build/solaris-python"
-            run([sys.executable, "-m", "venv", "--system-site-packages", str(environment)])
-            python = str(environment / "bin/python")
-            run(
-                [
-                    python,
-                    "-m",
-                    "pip",
-                    "install",
-                    "--disable-pip-version-check",
-                    "--no-input",
-                    "--no-cache-dir",
-                    "-r",
-                    "webui/requirements.txt",
-                    "-r",
-                    "link-requirements.txt",
-                ]
-            )
-            run(
-                [
-                    python,
-                    "-c",
-                    "import aiohttp,cryptography;print('aiohttp',aiohttp.__version__,'cryptography',cryptography.__version__)",
-                ]
-            )
+            python = _web_python()
             web_flags = [
                 "PYTHON=" + python if item.startswith("PYTHON=") else item for item in flags
             ]
             run(web_flags + ["test-web"])
             capabilities["webui"] = "passed"
-            run([python, "tests/test_link_store.py"])
-            run([python, "tests/test_link_tls.py"])
-            run([python, "tests/test_link_bbs.py", "./runtime"])
-            run([python, "tests/test_link_service.py", "./runtime"])
-            run([python, "tests/test_stage74_links.py"])
-            run([python, "tests/test_stage74_link_bbs.py", "./runtime"])
+            _check_links(python)
             capabilities["link"] = "passed"
         else:
             capabilities["webui"] = "unverified: requires Python >=3.11"
             capabilities["link"] = "unverified: requires Python >=3.11"
-        lrz, lsz = shutil.which("lrz"), shutil.which("lsz")
-        if not (lrz and lsz):
-            engine = ROOT / "build/solaris-lrzsz"
-            try:
-                run(
-                    [
-                        sys.executable,
-                        "scripts/build-lrzsz.py",
-                        str(engine),
-                        "--cc",
-                        os.environ["CC"],
-                        "--make",
-                        flags[0],
-                    ]
-                )
-            except subprocess.CalledProcessError:
-                log = engine / "build.txt"
-                if log.is_file():
-                    print(log.read_text(errors="replace"), flush=True)
-                raise
-            lrz, lsz = str(engine / "local/bin/lrz"), str(engine / "local/bin/lsz")
+        lrz, lsz = _zmodem_tools(flags)
         capabilities["zmodem"] = "incomplete"
         run(flags + ["test-zmodem", "LRZ=" + lrz, "LSZ=" + lsz])
         capabilities["zmodem"] = "passed"
