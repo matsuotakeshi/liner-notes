@@ -12,6 +12,7 @@ from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
 from transfer_connectors import LineConnector
+from zmodem_fixture import read_download_count
 
 
 def _publish_batch_files(api):
@@ -91,13 +92,7 @@ def run(binary, ctl, receiver, sender):
 
         def count(i):
             api.protocol.send('FILESTATS ' + str(i))
-            n = None
-            while True:
-                row = api.protocol.line()
-                if row.startswith(b'DOWNLOADCOUNT '):
-                    n = int(row.split()[2])
-                if row.startswith(b'END NEXT'):
-                    return n
+            return read_download_count(api, end_prefix=b'END NEXT')
 
         try:
             _publish_batch_files(api)

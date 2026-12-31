@@ -1,4 +1,4 @@
-"""Shared setup for ZMODEM mail attachments and vault upload retries."""
+"""Shared ZMODEM test clients, registration and download accounting."""
 
 from test_board import Server
 from test_members import auth
@@ -17,6 +17,17 @@ class MailCommands:
 
     def close(self):
         self.connector.close()
+
+
+def read_download_count(api, *, end_prefix):
+    """Consume the whole FILESTATS response using the caller's original terminator."""
+    count = None
+    while True:
+        row = api.protocol.line()
+        if row.startswith(b'DOWNLOADCOUNT '):
+            count = int(row.split()[2])
+        if row.startswith(end_prefix):
+            return count
 
 
 def register_mail_users(binary, data, members):

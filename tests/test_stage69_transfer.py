@@ -11,6 +11,7 @@ from test_runtime import Client
 from test_telnet import Client as Telnet
 from test_members import auth, PASSWORD
 from test_zmodem_menu import transfer
+from zmodem_fixture import register_uploader
 from zmodem_host_fixture import write_transfer_helper
 from test_stage61_protocols import fixture, exact
 
@@ -124,11 +125,7 @@ def run(binary, ctl, receiver, sender):
         helper = write_transfer_helper(p, ROOT, receiver, sender, spool, timeout=15)
         notes = p / 'notes'
         users = p / 'users'
-        s = Server(binary, notes, members=users)
-        c = Client(s.port)
-        auth(c, 'alice', True)
-        c.close()
-        s.close()
+        register_uploader(binary, notes, users)
         s = Server(
             binary,
             notes,

@@ -19,6 +19,7 @@ from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
 from transfer_connectors import LineConnector
+from zmodem_fixture import read_download_count
 
 
 MMM_MAIN = b'MAIN>> '
@@ -665,14 +666,7 @@ def run(binary, ctl, receiver, sender, rights=False):
 
         def downloaded(ident):
             api.protocol.send(f'FILESTATS {ident}')
-            count = None
-            while True:
-                row = api.protocol.line()
-                if row.startswith(b'DOWNLOADCOUNT '):
-                    count = int(row.split()[2])
-                if row.startswith(b'END NEXT '):
-                    break
-            return count
+            return read_download_count(api, end_prefix=b'END NEXT ')
 
         try:
             guest.until()
