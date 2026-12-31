@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from link_store import Store, Ed25519PrivateKey, identity, public_bytes
-from link_fixture import board_origins, other_stations, station_keys
+from link_fixture import board_origins, other_stations, relay_batches, station_keys
 from cryptography.exceptions import InvalidSignature
 from link_bbs import Core, export_board
 from unittest.mock import AsyncMock
@@ -206,12 +206,7 @@ class Links(unittest.TestCase):
     def check_ring_and_star_replay(self, stores):
         for edges in ([(0, 1), (1, 2), (2, 0)], [(0, 1), (0, 2), (1, 0), (2, 0)]):
             for _ in range(4):
-                for source, target in edges:
-                    a, b = stores[source], stores[target]
-                    batch, cursor = a.batch(b.node, b.cursor(a.node))
-                    for envelope in batch:
-                        b.accept(envelope, a.node)
-                    b.acknowledge(a.node, cursor)
+                relay_batches(stores, edges)
         self.assertEqual(
             [s.db.execute('SELECT count(*) FROM events').fetchone()[0] for s in stores],
             [1, 1, 1],

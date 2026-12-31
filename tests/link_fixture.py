@@ -19,6 +19,15 @@ def other_stations(origins, local_id):
     return {n: v for n, v in origins.items() if n != local_id}
 
 
+def relay_batches(stores, edges):
+    for source, target in edges:
+        sender, receiver = stores[source], stores[target]
+        events, cursor = sender.batch(receiver.node, receiver.cursor(sender.node))
+        for event in events:
+            receiver.accept(event, sender.node)
+        receiver.acknowledge(sender.node, cursor)
+
+
 async def register_connector(binary, directory):
     # Store-only tests also import this module without the web connector.
     from test_board import Server

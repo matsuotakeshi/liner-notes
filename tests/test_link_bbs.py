@@ -14,7 +14,13 @@ from liner_test_paths import ROOT
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT))
 from link_store import Store
-from link_fixture import board_origins, other_stations, register_connector, station_keys
+from link_fixture import (
+    board_origins,
+    other_stations,
+    register_connector,
+    relay_batches,
+    station_keys,
+)
 from link_bbs import Core, export_board, apply_pending
 from webui.bridge import Bridge, response_data
 from test_board import Server
@@ -63,6 +69,15 @@ def check_recovery_order(binary, directory):
         states = db.execute('SELECT local_id,done FROM link_articles ORDER BY local_id').fetchall()
         assert states == [(1, 1), (2, 1), (3, 1), (4, 0)], states
         db.execute('DROP TRIGGER stop_receipt')
+
+
+async def _post_article(user, title, body, parent=0):
+    await user.command(f'REPLY {parent} {title}' if parent else 'POST ' + title)
+    async with user.lock:
+        for line in body.split('\n'):
+            await user.literal(line)
+    r = await user.command('.')
+    assert 'SAVED ' in r['text'], r
 
 
 async def check_replication(users, post, sync):
@@ -283,30 +298,17 @@ async def exercise(binary, p):
                 )
             )
 
-        async def post(user, title, body, parent=0):
-            await user.command(f'REPLY {parent} {title}' if parent else 'POST ' + title)
-            async with user.lock:
-                for line in body.split('\n'):
-                    await user.literal(line)
-            r = await user.command('.')
-            assert 'SAVED ' in r['text'], r
-
         async def sync(edges):
             for _ in range(3):
                 for store, core in zip(stores, cores):
                     await export_board(store, core, board, 1)
-                for source, target in edges:
-                    a, b = stores[source], stores[target]
-                    events, cursor = a.batch(b.node, b.cursor(a.node))
-                    for event in events:
-                        b.accept(event, a.node)
-                    b.acknowledge(a.node, cursor)
+                relay_batches(stores, edges)
                 for store, core in zip(stores, cores):
                     await apply_pending(store, core, {board: 1})
 
-        await check_replication(users, post, sync)
+        await check_replication(users, _post_article, sync)
         await check_idempotent_replay(dirs, stores, cores, board)
-        remote, checkpoint = await apply_checkpoint_and_local_post(cores, ids, post)
+        remote, checkpoint = await apply_checkpoint_and_local_post(cores, ids, _post_article)
         await restart_after_interrupted_receipts(binary, dirs, users, cores, servers)
         await check_recovered_articles(cores, dirs, ids, remote, checkpoint)
 
