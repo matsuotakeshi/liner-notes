@@ -232,6 +232,90 @@ def copy_offline_ssh_wheels(host, key, directory, log, cancelled):
     run_setup(["scp", *ssh_options(key), *wheels, host + ":" + directory + "/"], log, cancelled)
 
 
+def _inspect_target(target, ssh, log, cancelled):
+    python = "python3"
+    if target in X86_TARGETS:
+        run_setup(
+            ssh
+            + [
+                "uname -a; getconf LONG_BIT; "
+                "test ! -r /etc/os-release || cat /etc/os-release; "
+                "for x in cc clang gcc python3 pkg dpkg rpm zypper; do command -v \"$x\" || :; done"
+            ],
+            log,
+            cancelled,
+        )
+    if target == "solaris":
+        inventory = "uname -a; /usr/bin/isainfo -kv; cat /etc/release; command -v python3 gmake gcc clang pkg-config; true"
+        run_setup(ssh + ["/bin/sh -c " + shlex.quote(inventory)], log, cancelled)
+        # Use an existing interpreter only. Never install/update the VM.
+        probe = (
+            "for p in /usr/bin/python3.13 /usr/bin/python3.12 /usr/bin/python3.11 /usr/bin/python3.9 /usr/bin/python3; do "
+            "if test -x \"$p\" && \"$p\" -c 'import sys;sys.exit(sys.version_info < (3,9))'; then printf '%s\\n' \"$p\"; exit 0; fi; done; exit 1"
+        )
+        python = run_setup(
+            ssh + ["/bin/sh -c " + shlex.quote(probe)], log, cancelled, capture=True
+        )
+        if not re.fullmatch(r"/usr/bin/python3(?:\.[0-9]+)?", python):
+            raise ValueError("No existing Solaris Python >=3.9 interpreter found")
+    return python
+
+
+def _unpack_command(python, directory, digest, sha):
+    bootstrap = (ROOT / "ci/native_remote.py").read_text(encoding="utf8")
+    # Single-line command works with existing sh/csh login shells alike.
+    encoded = base64.b64encode(bootstrap.encode("utf8")).decode("ascii")
+    loader = 'import base64;exec(base64.b64decode("' + encoded + '"))'
+    return shlex.join([python, "-c", loader, "unpack", directory, digest, sha])
+
+
+def _verify_solaris_package(output, sha):
+    receipt = json.loads((output / SOLARIS_RECEIPT).read_text(encoding="ascii"))
+    if (
+        receipt.get("source_sha") != sha
+        or receipt.get("acceptance") != "passed"
+        or receipt.get("archive") != SOLARIS_ARCHIVE
+        or receipt.get("sha256")
+        != hashlib.sha256((output / SOLARIS_ARCHIVE).read_bytes()).hexdigest()
+    ):
+        raise ValueError("Invalid Solaris package receipt or archive")
+
+
+def _collect_package(target, suite, directory, output, sha, log, cancelled):
+    host, key = TARGETS[target]
+    if suite == "package":
+        package_dir = directory + "/source/build/solaris-package/"
+        run_setup(
+            [
+                "scp",
+                *ssh_options(key),
+                host + ":" + package_dir + SOLARIS_ARCHIVE,
+                host + ":" + package_dir + SOLARIS_RECEIPT,
+                str(output),
+            ],
+            log,
+            cancelled,
+        )
+        _verify_solaris_package(output, sha)
+    elif suite == "x86-package":
+        from x86_package import verify_candidate
+
+        candidate = output / target
+        run_setup(
+            [
+                "scp",
+                *ssh_options(key),
+                "-r",
+                host + ":" + directory + "/x86-packages",
+                str(candidate),
+            ],
+            log,
+            cancelled,
+            timeout=180,
+        )
+        verify_candidate(candidate, target, sha)
+
+
 def execute_target(
     target, archive, digest, sha, output, cancelled, suite="core", *, telnet_start_timeout=None
 ):
@@ -252,31 +336,7 @@ def execute_target(
         try:
             if not Path(key).is_file():
                 raise ValueError("Configured CI SSH key is unavailable")
-            python = "python3"
-            if target in X86_TARGETS:
-                run_setup(
-                    ssh
-                    + [
-                        "uname -a; getconf LONG_BIT; "
-                        "test ! -r /etc/os-release || cat /etc/os-release; "
-                        "for x in cc clang gcc python3 pkg dpkg rpm zypper; do command -v \"$x\" || :; done"
-                    ],
-                    log,
-                    cancelled,
-                )
-            if target == "solaris":
-                inventory = "uname -a; /usr/bin/isainfo -kv; cat /etc/release; command -v python3 gmake gcc clang pkg-config; true"
-                run_setup(ssh + ["/bin/sh -c " + shlex.quote(inventory)], log, cancelled)
-                # Use an existing interpreter only. Never install/update the VM.
-                probe = (
-                    "for p in /usr/bin/python3.13 /usr/bin/python3.12 /usr/bin/python3.11 /usr/bin/python3.9 /usr/bin/python3; do "
-                    "if test -x \"$p\" && \"$p\" -c 'import sys;sys.exit(sys.version_info < (3,9))'; then printf '%s\\n' \"$p\"; exit 0; fi; done; exit 1"
-                )
-                python = run_setup(
-                    ssh + ["/bin/sh -c " + shlex.quote(probe)], log, cancelled, capture=True
-                )
-                if not re.fullmatch(r"/usr/bin/python3(?:\.[0-9]+)?", python):
-                    raise ValueError("No existing Solaris Python >=3.9 interpreter found")
+            python = _inspect_target(target, ssh, log, cancelled)
             directory = run_setup(
                 ssh + [remote_directory_command(target, python)], log, cancelled, capture=True
             )
@@ -300,12 +360,8 @@ def execute_target(
                     log,
                     cancelled,
                 )
-            bootstrap = (ROOT / "ci/native_remote.py").read_text(encoding="utf8")
-            # Single-line command works with existing sh/csh login shells alike.
-            encoded = base64.b64encode(bootstrap.encode("utf8")).decode("ascii")
-            loader = 'import base64;exec(base64.b64decode("' + encoded + '"))'
             run_setup(
-                ssh + [shlex.join([python, "-c", loader, "unpack", directory, digest, sha])],
+                ssh + [_unpack_command(python, directory, digest, sha)],
                 log,
                 cancelled,
             )
@@ -329,45 +385,8 @@ def execute_target(
             if code:
                 raise RuntimeError("Native SSH exited with status " + str(code))
             parse_result(log_path, target, sha, suite)
-            if suite == "package":
-                package_dir = directory + "/source/build/solaris-package/"
-                run_setup(
-                    [
-                        "scp",
-                        *ssh_options(key),
-                        host + ":" + package_dir + SOLARIS_ARCHIVE,
-                        host + ":" + package_dir + SOLARIS_RECEIPT,
-                        str(output),
-                    ],
-                    log,
-                    cancelled,
-                )
-                receipt = json.loads((output / SOLARIS_RECEIPT).read_text(encoding="ascii"))
-                if (
-                    receipt.get("source_sha") != sha
-                    or receipt.get("acceptance") != "passed"
-                    or receipt.get("archive") != SOLARIS_ARCHIVE
-                    or receipt.get("sha256")
-                    != hashlib.sha256((output / SOLARIS_ARCHIVE).read_bytes()).hexdigest()
-                ):
-                    raise ValueError("Invalid Solaris package receipt or archive")
-            elif suite == "x86-package":
-                from x86_package import verify_candidate
-
-                candidate = output / target
-                run_setup(
-                    [
-                        "scp",
-                        *ssh_options(key),
-                        "-r",
-                        host + ":" + directory + "/x86-packages",
-                        str(candidate),
-                    ],
-                    log,
-                    cancelled,
-                    timeout=180,
-                )
-                verify_candidate(candidate, target, sha)
+            if suite in ("package", "x86-package"):
+                _collect_package(target, suite, directory, output, sha, log, cancelled)
             result["status"] = "passed"
         except Exception as error:
             result["status"] = "cancelled" if cancelled.is_set() else "failed"
