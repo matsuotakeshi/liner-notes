@@ -59,24 +59,37 @@ class Checkpoints(unittest.TestCase):
             self.assertEqual(b.compact(), 0, 'unapplied checkpoint must not remove predecessors')
             self.assertEqual(snapshot(a, root / 'snapshot'), 2)
             self.assertEqual(
-                bootstrap(root / 'snapshot', root / 'c', keys[2], origins, other_stations(origins, ids[2])), 2
+                bootstrap(
+                    root / 'snapshot', root / 'c', keys[2], origins, other_stations(origins, ids[2])
+                ),
+                2,
             )
             c = Store(root / 'c', keys[2], origins, other_stations(origins, ids[2]))
             self.assertEqual(len(c.pending()), 2)
             self.assertNotIn(secret, (root / 'snapshot').read_text())
             self.assertEqual(report(c)['pending'], 2)
             with self.assertRaises(ValueError):
-                bootstrap(root / 'snapshot', root / 'c', keys[2], origins, other_stations(origins, ids[2]))
+                bootstrap(
+                    root / 'snapshot', root / 'c', keys[2], origins, other_stations(origins, ids[2])
+                )
             damaged = (root / 'snapshot').read_text().replace('remaining', 'tampered')
             (root / 'bad').write_text(damaged)
             with self.assertRaises(Exception):
-                bootstrap(root / 'bad', root / 'failed', keys[2], origins, other_stations(origins, ids[2]))
+                bootstrap(
+                    root / 'bad', root / 'failed', keys[2], origins, other_stations(origins, ids[2])
+                )
             self.assertFalse((root / 'failed').exists())
             (root / 'truncated').write_bytes(
                 b'\n'.join((root / 'snapshot').read_bytes().split(b'\n')[:-2]) + b'\n'
             )
             with self.assertRaises(ValueError):
-                bootstrap(root / 'truncated', root / 'incomplete', keys[2], origins, other_stations(origins, ids[2]))
+                bootstrap(
+                    root / 'truncated',
+                    root / 'incomplete',
+                    keys[2],
+                    origins,
+                    other_stations(origins, ids[2]),
+                )
             self.assertFalse(
                 (root / 'incomplete').exists(),
                 'newline-aligned truncation must not publish a partial snapshot',

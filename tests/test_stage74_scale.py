@@ -44,7 +44,10 @@ with tempfile.TemporaryDirectory(prefix='ln74-scale-') as tmp:
     assert removed == 11055
     assert a.db.execute('SELECT total FROM event_totals').fetchone() == (10050,)
     assert snapshot(a, p / 'snapshot') == 10050
-    assert bootstrap(p / 'snapshot', p / 'b', keys[1], origins, other_stations(origins, ids[1])) == 10050
+    assert (
+        bootstrap(p / 'snapshot', p / 'b', keys[1], origins, other_stations(origins, ids[1]))
+        == 10050
+    )
     a.close()
     a = Store(p / 'a', keys[0], origins, other_stations(origins, ids[0]))
     b = Store(p / 'b', keys[1], origins, other_stations(origins, ids[1]))
