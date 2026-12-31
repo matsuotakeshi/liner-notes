@@ -15,7 +15,7 @@ import zipfile
 from c_metrics import measure, new_parser
 from formatting import executable, measure_format
 from format_sources import check_equivalence, formatted
-from scope import C_INPUTS, EXCLUSIONS, build_inputs, classify, inventory, materialize
+from scope import C_INPUTS, EXCLUSIONS, build_inputs, inventory, materialize, source_kind
 
 BASE = "6b1cfc71ee8fc246dbc6a823a2e11473c60fc03c"
 HERE = Path(__file__).resolve().parent
@@ -103,7 +103,7 @@ def collect(files, directory):
     kinds = Counter()
     c_names, python = [], []
     for name, data in sorted(files.items()):
-        kind = classify(Path(name), data[:160].split(b"\n", 1)[0])
+        kind = source_kind(name, data)
         kinds[kind] += 1
         scope.append(scope_row(name, data, kind, direct=direct, included=included, probes=probes))
         if kind == "python":

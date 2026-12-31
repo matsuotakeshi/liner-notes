@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 from formatting import executable
-from scope import C_INPUTS, classify, inventory, materialize
+from scope import C_INPUTS, inventory, materialize, source_kind
 
 ROOT = Path(__file__).resolve().parents[2]
 # Preserve spelling inside literals. Splice logical lines before tokenizing preprocessing input.
@@ -51,7 +51,7 @@ def check_equivalence(path, before, after, language):
 def targets(files):
     groups = {"c": [], "python": []}
     for name, data in sorted(files.items()):
-        kind = classify(Path(name), data[:160].split(b"\n", 1)[0])
+        kind = source_kind(name, data)
         if kind in C_INPUTS:
             groups["c"].append(name)
         elif kind == "python":
@@ -107,9 +107,7 @@ def formatted(files):
 def web_changes(files):
     """Only publish validated output for the same tracked Web inventory."""
     languages = {"javascript", "html", "css"}
-    selected = {
-        name: classify(Path(name), data[:160].split(b"\n", 1)[0]) for name, data in files.items()
-    }
+    selected = {name: source_kind(name, data) for name, data in files.items()}
     inputs = {
         name: files[name].decode("utf-8") for name, kind in selected.items() if kind in languages
     }

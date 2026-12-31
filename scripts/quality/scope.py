@@ -80,6 +80,11 @@ def classify(path, first_line):
     raise ValueError(f"Review new file type before extending scope: {name}")
 
 
+def source_kind(name, data):
+    """Use the same bounded first line in the audit and all formatting passes."""
+    return classify(Path(name), data[:160].split(b"\n", 1)[0])
+
+
 def inventory(root):
     """Use only tracked files. Do not follow a link outside the source tree."""
     listing = subprocess.check_output(["git", "ls-files", "-z"], cwd=root)
