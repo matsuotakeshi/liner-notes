@@ -99,6 +99,37 @@ class PolicyTests(unittest.TestCase):
             self.assertNotEqual(rejected.returncode, 0)
             self.assertIn(b"does not match the selected run", rejected.stderr)
 
+    def test_collection_and_release_reject_mismatched_worker_rows(self):
+        suites = suites_for("release")
+        rows = _passing_rows(suites)
+        receipt = dict(profile="release", source_sha=SHA, results=rows)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_release_artifacts(root)
+            self.assertEqual(collect(root, SHA, "release"), rows)
+            verify_release(receipt, SHA)
+            for target in ("solaris", "debian12-i386", "openbsd8-i386"):
+                path = root / f"native-ci-os-{target}" / "results.json"
+                original = path.read_bytes()
+                evidence = json.loads(original)
+                changes = {
+                    "target": "rocky",
+                    "source_sha": "b" * 40,
+                    "suite": "core" if suites[target] != "core" else "compiler-smoke",
+                    "status": "cancelled",
+                }
+                for key, value in changes.items():
+                    with self.subTest(target=target, field=key):
+                        altered = {**rows[target], key: value}
+                        changed = dict(evidence, results=[altered])
+                        path.write_text(json.dumps(changed), encoding="utf8")
+                        with self.assertRaisesRegex(ValueError, "Mismatched native evidence"):
+                            collect(root, SHA, "release")
+                        fleet = dict(receipt, results={**rows, target: altered})
+                        with self.assertRaisesRegex(ValueError, "Invalid release fleet evidence"):
+                            verify_release(fleet, SHA)
+                path.write_bytes(original)
+
     def test_release_fleet_is_bound_to_the_selected_aggregation(self):
         rows = _passing_rows(suites_for("release"))
         self.assertEqual(len(rows), 17)
