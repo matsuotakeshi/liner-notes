@@ -55,17 +55,23 @@ class ReadOnlyRestoreTests(unittest.TestCase):
         }
 
     @contextlib.contextmanager
-    def observe_snapshot_connections(self):
+    def observe_snapshot_connections(self, *, after_copy=None):
         connect = sqlite3.connect
         seen = []
 
         def copied_connection(database_uri, **kwargs):
             self.assertNotIn(self.source.as_uri(), database_uri)
+            if not seen and after_copy is not None:
+                after_copy()
             seen.append(database_uri)
             return connect(database_uri, **kwargs)
 
         with patch.object(restore.sqlite3, 'connect', side_effect=copied_connection):
             yield seen
+
+    def change_original(self):
+        with self.database.open('ab') as stream:
+            stream.write(b'simulated external writer')
 
     def _assert_committed_copy(self, destination):
         with contextlib.closing(sqlite3.connect(destination)) as db:
@@ -152,20 +158,10 @@ class ReadOnlyRestoreTests(unittest.TestCase):
 
     def test_backup_rejects_original_change_during_sqlite_operation(self):
         self.create()
-        connect = sqlite3.connect
-        changed = False
-
-        def change_after_copy(database_uri, **kwargs):
-            nonlocal changed
-            if not changed:
-                with self.database.open('ab') as stream:
-                    stream.write(b'simulated external writer')
-                changed = True
-            return connect(database_uri, **kwargs)
-
-        with patch.object(restore.sqlite3, 'connect', side_effect=change_after_copy):
+        with self.observe_snapshot_connections(after_copy=self.change_original) as seen:
             with self.assertRaisesRegex(ValueError, 'changed during verification'):
                 restore.backup_database_snapshot(self.database, self.root / 'copy.sqlite')
+        self.assertEqual(len(seen), 2)
 
     def test_rollback_journal_is_not_recovered(self):
         self.create()
@@ -193,16 +189,10 @@ class ReadOnlyRestoreTests(unittest.TestCase):
 
     def test_change_during_query_is_rejected(self):
         self.create()
-        connect = sqlite3.connect
-
-        def change_after_copy(database_uri, **kwargs):
-            with self.database.open('ab') as stream:
-                stream.write(b'changed by simulated external writer')
-            return connect(database_uri, **kwargs)
-
-        with patch.object(restore.sqlite3, 'connect', side_effect=change_after_copy):
+        with self.observe_snapshot_connections(after_copy=self.change_original) as seen:
             with self.assertRaisesRegex(ValueError, 'changed during verification'):
                 restore.snapshot_rows(self.database, 'SELECT * FROM records')
+        self.assertEqual(len(seen), 1)
 
     @unittest.skipIf(os.name == 'nt', 'UNIX no-follow behavior is tested by hosted CI')
     def test_symlink_replacement_is_not_followed(self):
