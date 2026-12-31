@@ -1,5 +1,6 @@
 """Verify the signed-link receipt against packaged payloads without running any ELF."""
 
+from contextlib import contextmanager
 import hashlib
 import io
 import json
@@ -35,6 +36,17 @@ def add_bytes(archive, name, content):
     member = tarfile.TarInfo(name)
     member.size = len(content)
     archive.addfile(member, io.BytesIO(content))
+
+
+@contextmanager
+def changed_field(record, key, value):
+    """Restore the original evidence even when a rejection check fails."""
+    saved = record[key]
+    record[key] = value
+    try:
+        yield
+    finally:
+        record[key] = saved
 
 
 class PortsAcceptanceTests(unittest.TestCase):
@@ -179,11 +191,9 @@ class PortsAcceptanceTests(unittest.TestCase):
             (self.runtime, "ports_commit"),
             (self.build, "ports_commit"),
         ):
-            with self.subTest(key=key):
-                saved, obj[key] = obj[key], "7" * 40
+            with self.subTest(key=key), changed_field(obj, key, "7" * 40):
                 with self.assertRaises(ValueError):
                     self.verify()
-                obj[key] = saved
 
     def test_wrong_bbs_digest_or_runtime_rejected(self):
         self.bbs_digest = "0" * 64
@@ -236,11 +246,9 @@ class PortsAcceptanceTests(unittest.TestCase):
             ("owner_pkg", "python312-3.12.16"),
             ("sha256", "e" * 64),
         ):
-            with self.subTest(key=key):
-                saved, measured[key] = measured[key], value
+            with self.subTest(key=key), changed_field(measured, key, value):
                 with self.assertRaisesRegex(ValueError, "live owner, digest or mapping"):
                     self.verify()
-                measured[key] = saved
         self.runtime["procstat_libraries"].append("/usr/lib/libssl.so.30")
         with self.assertRaisesRegex(ValueError, "live daemon"):
             self.verify()
