@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from connection_fixture import connected_clients, reconnect_client
+from connection_fixture import connected_clients, reconnect_client, station_client
 import test_board
 import test_members
 import test_runtime
@@ -53,6 +53,40 @@ def exited_server(stderr):
 
 
 class ConnectionFixtureTests(unittest.TestCase):
+    def test_single_connection_releases_server_on_failure(self):
+        for stage in ('connect', 'operation', 'close'):
+            with self.subTest(stage=stage):
+                closed = []
+
+                def close_client():
+                    closed.append('client')
+                    if stage == 'close':
+                        raise OSError(stage)
+
+                server = SimpleNamespace(port=1234, close=lambda: closed.append('server'))
+                client = SimpleNamespace(close=close_client)
+                factory = Mock(return_value=client)
+                if stage == 'connect':
+                    factory.side_effect = OSError(stage)
+                with self.assertRaisesRegex(OSError, stage):
+                    with station_client(server, factory) as current:
+                        self.assertIs(current, client)
+                        if stage == 'operation':
+                            raise OSError(stage)
+                factory.assert_called_once_with(server.port)
+                self.assertEqual(closed, ['server'] if stage == 'connect' else ['client', 'server'])
+
+    def test_new_session_is_owned_before_authentication(self):
+        original, replacement, guest = Mock(), Mock(), Mock()
+        factory = Mock(side_effect=[original, guest, replacement])
+        with self.assertRaisesRegex(OSError, 'login'):
+            with connected_clients(factory, 1234, 2) as clients:
+                current = reconnect_client(clients, original, factory, 1234)
+                self.assertIs(current, replacement)
+                raise OSError('login')
+        for client in (original, replacement, guest):
+            client.close.assert_called_once_with()
+
     def test_partial_group_closes_every_open_client(self):
         first, second = Mock(), Mock()
         factory = Mock(side_effect=[first, second, OSError('connect')])
