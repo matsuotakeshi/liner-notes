@@ -30,6 +30,35 @@ async def seed_withdrawal_cases(users, post):
     await post(users[0], 'old reply', 'retained reply', 2)
 
 
+def peer_config(local_dir, peer_dir, board, *, bbs_port, local_port, peer_port):
+    def q(x):
+        return json.dumps(str(x))
+
+    return f'''[node]
+identity = {q(local_dir / 'identity')}
+database = {q(local_dir / 'link.sqlite')}
+port = {local_port}
+interval = 1
+control_socket = {q(local_dir / 'control.sock')}
+rotate_tls = true
+[bbs]
+port = {bbs_port}
+login = "link"
+password_file = {q(local_dir / 'secret')}
+[[boards]]
+id = "{board}"
+local = 1
+[[origins]]
+certificate = {q(peer_dir / 'identity/identity.crt')}
+boards = ["{board}"]
+[[peers]]
+certificate = {q(peer_dir / 'identity/identity.crt')}
+boards = ["{board}"]
+host = "127.0.0.1"
+port = {peer_port}
+'''
+
+
 def configure_peers(reservations, dirs, configs, board, servers, services):
     # Keep both ephemeral ports bound while creating the configurations.
     # An early close allowed Solaris to reuse the port for the second peer
@@ -45,33 +74,15 @@ def configure_peers(reservations, dirs, configs, board, servers, services):
         configs.append(cfg)
         other = dirs[1 - i]
 
-        def q(x):
-            return json.dumps(str(x))
-
         cfg.write_text(
-            f'''[node]
-identity = {q(d / 'identity')}
-database = {q(d / 'link.sqlite')}
-port = {ports[i]}
-interval = 1
-control_socket = {q(d / 'control.sock')}
-rotate_tls = true
-[bbs]
-port = {servers[i].port}
-login = "link"
-password_file = {q(d / 'secret')}
-[[boards]]
-id = "{board}"
-local = 1
-[[origins]]
-certificate = {q(other / 'identity/identity.crt')}
-boards = ["{board}"]
-[[peers]]
-certificate = {q(other / 'identity/identity.crt')}
-boards = ["{board}"]
-host = "127.0.0.1"
-port = {ports[1 - i]}
-''',
+            peer_config(
+                d,
+                other,
+                board,
+                bbs_port=servers[i].port,
+                local_port=ports[i],
+                peer_port=ports[1 - i],
+            ),
             encoding='utf8',
         )
         subprocess.run(
