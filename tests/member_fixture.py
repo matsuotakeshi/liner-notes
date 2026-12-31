@@ -3,6 +3,7 @@
 from contextlib import closing
 import time
 
+from connection_fixture import connected_clients
 from test_board import Server
 from test_members import auth
 from test_runtime import Client
@@ -65,6 +66,14 @@ def register_station_members(binary, data, members, names):
     """Own the server and each connection, including cleanup if a registration fails."""
     with closing(Server(binary, data, members=members)) as server:
         register_raw_members(server, names)
+
+
+def register_mail_users(binary, data, members):
+    names = ('alice', 'bob', 'carol')
+    with closing(Server(binary, data, members=members)) as server:
+        with connected_clients(Client, server.port, len(names)) as clients:
+            for member_client, login in zip(clients, names):
+                auth(member_client, login, True)
 
 
 def register_alice(binary, board, users):

@@ -5,11 +5,8 @@ import select
 import subprocess
 import time
 
-from connection_fixture import connected_clients
 from member_fixture import register_in_order
 from test_board import Server
-from test_members import auth
-from test_runtime import Client
 
 
 def start_upload_sender(right, sender, source, names):
@@ -84,14 +81,6 @@ def read_download_count(api, *, end_prefix):
             count = int(row.split()[2])
         if row.startswith(end_prefix):
             return count
-
-
-def register_mail_users(binary, data, members):
-    names = ('alice', 'bob', 'carol')
-    with closing(Server(binary, data, members=members)) as server:
-        with connected_clients(Client, server.port, len(names)) as clients:
-            for member_client, login in zip(clients, names):
-                auth(member_client, login, True)
 
 
 def register_uploader(binary, notes, users):
