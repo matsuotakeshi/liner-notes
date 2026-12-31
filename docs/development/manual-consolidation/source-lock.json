@@ -148,7 +148,7 @@
   "tests/transfer_terminal_fixture.py": "c88511daa05938fa277ecb0ce63c86300fc442a203dac90f007cbf903104dffc",
   "tests/test_transfer_terminal.py": "93ebb25f8520d2ff8fad595bfc14be47798d8cca66d4997fc94d2cae7839cba0",
   "ci/freebsd_fixture_permissions.py": "7c421c1196c9aa4ea398216f3f5a7e7acccd76ee1f1f0d445e10f5b6343235de",
-  "tests/test_freebsd_fixture_permissions.py": "7e174d271da1a360c058ce1fd62fd7c9aaf331b19a7d681cca63542e853c3e73",
+  "tests/test_freebsd_fixture_permissions.py": "2fcfd57395e06d7945d2e53af87e519853644d886bb6c9ff0f8fec775b28f124",
   ".github/workflows/debian-package.yml": "e0b53476dc71b964eb4fdfad68d7e6df66b88762cb1a641b3df3b486b5613a33",
   "ci/solaris_smf_control.py": "20eed43925e39bccdaeaa86129e2264e2bb5ef41bd2957586f976c72bda49ec1",
   "ci/solaris_smf_method.py": "60b5372f17981107e3dec124d38c1eb994263991572e666688efcfbda27ae912",
