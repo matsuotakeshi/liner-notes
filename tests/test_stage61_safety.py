@@ -186,11 +186,17 @@ def check_menu_text(binary, board, server_options, all_groups):
         server.close()
 
 
-def check_partial_profile_write(saved, journal_write_limit, binary, board, server_options, profile, rejects):
+def check_partial_profile_write(
+    saved, journal_write_limit, binary, board, server_options, profile, rejects
+):
     limit = len(saved) + 100
 
     server = Server(
-        binary, board, **server_options, preexec_fn=journal_write_limit(limit), options=['--user-log', '-']
+        binary,
+        board,
+        **server_options,
+        preexec_fn=journal_write_limit(limit),
+        options=['--user-log', '-'],
     )
     client = Client(server.port)
     try:
