@@ -304,10 +304,19 @@ class _LinkDaemons:
         )
 
     def stop(self, i):
-        if self.processes[i]:
-            self.processes[i].terminate()
-            self.processes[i].wait(timeout=40)
+        process = self.processes[i]
+        if process is None:
+            return
+        process.terminate()
+        try:
+            process.wait(timeout=40)
+        except subprocess.TimeoutExpired:
+            # Reap only this fixture child. A forced shutdown must still fail the test.
+            process.kill()
+            process.wait(timeout=5)
             self.processes[i] = None
+            raise
+        self.processes[i] = None
 
     async def wait_for(self, test, seconds=45):
         deadline = time.monotonic() + seconds
