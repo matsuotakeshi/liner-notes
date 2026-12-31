@@ -64,9 +64,7 @@ def signup(server, command, gate, marker, capture=None):
 def _check_receipt(result, ui, ja, approval):
     assert ("自動発行".encode() if ja else b"assigned automatically") in result, ui
     if approval:
-        assert (
-            "申請を受け付けました".encode() if ja else b"Application received"
-        ) in result
+        assert ("申請を受け付けました".encode() if ja else b"Application received") in result
         assert ("登録完了".encode() if ja else b"Registration complete") not in result
 
 
