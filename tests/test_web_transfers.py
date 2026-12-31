@@ -108,10 +108,7 @@ async def benchmark_transfer_modes(a, b, base, app, session, original, headers, 
     print('PASS identical-payload benchmark ' + json.dumps(timings), flush=True)
 
 
-async def check_large_roundtrip(a, b, outsider, base, fixture, headers, encode):
-    expected = hashlib.file_digest(fixture.open('rb'), 'sha256').hexdigest()
-    size = fixture.stat().st_size
-    start = time.monotonic()
+async def _submit_large_upload(a, base, fixture, headers, encode):
     with fixture.open('rb') as data:
         async with a.post(
             base + 'upload',
@@ -124,8 +121,10 @@ async def check_large_roundtrip(a, b, outsider, base, fixture, headers, encode):
         ) as r:
             accepted = await r.json()
             assert r.status == 202, accepted
-            token = accepted['transfer']
-    accepted_seconds = time.monotonic() - start
+            return accepted['transfer']
+
+
+async def _verify_large_upload(a, outsider, base, token, start, expected, size):
     async with outsider.get(base + 'transfer/' + token) as r:
         assert r.status == 404
     while True:
@@ -139,9 +138,10 @@ async def check_large_roundtrip(a, b, outsider, base, fixture, headers, encode):
     v = job['result']
     assert job['http_status'] == 200, v
     assert v['sha256'] == expected and v['size'] == size, v
-    ident = v['id']
-    uploaded = time.monotonic() - start
-    print(f'PASS actual OBS upload: {size} bytes, {uploaded:.2f}s', flush=True)
+    return v['id']
+
+
+async def _verify_large_download(b, base, ident, expected, size):
     start = time.monotonic()
     received = 0
     digest = hashlib.sha256()
@@ -153,6 +153,20 @@ async def check_large_roundtrip(a, b, outsider, base, fixture, headers, encode):
             digest.update(chunk)
     downloaded = time.monotonic() - start
     assert received == size and digest.hexdigest() == expected
+    return downloaded
+
+
+async def check_large_roundtrip(a, b, outsider, base, fixture, headers, encode):
+    with fixture.open('rb') as source:
+        expected = hashlib.file_digest(source, 'sha256').hexdigest()
+    size = fixture.stat().st_size
+    start = time.monotonic()
+    token = await _submit_large_upload(a, base, fixture, headers, encode)
+    accepted_seconds = time.monotonic() - start
+    ident = await _verify_large_upload(a, outsider, base, token, start, expected, size)
+    uploaded = time.monotonic() - start
+    print(f'PASS actual OBS upload: {size} bytes, {uploaded:.2f}s', flush=True)
+    downloaded = await _verify_large_download(b, base, ident, expected, size)
     result = {
         'bytes': size,
         'sha256': expected,
