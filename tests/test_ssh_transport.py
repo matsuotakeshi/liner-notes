@@ -650,7 +650,9 @@ def run(binary):
         )
         with (
             _ssh_clients(server, ssh_port, host, fingerprint, auth_log_only=True) as (
-                transports, connect, screen
+                transports,
+                connect,
+                screen,
             ),
             closing(Telnet(server.port)) as telnet,
         ):
