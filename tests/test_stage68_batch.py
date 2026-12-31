@@ -16,9 +16,7 @@ from transfer_connectors import LineConnector
 def _publish_batch_files(api):
     for i in (1, 2):
         data = ('payload' + str(i)).encode()
-        ident = api.begin(
-            len(data), hashlib.sha256(data).hexdigest(), str(i) + '.txt', 'test'
-        )
+        ident = api.begin(len(data), hashlib.sha256(data).hexdigest(), str(i) + '.txt', 'test')
         api.write(ident, 0, data)
         api.finish(ident)
 
