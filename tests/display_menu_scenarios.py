@@ -594,6 +594,36 @@ def _check_wwiv_commands(index, body, admin, disabled):
         assert (item[index] in body) != disabled, body
 
 
+def _seed_menu_users(runtime, root, password, *, submenus):
+    """Register the login account and, for submenu checks, send it one message."""
+    mail_id = None
+    with closing(Server(runtime, root / "board", members=root / "members")) as server:
+        with closing(Raw(server.port)) as client:
+            auth(client, "menuuser", create=True, password=password)
+        if submenus:
+            with closing(Raw(server.port)) as client:
+                auth(client, "fixture", create=True)
+                mail_id = send_mail(
+                    client, "menuuser", "Submenu acceptance", "Body from fixture"
+                )
+    return mail_id
+
+
+def _check_standard_profile(name, screen, title, index, width, *, admin, disabled):
+    body, lines = _check_menu_layout(title, screen, name, width)
+    if name == "ktbbs" and not disabled:
+        _check_ktbbs_columns(index, lines, width, body)
+    if name == "net-cock":
+        _check_net_cock_commands(index, body, admin, lines, disabled)
+    if name == "vs":
+        assert ("[News: number order]", "[ニュース：番号連続]")[index] in body, body
+    if name == "wwiv":
+        _check_wwiv_commands(index, body, admin, disabled)
+    if name == "erika-k":
+        for code in ("2  FM", "3  MAIL", "4  C"):
+            assert (code in body) != disabled, body
+
+
 def check_standard_menus(
     runtime, root, language, width, admin=False, disabled=False, submenus=False
 ):
@@ -602,15 +632,7 @@ def check_standard_menus(
     password = "menu-test-only-8721"
     mail_id, vault, zhelper = None, None, None
     if admin or submenus:
-        with closing(Server(runtime, root / "board", members=root / "members")) as server:
-            with closing(Raw(server.port)) as client:
-                auth(client, "menuuser", create=True, password=password)
-            if submenus:
-                with closing(Raw(server.port)) as client:
-                    auth(client, "fixture", create=True)
-                    mail_id = send_mail(
-                        client, "menuuser", "Submenu acceptance", "Body from fixture"
-                    )
+        mail_id = _seed_menu_users(runtime, root, password, submenus=submenus)
     if admins:
         put(root, "admins", "1\n")
     if submenus:
@@ -648,18 +670,9 @@ def check_standard_menus(
             response = client.cmd(f"UI {name}", saved) + client.until(prompt)
             screen = response.decode("utf-8")
             title = heading[index]
-            body, lines = _check_menu_layout(title, screen, name, width)
-            if name == "ktbbs" and not disabled:
-                _check_ktbbs_columns(index, lines, width, body)
-            if name == "net-cock":
-                _check_net_cock_commands(index, body, admin, lines, disabled)
-            if name == "vs":
-                assert ("[News: number order]", "[ニュース：番号連続]")[index] in body, body
-            if name == "wwiv":
-                _check_wwiv_commands(index, body, admin, disabled)
-            if name == "erika-k":
-                for code in ("2  FM", "3  MAIL", "4  C"):
-                    assert (code in body) != disabled, body
+            _check_standard_profile(
+                name, screen, title, index, width, admin=admin, disabled=disabled
+            )
             if submenus:
                 check_submenus(client, name, prompt, language, width, admin, bool(zhelper), mail_id)
         assert password.encode() not in client.wire
