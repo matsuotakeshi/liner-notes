@@ -409,6 +409,7 @@ class DiagnosticsTests(unittest.TestCase):
             self.assertRaises(AssertionError) as failure,
         ):
             server.close()
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
         self.assertIs(failure.exception.__cause__, timeout)
         self.assertEqual(child.wait.call_args_list[0].kwargs, {'timeout': wait})
         child.terminate.assert_called_once_with()
@@ -440,6 +441,44 @@ class DiagnosticsTests(unittest.TestCase):
         evidence = self.shutdown_failure(ps_error=subprocess.TimeoutExpired('ps', 2))
         self.assertEqual(evidence['ps'], 'unavailable')
 
+    def test_invalid_stop_timeout_reaps_a_running_child(self):
+        server = object.__new__(test_board.Server)
+        child = server.proc = process()
+        with (
+            patch.dict(os.environ, {'LINER_TEST_STOP_TIMEOUT': 'inf'}),
+            self.assertRaisesRegex(ValueError, 'LINER_TEST_STOP_TIMEOUT'),
+        ):
+            server.close()
+        child.terminate.assert_not_called()
+        child.kill.assert_called_once_with()
+        child.wait.assert_called_once_with()
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    def test_interrupted_stop_wait_preserves_error_and_reaps_child(self):
+        server = object.__new__(test_board.Server)
+        child = server.proc = process()
+        error = InterruptedError('wait')
+        child.wait.side_effect = [error, -9]
+        with self.assertRaises(InterruptedError) as caught:
+            server.close()
+        self.assertIs(caught.exception, error)
+        child.terminate.assert_called_once_with()
+        child.kill.assert_called_once_with()
+        self.assertEqual(child.wait.call_count, 2)
+        child.wait.assert_called_with()
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    def test_crash_shutdown_preserves_exit_status_and_closes_pipes(self):
+        server = object.__new__(test_board.Server)
+        child = server.proc = process()
+        server.expected_errors = []
+        server.close(crash=True)
+        child.terminate.assert_not_called()
+        child.kill.assert_called_once_with()
+        child.wait.assert_called_once_with(timeout=5)
+        self.assertEqual(child.returncode, -9)
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
     def test_explicit_stderr_validator_runs_after_process_wait(self):
         server = exited_server('expected audit\n')
 
@@ -451,6 +490,7 @@ class DiagnosticsTests(unittest.TestCase):
         check = Mock(side_effect=validate)
         server.close(error_check=check)
         check.assert_called_once_with('expected audit\n')
+        self.assertTrue(server.proc.stdout.closed and server.proc.stderr.closed)
         server.proc.kill.assert_not_called()
 
     def test_stderr_validator_failure_is_not_swallowed(self):
@@ -460,6 +500,7 @@ class DiagnosticsTests(unittest.TestCase):
             server.close(error_check=check)
         server.proc.wait.assert_called_once_with(timeout=5)
         check.assert_called_once_with('wrong audit\n')
+        self.assertTrue(server.proc.stdout.closed and server.proc.stderr.closed)
 
     def test_normal_shutdown_keeps_stderr_assertion(self):
         server = exited_server('unexpected stderr\n')

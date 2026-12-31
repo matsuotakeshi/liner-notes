@@ -62,7 +62,7 @@ class Server:
 
     @contextmanager
     def observe_exit(self):
-        """Let a fault test check its own exit status and stderr before closing the pipes."""
+        """Close both pipes after the caller waits and reads diagnostics, even on failure."""
         with closing(self.proc.stdout), closing(self.proc.stderr):
             try:
                 yield self.proc
@@ -106,16 +106,17 @@ class Server:
             )
 
     def close(self, crash=False, *, error_check=None):
-        timeout = test_wait_timeout("LINER_TEST_STOP_TIMEOUT", 5)
-        if crash:
-            self.proc.kill()
-        else:
-            self.proc.terminate()
-        try:
-            self.proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired as error:
-            self._fail_slow_shutdown(timeout, error)
-        errors = self.proc.stderr.read()
+        with self.observe_exit() as proc:
+            timeout = test_wait_timeout("LINER_TEST_STOP_TIMEOUT", 5)
+            if crash:
+                proc.kill()
+            else:
+                proc.terminate()
+            try:
+                proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired as error:
+                self._fail_slow_shutdown(timeout, error)
+            errors = proc.stderr.read()
         if error_check is None:
             assert errors.splitlines() == self.expected_errors, errors
         else:
