@@ -11,6 +11,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 import test_zmodem_batch_resume as target
+import test_zmodem_workflows as workflows
 import zmodem_connector as connector
 
 
@@ -95,6 +96,21 @@ class InterruptedJournal(unittest.TestCase):
             self.assertFalse(work.exists())
             self.assertEqual(marker.read_bytes(), b"other")
             self.assertEqual(target.spool_contents(root), [unrelated])
+
+
+class SpoolCleanup(unittest.TestCase):
+    def test_reports_only_counts_from_the_failing_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            workflows.assert_spool_empty(root)
+            entries = [root / name for name in (
+                'pfile-private', 'pfile-second', 'liner-zmodem-log-private', 'private'
+            )]
+            with patch.object(workflows, 'spool_contents', side_effect=[entries, []]) as scan:
+                with self.assertRaises(AssertionError) as error:
+                    workflows.assert_spool_empty(root)
+            scan.assert_called_once_with(root)
+            self.assertEqual(str(error.exception), 'spool not empty: pfile=2 log=1 other=1')
 
 
 class IncompleteReceiveOption(unittest.TestCase):

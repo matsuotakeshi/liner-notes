@@ -2,7 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from test_zmodem_workflows import spool_contents
+from test_zmodem_workflows import assert_spool_empty, spool_contents
 import hashlib
 import os
 import pathlib
@@ -204,7 +204,7 @@ def check_personal_binary(bob, receive, view, receiver, target, spool):
     )
     assert code == 0 and b'Personal file sent.' in output, (code, output, error)
     assert (target / 'personal.bin').read_bytes() == binary
-    assert not spool_contents(spool)
+    assert_spool_empty(spool)
     print('PASS: personal binary round trip, full 10 KiB and failed replacement')
 
 
@@ -276,7 +276,7 @@ def check_personal_protocols(alice, receive, view, spool):
     assert code == 0 and PERSONAL_RECEIVED in output, (code, output, error)
     assert b'ymodem text' not in view(alice)
     assert b'0 / 10240' in alice.cmd('pfile', MMM_MAIN)
-    assert not spool_contents(spool)
+    assert_spool_empty(spool)
 
 
 def check_disconnect_cleanup(server, bob, spool):
@@ -289,7 +289,7 @@ def check_disconnect_cleanup(server, bob, spool):
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline and spool_contents(spool):
         time.sleep(0.02)
-    assert not spool_contents(spool)
+    assert_spool_empty(spool)
     with_client = Telnet(server.port)
     try:
         with_client.until()
@@ -402,7 +402,7 @@ def ssh_personal_check(binary, root, data, members, helper, spool, sender, sourc
         )
         assert code == 0 and b'Personal file received.' in output, (code, output, error)
         assert 'SSHで受信\r\n'.encode() in session.cmd('pfile -t', main)
-        assert not spool_contents(spool)
+        assert_spool_empty(spool)
     finally:
         if transport is not None:
             transport.close()
@@ -448,7 +448,7 @@ def check_file_round_trips(terminal, sender, receiver, source, target, api, down
         assert (target / name).read_bytes() == payload
         assert downloaded(ident) == 1
         assert b'PONG' in terminal.cmd('PING')
-    assert not spool_contents(spool)
+    assert_spool_empty(spool)
 
 
 def check_batch_receipts(terminal, receiver, source, workdir, downloaded, failed, spool):
@@ -478,7 +478,7 @@ def check_batch_receipts(terminal, receiver, source, workdir, downloaded, failed
     assert [downloaded(i) for i in (1, 2, 3)] == [2, 2, 2]  # skip/cancel must never count
     assert b'Selected 0' in terminal.cmd('BATCH CLEAR')
     assert b'BATCH ADD/REMOVE' in terminal.cmd('BATCH SEND')
-    assert not spool_contents(spool)
+    assert_spool_empty(spool)
 
 
 def check_failed_transfers(terminal, receiver, sender, source, target, failed, spool):
@@ -488,11 +488,11 @@ def check_failed_transfers(terminal, receiver, sender, source, target, failed, s
     begin_menu_upload(terminal, '')
     terminal.send(CANCEL_TRANSFER)
     assert failed(terminal.until())
-    assert not spool_contents(spool)
+    assert_spool_empty(spool)
     begin_menu_upload(terminal, '')
     code, out, err = transfer(terminal, sender, ['--', 'payload-0.bin', 'payload-1.bin'], source)
     assert failed(out)
-    assert not spool_contents(spool)
+    assert_spool_empty(spool)
 
 
 def check_talk_during_transfer(terminal, api, bbs):
@@ -577,7 +577,7 @@ def check_board_uploads(terminal, ctl, vault, sender, source, failed, spool):
     assert b'payload-0.bin' in terminal.cmd('FILESIN private')
     terminal.cmd('UIN private|denied', b'1 GiB.\r\n')
     assert failed(terminal.until())
-    assert not spool_contents(spool)
+    assert_spool_empty(spool)
     terminal.cmd('0')
     terminal.cmd('LANG ja')
 
@@ -690,7 +690,7 @@ def run(binary, ctl, receiver, sender, rights=False):
             api.close()
             bbs.close()
         time.sleep(0.1)
-        assert not spool_contents(spool), spool_contents(spool)
+        assert_spool_empty(spool)
         if os.getenv('LINER_TEST_ZMODEM_SSH') == '1':
             ssh_personal_check(binary, workdir, data, members, helper, spool, sender, source)
     print(
