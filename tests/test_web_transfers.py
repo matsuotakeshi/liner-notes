@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from webui.app import create_app
 from webui.bridge import BridgeError
 from test_board import Server
-from web_http_fixture import encode_file_field, loopback_config, start_web_app, web_endpoint
+from web_http_fixture import encode_file_field, loopback_config, resume_upload, start_web_app, web_endpoint
 
 
 async def check_resume_records(a, b, base, root, config, session, ident):
@@ -31,13 +31,9 @@ async def check_resume_records(a, b, base, root, config, session, ident):
 
 
 async def check_resume_source(a, base, headers, payload, ident):
-    async with a.post(
-        base + 'upload', data=b'different', headers={**headers, 'X-Upload-Resume': str(ident)}
-    ) as r:
+    async with resume_upload(a, base, headers, ident, b'different') as r:
         assert r.status == 409
-    async with a.post(
-        base + 'upload', data=payload, headers={**headers, 'X-Upload-Resume': str(ident)}
-    ) as r:
+    async with resume_upload(a, base, headers, ident, payload) as r:
         assert r.status == 200, await r.text()
     async with a.get(base + 'resumes') as r:
         assert not (await r.json())['uploads']

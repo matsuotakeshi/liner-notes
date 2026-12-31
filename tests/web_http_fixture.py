@@ -24,6 +24,13 @@ def encode_file_field(text):
     return base64.b64encode(text.encode()).decode()
 
 
+def resume_upload(client, base, headers, ident, data):
+    """Keep aiohttp's request object for both await and async with callers."""
+    return client.post(
+        base + 'upload', data=data, headers={**headers, 'X-Upload-Resume': str(ident)}
+    )
+
+
 def loopback_config(bbs, root, origin, *, listen=None):
     web_settings = {'origin': origin, 'secure_cookies': False, 'spool': str(root / 'spool')}
     if listen is not None:

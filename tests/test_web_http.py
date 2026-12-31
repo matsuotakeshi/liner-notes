@@ -20,6 +20,7 @@ from web_http_fixture import (
     encode_file_field,
     loopback_config,
     register_first_member,
+    resume_upload,
     start_web_app,
     web_endpoint,
 )
@@ -542,18 +543,12 @@ async def check_upload_resume_and_retry(a, b, post, base, payload, digest, heade
     ), r
     r = await post(b, 'action', upload_query)
     assert r['text'].startswith('ERR ') and 'upload' not in r['data'], r
-    r = await a.post(
-        base + 'upload', data=b'changed', headers={**headers, 'X-Upload-Resume': str(ident)}
-    )
+    r = await resume_upload(a, base, headers, ident, b'changed')
     assert r.status == 409
-    r = await a.post(
-        base + 'upload', data=payload, headers={**headers, 'X-Upload-Resume': str(ident)}
-    )
+    r = await resume_upload(a, base, headers, ident, payload)
     assert r.status == 200, await r.text()
     assert (await r.json())['id'] == ident
-    r = await a.post(
-        base + 'upload', data=payload, headers={**headers, 'X-Upload-Resume': str(ident)}
-    )
+    r = await resume_upload(a, base, headers, ident, payload)
     assert r.status == 200
     assert (await r.json())['already_committed']
 
