@@ -55,33 +55,54 @@ class _PtyReader:
         return result
 
 
-def pty_ping(command, timeout=12):
-    import pty
+def _start_ssh(command, slave, errors):
     import termios
     import tty
 
+    tty.setraw(slave)
+    termios.tcsetwinsize(slave, (24, 80))
+    assert os.isatty(slave) and termios.tcgetwinsize(slave) == (24, 80)
+    # stdin/stdout are a terminal, stderr remains separately readable.
+    # Avoid preexec_fn: the SSH test already has Paramiko threads.
+    return subprocess.Popen(
+        command,
+        stdin=slave,
+        stdout=slave,
+        stderr=errors,
+        start_new_session=True,
+        env={**os.environ, 'TERM': 'xterm'},
+    )
+
+
+def _finish_pty(master, slave, child):
+    try:
+        if slave is not None:
+            os.close(slave)
+        return _reap_ssh_child(child)
+    finally:
+        os.close(master)
+
+
+def pty_ping(command, timeout=12):
+    import pty
+
     master, slave = pty.openpty()
+    try:
+        reader = _PtyReader(master, timeout)
+        errors = tempfile.TemporaryFile()
+    except BaseException:
+        _finish_pty(master, slave, None)
+        raise
+
     child = None
-    reader = _PtyReader(master, timeout)
     phase = 'start'
     failure = None
-    with tempfile.TemporaryFile() as errors:
+    with errors:
         try:
-            tty.setraw(slave)
-            termios.tcsetwinsize(slave, (24, 80))
-            assert os.isatty(slave) and termios.tcgetwinsize(slave) == (24, 80)
-            # stdin/stdout are a terminal, stderr remains separately readable.
-            # Avoid preexec_fn: the SSH test already has Paramiko threads.
-            child = subprocess.Popen(
-                command,
-                stdin=slave,
-                stdout=slave,
-                stderr=errors,
-                start_new_session=True,
-                env={**os.environ, 'TERM': 'xterm'},
-            )
-            os.close(slave)
-            slave = None
+            child = _start_ssh(command, slave, errors)
+            # A failed close must not retry a descriptor another thread could reuse.
+            owned, slave = slave, None
+            os.close(owned)
 
             phase = 'initial BBS prompt'
             reader.until(b'] > ')
@@ -93,10 +114,7 @@ def pty_ping(command, timeout=12):
         except Exception as exc:
             failure = f'{type(exc).__name__}: {exc}'
         finally:
-            if slave is not None:
-                os.close(slave)
-            before_cleanup, cleanup = _reap_ssh_child(child)
-            os.close(master)
+            before_cleanup, cleanup = _finish_pty(master, slave, child)
             errors.seek(0, os.SEEK_END)
             errors.seek(max(0, errors.tell() - 4096))
             diagnostics = {
