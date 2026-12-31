@@ -133,36 +133,49 @@ def _check_wwiv_batch_menu(client, prompt, body, language, admin, binary):
     client.cmd("Q", prompt)
 
 
+def _read_submenu(client, name, screen, command, prompt):
+    try:
+        client.cmd(command, prompt)
+        return client.cmd("?", prompt).decode("utf-8")
+    except TimeoutError as error:
+        raise AssertionError(
+            f"{name} {screen} menu did not reach {prompt!r} after {command!r}"
+        ) from error
+
+
+def _check_file_submenu(client, name, prompt, body, language, *, admin, binary):
+    if name in ("wani-bbs", "erika-k"):
+        assert ("Path  " if language == "en" else "現在地  ") + "UTILITY" in body, body
+    elif name == "vs":
+        assert ("ZD " in body) == binary, body
+    elif name == "wwiv":
+        _check_wwiv_batch_menu(client, prompt, body, language, admin, binary)
+
+
+def _check_wwiv_sent_mail(client, main):
+    client.cmd("K", b"Sent mail: ")
+    sent = client.cmd("?", b"Sent mail: ").decode("utf-8")
+    assert "K ID " in sent and "E [ID]" not in sent, sent
+    client.cmd("Q", main)
+
+
 def check_submenus(client, name, main, language, width, admin, binary, mail_id):
     for screen, (command, prompt, back, en, ja, key) in zip(
         ("mail", "files", "settings"), SUBMENUS[name]
     ):
-        try:
-            client.cmd(command, prompt)
-            body = client.cmd("?", prompt).decode("utf-8")
-        except TimeoutError as error:
-            raise AssertionError(
-                f"{name} {screen} menu did not reach {prompt!r} after {command!r}"
-            ) from error
+        body = _read_submenu(client, name, screen, command, prompt)
         assert (en if language == "en" else ja) in body and key in body, (name, screen, body)
         assert "@IF" not in body and "@COL" not in body, (name, screen, body)
         assert all(cell_count(line) <= width for line in body.splitlines()), (name, width, body)
-        if screen == "files" and name in ("wani-bbs", "erika-k"):
-            assert ("Path  " if language == "en" else "現在地  ") + "UTILITY" in body, body
-        if name == "wani-bbs" and screen == "settings":
+        if screen == "files":
+            _check_file_submenu(client, name, prompt, body, language, admin=admin, binary=binary)
+        elif name == "wani-bbs" and screen == "settings":
             assert ("  manage " in body) == admin, body
-        if name == "vs" and screen == "mail":
+        elif name == "vs" and screen == "mail":
             _check_vs_selected_mail(client, prompt, body, language, mail_id)
-        if name == "vs" and screen == "files":
-            assert ("ZD " in body) == binary, body
-        if name == "wwiv" and screen == "files":
-            _check_wwiv_batch_menu(client, prompt, body, language, admin, binary)
         client.cmd(back, main)
     if name == "wwiv":
-        client.cmd("K", b"Sent mail: ")
-        sent = client.cmd("?", b"Sent mail: ").decode("utf-8")
-        assert "K ID " in sent and "E [ID]" not in sent, sent
-        client.cmd("Q", main)
+        _check_wwiv_sent_mail(client, main)
 
 
 def _write_theme_overrides(local):
