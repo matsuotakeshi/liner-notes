@@ -5,7 +5,6 @@ import sys
 import tempfile
 import subprocess
 import os
-import signal
 from member_fixture import login_member, register_in_order
 from test_board import Server, read
 from test_runtime import Client
@@ -187,15 +186,11 @@ def check_menu_text(binary, board, server_options, all_groups):
         server.close()
 
 
-def check_partial_profile_write(saved, resource, binary, board, server_options, profile, rejects):
+def check_partial_profile_write(saved, journal_write_limit, binary, board, server_options, profile, rejects):
     limit = len(saved) + 100
 
-    def partial_write():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
-
     server = Server(
-        binary, board, **server_options, preexec_fn=partial_write, options=['--user-log', '-']
+        binary, board, **server_options, preexec_fn=journal_write_limit(limit), options=['--user-log', '-']
     )
     client = Client(server.port)
     try:
@@ -230,10 +225,10 @@ def check_profile_journal(binary, board, member_path, server_options):
     rejects()
     profile.write_bytes(saved)
     if os.name == 'posix':
-        import fault_io as resource
+        from fault_io import journal_write_limit
 
         check_partial_profile_write(
-            saved, resource, binary, board, server_options, profile, rejects
+            saved, journal_write_limit, binary, board, server_options, profile, rejects
         )
 
 

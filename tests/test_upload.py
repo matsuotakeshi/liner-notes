@@ -165,8 +165,7 @@ def check_staging_symlink(cli, root, vault, chunk):
 
 
 def check_posix_staging_failures(cli, root, vault, chunk):
-    import fault_io as resource
-    import signal
+    from fault_io import journal_write_limit
 
     check_staging_symlink(cli, root, vault, chunk)
     # OS-level partial journal write: do not acknowledge or silently repair.
@@ -174,11 +173,7 @@ def check_posix_staging_failures(cli, root, vault, chunk):
     journal = vault / 'index.dat'
     before = journal.read_bytes()
 
-    def limit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (len(before) + 32, len(before) + 32))
-
-    cli('upload-finish', vault, short, ok=False, preexec_fn=limit)
+    cli('upload-finish', vault, short, ok=False, preexec_fn=journal_write_limit(len(before) + 32))
     assert journal.stat().st_size == len(before) + 32
     damaged = journal.read_bytes()
     cli('list', vault, ok=False)

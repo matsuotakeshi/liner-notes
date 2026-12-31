@@ -235,14 +235,10 @@ def copy_fault_inputs(data_dir, fault_dir):
             shutil.copy2(f, fault_dir / f.name)
 
 
-def check_failed_move(binary, data_dir, resource, signal):
+def check_failed_move(binary, data_dir, journal_write_limit):
     # Fail the first move journal append: no success receipt, no article relocation.
     fault_dir = data_dir / 'fault'
     copy_fault_inputs(data_dir, fault_dir)
-
-    def constrain():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (1024, 1024))
 
     server = Server(
         binary,
@@ -250,7 +246,7 @@ def check_failed_move(binary, data_dir, resource, signal):
         members=fault_dir / 'users',
         admins=fault_dir / 'admins',
         options=['--user-log', '-'],
-        preexec_fn=constrain,
+        preexec_fn=journal_write_limit(1024),
     )
     admin = Client(server.port)
     try:
@@ -270,15 +266,11 @@ def check_failed_move(binary, data_dir, resource, signal):
     assert result.returncode and (fault_dir / 'notes.boardmoves').read_bytes() == damaged
 
 
-def check_failed_access_log(binary, data_dir, resource, signal, action):
+def check_failed_access_log(binary, data_dir, journal_write_limit, action):
     fault_dir = data_dir / ('fault-log-' + action)
     copy_fault_inputs(data_dir, fault_dir)
     log = fault_dir / 'notes.boardaccess'
     limit = log.stat().st_size + 100
-
-    def loglimit():
-        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
 
     server = Server(
         binary,
@@ -286,7 +278,7 @@ def check_failed_access_log(binary, data_dir, resource, signal, action):
         members=fault_dir / 'users',
         admins=fault_dir / 'admins',
         options=['--user-log', '-'],
-        preexec_fn=loglimit,
+        preexec_fn=journal_write_limit(limit),
     )
     admin = Client(server.port)
     try:
@@ -350,12 +342,11 @@ def run(binary):
         retention.run(pathlib.Path(str(board) + '.boardaccess'), data_dir / 'retained', 0)
         reject_missing_sidecars(binary, board, users)
         if os.name == 'posix':
-            import fault_io as resource
-            import signal
+            from fault_io import journal_write_limit
 
-            check_failed_move(binary, data_dir, resource, signal)
+            check_failed_move(binary, data_dir, journal_write_limit)
             for action in ('READ', 'POST'):
-                check_failed_access_log(binary, data_dir, resource, signal, action)
+                check_failed_access_log(binary, data_dir, journal_write_limit, action)
     print(
         'PASS stage60 safety: inherited passwords, ACL/SIGOP scope, username case, order, INFO boundary/UTF-8/incomplete commit, missing sidecars and disabled retention; '
         + (
