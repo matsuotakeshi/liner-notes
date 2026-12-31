@@ -1,7 +1,7 @@
 """Actual lrzsz over the runtime Telnet menu; no password in the helper."""
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from test_zmodem_workflows import assert_spool_empty, spool_contents
 import hashlib
 import os
@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from connection_fixture import close_in_order
+from connection_fixture import close_in_order, connected_clients, tracked_connections
 from zmodem_host_fixture import write_transfer_helper
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
@@ -411,14 +411,9 @@ def ssh_personal_check(binary, root, data, members, helper, spool, sender, sourc
 
 def register_users(binary, data, members, vault):
     bbs = Server(binary, data, members=members, vault=vault)
-    alice, bob = Client(bbs.port), Client(bbs.port)
-    try:
+    with closing(bbs), connected_clients(Client, bbs.port, 2) as (alice, bob):
         auth(alice, 'alice', True)
         auth(bob, 'bob', True)
-    finally:
-        alice.close()
-        bob.close()
-        bbs.close()
 
 
 def begin_menu_upload(terminal, description):
@@ -539,8 +534,7 @@ def check_engine_limit(terminal, bbs, failed):
         for peer in waiting:
             assert failed(peer.until())
     finally:
-        for peer in waiting:
-            peer.close()
+        close_in_order(waiting)
 
 
 def check_hidden_download(terminal, api, failed):
@@ -660,18 +654,17 @@ def run(binary, ctl, receiver, sender, rights=False):
             language='en',
             options=['--ui-policy', 'MEMBERS', '--ui-allow', 'rtbbs,mmm'],
         )
-        terminal = Telnet(bbs.port)
-        guest = Telnet(bbs.port)
-        api = LineConnector('127.0.0.1', bbs.port, 'alice', PASSWORD)
+        with closing(bbs), tracked_connections() as track:
+            terminal = track(Telnet(bbs.port))
+            with closing(Telnet(bbs.port)) as guest:
+                api = track(LineConnector('127.0.0.1', bbs.port, 'alice', PASSWORD))
+                guest.until()
+                assert b'log in' in guest.cmd('ZUPLOAD').lower()
 
-        def downloaded(ident):
-            api.protocol.send(f'FILESTATS {ident}')
-            return read_download_count(api, end_prefix=b'END NEXT ')
+            def downloaded(ident):
+                api.protocol.send(f'FILESTATS {ident}')
+                return read_download_count(api, end_prefix=b'END NEXT ')
 
-        try:
-            guest.until()
-            assert b'log in' in guest.cmd('ZUPLOAD').lower()
-            guest.close()
             login_member(terminal, 'bob', PASSWORD)
             assert b'Vault (' in terminal.cmd('VAULT')
             check_file_round_trips(
@@ -685,10 +678,6 @@ def run(binary, ctl, receiver, sender, rights=False):
             check_board_uploads(terminal, ctl, vault, sender, source, failed, spool)
             check_mmm_transfers(bbs, sender, receiver, source, target, spool, downloaded)
             check_revoked_connection(terminal, api, rights)
-        finally:
-            terminal.close()
-            api.close()
-            bbs.close()
         time.sleep(0.1)
         assert_spool_empty(spool)
         if os.getenv('LINER_TEST_ZMODEM_SSH') == '1':
