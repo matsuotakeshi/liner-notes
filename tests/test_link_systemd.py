@@ -127,9 +127,11 @@ def run():
         config = Path('/run/systemd/system') / unit
         ready = partial(_wait_for_link, unit, socket_path, own, account)
 
+        # Only a successful exclusive create gives this fixture a unit to stop and remove.
+        stream = config.open('x')
         try:
-            with config.open('x') as stream:
-                stream.write(text)
+            with stream as output:
+                output.write(text)
             command('systemctl', 'daemon-reload')
             command('systemd-analyze', 'verify', config)
             assert (
