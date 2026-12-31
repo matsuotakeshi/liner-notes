@@ -79,6 +79,24 @@ def write_table(directory, name, fields, rows):
         writer.writerows(rows)
 
 
+def scope_row(name, data, kind, *, direct, included, probes):
+    reason = EXCLUSIONS.get(kind, "")
+    lines = (
+        data.count(b"\n") + int(bool(data) and not data.endswith(b"\n")) if not reason else None
+    )
+    usage = ""
+    if name in direct:
+        usage = "Makefile"
+    elif name in included:
+        usage = "include"
+    elif name in probes:
+        usage = "test/CI reference"
+    elif kind in C_INPUTS:
+        usage = "check manually"
+    state = "対象外" if reason else "未確認"
+    return name, kind, state, reason, usage, lines
+
+
 def collect(files, directory):
     directory.mkdir(parents=True, exist_ok=True)
     direct, included, probes = build_inputs(files)
@@ -89,21 +107,9 @@ def collect(files, directory):
     for name, data in sorted(files.items()):
         kind = classify(Path(name), data[:160].split(b"\n", 1)[0])
         kinds[kind] += 1
-        reason = EXCLUSIONS.get(kind, "")
-        lines = (
-            data.count(b"\n") + int(bool(data) and not data.endswith(b"\n")) if not reason else None
+        scope.append(
+            scope_row(name, data, kind, direct=direct, included=included, probes=probes)
         )
-        usage = ""
-        if name in direct:
-            usage = "Makefile"
-        elif name in included:
-            usage = "include"
-        elif name in probes:
-            usage = "test/CI reference"
-        elif kind in C_INPUTS:
-            usage = "check manually"
-        state = "対象外" if reason else "未確認"
-        scope.append((name, kind, state, reason, usage, lines))
         if kind == "python":
             python.append(name)
         elif kind in C_INPUTS:
