@@ -1,6 +1,7 @@
 """Compare behavior against the reviewed pre-format release in private temporary roots."""
 
 import hashlib
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -95,6 +96,41 @@ def reject_numeric_mutation(root):
     print("PASS altered numeric output rejected")
 
 
+def expected_captures():
+    """Keep the required combinations independent of the shared capture driver."""
+    interfaces = (
+        "rtbbs",
+        "mmm",
+        "mash",
+        "ktbbs",
+        "big-model",
+        "wani-bbs",
+        "net-cock",
+        "vs",
+        "wwiv",
+        "erika-k",
+    )
+    names = {"flat.json", "sqlite.json", "structured.json"}
+    for ui, language in product(interfaces, ("ja", "en")):
+        prefix = f"{ui}-{language}"
+        names.update(f"{prefix}-{mode}.txt" for mode in ("open", "approval"))
+        for width, step in product((40, 80, 120), ("menu", "selector", "return")):
+            names.add(f"{prefix}-{width}-{step}.bin")
+    return names
+
+
+def check_captures(result):
+    """Reject matching gaps in both builds, including substitutions of the same type."""
+    expected = expected_captures()
+    missing = expected - result.keys()
+    if missing:
+        raise ValueError(f"Missing capture: {min(missing)}")
+    if result.keys() != expected:
+        raise ValueError("Unexpected capture")
+    if digest(b"") in result.values():
+        raise ValueError("Empty capture")
+
+
 def observe(root, seed, output, *, zone):
     run(
         root,
@@ -102,15 +138,7 @@ def observe(root, seed, output, *, zone):
         zone=zone,
     )
     result = manifest(output)
-    expected = {".txt": 40, ".bin": 180, ".json": 3}
-    if (
-        len(result) != sum(expected.values())
-        or any(
-            sum(name.endswith(ext) for name in result) != count for ext, count in expected.items()
-        )
-        or digest(b"") in result.values()
-    ):
-        raise ValueError("Missing or empty capture")
+    check_captures(result)
     run(
         root,
         [
