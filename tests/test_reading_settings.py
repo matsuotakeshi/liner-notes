@@ -6,8 +6,8 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-from member_fixture import register_with_admin
-from test_board import Server, post
+from member_fixture import member_server_factory, register_with_admin
+from test_board import post
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd
@@ -151,16 +151,9 @@ def run(binary, vaultctl):
         # Runtime deliberately refuses a missing/uninitialized vault.
         subprocess.run([vaultctl, "init", str(root / "vault")], check=True, capture_output=True)
 
-        def start():
-            return Server(
-                binary,
-                root / "notes",
-                members=root / "members",
-                language="en",
-                vault=root / "vault",
-                admins=admins if admins.exists() else None,
-                options=["--database", str(database)],
-            )
+        start = member_server_factory(
+            binary, root / "notes", members=root / "members", admins=admins, database=database, vault=root / "vault"
+        )
 
         def sql(statement, params=()):
             with closing(sqlite3.connect(database)) as db:

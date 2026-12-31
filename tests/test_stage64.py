@@ -6,7 +6,8 @@ import tempfile
 import subprocess
 import sqlite3
 import contextlib
-from test_board import Server, post
+from member_fixture import member_server_factory
+from test_board import post
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd as _cmd, rows
@@ -222,16 +223,9 @@ def run(binary, vaultctl):
         subprocess.run([vaultctl, 'init', str(vault)], check=True, capture_output=True)
         (vault / 'limits.conf').write_text('max_files=0\nmax_events=0\nmax_bytes=0\n')
 
-        def start(**extra):
-            return Server(
-                binary,
-                board,
-                members=members,
-                vault=vault,
-                language='en',
-                admins=admins if admins.exists() else None,
-                **extra,
-            )
+        start = member_server_factory(
+            binary, board, members=members, admins=admins, database=None, vault=vault
+        )
 
         register_members(start, admins)
         exercise_scoped_permissions(start, members, board)

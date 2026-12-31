@@ -7,7 +7,8 @@ import tempfile
 import subprocess
 import sqlite3
 import time
-from test_board import Server, post
+from member_fixture import member_server_factory
+from test_board import post
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd
@@ -153,15 +154,9 @@ def run(binary, ctl):
         source = directory / 'source'
         import_file(ctl, vault, source)
 
-        def start():
-            return Server(
-                binary,
-                board,
-                members=users,
-                admins=admins if admins.exists() else None,
-                vault=vault,
-                language='en',
-            )
+        start = member_server_factory(
+            binary, board, members=users, admins=admins, database=None, vault=vault
+        )
 
         seed_accounts_and_news(start, admins)
         saved = save_checkpoints_and_group(start, board)

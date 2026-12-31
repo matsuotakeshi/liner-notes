@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import subprocess
+from member_fixture import member_server_factory
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth
@@ -163,14 +164,9 @@ def run(binary):
         admins = directory / 'admins'
         clients = []
 
-        def start():
-            return Server(
-                binary,
-                board,
-                members=members,
-                admins=admins if admins.exists() else None,
-                language='en',
-            )
+        start = member_server_factory(
+            binary, board, members=members, admins=admins, database=None
+        )
 
         register_members(start, admins)
         server = start()

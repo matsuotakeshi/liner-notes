@@ -4,8 +4,8 @@ from contextlib import closing, ExitStack
 from pathlib import Path
 import sys
 import tempfile
-from member_fixture import register_with_admin
-from test_board import Server, post
+from member_fixture import member_server_factory, register_with_admin
+from test_board import post
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd, rows
@@ -128,15 +128,9 @@ def run(binary):
         root = Path(directory)
         admins = root / "admins"
 
-        def start():
-            return Server(
-                binary,
-                root / "notes",
-                members=root / "members",
-                admins=admins if admins.exists() else None,
-                language="en",
-                options=["--database", str(root / "liner.sqlite")],
-            )
+        start = member_server_factory(
+            binary, root / "notes", members=root / "members", admins=admins, database=root / "liner.sqlite"
+        )
 
         register_with_admin(start, admins, ('admin', 'alice', 'bob'), encoding='utf-8')
         with closing(start()) as server, ExitStack() as stack:

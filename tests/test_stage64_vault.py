@@ -6,7 +6,7 @@ import tempfile
 import subprocess
 import hashlib
 import time
-from test_board import Server
+from member_fixture import member_server_factory
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_stage58 import cmd, rows, receive, counts
@@ -124,15 +124,9 @@ def run(binary, ctl):
         vault = root / 'vault'
         seed_vault(ctl, vault, root)
 
-        def start():
-            return Server(
-                binary,
-                board,
-                members=users,
-                admins=admins if admins.exists() else None,
-                vault=vault,
-                language='en',
-            )
+        start = member_server_factory(
+            binary, board, members=users, admins=admins, database=None, vault=vault
+        )
 
         register_roles(start, admins)
         server = start()
