@@ -42,6 +42,30 @@ class BaselineTests(unittest.TestCase):
                 check_boundaries.reject_change(root, path, b"changed", ["test"], "FAIL: guard")
             self.assertEqual(path.read_bytes(), original)
 
+    def test_summary_report_uses_utf8_and_lf(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "counts.json"
+            audit.write_json_report(
+                path, {"z": 1, "a": "\u5c40"}, ensure_ascii=False, sort_keys=True
+            )
+            self.assertEqual(path.read_bytes(), '{\n  "a": "\u5c40",\n  "z": 1\n}\n'.encode())
+
+    def test_failure_report_preserves_evidence_with_lf(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(os.environ),
+            patch.object(check_behavior, "OUTPUT", Path(tmp)),
+            patch.object(check_behavior, "test_detector"),
+            patch.object(check_behavior, "metadata", return_value={"label": "\u5c40\r\n"}),
+            patch.object(check_behavior, "check_pair", side_effect=ValueError("mismatch")),
+        ):
+            with self.assertRaisesRegex(ValueError, "mismatch"):
+                check_behavior.main()
+            self.assertEqual(
+                (Path(tmp) / "behavior.json").read_bytes(),
+                b'{\n  "label": "\\u5c40\\r\\n",\n  "matched": false\n}\n',
+            )
+
     def test_observation_clock(self):
         # Start just before every UTC hour, including the reported 17:59 -> 18:00.
         # Use a child as in the capture driver so the parent timezone stays intact.
