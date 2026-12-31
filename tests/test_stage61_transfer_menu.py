@@ -17,6 +17,14 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 from transfer_connectors import LineConnector
 
 
+def _start_verified_download(c, api, ident, payload, p):
+    assert api.info(ident) == (len(payload), hashlib.sha256(payload).hexdigest())
+    dest = p / ('target' + str(ident))
+    dest.mkdir()
+    c.cmd('DOWNLOAD ' + str(ident), b'selected protocol.\r\n')
+    return dest
+
+
 def _check_xy_roundtrips(c, api, sender, receiver, origin, p):
     for ident, mode in enumerate(('XMODEM', 'YMODEM'), 1):
         name = 'xy' + str(ident) + '.bin'
@@ -31,10 +39,7 @@ def _check_xy_roundtrips(c, api, sender, receiver, origin, p):
         c.cmd('UPLOAD ' + args, b'selected protocol.\r\n')
         code, out, err = send_xy(c, sender, origin, name, xmodem=mode == 'XMODEM')
         assert code == 0 and b'transfer completed' in out, (code, out, err)
-        assert api.info(ident) == (len(payload), hashlib.sha256(payload).hexdigest())
-        dest = p / ('target' + str(ident))
-        dest.mkdir()
-        c.cmd('DOWNLOAD ' + str(ident), b'selected protocol.\r\n')
+        dest = _start_verified_download(c, api, ident, payload, p)
         code, out, err = receive_xy(c, receiver, dest, name, xmodem=mode == 'XMODEM')
         assert code == 0 and b'transfer completed' in out, (code, out, err)
         got = (dest / name).read_bytes()
@@ -72,10 +77,7 @@ def _check_legacy_peers(c, api, origin, root, p):
         c.cmd('UPLOAD ' + args, b'selected protocol.\r\n')
         status, out, err = transfer_legacy(c, root, code, 'send', name, origin)
         assert status == 0 and b'transfer completed' in out, (status, out, err)
-        assert api.info(ident) == (len(payload), hashlib.sha256(payload).hexdigest())
-        dest = p / ('target' + str(ident))
-        dest.mkdir()
-        c.cmd('DOWNLOAD ' + str(ident), b'selected protocol.\r\n')
+        dest = _start_verified_download(c, api, ident, payload, p)
         status, out, err = transfer_legacy(c, root, code, 'receive', name, dest)
         assert status == 0 and b'transfer completed' in out, (status, out, err)
         assert (dest / name).read_bytes() == payload

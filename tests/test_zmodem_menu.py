@@ -211,22 +211,23 @@ def check_concurrent_personal_files(alice, bob, receive, view):
     assert b'other member' in view(bob) and b'personal note' not in view(bob)
 
 
-def check_personal_imports(alice):
-    alice.cmd('post #1', b'Title> ')
+def _preview_personal_import(alice):
     alice.cmd('Personal import', b'Text> ')
     alice.cmd('.', MMM_EDITOR)
     alice.cmd('g', MMM_EDITOR)
     assert b'personal note' in alice.cmd('p', MMM_EDITOR)
+
+
+def check_personal_imports(alice):
+    alice.cmd('post #1', b'Title> ')
+    _preview_personal_import(alice)
     saved = alice.cmd('w', b'NOTES>> ')
     assert b'Saved #' in saved, saved
     alice.cmd('/', MMM_MAIN)
 
     alice.cmd('mail', b'MAIL>> ')
     alice.cmd('send bob', b'Title> ')
-    alice.cmd('Personal import', b'Text> ')
-    alice.cmd('.', MMM_EDITOR)
-    alice.cmd('g', MMM_EDITOR)
-    assert b'personal note' in alice.cmd('p', MMM_EDITOR)
+    _preview_personal_import(alice)
     assert b'Mail sent' in alice.cmd('w', b'MAIL>> ')
     alice.cmd('.', MMM_MAIN)
 
