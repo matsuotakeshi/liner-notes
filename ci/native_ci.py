@@ -259,6 +259,23 @@ def _inspect_target(target, ssh, log, cancelled):
     return python
 
 
+def _upload_inputs(target, suite, archive, directory, log, cancelled):
+    host, key = TARGETS[target]
+
+    def upload(local, remote_name):
+        run_setup(
+            ["scp", *ssh_options(key), str(local), host + ":" + directory + "/" + remote_name],
+            log,
+            cancelled,
+        )
+
+    upload(archive, "source.tar.gz")
+    if suite == "ssh" and target in ("freebsd", "solaris"):
+        copy_offline_ssh_wheels(host, key, directory, log, cancelled)
+    if suite == "x86-package":
+        upload(ROOT / "build/x86-amd64-backup.tar.gz", "x86-amd64-backup.tar.gz")
+
+
 def _unpack_command(python, directory, digest, sha):
     bootstrap = (ROOT / "ci/native_remote.py").read_text(encoding="utf8")
     # Single-line command works with existing sh/csh login shells alike.
@@ -340,24 +357,7 @@ def execute_target(
             )
             validate_remote_directory(target, directory)
             result["remote_directory"] = directory
-            run_setup(
-                ["scp", *ssh_options(key), str(archive), host + ":" + directory + "/source.tar.gz"],
-                log,
-                cancelled,
-            )
-            if suite == "ssh" and target in ("freebsd", "solaris"):
-                copy_offline_ssh_wheels(host, key, directory, log, cancelled)
-            if suite == "x86-package":
-                run_setup(
-                    [
-                        "scp",
-                        *ssh_options(key),
-                        str(ROOT / "build/x86-amd64-backup.tar.gz"),
-                        host + ":" + directory + "/x86-amd64-backup.tar.gz",
-                    ],
-                    log,
-                    cancelled,
-                )
+            _upload_inputs(target, suite, archive, directory, log, cancelled)
             run_setup(
                 ssh + [_unpack_command(python, directory, digest, sha)],
                 log,
