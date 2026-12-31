@@ -162,42 +162,46 @@ def board_records(stream, stats, moves=(), withdrawn=frozenset()):
     stats['articles'] = len(boards) - 1
 
 
+def _decode_board_move(raw, sequence, previous_through):
+    """Validate one fixed-size move against its position and the last checkpoint."""
+    need(len(raw) == 4096, 'Truncated move journal')
+    valid_checksum(raw)
+    size = u32(raw, 24)
+    root = u32(raw, 12)
+    need(
+        raw[0] in (ord('M'), ord('S'))
+        and not any(raw[1:4])
+        and u32(raw, 4) == sequence
+        and 0 < u32(raw, 8) <= 999999
+        and size <= 80
+        and not any(raw[28 + size : -4]),
+        'Invalid move record',
+    )
+    text = raw[28 : 28 + size].decode('ascii')
+    parts = text.split(' ')
+    need(len(parts) == 3 and all(p.isdecimal() for p in parts), 'Invalid move fields')
+    origin, destination, through = map(int, parts)
+    need(
+        text == f'{origin} {destination} {through}'
+        and 0 < origin <= 1024
+        and 0 < destination <= 1024
+        and origin != destination
+        and 0 < root <= through <= 0x7FFFFFFE
+        and (previous_through is None or through >= previous_through),
+        'Invalid move bounds',
+    )
+    return root, origin, destination, through, chr(raw[0])
+
+
 def board_moves(path):
     if not path.exists():
         return []
     rows = []
     with locked(path) as f:
         need(exact(f, 8) == b'LNBMOV01', 'Unknown board move format')
-        sequence = 0
         while raw := f.read(4096):
-            need(len(raw) == 4096, 'Truncated move journal')
-            valid_checksum(raw)
-            sequence += 1
-            size = u32(raw, 24)
-            root = u32(raw, 12)
-            need(
-                raw[0] in (ord('M'), ord('S'))
-                and not any(raw[1:4])
-                and u32(raw, 4) == sequence
-                and 0 < u32(raw, 8) <= 999999
-                and size <= 80
-                and not any(raw[28 + size : -4]),
-                'Invalid move record',
-            )
-            text = raw[28 : 28 + size].decode('ascii')
-            parts = text.split(' ')
-            need(len(parts) == 3 and all(p.isdecimal() for p in parts), 'Invalid move fields')
-            origin, destination, through = map(int, parts)
-            need(
-                text == f'{origin} {destination} {through}'
-                and 0 < origin <= 1024
-                and 0 < destination <= 1024
-                and origin != destination
-                and 0 < root <= through <= 0x7FFFFFFE
-                and (not rows or through >= rows[-1][3]),
-                'Invalid move bounds',
-            )
-            rows.append((root, origin, destination, through, chr(raw[0])))
+            previous_through = rows[-1][3] if rows else None
+            rows.append(_decode_board_move(raw, len(rows) + 1, previous_through))
     return rows
 
 
