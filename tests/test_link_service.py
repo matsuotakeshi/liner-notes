@@ -421,7 +421,6 @@ async def _station_pair(p, binaries, services):
             server.close()
 
 
-
 async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=None):
     binaries, services = _station_commands(binary, peer_binary, link_cli, peer_script)
     async with _station_pair(p, binaries, services) as (servers, users, dirs, daemons):
