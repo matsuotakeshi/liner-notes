@@ -603,9 +603,7 @@ def _seed_menu_users(runtime, root, password, *, submenus):
         if submenus:
             with closing(Raw(server.port)) as client:
                 auth(client, "fixture", create=True)
-                mail_id = send_mail(
-                    client, "menuuser", "Submenu acceptance", "Body from fixture"
-                )
+                mail_id = send_mail(client, "menuuser", "Submenu acceptance", "Body from fixture")
     return mail_id
 
 
