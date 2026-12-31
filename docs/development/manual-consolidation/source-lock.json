@@ -849,7 +849,7 @@
   "src/session_profile_request.h": "839482d7a1378dfa020605e1585968759580e86e9d5517a49e47857bd808d66a",
   "src/member_journal.h": "a9a2fb49a8eecd34b3d91cd6d094af8ed6e619c6a04bfdb4eba86590ec87cfc1",
   "src/member_snapshot.c": "949e23831c29fe8fa1adb459c87bc8d7ea32d58ff653890da07229a6cef2f7b0",
-  "tests/test_display_template.c": "c93a218af3c8dc082948e3366d3a228e5a265655695dc2553b16359096b8a3ae",
+  "tests/test_display_template.c": "e71aa9689a6b147340a7fc160079472d4d8aadaac34ce45699fa6b27954c8b1c",
   "src/display_template.c": "a0e14c95319bcca082db085c2b8486a162f341dcbb0eefa96a0ece94ff39176c",
   "src/terminal.c": "07866fac11214037ab7048228cd617a0d4408a3c6b7e0bbeb17e7c64f407e7fb",
   "tests/test_vault_query_core.c": "f9ab33e35a6f91949aa9b8dc6a8fd89fcf384484b181fbb77217549b7b0b1b44",
