@@ -1,6 +1,5 @@
 """Capture VS menus and article screens from real Telnet sessions."""
 
-import argparse
 import re
 from contextlib import closing
 from pathlib import Path
@@ -8,8 +7,12 @@ import subprocess
 import tempfile
 import time
 
-from menu_capture_fixture import register_menu_users, save_menu_frame
-from test_board import Server
+from menu_capture_fixture import (
+    observed_menu_cases,
+    run_raw_capture,
+    save_menu_frame,
+    start_observed_menu,
+)
 from test_members import PASSWORD
 from test_telnet import Client
 from vault_fixture import stage_legacy_index
@@ -218,43 +221,21 @@ def capture(binary, output, baseline):
     for language in ("en", "ja"):
         with tempfile.TemporaryDirectory(prefix="ln-vs-layout-") as temp:
             root = Path(temp)
-            notes, members, catalog, admins, vault = (
-                root / name for name in ("notes", "members", "catalog", "admins", "vault")
-            )
+            catalog, vault = root / "catalog", root / "vault"
             db = ["--database-structured", str(root / "state.sqlite")]
             prepare_vault_and_catalog(binary, root, catalog, vault, db)
-            register_menu_users(binary, notes, members, catalog, db, admins)
             with closing(
-                Server(
-                    str(binary),
-                    notes,
-                    members=members,
-                    catalog=catalog,
-                    admins=admins,
-                    vault=vault,
-                    telnet=True,
-                    menu=True,
-                    language=language,
-                    options=db + OPTIONS,
+                start_observed_menu(
+                    binary, root, catalog, vault, data=db, language=language, profile=OPTIONS
                 )
             ) as server:
                 seed_articles_and_mail(server)
                 with closing(Client(server.port)) as observer:
                     login(observer, "observer")
                     send_mail(observer, "alice")
-                    for width in (40, 60, 80, 120):
-                        for role, user in (("admin", "alice"), ("member", "bob")):
-                            capture_session(server, user, width, role, language, output, baseline)
+                    for width, role, user in observed_menu_cases():
+                        capture_session(server, user, width, role, language, output, baseline)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("binary", type=Path)
-    parser.add_argument("output", type=Path, nargs="?")
-    parser.add_argument("--baseline", action="store_true")
-    args = parser.parse_args()
-    if args.output:
-        capture(args.binary.resolve(), args.output, args.baseline)
-    else:
-        with tempfile.TemporaryDirectory() as directory:
-            capture(args.binary.resolve(), Path(directory), args.baseline)
+    run_raw_capture(capture)
