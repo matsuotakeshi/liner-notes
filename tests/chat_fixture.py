@@ -1,21 +1,10 @@
 """Shared chat participants and line-oriented assertions for socket tests."""
 
-from test_board import Server
-from test_members import auth
-from test_runtime import Client
+from member_fixture import register_station_members
 
 
 def register_members(binary, data, members, admins):
-    server = Server(binary, data, members=members)
-    try:
-        for name in ('alice', 'bob', 'carol'):
-            client = Client(server.port)
-            try:
-                auth(client, name, True)
-            finally:
-                client.close()
-    finally:
-        server.close()
+    register_station_members(binary, data, members, ('alice', 'bob', 'carol'))
     admins.write_text('1\n')
 
 

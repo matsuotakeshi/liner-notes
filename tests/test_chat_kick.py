@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 from journal_fixture import journal_checksum
+from member_fixture import register_in_order
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -19,10 +20,7 @@ from test_telnet import Client as Telnet
 def register_members(binary, data, users, admins):
     server = Server(binary, data, members=users)
     try:
-        for name in ('alice', 'bob', 'carol'):
-            peer = Client(server.port)
-            auth(peer, name, True)
-            peer.close()
+        register_in_order(server, ('alice', 'bob', 'carol'))
     finally:
         server.close()
     admins.write_text('1\n3\n')

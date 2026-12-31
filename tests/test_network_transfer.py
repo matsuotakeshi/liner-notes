@@ -8,8 +8,8 @@ import subprocess
 import sys
 import tempfile
 from test_board import Server
-from test_runtime import Client
-from test_members import auth, PASSWORD
+from test_members import PASSWORD
+from member_fixture import register_station_members
 from test_vault import downloader
 from liner_test_paths import ROOT
 
@@ -32,16 +32,7 @@ def fails(call, text=None):
 
 
 def register_members(binary, data, users):
-    server = Server(binary, data, members=users)
-    try:
-        for name in ['alice', 'bob', 'carol']:
-            client = Client(server.port)
-            try:
-                auth(client, name, True)
-            finally:
-                client.close()
-    finally:
-        server.close()
+    register_station_members(binary, data, users, ['alice', 'bob', 'carol'])
 
 
 def check_anonymous_upload(server, empty_hash):

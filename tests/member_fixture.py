@@ -25,12 +25,27 @@ def member_server_factory(binary, store, *, members, admins, database, vault=Non
 
 
 def register_alice(binary, board, users):
+    """Seed one account, then close the registration connection before stopping the server."""
     server = Server(binary, board, members=users)
     member = Client(server.port)
     try:
         auth(member, 'alice', True)
     finally:
         member.close()
+        server.close()
+
+
+def register_station_members(binary, data, members, names):
+    """Own the server and each connection, including cleanup if a registration fails."""
+    server = Server(binary, data, members=members)
+    try:
+        for name in names:
+            client = Client(server.port)
+            try:
+                auth(client, name, True)
+            finally:
+                client.close()
+    finally:
         server.close()
 
 
