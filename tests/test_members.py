@@ -2,11 +2,11 @@ import pathlib
 import tempfile
 import sys
 import time
-import subprocess
 import concurrent.futures
 import hashlib
 import os
 import shutil
+from runtime_startup_fixture import probe_startup
 from test_runtime import Client, test_wait_timeout
 from test_board import Server, post, read
 from test_notes import page, navigate
@@ -210,7 +210,7 @@ def check_truncated_journal(binary, board, members, path):
     raw = members.read_bytes()
     broken = path / 'broken.dat'
     broken.write_bytes(raw[:-5])
-    result = subprocess.run([binary, '0', str(board), str(broken)], capture_output=True, timeout=10)
+    result = probe_startup(binary, board, broken)
     assert result.returncode and b'members:' in result.stderr and broken.read_bytes() == raw[:-5]
     print('PASS: truncated member journal rejected without alteration')
 

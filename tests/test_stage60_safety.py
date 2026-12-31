@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import importlib.util
+from runtime_startup_fixture import probe_startup
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth
@@ -84,9 +85,7 @@ def reject_invalid_edits(binary, board, users, retention):
             for reason, events in cases:
                 damaged = retention.encode(magic, events)
                 path.write_bytes(damaged)
-                result = subprocess.run(
-                    [binary, '0', str(board), str(users)], capture_output=True, timeout=10
-                )
+                result = probe_startup(binary, board, users)
                 assert result.returncode and diagnostic in result.stderr, (magic, reason)
                 assert path.read_bytes() == damaged, (magic, reason)
         finally:
@@ -192,7 +191,7 @@ def reject_incomplete_guide(binary, board, users):
     chunks = [original[i : i + 4096] for i in range(8, len(original), 4096)]
     end = max(i for i, row in enumerate(chunks) if row[:1] == b'E')
     policy.write_bytes(original[:8] + b''.join(chunks[:end]))
-    failed = subprocess.run([binary, '0', str(board), str(users)], capture_output=True, timeout=10)
+    failed = probe_startup(binary, board, users)
     assert failed.returncode and policy.read_bytes() == original[:8] + b''.join(chunks[:end])
     policy.write_bytes(original)
     return original
@@ -224,9 +223,7 @@ def reject_missing_sidecars(binary, board, users):
         file = pathlib.Path(str(board) + suffix)
         saved = file.read_bytes()
         file.unlink()
-        failed = subprocess.run(
-            [binary, '0', str(board), str(users)], capture_output=True, timeout=10
-        )
+        failed = probe_startup(binary, board, users)
         assert failed.returncode and not file.exists(), suffix
         file.write_bytes(saved)
 

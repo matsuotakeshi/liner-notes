@@ -1,9 +1,9 @@
 import pathlib
 import sys
 import tempfile
-import subprocess
 import os
 import struct
+from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
 from test_board import Server, post
 from test_runtime import Client
@@ -87,11 +87,6 @@ def check_japanese_telnet(binary, data, users):
         server.close()
 
 
-def attempt_restart(binary, data, users):
-    result = subprocess.run([binary, '0', str(data), str(users)], capture_output=True, timeout=10)
-    return result
-
-
 def check_corrupt_records(binary, data, users, raw):
     for field, value in [(4, 999), (8, 2), (9, 2), (10, 2), (11, 16), (12, 19), (16, 101)]:
         bad = bytearray(raw)
@@ -101,10 +96,10 @@ def check_corrupt_records(binary, data, users, raw):
         struct.pack_into('<I', row, 124, checksum)
         bad[-128:] = row
         users.write_bytes(bad)
-        result = attempt_restart(binary, data, users)
+        result = probe_startup(binary, data, users)
         assert result.returncode and users.read_bytes() == bad
     users.write_bytes(raw[:-1])
-    result = attempt_restart(binary, data, users)
+    result = probe_startup(binary, data, users)
     assert result.returncode and users.read_bytes() == raw[:-1]
     users.write_bytes(raw)
     print(
@@ -138,7 +133,7 @@ def check_short_write(binary, data, users, raw, board):
         diagnostic = server.proc.stderr.read()
         assert diagnostic == 'disconnect preferences: ERR member storage unavailable\n', diagnostic
     assert users.stat().st_size == limit and data.read_bytes() == board
-    result = attempt_restart(binary, data, users)
+    result = probe_startup(binary, data, users)
     assert result.returncode and users.stat().st_size == limit
     print(
         'PASS: actual short-write never acknowledges save; board/auth fail closed and truncated restart refused'

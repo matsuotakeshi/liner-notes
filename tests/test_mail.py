@@ -3,11 +3,11 @@
 import pathlib
 import sys
 import tempfile
-import subprocess
 import struct
 import os
 import sqlite3
 from contextlib import closing
+from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
 from test_board import Server, post
 from test_runtime import Client
@@ -198,7 +198,7 @@ def exercise_index_recovery(binary, data, members, root, journal, raw):
 def reject_invalid_records(binary, data, members, journal, raw, invalid_rows, invalid_fields):
     for damaged in invalid_rows + invalid_fields:
         journal.write_bytes(damaged)
-        r = subprocess.run([binary, '0', str(data), str(members)], capture_output=True, timeout=10)
+        r = probe_startup(binary, data, members)
         assert r.returncode and journal.read_bytes() == damaged
     journal.write_bytes(raw)
 

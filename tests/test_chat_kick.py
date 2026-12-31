@@ -3,9 +3,9 @@
 import os
 import pathlib
 import struct
-import subprocess
 import sys
 import tempfile
+from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
 from member_fixture import register_in_order
 from test_board import Server
@@ -111,15 +111,6 @@ def check_audit_restart(binary, data, args):
         server.close()
 
 
-def attempt_restart(binary, admins, data, users):
-    result = subprocess.run(
-        [binary, '--admins', str(admins), '0', str(data), str(users)],
-        capture_output=True,
-        timeout=10,
-    )
-    return result
-
-
 def check_invalid_journal(binary, admins, data, users, journal, raw):
     for offset, value in [(1, 0), (8, 0), (8, 1), (12, 1), (16, 0)]:
         bad = bytearray(raw)
@@ -132,7 +123,7 @@ def check_invalid_journal(binary, admins, data, users, journal, raw):
         struct.pack_into('<I', row, 28, checksum)
         bad[-32:] = row
         journal.write_bytes(bad)
-        result = attempt_restart(binary, admins, data, users)
+        result = probe_startup(binary, data, users, admins=admins)
         assert result.returncode and journal.read_bytes() == bad
     journal.write_bytes(raw)
 
@@ -175,7 +166,7 @@ def check_partial_write(binary, admins, data, users, args, journal, raw):
         bob.close()
         server.close()
     assert journal.stat().st_size == limit
-    result = attempt_restart(binary, admins, data, users)
+    result = probe_startup(binary, data, users, admins=admins)
     assert result.returncode and journal.stat().st_size == limit
     journal.write_bytes(raw)
 

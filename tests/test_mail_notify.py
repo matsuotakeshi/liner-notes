@@ -3,10 +3,10 @@
 import pathlib
 import sys
 import tempfile
-import subprocess
 import struct
 import os
 import socket
+from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
 from test_board import Server
 from test_runtime import Client
@@ -115,7 +115,7 @@ def _check_damaged_records(binary, data, members, raw):
     struct.pack_into('<I', bad, offset + 124, h)
     for damaged in [bytes(bad), raw[: offset + 127]]:
         members.write_bytes(damaged)
-        r = subprocess.run([binary, '0', str(data), str(members)], capture_output=True, timeout=10)
+        r = probe_startup(binary, data, members)
         assert r.returncode and members.read_bytes() == damaged
     members.write_bytes(raw)
 
@@ -134,7 +134,7 @@ def _check_failed_append(binary, data, members, raw):
         b.close()
         s.close()
     assert members.stat().st_size == limit
-    r = subprocess.run([binary, '0', str(data), str(members)], capture_output=True, timeout=10)
+    r = probe_startup(binary, data, members)
     assert r.returncode
 
 

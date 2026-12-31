@@ -4,7 +4,7 @@ import hashlib
 import pathlib
 import sys
 import tempfile
-import subprocess
+from runtime_startup_fixture import probe_startup
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -237,7 +237,7 @@ def check_disabled_mail(start):
 def check_truncated_journal(binary, data, members, journal):
     saved = journal.read_bytes()
     journal.write_bytes(saved[:-1])
-    result = subprocess.run([binary, '0', str(data), str(members)], capture_output=True, timeout=10)
+    result = probe_startup(binary, data, members)
     assert result.returncode
     journal.write_bytes(saved)
 

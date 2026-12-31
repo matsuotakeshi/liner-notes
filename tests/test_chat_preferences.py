@@ -3,9 +3,9 @@
 import os
 import pathlib
 import struct
-import subprocess
 import sys
 import tempfile
+from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
 from test_board import Server
 from test_runtime import Client
@@ -134,11 +134,6 @@ def malformed_record(original, kind, offset, value):
     return row
 
 
-def restart_damaged(binary, data, users):
-    result = subprocess.run([binary, '0', str(data), str(users)], capture_output=True, timeout=10)
-    return result
-
-
 def check_malformed_journal(binary, data, users, original, raw):
     # Valid-checksum malformed records are rejected without rewriting the file.
     for kind, offset, value in [
@@ -153,10 +148,10 @@ def check_malformed_journal(binary, data, users, original, raw):
         row = malformed_record(original, kind, offset, value)
         bad = raw + row
         users.write_bytes(bad)
-        result = restart_damaged(binary, data, users)
+        result = probe_startup(binary, data, users)
         assert result.returncode and users.read_bytes() == bad
     users.write_bytes(raw[:-1])
-    result = restart_damaged(binary, data, users)
+    result = probe_startup(binary, data, users)
     assert result.returncode and users.read_bytes() == raw[:-1]
     users.write_bytes(raw)
 
@@ -174,7 +169,7 @@ def check_short_write(binary, data, users, raw):
         bob.close()
         server.close()
     assert users.stat().st_size == limit
-    result = restart_damaged(binary, data, users)
+    result = probe_startup(binary, data, users)
     assert result.returncode and users.stat().st_size == limit
     print(
         'PASS: short write does not acknowledge saved settings; damaged restart rejected unchanged'

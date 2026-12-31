@@ -3,10 +3,10 @@
 from contextlib import ExitStack, closing
 import os
 import pathlib
-import subprocess
 import sys
 import tempfile
 import time
+from runtime_startup_fixture import probe_startup
 from test_runtime import Client
 from test_board import Server, post, read
 from test_members import assert_password_record, auth, mark, unread, PASSWORD
@@ -161,14 +161,9 @@ def check_telnet_change(binary, board, users):
         server.close()
 
 
-def restart_incomplete(binary, board, users):
-    result = subprocess.run([binary, '0', str(board), str(users)], capture_output=True, timeout=10)
-    return result
-
-
 def check_truncated_record(binary, board, users, raw):
     users.write_bytes(raw[:-1])
-    result = restart_incomplete(binary, board, users)
+    result = probe_startup(binary, board, users)
     assert result.returncode and users.read_bytes() == raw[:-1]
     users.write_bytes(raw)
 
@@ -193,7 +188,7 @@ def check_short_write(binary, board, users, raw, original_board):
         visitor.close()
         server.close()
     assert users.stat().st_size == limit and board.read_bytes() == original_board
-    result = restart_incomplete(binary, board, users)
+    result = probe_startup(binary, board, users)
     assert result.returncode and users.stat().st_size == limit
     print(
         'PASS: OS short-write never acknowledges change; further board/auth access fails closed; truncated restart refused'

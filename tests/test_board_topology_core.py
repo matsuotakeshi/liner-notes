@@ -2,9 +2,9 @@
 
 from contextlib import closing, ExitStack
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
+from runtime_startup_fixture import probe_startup
 from member_fixture import prepare_board_station
 from test_board import post, read
 from test_log_retention import data, record
@@ -65,9 +65,7 @@ def reject_early_location(binary, store, members, branch, nested, late):
         for events in ([missing], [*visited, missing], [*visited, wrong_board]):
             invalid = data(b'LNBACC01', events)
             path.write_bytes(invalid)
-            result = subprocess.run(
-                [binary, '0', str(store), str(members)], capture_output=True, timeout=10
-            )
+            result = probe_startup(binary, store, members)
             assert result.returncode and b'board access: unknown article/location' in result.stderr
             assert path.read_bytes() == invalid
     finally:

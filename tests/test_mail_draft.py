@@ -3,8 +3,8 @@
 import pathlib
 import sys
 import tempfile
-import subprocess
 import os
+from runtime_startup_fixture import probe_startup
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -136,11 +136,6 @@ def check_telnet_editor(binary, data, members, lang):
         server.close()
 
 
-def restart_incomplete(binary, data, members):
-    result = subprocess.run([binary, '0', str(data), str(members)], capture_output=True, timeout=10)
-    return result
-
-
 def check_partial_save(binary, data, members, directory, raw):
     from fault_io import limited_journal_server
 
@@ -159,14 +154,14 @@ def check_partial_save(binary, data, members, directory, raw):
         alice.close()
         server.close()
     assert (directory / 'members.mail').stat().st_size == limit
-    result = restart_incomplete(binary, data, members)
+    result = probe_startup(binary, data, members)
     assert result.returncode and (directory / 'members.mail').stat().st_size == limit
     (directory / 'members.mail').write_bytes(raw)
 
 
 def check_truncation(binary, data, members, directory, raw):
     (directory / 'members.mail').write_bytes(raw[:-1])
-    result = restart_incomplete(binary, data, members)
+    result = probe_startup(binary, data, members)
     assert result.returncode and (directory / 'members.mail').read_bytes() == raw[:-1]
 
 
