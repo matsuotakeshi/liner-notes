@@ -379,16 +379,17 @@ def native_baseline(sha):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for operation, params in {
-        "stage": ("platform", "output"),
-        "snapshot": ("platform", "root", "image", "output"),
-        "attest": ("platform", "output"),
-        "previous": ("platform", "base", "sha", "output"),
-        "reuse": ("platform", "previous_path", "output"),
-        "collect": ("platform", "sha", "output"),
-        "native-baseline": ("sha",),
+    for operation, (handler, params) in {
+        "stage": (stage, ("platform", "output")),
+        "snapshot": (snapshot, ("platform", "root", "image", "output")),
+        "attest": (attest, ("platform", "output")),
+        "previous": (previous, ("platform", "base", "sha", "output")),
+        "reuse": (reuse, ("platform", "previous_path", "output")),
+        "collect": (collect, ("platform", "sha", "output")),
+        "native-baseline": (native_baseline, ("sha",)),
     }.items():
         command = sub.add_parser(operation)
+        command.set_defaults(handler=handler)
         for param in params:
             if param == "platform":
                 command.add_argument(param, choices=WORKFLOWS)
@@ -398,8 +399,9 @@ def main():
                 )
     args = vars(parser.parse_args())
     operation = args.pop("command")
+    handler = args.pop("handler")
     try:
-        globals()[operation.replace("-", "_")](**args)
+        handler(**args)
     except (
         KeyError,
         TypeError,
