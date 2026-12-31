@@ -192,21 +192,72 @@ async def web_connector(server, message):
         await bridge.close()
 
 
+def _write_catalog(catalog):
+    catalog.write_text(
+        "1|0|all|member|General\n2|1|all|member|Shared board\n3|1|g1|g1|Restricted child\n"
+        "4|1|all|member|Public parent\n5|1|all|member|Common\n6|0|all|member|Other\n"
+        "7|6|all|member|Common\n8|0|g1|g1|Hidden parent\n9|5|all|member|Deep\n"
+        "10|4|g1|g1|Restricted grandchild\n11|9|all|member|Leaf\n12|0|all|member|Empty\n"
+        "13|8|all|member|Delegated child\n14|0|all|member|Page one\n15|0|all|member|Page two\n"
+        "16|0|all|member|Page three\n",
+        encoding="utf-8",
+    )
+
+
+def _seed_shared_thread(server):
+    with closing(Raw(server.port)) as client:
+        auth(client, "admin")
+        raw_command(client, "SIGOP 13 4", b"SIGOP SET 13 4")
+        raw_command(client, "BOARDSET 4|1|all|member|Public parent|", b"BOARD UPDATED 4")
+        raw_command(client, "BOARDOPTIONS 4 BOARD 99 0 0 1000", b"BOARD OPTIONS SAVED")
+        raw_command(client, "BOARD 2", b"BOARD 2 Shared board")
+        message = post(client, "Shared fixture", "Shared body")
+        post(client, "Shared reply", "Reply body", message)
+    return message
+
+
+def _check_wwiv_pages(client, message):
+    main = LOGIN["wwiv"][1]
+    first = client.cmd("*", main)
+    second = client.cmd("MORE", main)
+    assert [
+        int(n) for n in re.findall(rb"(?m)^ *(\d+) : ", first + second)
+    ] == VISIBLE
+    assert all(name not in first + second for name in PRIVATE)
+    assert (first + second).count(b"Common") == 2
+    client.cmd("2", b"[2][Shared board]: ")
+    assert b"Shared fixture" in client.cmd("ST", b"Read: ")
+    assert b"Shared body" in client.cmd(str(message), b"Read: ")
+
+
+def _check_delegated_switch(start):
+    with closing(start("mmm")) as server, closing(Client(server.port)) as client:
+        login(client, "mmm", "delegate")
+        boards = client.cmd("notes", b"NOTES>> ")
+        assert b"Delegated child" in boards and b"Hidden parent" not in boards, boards
+        assert b"Delegated child" in client.cmd(row_number(boards, 13), b"NOTES>> ")
+        client.cmd("/", b"MAIN>> ")
+        client.cmd("UI ktbbs", b"UI preference saved.")
+        client.until(b"MAIN> ")
+        assert b"Delegated child" in client.cmd("R #13", b"READ> ")
+
+
+def _check_narrow_mash(start):
+    with closing(start("mash", "ja")) as server, closing(Client(server.port)) as client:
+        login(client, "mash", "japanese")
+        client.send(naws_frame(40, 24))
+        assert b"General [+]" in client.cmd("map", b"NOTES>> ")
+        parent = client.cmd("1", b"NOTES>> ")
+        assert "子ボード".encode() in parent, parent
+
+
 def run(binary, display=False):
     with tempfile.TemporaryDirectory(prefix="ln-board-reach-") as tmp:
         root = Path(tmp)
         notes, members, catalog, admins, accounts = (
             root / name for name in ("notes", "members", "catalog", "admins", "link-accounts")
         )
-        catalog.write_text(
-            "1|0|all|member|General\n2|1|all|member|Shared board\n3|1|g1|g1|Restricted child\n"
-            "4|1|all|member|Public parent\n5|1|all|member|Common\n6|0|all|member|Other\n"
-            "7|6|all|member|Common\n8|0|g1|g1|Hidden parent\n9|5|all|member|Deep\n"
-            "10|4|g1|g1|Restricted grandchild\n11|9|all|member|Leaf\n12|0|all|member|Empty\n"
-            "13|8|all|member|Delegated child\n14|0|all|member|Page one\n15|0|all|member|Page two\n"
-            "16|0|all|member|Page three\n",
-            encoding="utf-8",
-        )
+        _write_catalog(catalog)
         db = ["--database-structured", str(root / "state.sqlite")]
         with closing(Server(binary, notes, members=members, catalog=catalog, options=db)) as server:
             for user in ("admin", "reader", "link", "delegate", "japanese"):
@@ -251,29 +302,12 @@ def run(binary, display=False):
         with closing(
             Server(binary, notes, members=members, catalog=catalog, admins=admins, options=options)
         ) as server:
-            with closing(Raw(server.port)) as client:
-                auth(client, "admin")
-                raw_command(client, "SIGOP 13 4", b"SIGOP SET 13 4")
-                raw_command(client, "BOARDSET 4|1|all|member|Public parent|", b"BOARD UPDATED 4")
-                raw_command(client, "BOARDOPTIONS 4 BOARD 99 0 0 1000", b"BOARD OPTIONS SAVED")
-                raw_command(client, "BOARD 2", b"BOARD 2 Shared board")
-                message = post(client, "Shared fixture", "Shared body")
-                post(client, "Shared reply", "Reply body", message)
+            message = _seed_shared_thread(server)
         for profile in (*FLAT, *HIERARCHICAL):
             with closing(start(profile)) as server, closing(Client(server.port)) as client:
                 login(client, profile)
                 if profile == "wwiv":
-                    main = LOGIN["wwiv"][1]
-                    first = client.cmd("*", main)
-                    second = client.cmd("MORE", main)
-                    assert [
-                        int(n) for n in re.findall(rb"(?m)^ *(\d+) : ", first + second)
-                    ] == VISIBLE
-                    assert all(name not in first + second for name in PRIVATE)
-                    assert (first + second).count(b"Common") == 2
-                    client.cmd("2", b"[2][Shared board]: ")
-                    assert b"Shared fixture" in client.cmd("ST", b"Read: ")
-                    assert b"Shared body" in client.cmd(str(message), b"Read: ")
+                    _check_wwiv_pages(client, message)
                 elif profile == "erika-k":
                     erika_tree(client, message)
                 elif profile in TREES:
@@ -286,21 +320,8 @@ def run(binary, display=False):
                             admin.until(b"\r\n")
                         flat(client, profile, admin)
                 print(f"PASS: {profile} board selector", flush=True)
-        with closing(start("mmm")) as server, closing(Client(server.port)) as client:
-            login(client, "mmm", "delegate")
-            boards = client.cmd("notes", b"NOTES>> ")
-            assert b"Delegated child" in boards and b"Hidden parent" not in boards, boards
-            assert b"Delegated child" in client.cmd(row_number(boards, 13), b"NOTES>> ")
-            client.cmd("/", b"MAIN>> ")
-            client.cmd("UI ktbbs", b"UI preference saved.")
-            client.until(b"MAIN> ")
-            assert b"Delegated child" in client.cmd("R #13", b"READ> ")
-        with closing(start("mash", "ja")) as server, closing(Client(server.port)) as client:
-            login(client, "mash", "japanese")
-            client.send(naws_frame(40, 24))
-            assert b"General [+]" in client.cmd("map", b"NOTES>> ")
-            parent = client.cmd("1", b"NOTES>> ")
-            assert "子ボード".encode() in parent, parent
+        _check_delegated_switch(start)
+        _check_narrow_mash(start)
         with closing(start("rtbbs")) as server:
             asyncio.run(web_connector(server, message))
         print(
