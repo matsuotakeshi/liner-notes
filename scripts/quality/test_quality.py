@@ -10,12 +10,38 @@ from unittest.mock import patch
 
 import audit
 import check_behavior
+import check_boundaries
 from c_metrics import measure, new_parser
 from formatting import measure_format
 from scope import classify, inventory
 
 
 class BaselineTests(unittest.TestCase):
+    def test_negative_probe_requires_a_real_change(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("check_boundaries.subprocess.run") as run:
+            root = Path(tmp)
+            path = root / "fixture.c"
+            path.write_bytes(b"unchanged")
+            with self.assertRaisesRegex(AssertionError, "No change"):
+                check_boundaries.reject_change(root, path, b"unchanged", ["test"], "FAIL: guard")
+            run.assert_not_called()
+
+    def test_negative_probe_restores_source_on_failure(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("check_boundaries.subprocess.run") as run:
+            root = Path(tmp)
+            path = root / "fixture.c"
+            original = b"original\r\n"
+            path.write_bytes(original)
+            for status, error in ((0, b"FAIL: guard"), (1, b"FAIL: other"), (2, b"FAIL: guard")):
+                run.return_value = subprocess.CompletedProcess([], status, stderr=error)
+                with self.subTest(status=status), self.assertRaisesRegex(AssertionError, "guard"):
+                    check_boundaries.reject_change(root, path, b"changed", ["test"], "FAIL: guard")
+                self.assertEqual(path.read_bytes(), original)
+            run.side_effect = subprocess.TimeoutExpired("test", 60)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                check_boundaries.reject_change(root, path, b"changed", ["test"], "FAIL: guard")
+            self.assertEqual(path.read_bytes(), original)
+
     def test_observation_clock(self):
         # Start just before every UTC hour, including the reported 17:59 -> 18:00.
         # Use a child as in the capture driver so the parent timezone stays intact.
