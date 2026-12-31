@@ -93,7 +93,9 @@ def run(binary, ctl, receiver, sender):
             deliver_batch(clients.bob, sender, source, names, clients.raw)
             assert clients.api.info(1) == (len(payload), hashlib.sha256(payload).hexdigest())
             check_single_download(clients.alice, clients.sysop, receiver, target, name, payload)
-            check_batch_download(clients.alice, clients.sysop, receiver, workspace, name, payload, extras)
+            check_batch_download(
+                clients.alice, clients.sysop, receiver, workspace, name, payload, extras
+            )
             assert not spool_contents(spool)
             small, large = interrupt_upload(clients.bob, sender, source, spool)
             clients.bob = Telnet(server.port)
