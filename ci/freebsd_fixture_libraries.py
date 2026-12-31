@@ -95,8 +95,7 @@ def _read_provider(name, directories, readelf):
     with os.fdopen(os.open(source, flags), 'rb') as stream:
         info = os.fstat(stream.fileno())
         require(
-            _library_identity(info)
-            == identity,
+            _library_identity(info) == identity,
             'Library changed during inspection',
         )
         content = stream.read(before.st_size + 1)
@@ -104,8 +103,7 @@ def _read_provider(name, directories, readelf):
     require(
         len(content) == before.st_size
         and alias.resolve(strict=True) == source
-        and _library_identity(after)
-        == identity,
+        and _library_identity(after) == identity,
         'Library changed during copy',
     )
     return index, source, dependencies, content
@@ -118,9 +116,7 @@ def _write_library(root, relative, content):
         parent = parent / part
         parent.mkdir(exist_ok=True)
         require(
-            parent.is_dir()
-            and not parent.is_symlink()
-            and parent.resolve().is_relative_to(root),
+            parent.is_dir() and not parent.is_symlink() and parent.resolve().is_relative_to(root),
             'Fixture library directory escapes its private root',
         )
     with destination.open('xb') as stream:
