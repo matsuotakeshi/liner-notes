@@ -341,6 +341,23 @@ def verify_x86(folder, platform, source_sha, version, evidence=None, notes=None)
     return _verify_x86_receipt(folder, platform, source_sha, metadata)
 
 
+def _check_reuse_reference(record, platform):
+    if (
+        record.get("platform") != platform
+        or not isinstance(record.get("source_sha"), str)
+        or not HEX_SHA.fullmatch(record["source_sha"])
+        or any(
+            type(record.get(key)) is not int or record[key] <= 0
+            for key in ("run_id", "run_attempt", "artifact_id")
+        )
+        or not isinstance(record.get("artifact_digest"), str)
+        or not re.fullmatch(r"sha256:[0-9a-f]{64}", record["artifact_digest"])
+        or not isinstance(record.get("input_sha256"), str)
+        or not re.fullmatch(r"[0-9a-f]{64}", record["input_sha256"])
+    ):
+        raise ValueError("Invalid reuse reference for " + platform)
+
+
 def verify_reuse(folder, platform, source_sha):
     """Reconcile the two verified artifact records with original build inputs."""
 
@@ -357,20 +374,7 @@ def verify_reuse(folder, platform, source_sha):
     evaluation = read("REUSE-EVALUATION.json")
     inputs = read("BUILD-INPUTS.json")
     for record in (origin, evaluation):
-        if (
-            record.get("platform") != platform
-            or not isinstance(record.get("source_sha"), str)
-            or not HEX_SHA.fullmatch(record["source_sha"])
-            or any(
-                type(record.get(key)) is not int or record[key] <= 0
-                for key in ("run_id", "run_attempt", "artifact_id")
-            )
-            or not isinstance(record.get("artifact_digest"), str)
-            or not re.fullmatch(r"sha256:[0-9a-f]{64}", record["artifact_digest"])
-            or not isinstance(record.get("input_sha256"), str)
-            or not re.fullmatch(r"[0-9a-f]{64}", record["input_sha256"])
-        ):
-            raise ValueError("Invalid reuse reference for " + platform)
+        _check_reuse_reference(record, platform)
     if (
         origin["source_sha"] == source_sha
         or evaluation["source_sha"] != source_sha
@@ -392,6 +396,18 @@ def verify_reuse(folder, platform, source_sha):
     return origin, evaluation
 
 
+def _base_platform_source(folder, platform, source_sha, incremental):
+    """Return the build SHA and the two reuse records, if present."""
+    origin = folder / "VERIFIED-ORIGIN.json"
+    marker = folder / "REUSE-EVALUATION.json"
+    if origin.exists() or origin.is_symlink() or marker.exists() or marker.is_symlink():
+        if not incremental or origin.is_symlink() or platform == "freebsd15":
+            raise ValueError("Unexpected reuse reference for " + platform)
+        reference, evaluation = verify_reuse(folder, platform, source_sha)
+        return reference["source_sha"], reference, evaluation
+    return source_sha, None, None
+
+
 def _verify_base_platforms(base, source_sha, incremental):
     versions = set()
     summary = {"schema": 1, "source_sha": source_sha, "platforms": {}}
@@ -401,15 +417,9 @@ def _verify_base_platforms(base, source_sha, incremental):
         folder = base / platform
         if folder.is_symlink() or not folder.is_dir():
             raise ValueError("Missing/unsafe candidate platform: " + platform)
-        origin = folder / "VERIFIED-ORIGIN.json"
-        platform_sha = source_sha
-        reference = None
-        marker = folder / "REUSE-EVALUATION.json"
-        if origin.exists() or origin.is_symlink() or marker.exists() or marker.is_symlink():
-            if not incremental or origin.is_symlink() or platform == "freebsd15":
-                raise ValueError("Unexpected reuse reference for " + platform)
-            reference, evaluation = verify_reuse(folder, platform, source_sha)
-            platform_sha = reference["source_sha"]
+        platform_sha, reference, evaluation = _base_platform_source(
+            folder, platform, source_sha, incremental
+        )
         metadata = _verify_manifest(
             folder, source_sha=platform_sha, platform=platform, version=None
         )
