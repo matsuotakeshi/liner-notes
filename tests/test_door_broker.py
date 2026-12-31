@@ -2,7 +2,11 @@
 
 import asyncio
 import json
+import os
+import select
+import subprocess
 import sys
+import time
 import unittest
 from unittest.mock import patch, Mock
 from pathlib import Path
@@ -659,16 +663,69 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
     sys.platform.startswith('sunos'), 'Solaris UNIX peer, PTY and process contract'
 )
 class SolarisTicketPTY(unittest.IsolatedAsyncioTestCase):
+    def _expect_lease_line(self, fd, expected, token):
+        deadline = time.monotonic() + 3
+        output = b''
+        while len(output) < 4096:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
+                break
+            chunk = os.read(fd, 512)
+            if not chunk:
+                break
+            output += chunk
+            self.assertTrue(token not in output, 'Credential appeared on the PTY')
+            if expected in output.replace(b'\r\n', b'\n').split(b'\n')[:-1]:
+                return
+        self.fail('Expected synthetic lease status did not arrive on the PTY')
+
+    @staticmethod
+    def _start_ticket_worker(slave, worker, root, endpoint, encoded):
+        """Hand off the read end only. The parent retains the PTY master."""
+        try:
+            ticket_read, ticket_write = os.pipe()
+            try:
+                try:
+                    os.write(ticket_write, encoded + b'\n')
+                finally:
+                    os.close(ticket_write)
+                argv = [
+                    '/usr/bin/ctrun',
+                    '-l',
+                    'contract',
+                    '-o',
+                    'noorphan',
+                    sys.executable,
+                    '-I',
+                    '-c',
+                    worker,
+                    str(root / 'scripts'),
+                    endpoint,
+                ]
+                return subprocess.Popen(
+                    argv,
+                    stdin=slave,
+                    stdout=slave,
+                    stderr=slave,
+                    pass_fds=(ticket_read,),
+                    start_new_session=True,
+                    env={
+                        'PATH': '/usr/bin',
+                        'LC_ALL': 'C',
+                        'LINER_AUTH_FD': str(ticket_read),
+                    },
+                )
+            finally:
+                os.close(ticket_read)
+        finally:
+            os.close(slave)
+
     async def test_ticket_pipe_to_pty_then_issuer_disconnect(self):
         import contextlib
-        import os
         import pty
-        import select
         import signal
         import socket
-        import subprocess
         import tempfile
-        import time
 
         uid = os.getuid()
         self.assertGreater(uid, 0)
@@ -713,22 +770,6 @@ for raw in sys.stdin:
         issuer_task = asyncio.create_task(issuer.handle(reader, writer))
         operator_reader, operator = await asyncio.open_connection(sock=operator_end)
 
-        def line_from_pty(fd, expected, token):
-            deadline = time.monotonic() + 3
-            output = b''
-            while len(output) < 4096:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
-                    break
-                chunk = os.read(fd, 512)
-                if not chunk:
-                    break
-                output += chunk
-                self.assertTrue(token not in output, 'Credential appeared on the PTY')
-                if expected in output.replace(b'\r\n', b'\n').split(b'\n')[:-1]:
-                    return
-            self.fail('Expected synthetic lease status did not arrive on the PTY')
-
         try:
             with tempfile.TemporaryDirectory(prefix='ln-door-broker-') as temporary:
                 endpoint = str(Path(temporary) / 'broker.sock')
@@ -745,45 +786,9 @@ for raw in sys.stdin:
                     with contextlib.ExitStack() as cleanup:
                         master, slave = pty.openpty()
                         cleanup.callback(os.close, master)
+                        process = self._start_ticket_worker(slave, worker, root, endpoint, encoded)
                         try:
-                            ticket_read, ticket_write = os.pipe()
-                            try:
-                                try:
-                                    os.write(ticket_write, encoded + b'\n')
-                                finally:
-                                    os.close(ticket_write)
-                                argv = [
-                                    '/usr/bin/ctrun',
-                                    '-l',
-                                    'contract',
-                                    '-o',
-                                    'noorphan',
-                                    sys.executable,
-                                    '-I',
-                                    '-c',
-                                    worker,
-                                    str(root / 'scripts'),
-                                    endpoint,
-                                ]
-                                process = subprocess.Popen(
-                                    argv,
-                                    stdin=slave,
-                                    stdout=slave,
-                                    stderr=slave,
-                                    pass_fds=(ticket_read,),
-                                    start_new_session=True,
-                                    env={
-                                        'PATH': '/usr/bin',
-                                        'LC_ALL': 'C',
-                                        'LINER_AUTH_FD': str(ticket_read),
-                                    },
-                                )
-                            finally:
-                                os.close(ticket_read)
-                        finally:
-                            os.close(slave)
-                        try:
-                            await asyncio.to_thread(line_from_pty, master, b'LEASE LIVE', encoded)
+                            await asyncio.to_thread(self._expect_lease_line, master, b'LEASE LIVE', encoded)
                             with self.assertRaises(AuthorizationError):
                                 await asyncio.to_thread(
                                     door_auth_client.request,
@@ -799,7 +804,7 @@ for raw in sys.stdin:
                             self.assertFalse(broker.leases or broker.sessions or broker.tickets)
                             os.write(master, b'check\n')
                             await asyncio.to_thread(
-                                line_from_pty, master, b'LEASE REVOKED', encoded
+                                self._expect_lease_line, master, b'LEASE REVOKED', encoded
                             )
                             os.write(master, b'quit\n')
                             self.assertEqual(await asyncio.to_thread(process.wait, 3), 0)
