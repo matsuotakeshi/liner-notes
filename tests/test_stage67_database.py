@@ -1,6 +1,6 @@
 """Authoritative SQLite migration, restart, crash, exclusivity and rollback."""
 
-from contextlib import closing
+from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
 import hashlib
 import sqlite3
@@ -15,16 +15,12 @@ from test_mail import send
 
 
 def seed_legacy_station(binary, board, members):
-    s = Server(binary, board, members=members)
-    c = Client(s.port)
-    try:
-        auth(c, 'alice', True)
-        post(c, 'legacy', 'legacy article')
-        send(c, 'alice', 'legacy mail', 'private legacy mail')
-        assert cmd(c, 'PROFILESET MACHINE PC98') == b'PROFILE SAVED'
-    finally:
-        c.close()
-        s.close()
+    server = Server(binary, board, members=members)
+    with closing(server), closing(Client(server.port)) as client:
+        auth(client, 'alice', True)
+        post(client, 'legacy', 'legacy article')
+        send(client, 'alice', 'legacy mail', 'private legacy mail')
+        assert cmd(client, 'PROFILESET MACHINE PC98') == b'PROFILE SAVED'
 
 
 def check_migrated_copy(binary, tool, p):
@@ -52,33 +48,36 @@ def check_migrated_copy(binary, tool, p):
             members=destination / 'members',
             options=['--database', str(destination / 'liner.sqlite')],
         )
-        client = Client(migrated_server.port)
-        try:
+        with closing(migrated_server), closing(Client(migrated_server.port)) as client:
             auth(client, 'alice')
             assert read(client, 1)[2] == 'legacy article\r\n'
+
+
+@contextmanager
+def crash_with_live_client(server):
+    """Stop the writer before closing its client, even on a failed assertion."""
+    with ExitStack() as connections:
+        try:
+            client = connections.enter_context(closing(Client(server.port)))
+            yield client
         finally:
-            client.close()
-            migrated_server.close()
+            server.close(crash=True)
 
 
 def check_exclusive_writer_and_crash(binary, board, members, options):
-    s = Server(binary, board, members=members, options=options)
-    c = Client(s.port)
-    try:
-        auth(c, 'alice')
-        assert read(c, 1)[2] == 'legacy article\r\n'
-        assert post(c, 'sqlite', 'SQLite authoritative article') == 2
-        assert cmd(c, 'MAIL GET 1') == b'MAIL IMPORTED TO BUFFER'
-        cmd(c, 'MAIL EXIT')
-        cmd(c, 'PROFILESET MACHINE FreeBSD')
-        assert b'MACHINE FreeBSD' in rows(c, 'PROFILE', b'END PROFILE')
+    server = Server(binary, board, members=members, options=options)
+    with crash_with_live_client(server) as client:
+        auth(client, 'alice')
+        assert read(client, 1)[2] == 'legacy article\r\n'
+        assert post(client, 'sqlite', 'SQLite authoritative article') == 2
+        assert cmd(client, 'MAIL GET 1') == b'MAIL IMPORTED TO BUFFER'
+        cmd(client, 'MAIL EXIT')
+        cmd(client, 'PROFILESET MACHINE FreeBSD')
+        assert b'MACHINE FreeBSD' in rows(client, 'PROFILE', b'END PROFILE')
         second = subprocess.run(
             [binary, *options, '0', str(board), str(members)], capture_output=True, timeout=5
         )
         assert second.returncode != 0 and b'database:' in second.stderr, second.stderr
-    finally:
-        s.close(crash=True)
-        c.close()
 
 
 def check_restart_without_legacy_files(binary, p, board, members, originals):
@@ -87,17 +86,13 @@ def check_restart_without_legacy_files(binary, p, board, members, originals):
     old.mkdir()
     for q in originals:
         q.rename(old / q.name)
-    s = Server(binary, board, members=members, options=['--database', str(p) + '/./liner.sqlite'])
-    c = Client(s.port)
-    try:
-        auth(c, 'alice')
-        assert read(c, 2)[2] == 'SQLite authoritative article\r\n'
-        assert b'MACHINE FreeBSD' in rows(c, 'PROFILE', b'END PROFILE')
-        assert post(c, 'after crash', 'third article') == 3
-        assert cmd(c, 'WITHDRAW 2 CONFIRM') == b'WITHDRAW SAVED 2'
-    finally:
-        c.close()
-        s.close()
+    server = Server(binary, board, members=members, options=['--database', str(p) + '/./liner.sqlite'])
+    with closing(server), closing(Client(server.port)) as client:
+        auth(client, 'alice')
+        assert read(client, 2)[2] == 'SQLite authoritative article\r\n'
+        assert b'MACHINE FreeBSD' in rows(client, 'PROFILE', b'END PROFILE')
+        assert post(client, 'after crash', 'third article') == 3
+        assert cmd(client, 'WITHDRAW 2 CONFIRM') == b'WITHDRAW SAVED 2'
     assert not board.exists() and not members.exists(), (
         'SQLite operation recreated legacy primary files'
     )
@@ -143,21 +138,17 @@ def check_compacted_backup(binary, tool, p, database):
         )
         assert result.returncode == 0, (result.stdout, result.stderr)
         assert b'SQLite authoritative article' not in (restored / 'notes').read_bytes()
-        s = Server(
+        server = Server(
             binary,
             restored / 'notes',
             members=restored / 'members',
             options=['--database', str(restored / 'liner.sqlite')],
         )
-        c = Client(s.port)
-        try:
-            auth(c, 'alice')
-            assert read(c, 3)[2] == 'third article\r\n'
-            assert post(c, 'after compact', 'fourth') == 4
-            assert cmd(c, 'READ 2').startswith(b'WITHDRAWN 2')
-        finally:
-            c.close()
-            s.close()
+        with closing(server), closing(Client(server.port)) as client:
+            auth(client, 'alice')
+            assert read(client, 3)[2] == 'third article\r\n'
+            assert post(client, 'after compact', 'fourth') == 4
+            assert cmd(client, 'READ 2').startswith(b'WITHDRAWN 2')
 
 
 def run(binary):
