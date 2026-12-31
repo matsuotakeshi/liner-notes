@@ -324,9 +324,7 @@ def _verify_x86_receipt(folder, platform, source_sha, metadata):
 def verify_x86(folder, platform, source_sha, version, evidence=None, notes=None):
     if folder.is_symlink() or not folder.is_dir():
         raise ValueError("Missing or unsafe 32-bit candidate: " + platform)
-    metadata = _verify_manifest(
-        folder, source_sha=source_sha, platform=platform, version=None
-    )
+    metadata = _verify_manifest(folder, source_sha=source_sha, platform=platform, version=None)
     if metadata["version"].split("-", 1)[0] != version:
         raise ValueError("32-bit candidate version differs from release set: " + platform)
     check_sha256sums(folder, metadata)
