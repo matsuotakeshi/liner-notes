@@ -137,6 +137,42 @@ static void wrapping_prefixes(void) {
     assert(terminal_wrap_prefix(styled, strlen(styled), 2) == 7);
 }
 
+static void prefix_limits(void) {
+    const char marked[] = "e\xcc\x81\xe6\x97\xa5!";
+    const size_t ends[] = {0, 3, 3, 6, 7};
+    for (unsigned width = 0; width < sizeof(ends) / sizeof(*ends); width++) {
+        assert(terminal_cells_prefix(marked, sizeof(marked) - 1, width) == ends[width]);
+        assert(terminal_wrap_prefix(marked, sizeof(marked) - 1, width) == ends[width]);
+    }
+
+    /* A field uses all available cells. A menu may break at an earlier space. */
+    assert(terminal_cells_prefix("ab cd", 5, 4) == 4);
+    assert(terminal_wrap_prefix("ab cd", 5, 4) == 2);
+    assert(terminal_wrap_prefix("ab cd", 5, 5) == 5);
+
+    const char clear[] = "a\033[2Jb";
+    assert(terminal_wrap_prefix(clear, sizeof(clear) - 1, 1) == sizeof(clear) - 2);
+    assert(terminal_text_width("\033[38:5:7mab\033[0m") == 2);
+}
+
+static void page_retry(void) {
+    const char text[] = "ab\r\n\xf0\x9f\x98\x80\nZ";
+    char out[5];
+    size_t offset = 0;
+    assert(terminal_pager_render(text, &offset, 80, 24, out, sizeof(out)) == 1);
+    assert(offset == 4 && !memcmp(out, "ab\r\n", sizeof(out)));
+    /* An undersized retry must preserve the byte offset after CRLF. */
+    for (size_t cap = 0; cap < sizeof(out); cap++) {
+        memset(out, '!', sizeof(out));
+        assert(terminal_pager_render(text, &offset, 80, 24, out, cap) == -1);
+        assert(offset == 4 && out[0] == (cap ? '\0' : '!') && out[cap] == '!');
+    }
+    assert(terminal_pager_render(text, &offset, 80, 24, out, sizeof(out)) == 1);
+    assert(offset == 8 && !memcmp(out, "\xf0\x9f\x98\x80", sizeof(out)));
+    assert(!terminal_pager_render(text, &offset, 80, 24, out, sizeof(out)));
+    assert(offset == sizeof(text) - 1 && !memcmp(out, "\r\nZ", 4));
+}
+
 static void page_lines(void) {
     size_t offset = 0;
     char out[128];
@@ -178,10 +214,14 @@ static void page_capacity(void) {
         assert(guard[0] == '!' && guard[cap + 1] == '!');
     }
     offset = 0;
+    const char source[] = "日本語ABC";
     char joined[32] = "";
     do {
-        int more = terminal_pager_render("日本語ABC", &offset, 80, 24, out, 5);
+        size_t before = offset;
+        int more = terminal_pager_render(source, &offset, 80, 24, out, 5);
         assert(more >= 0);
+        assert(offset > before && offset <= sizeof(source) - 1);
+        assert(memchr(out, 0, 5) && strlen(out) < sizeof(joined) - strlen(joined));
         strcat(joined, out);
         if (!more) {
             break;
@@ -260,6 +300,8 @@ int main(void) {
     dimension_boundaries();
     layout_widths();
     wrapping_prefixes();
+    prefix_limits();
+    page_retry();
     page_lines();
     page_capacity();
     independent_pages();
