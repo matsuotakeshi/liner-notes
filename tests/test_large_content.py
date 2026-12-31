@@ -1,5 +1,6 @@
 """16 KiB bodies, durable drafts and copy-only offline compaction."""
 
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from connection_fixture import connected_clients
 from runtime_startup_fixture import probe_startup
 from test_board import Server, post, read
 from test_runtime import Client
@@ -111,9 +113,7 @@ def compact_copy(root, original_dir, data, mail, compact):
 
 
 def check_compacted_data(binary, compacted, expected):
-    server = Server(binary, compacted / 'board', members=compacted / 'users')
-    alice, bob, carol = [Client(server.port) for _ in range(3)]
-    try:
+    with closing(Server(binary, compacted / 'board', members=compacted / 'users')) as server, connected_clients(Client, server.port, 3) as (alice, bob, carol):
         for client, name in ((alice, 'alice'), (bob, 'bob'), (carol, 'carol')):
             auth(client, name)
         assert read(alice, 2) == (1, 'large', expected)
@@ -131,11 +131,6 @@ def check_compacted_data(binary, compacted, expected):
         command(alice, '/CANCEL', b'CANCELLED')
         assert post(alice, 'after compact', 'more', 2) == 3
         assert send(alice, 'bob', 'after compact', 'more') == 4
-    finally:
-        alice.close()
-        bob.close()
-        carol.close()
-        server.close()
 
 
 def check_telnet_paging(binary, compacted):
@@ -147,8 +142,7 @@ def check_telnet_paging(binary, compacted):
         telnet=True,
         language='en',
     )
-    alice = Telnet(server.port)
-    try:
+    with closing(server), closing(Telnet(server.port)) as alice:
         login_member(alice, 'alice', PASSWORD)
         alice.cmd('PAGER OFF')
         assert b'END-LARGE' in alice.cmd('READ 2')
@@ -166,29 +160,24 @@ def check_telnet_paging(binary, compacted):
         alice.cmd('PAGER OFF')
         alice.cmd('LANG ja')
         assert b'END-LARGE' in alice.cmd('READ 2')
-    finally:
-        alice.close()
-        server.close()
 
 
 def write_until_limit(alice, body, kind):
     auth(alice, 'alice')
-    command(
-        alice,
-        'MAIL SEND bob fail' if kind == 'mail' else 'RESUME' if kind == 'draft' else 'POST fail',
-        b'MAIL EDIT' if kind == 'mail' else b'DRAFT RESUMED' if kind == 'draft' else b'EDIT',
-    )
-    if kind != 'draft':
-        alice.send((body + '\n').encode())
-    command(
-        alice,
-        '/SAVE' if kind == 'draft' else '.',
-        b'ERR member storage unavailable'
-        if kind == 'draft'
-        else b'MAIL ERROR storage'
-        if kind == 'mail'
-        else b'ERR storage uncertain',
-    )
+    if kind == 'draft':
+        # The draft already contains the large body. Only saving must hit the limit.
+        command(alice, 'RESUME', b'DRAFT RESUMED')
+        command(alice, '/SAVE', b'ERR member storage unavailable')
+        return
+
+    if kind == 'mail':
+        command(alice, 'MAIL SEND bob fail', b'MAIL EDIT')
+        error = b'MAIL ERROR storage'
+    else:
+        command(alice, 'POST fail', b'EDIT')
+        error = b'ERR storage uncertain'
+    alice.send((body + '\n').encode())
+    command(alice, '.', error)
 
 
 def check_partial_writes(binary, original_dir, root, body):
@@ -209,12 +198,8 @@ def check_partial_writes(binary, original_dir, root, body):
             preexec_fn=constrain,
             options=["--user-log", "-"],
         )
-        alice = Client(server.port)
-        try:
+        with closing(server), closing(Client(server.port)) as alice:
             write_until_limit(alice, body, kind)
-        finally:
-            alice.close()
-            server.close()
         damaged = path.read_bytes()
         assert len(damaged) == limit
         failed = probe_startup(binary, limited / 'board', limited / 'users')
@@ -235,14 +220,9 @@ def check_legacy_upgrade(root, tool, compact, binary, body):
 
     legacy.write_bytes(b'RTBOARD1' + sealed(row))
     compact('board', legacy, root / 'upgraded')
-    server = Server(binary, root / 'upgraded')
-    alice = Client(server.port)
-    try:
+    with closing(Server(binary, root / 'upgraded')) as server, closing(Client(server.port)) as alice:
         assert read(alice, 1) == (0, 'A', 'x\r\n')
         assert post(alice, 'long', body) == 2
-    finally:
-        alice.close()
-        server.close()
 
 
 def run(binary):
@@ -266,20 +246,13 @@ def run(binary):
         data = original_dir / 'board'
         users = original_dir / 'users'
         mail = original_dir / 'users.mail'
-        server = Server(binary, data, members=users)
-        alice, bob, carol = [Client(server.port) for _ in range(3)]
-        try:
+        with closing(Server(binary, data, members=users)) as server, connected_clients(Client, server.port, 3) as (alice, bob, carol):
             for client, name in ((alice, 'alice'), (bob, 'bob'), (carol, 'carol')):
                 auth(client, name, True)
             check_large_article_and_preview(alice, body, expected)
             prepare_mail_and_stale_draft(alice, bob, body, expected)
             check_busy_files(compact, data, mail, root)
             check_blank_lines(alice)
-        finally:
-            alice.close()
-            bob.close()
-            carol.close()
-            server.close()
         check_truncated_records(binary, data, users, mail)
         compacted = compact_copy(root, original_dir, data, mail, compact)
         check_compacted_data(binary, compacted, expected)
