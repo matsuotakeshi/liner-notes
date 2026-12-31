@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from test_board import Server
 from webui.bridge import Bridge, response_data
 import link_transport as tls
+from link_fixture import register_connector
 
 
 async def seed_withdrawal_cases(users, post):
@@ -185,18 +186,6 @@ async def check_cursor_replay_and_lock(dirs, services, configs, control, stop, s
     return health
 
 
-async def _register_link_account(binary, d):
-    seed = Server(binary, d / 'notes', members=d / 'members', telnet=True)
-    b = await Bridge('127.0.0.1', seed.port).open()
-    await b.command('REGISTER link')
-    await b.command('link-test-password')
-    await b.close()
-    seed.close()
-    (d / 'accounts').write_text('1 1\n')
-    (d / 'secret').write_text('link-test-password\n')
-    (d / 'secret').chmod(0o600)
-
-
 async def _start_station_with_user(binary, d, servers, users):
     server = Server(
         binary,
@@ -310,7 +299,7 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
             dirs.append(d)
             tls.generate(d / 'identity', 'test ' + str(i))
             logs.append(open(d / 'service.log', 'wb'))
-            await _register_link_account(binaries[i], d)
+            await register_connector(binaries[i], d)
             await _start_station_with_user(binaries[i], d, servers, users)
 
         await seed_withdrawal_cases(users, post)

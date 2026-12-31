@@ -1,4 +1,4 @@
-"""Ephemeral identities and one-board peer lists for local link tests."""
+"""Accounts, identities and one-board peer lists for local link tests."""
 
 from link_store import Ed25519PrivateKey, identity, public_bytes
 
@@ -17,3 +17,19 @@ def board_origins(keys, ids, board):
 
 def other_stations(origins, local_id):
     return {n: v for n, v in origins.items() if n != local_id}
+
+
+async def register_connector(binary, directory):
+    # Store-only tests also import this module without the web connector.
+    from test_board import Server
+    from webui.bridge import Bridge
+
+    seed = Server(binary, directory / 'notes', members=directory / 'members', telnet=True)
+    client = await Bridge('127.0.0.1', seed.port).open()
+    await client.command('REGISTER link')
+    await client.command('link-test-password')
+    await client.close()
+    seed.close()
+    (directory / 'accounts').write_text('1 1\n')
+    (directory / 'secret').write_text('link-test-password\n')
+    (directory / 'secret').chmod(0o600)

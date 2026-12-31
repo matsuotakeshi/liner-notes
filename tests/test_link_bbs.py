@@ -14,7 +14,7 @@ from liner_test_paths import ROOT
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT))
 from link_store import Store
-from link_fixture import board_origins, other_stations, station_keys
+from link_fixture import board_origins, other_stations, register_connector, station_keys
 from link_bbs import Core, export_board, apply_pending
 from webui.bridge import Bridge, response_data
 from test_board import Server
@@ -217,18 +217,6 @@ async def check_migrated_snapshot(binary, p, dirs, stores, ids):
     finally:
         await probe.close()
         restored.close()
-
-
-async def register_connector(binary, directory):
-    seed = Server(binary, directory / 'notes', members=directory / 'members', telnet=True)
-    client = await Bridge('127.0.0.1', seed.port).open()
-    await client.command('REGISTER link')
-    await client.command('link-test-password')
-    await client.close()
-    seed.close()
-    (directory / 'accounts').write_text('1 1\n')
-    (directory / 'secret').write_text('link-test-password\n')
-    (directory / 'secret').chmod(0o600)
 
 
 async def check_uncommitted_intent(binary, dirs, cores, servers):
