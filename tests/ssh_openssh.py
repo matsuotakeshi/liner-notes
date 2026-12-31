@@ -1,6 +1,8 @@
 """Run the OpenSSH smoke test on a real local terminal, with bounded diagnostics."""
 
+import errno
 import os
+import select
 import subprocess
 import tempfile
 import time
@@ -23,17 +25,44 @@ def _reap_ssh_child(child):
     return before_cleanup, cleanup
 
 
+class _PtyReader:
+    """Preserve bytes after a prompt and a separate bounded tail for failure reports."""
+
+    def __init__(self, master, timeout):
+        self.master = master
+        self.timeout = timeout
+        self.output = b''
+        self.pending = b''
+
+    def until(self, marker):
+        deadline = time.monotonic() + self.timeout
+        while marker not in self.pending:
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([self.master], [], [], max(0, left))[0]:
+                raise TimeoutError(f'waiting for {marker!r}')
+            try:
+                data = os.read(self.master, 8192)
+            except OSError as exc:
+                if exc.errno != errno.EIO:
+                    raise
+                data = b''
+            if not data:
+                raise EOFError(f'terminal closed before {marker!r}')
+            self.output = (self.output + data)[-65536:]
+            self.pending = (self.pending + data)[-65536:]
+        end = self.pending.index(marker) + len(marker)
+        result, self.pending = self.pending[:end], self.pending[end:]
+        return result
+
+
 def pty_ping(command, timeout=12):
-    import errno
     import pty
-    import select
     import termios
     import tty
 
     master, slave = pty.openpty()
     child = None
-    output = b''
-    pending = b''
+    reader = _PtyReader(master, timeout)
     phase = 'start'
     failure = None
     with tempfile.TemporaryFile() as errors:
@@ -54,32 +83,11 @@ def pty_ping(command, timeout=12):
             os.close(slave)
             slave = None
 
-            def until(marker):
-                nonlocal output, pending
-                deadline = time.monotonic() + timeout
-                while marker not in pending:
-                    left = deadline - time.monotonic()
-                    if left <= 0 or not select.select([master], [], [], max(0, left))[0]:
-                        raise TimeoutError(f'waiting for {marker!r}')
-                    try:
-                        data = os.read(master, 8192)
-                    except OSError as exc:
-                        if exc.errno != errno.EIO:
-                            raise
-                        data = b''
-                    if not data:
-                        raise EOFError(f'terminal closed before {marker!r}')
-                    output = (output + data)[-65536:]
-                    pending = (pending + data)[-65536:]
-                end = pending.index(marker) + len(marker)
-                result, pending = pending[:end], pending[end:]
-                return result
-
             phase = 'initial BBS prompt'
-            until(b'] > ')
+            reader.until(b'] > ')
             phase = 'PING response'
             os.write(master, b'PING\r')
-            response = until(b'] > ')
+            response = reader.until(b'] > ')
             assert b'PONG' in response, 'BBS response did not contain PONG'
             phase = 'complete'
         except Exception as exc:
@@ -98,7 +106,7 @@ def pty_ping(command, timeout=12):
                 'returncode': child.returncode if child else None,
                 'cleanup': cleanup,
                 'stderr': errors.read(),
-                'terminal_tail': output[-1500:],
+                'terminal_tail': reader.output[-1500:],
             }
             print('OpenSSH PTY diagnostics:', diagnostics, flush=True)
     assert failure is None, diagnostics
