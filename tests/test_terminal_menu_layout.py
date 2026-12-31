@@ -24,6 +24,7 @@ KTBBS_HEADINGS = {
 MMM_PRIMARY = {"mmm", "mmm-mail", "mmm-notes", "mmm-filer", "mmm-settings", "mmm-editor"}
 MMM_FRAMED = MMM_PRIMARY | {"mmm-extensions", "mmm-selector"}
 
+
 def decode_screen(name, payload, title):
     screen = payload.decode("utf-8")
     if title:
