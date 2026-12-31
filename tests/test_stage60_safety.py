@@ -1,13 +1,15 @@
 """Inherited passwords/ACLs, SIGOP scope, exact INFO limits, and write failures."""
 
+from contextlib import closing, contextmanager
 import os
 import pathlib
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
 import importlib.util
+from connection_fixture import connected_clients
+from member_fixture import register_station_members
 from runtime_startup_fixture import probe_startup
 from test_board import Server, post, read
 from test_runtime import Client
@@ -90,19 +92,6 @@ def reject_invalid_edits(binary, board, users, retention):
                 assert path.read_bytes() == damaged, (magic, reason)
         finally:
             path.write_bytes(original)
-
-
-def register_test_members(binary, board, users):
-    server = Server(binary, board, members=users)
-    try:
-        for name in ('admin', 'sigop', 'alice'):
-            alice = Client(server.port)
-            try:
-                auth(alice, name, True)
-            finally:
-                alice.close()
-    finally:
-        server.close()
 
 
 def set_board_permissions(admin):
@@ -235,34 +224,33 @@ def copy_fault_inputs(data_dir, fault_dir):
             shutil.copy2(f, fault_dir / f.name)
 
 
-def check_failed_move(binary, data_dir, journal_write_limit):
-    # Fail the first move journal append: no success receipt, no article relocation.
-    fault_dir = data_dir / 'fault'
-    copy_fault_inputs(data_dir, fault_dir)
-
+@contextmanager
+def _limited_admin(binary, fault_dir, write_limit):
+    """Use the same board and disabled user log for all three short-write cases."""
     server = Server(
         binary,
         fault_dir / 'notes',
         members=fault_dir / 'users',
         admins=fault_dir / 'admins',
         options=['--user-log', '-'],
-        preexec_fn=journal_write_limit(1024),
+        preexec_fn=write_limit,
     )
-    admin = Client(server.port)
-    try:
+    with closing(server), closing(Client(server.port)) as admin:
         auth(admin, 'admin')
         cmd(admin, 'BOARD 3')
+        yield admin
+
+
+def check_failed_move(binary, data_dir, journal_write_limit):
+    # Fail the first move journal append: no success receipt, no article relocation.
+    fault_dir = data_dir / 'fault'
+    copy_fault_inputs(data_dir, fault_dir)
+
+    with _limited_admin(binary, fault_dir, journal_write_limit(1024)) as admin:
         assert cmd(admin, 'MOVE 1 4 CONFIRM') == b'ERR board policy storage'
-    finally:
-        admin.close()
-        server.close()
     damaged = (fault_dir / 'notes.boardmoves').read_bytes()
     assert len(damaged) == 1024
-    result = subprocess.run(
-        [binary, '0', str(fault_dir / 'notes'), str(fault_dir / 'users')],
-        capture_output=True,
-        timeout=10,
-    )
+    result = probe_startup(binary, fault_dir / 'notes', fault_dir / 'users')
     assert result.returncode and (fault_dir / 'notes.boardmoves').read_bytes() == damaged
 
 
@@ -272,37 +260,35 @@ def check_failed_access_log(binary, data_dir, journal_write_limit, action):
     log = fault_dir / 'notes.boardaccess'
     limit = log.stat().st_size + 100
 
-    server = Server(
-        binary,
-        fault_dir / 'notes',
-        members=fault_dir / 'users',
-        admins=fault_dir / 'admins',
-        options=['--user-log', '-'],
-        preexec_fn=journal_write_limit(limit),
-    )
-    admin = Client(server.port)
-    try:
-        auth(admin, 'admin')
-        cmd(admin, 'BOARD 3')
+    with _limited_admin(binary, fault_dir, journal_write_limit(limit)) as admin:
         if action == 'READ':
             assert cmd(admin, 'READ 1') == b'ERR board access storage'
         else:
             assert cmd(admin, 'POST committed').startswith(b'EDIT')
             admin.send(b'saved body\r\n')
             assert cmd(admin, '.') == b'POST SAVED LOG FAILED 2'
-    finally:
-        admin.close()
-        server.close()
     assert log.stat().st_size == limit
     damaged = log.read_bytes()
-    result = subprocess.run(
-        [binary, '0', str(fault_dir / 'notes'), str(fault_dir / 'users')],
-        capture_output=True,
-        timeout=10,
-    )
+    result = probe_startup(binary, fault_dir / 'notes', fault_dir / 'users')
     assert result.returncode and log.read_bytes() == damaged
     if action == 'POST':
         assert b'saved body' in (fault_dir / 'notes').read_bytes()
+
+
+def _check_board_access(binary, board, users, admins):
+    with (
+        closing(Server(binary, board, members=users, admins=admins)) as server,
+        closing(Client(server.port)) as admin,
+    ):
+        auth(admin, 'admin')
+        set_board_permissions(admin)
+        with connected_clients(Client, server.port, 3) as (alice, sigop, guest):
+            article_id = post_in_protected_board(alice, sigop)
+            check_sigop_scope(guest, sigop)
+            check_child_password_change(admin, alice, article_id)
+            check_board_order(admin)
+            check_guide_limits(admin, sigop)
+            check_access_logging(admin, alice, board, article_id)
 
 
 def run(binary):
@@ -312,29 +298,9 @@ def run(binary):
         board = data_dir / 'notes'
         users = data_dir / 'users'
         admins = data_dir / 'admins'
-        register_test_members(binary, board, users)
+        register_station_members(binary, board, users, ('admin', 'sigop', 'alice'))
         admins.write_text('1\n')
-        server_options = dict(members=users, admins=admins)
-        server = Server(binary, board, **server_options)
-        admin = Client(server.port)
-        auth(admin, 'admin')
-        try:
-            set_board_permissions(admin)
-            alice, sigop, guest = Client(server.port), Client(server.port), Client(server.port)
-            try:
-                article_id = post_in_protected_board(alice, sigop)
-                check_sigop_scope(guest, sigop)
-                check_child_password_change(admin, alice, article_id)
-                check_board_order(admin)
-                check_guide_limits(admin, sigop)
-                check_access_logging(admin, alice, board, article_id)
-            finally:
-                alice.close()
-                sigop.close()
-                guest.close()
-        finally:
-            admin.close()
-            server.close()
+        _check_board_access(binary, board, users, admins)
         original = reject_incomplete_guide(binary, board, users)
         retention = load_retention_module()
         check_guide_fragments(retention, original)
