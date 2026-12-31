@@ -3,6 +3,7 @@
 Run in existing Hosted Linux CI with libssh enabled. No LAN or production access.
 """
 
+from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
 import hashlib
 import os
@@ -516,16 +517,23 @@ def check_password_only_login(connect, screen, transports):
     assert b'PONG' in screen(connect()).cmd('PING')
 
 
-def close_ssh_server(transports, server):
-    for t in transports:
-        t.close()
-    server.proc.terminate()
-    _, errors = server.proc.communicate(timeout=10)
-    assert server.proc.returncode == 0, errors
-    return errors
+def _close_ssh_server(transports, server, forbidden, auth_log_only):
+    # Preserve connection order and still reap the runtime if a client close fails.
+    try:
+        with ExitStack() as pending:
+            for transport in reversed(transports):
+                pending.callback(transport.close)
+    finally:
+        server.proc.terminate()
+        _, errors = server.proc.communicate(timeout=10)
+        assert server.proc.returncode == 0, errors
+        assert PASSWORD not in errors and forbidden not in errors, 'credential leaked'
+        if auth_log_only:
+            assert all(line.startswith('SSH auth ') for line in errors.splitlines()), errors
 
 
-def _ssh_connections(ssh_port, host):
+@contextmanager
+def _ssh_clients(server, ssh_port, host, forbidden, *, auth_log_only=False):
     """Keep each server's endpoint and cleanup list bound to its own connector."""
     transports = []
 
@@ -551,7 +559,10 @@ def _ssh_connections(ssh_port, host):
         s.until(marker)
         return s
 
-    return transports, connect, screen
+    try:
+        yield transports, connect, screen
+    finally:
+        _close_ssh_server(transports, server, forbidden, auth_log_only)
 
 
 def _check_capped_server(binary, root, admins, options, host, ssh_port, fingerprint):
@@ -569,19 +580,16 @@ def _check_capped_server(binary, root, admins, options, host, ssh_port, fingerpr
         admins=admins,
         options=options + ['--limits', str(limits)],
     )
-    transports, connect, screen = _ssh_connections(ssh_port, host)
-    telnet = Telnet(server.port)
-    try:
+    with (
+        _ssh_clients(server, ssh_port, host, fingerprint) as (_, connect, screen),
+        closing(Telnet(server.port)) as telnet,
+    ):
         telnet.until()
         survivors = [screen(connect()) for _ in range(3)]
         check_shared_slots(survivors, connect, telnet, ssh_port)
         replacement = screen(connect())
         assert b'PONG' in replacement.cmd('PING')
         print('PASS shared four-connection cap, aborted handshakes and SSH slot reuse')
-    finally:
-        telnet.close()
-        errors = close_ssh_server(transports, server)
-        assert PASSWORD not in errors and fingerprint not in errors, 'credential leaked'
 
 
 def _check_password_server(binary, root, host):
@@ -597,12 +605,8 @@ def _check_password_server(binary, root, host):
         language='en',
         options=['--ssh-port', str(ssh_port), '--ssh-host-key', str(host)],
     )
-    transports, connect, screen = _ssh_connections(ssh_port, host)
-    try:
+    with _ssh_clients(server, ssh_port, host, 'wrong-password') as (transports, connect, screen):
         check_password_only_login(connect, screen, transports)
-    finally:
-        errors = close_ssh_server(transports, server)
-        assert PASSWORD not in errors and 'wrong-password' not in errors, 'credential leaked'
     print('PASS SSH password-only member login, wrong password rejected, PTY PONG')
 
 
@@ -644,10 +648,12 @@ def run(binary):
             vault=vault,
             options=options,
         )
-        transports, connect, screen = _ssh_connections(ssh_port, host)
-
-        telnet = Telnet(server.port)
-        try:
+        with (
+            _ssh_clients(server, ssh_port, host, fingerprint, auth_log_only=True) as (
+                transports, connect, screen
+            ),
+            closing(Telnet(server.port)) as telnet,
+        ):
             telnet.until()
             check_rejected_logins(connect, wrong_key, key)
             alice = screen(connect())
@@ -682,11 +688,6 @@ def run(binary):
             check_wwiv(connect, screen)
             check_erika_k(connect, screen)
             print('PASS SSH shared articles and UI selection, including WWIV and Erika-K')
-        finally:
-            telnet.close()
-            errors = close_ssh_server(transports, server)
-            assert PASSWORD not in errors and fingerprint not in errors, 'credential leaked'
-            assert all(line.startswith('SSH auth ') for line in errors.splitlines()), errors
         check_user_log_restart(binary, root)
         _check_capped_server(binary, root, admins, options, host, ssh_port, fingerprint)
         _check_password_server(binary, root, host)
