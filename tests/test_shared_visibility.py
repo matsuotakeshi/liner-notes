@@ -293,7 +293,10 @@ async def check_snapshot_replay(
         # reversed arrival order and resetting application receipts.
         assert snapshot(fresh, directory / 'snapshot') == 6
         fresh.close()
-        assert bootstrap(directory / 'snapshot', directory / 'boot.sqlite', key, new_origins, origins) == 6
+        assert (
+            bootstrap(directory / 'snapshot', directory / 'boot.sqlite', key, new_origins, origins)
+            == 6
+        )
         fresh = Store(directory / 'boot.sqlite', key, new_origins, origins)
         await apply_pending(fresh, probe, {board: 2})
         await probe.close()
