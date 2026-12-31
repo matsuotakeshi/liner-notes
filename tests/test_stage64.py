@@ -151,7 +151,10 @@ def check_vault_password(admin, alice):
 
 
 def exercise_scoped_permissions(start, members, board):
-    with contextlib.closing(start()) as server, connected_clients(Client, server.port, 4) as clients:
+    with (
+        contextlib.closing(start()) as server,
+        connected_clients(Client, server.port, 4) as clients,
+    ):
         admin, sigop, alice, bob = clients
         for client, name in zip((admin, sigop, alice, bob), ('admin', 'sigop', 'alice', 'bob')):
             auth(client, name)
