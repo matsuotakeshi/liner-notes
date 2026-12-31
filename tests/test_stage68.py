@@ -1,9 +1,11 @@
 """Stage68: scope, read filters, disconnect persistence (real TCP)."""
 
+from contextlib import closing
 from pathlib import Path
 import sys
 import tempfile
 import time
+from connection_fixture import station_client
 from test_board import Server, post
 from test_runtime import Client
 from member_fixture import login_member
@@ -39,15 +41,11 @@ def check_subtree_rows(client):
 
 def check_subtree_listing(binary, notes, users, board_catalog, db_options, database):
     server = Server(binary, notes, members=users, catalog=board_catalog, options=db_options)
-    client = Client(server.port)
-    try:
+    with station_client(server, Client) as client:
         auth(client, 'alice', not database)
         if not database:
             seed_board_scope(client)
         check_subtree_rows(client)
-    finally:
-        client.close()
-        server.close()
 
 
 def login_alice(client):
@@ -85,18 +83,14 @@ def check_terminal_reconnect(binary, notes, users, board_catalog, db_options):
         language='en',
         options=db_options,
     )
-    terminal = Telnet(server.port)
-    try:
-        check_filtered_scan(terminal)
-        terminal.cmd('LANG JA')
-        terminal.cmd('PAGER ON')
-        terminal.close()
+    with closing(server):
+        with closing(Telnet(server.port)) as terminal:
+            check_filtered_scan(terminal)
+            terminal.cmd('LANG JA')
+            terminal.cmd('PAGER ON')
         time.sleep(0.3)
-        terminal = Telnet(server.port)
-        check_saved_preferences(terminal)
-    finally:
-        terminal.close()
-        server.close()
+        with closing(Telnet(server.port)) as reconnected:
+            check_saved_preferences(reconnected)
 
 
 def run(binary):
