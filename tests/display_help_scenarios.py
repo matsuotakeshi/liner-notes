@@ -40,9 +40,7 @@ def _check_login_and_delegated_help(client, name, lang):
     assert marker not in client.until()
     client.cmd("LOGIN " + name, b"> ")
     login = client.cmd(PASSWORD)
-    assert name.encode() in login and ((marker in login) == (name == "operator")), (
-        login
-    )
+    assert name.encode() in login and ((marker in login) == (name == "operator")), login
     assert f"Boards 0 articles 0 {lang}".encode() in login, login
     assert f"Mailbox 0 {lang}".encode() in login, login
     client.cmd("PAGER OFF")
@@ -351,8 +349,7 @@ def _check_help_precedence_and_access(client):
     assert b"Staff help fixture" not in client.cmd("HELP aDmIn")
     hidden = client.cmd("HELP ADMIN")
     assert (
-        b"Administrator privileges are required." in hidden
-        and b"Staff help fixture" not in hidden
+        b"Administrator privileges are required." in hidden and b"Staff help fixture" not in hidden
     ), hidden
     client.cmd("CHAT", b"Chat> ")
     assert b"Local chat reference" in client.cmd("/HELP", b"Chat> ")
@@ -587,9 +584,7 @@ def _check_application_and_board_permissions(admin, viewer):
         applicants
     )
     denied = viewer.cmd("APPLICATIONS")
-    assert b"Administrator privileges are required." in denied and b"waiting" not in denied, (
-        denied
-    )
+    assert b"Administrator privileges are required." in denied and b"waiting" not in denied, denied
     denied = viewer.cmd("LEVEL 2 5")
     assert (
         b"Administrator privileges are required." in denied and b"Rights fixture" not in denied
@@ -598,19 +593,14 @@ def _check_application_and_board_permissions(admin, viewer):
     assert b"Rights fixture 2 level 4 group 7" in admin.cmd("GROUP 2 7")
     assert b"Suspended fixture 2" in admin.cmd("SUSPEND 2")
     assert b"Resumed fixture 2" in admin.cmd("RESUME 2")
-    assert b"Updated review 4" in admin.cmd(
-        "APPLICATIONSET 4 SYSOPNOTE Private @BOLD@ ${ITEM_ID}"
-    )
+    assert b"Updated review 4" in admin.cmd("APPLICATIONSET 4 SYSOPNOTE Private @BOLD@ ${ITEM_ID}")
     assert b"Updated profile 4" in admin.cmd("APPLICATIONSET 4 MACHINE Fixture")
     detail = admin.cmd("APPLICATION 4")
     assert (
-        b"Review 4: waiting" in detail
-        and b"Field SYSOPNOTE= Private @BOLD@ ${ITEM_ID}" in detail
+        b"Review 4: waiting" in detail and b"Field SYSOPNOTE= Private @BOLD@ ${ITEM_ID}" in detail
     ), detail
     denied = viewer.cmd("APPLICATION 4")
-    assert b"Administrator privileges are required." in denied and b"Private" not in denied, (
-        denied
-    )
+    assert b"Administrator privileges are required." in denied and b"Private" not in denied, denied
     assert b"Updated catalog 2" in admin.cmd("BOARDSET 2|1|all|member|Review board|Fixture")
     assert b"Catalog 2/1 Review board all member" in admin.cmd("BOARDINFO 2")
     assert b"Updated SIGOP 2/2" in admin.cmd("SIGOP 2 2")
@@ -633,9 +623,9 @@ def _check_draft_and_mail_privacy(admin, viewer, owned, discard, foreign):
     admin.cmd(f"/ATTACH {owned}", b"Body > ")
     admin.cmd("Message body fixture", b"Body > ")
     preview = admin.cmd("/PREVIEW", b"Body > ")
-    assert (
-        f"Attached fixture {owned}".encode() in preview and b"Message body fixture" in preview
-    ), preview
+    assert f"Attached fixture {owned}".encode() in preview and b"Message body fixture" in preview, (
+        preview
+    )
     assert b"Mail draft saved" in admin.cmd("/SAVE", mailbox)
     draft = admin.cmd("DRAFT", mailbox)
     assert (
@@ -644,16 +634,12 @@ def _check_draft_and_mail_privacy(admin, viewer, owned, discard, foreign):
     ), draft
     denied = viewer.cmd("MAIL DRAFT", mailbox)
     assert b"Mail unavailable fixture" in denied and b"draft-owned.bin" not in denied, denied
-    assert f"Dropped fixture {discard}".encode() in admin.cmd(
-        f"DROP {discard} CONFIRM", mailbox
-    )
+    assert f"Dropped fixture {discard}".encode() in admin.cmd(f"DROP {discard} CONFIRM", mailbox)
     resume = admin.cmd("RESUME", b"Body > ")
     assert f"Draft file {owned}: draft-owned.bin".encode() in resume, resume
     assert b"Sent fixture #1" in admin.cmd(".", mailbox)
     denied = viewer.cmd("MAIL READ 1", mailbox)
-    assert b"Mail unavailable fixture" in denied and b"Message body fixture" not in denied, (
-        denied
-    )
+    assert b"Mail unavailable fixture" in denied and b"Message body fixture" not in denied, denied
     admin.cmd("DELETE 1", b"Delete fixture #1> ")
     no = admin.cmd("N", mailbox)
     assert b"Removed mail fixture" not in no, no
