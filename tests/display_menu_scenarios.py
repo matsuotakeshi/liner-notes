@@ -7,7 +7,15 @@ import re
 import subprocess
 import time
 
-from display_resource_fixture import login_member, PROFILES, PROMPTS, connect, defaults, put, validate
+from display_resource_fixture import (
+    login_member,
+    PROFILES,
+    PROMPTS,
+    connect,
+    defaults,
+    put,
+    validate,
+)
 from test_board import Server, post
 from test_mail import send as send_mail
 from test_members import PASSWORD, auth

@@ -5,7 +5,14 @@ from pathlib import Path
 import re
 import subprocess
 
-from display_resource_fixture import login_member, PROFILES, PROMPTS, defaults, put, stage_stock_display
+from display_resource_fixture import (
+    login_member,
+    PROFILES,
+    PROMPTS,
+    defaults,
+    put,
+    stage_stock_display,
+)
 from test_board import Server, post
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
