@@ -89,6 +89,24 @@ async def open_link_core(server, directory):
     ).open()
 
 
+async def submit_article(author, title, parent):
+    await command(author, f'REPLY {parent} {title}' if parent else 'POST ' + title, 'EDIT ')
+    async with author.lock:
+        await author.literal(title + '-body')
+    text = await command(author, '.', 'SAVED ')
+    import re
+
+    return int(re.search(r'SAVED (\d+)', text)[1])
+
+
+async def sync_round(stores, cores, board, edges, *, reverse):
+    for store, core in zip(stores, cores):
+        await export_board(store, core, board, 2)
+    relay_batches(stores, edges, reverse=reverse, check_duplicates=True)
+    for store, core in zip(stores, cores):
+        await apply_pending(store, core, {board: 2})
+
+
 async def seed_mixed_origin_tree(post, sync, ring, star):
     assert await post(0, 'needle-root') == 1
     await sync(ring)
@@ -353,25 +371,11 @@ async def exercise(binary, root):
         return b
 
     async def post(node, title, parent=0):
-        b = clients[node]['alice']
-        await command(b, f'REPLY {parent} {title}' if parent else 'POST ' + title, 'EDIT ')
-        async with b.lock:
-            await b.literal(title + '-body')
-        text = await command(b, '.', 'SAVED ')
-        import re
-
-        return int(re.search(r'SAVED (\d+)', text)[1])
-
-    async def deliver(edges, reverse=False):
-        relay_batches(stores, edges, reverse=reverse, check_duplicates=True)
-        for store, core in zip(stores, cores):
-            await apply_pending(store, core, {board: 2})
+        return await submit_article(clients[node]['alice'], title, parent)
 
     async def sync(edges, reverse=False):
         for _ in range(5):
-            for store, core in zip(stores, cores):
-                await export_board(store, core, board, 2)
-            await deliver(edges, reverse)
+            await sync_round(stores, cores, board, edges, reverse=reverse)
 
     async def concealed(node, numbers):
         await _check_concealed_commands(clients[node]['other'], numbers)
