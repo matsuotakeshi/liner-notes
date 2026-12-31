@@ -3,9 +3,11 @@
 from pathlib import Path
 import sys
 import tempfile
+from contextlib import closing
 import subprocess
 import hashlib
 import binascii
+from connection_fixture import station_client, tracked_connections
 from test_board import Server
 from test_runtime import Client
 from test_telnet import Client as Telnet
@@ -100,15 +102,11 @@ def _check_restarted_receipts(binary, notes, users, v):
     from test_stage58 import rows, counts
 
     s = Server(binary, notes, members=users, vault=v)
-    c = Client(s.port)
-    try:
+    with station_client(s, Client) as c:
         auth(c, 'alice')
         for ident, protocol in enumerate(('XMODEM-SUM', 'XMODEM', 'XMODEM-1K'), 1):
             assert ('PROTOCOL ' + protocol).encode() in rows(c, 'FILE ' + str(ident), b'END FILE')
             assert counts(c, ident) == 1
-    finally:
-        c.close()
-        s.close()
 
 
 def run(binary, ctl, receiver, sender):
@@ -137,9 +135,9 @@ def run(binary, ctl, receiver, sender):
             telnet=True,
             language='en',
         )
-        c = Telnet(s.port)
-        api = LineConnector('127.0.0.1', s.port, 'alice', PASSWORD)
-        try:
+        with closing(s), tracked_connections() as track:
+            c = track(Telnet(s.port))
+            api = track(LineConnector('127.0.0.1', s.port, 'alice', PASSWORD))
             login_member(c, 'alice', PASSWORD)
             c.cmd('PAGER OFF')
             payload = bytes(range(256)) * 10 + b'final'
@@ -152,10 +150,6 @@ def run(binary, ctl, receiver, sender):
                 _check_protocol_metadata(api, ident, payload, protocol)
                 _check_download_padding(c, receiver, p, ident, protocol, variant, payload)
                 _check_wire_blocks(receiver, sender, variant, path, payload)
-        finally:
-            c.close()
-            api.close()
-            s.close()
         _check_restarted_receipts(binary, notes, users, v)
     print(
         'PASS Telnet XMODEM SUM/CRC/1K upload/download, exact payload hashes, protocol logs and independent wire validation'

@@ -2,12 +2,14 @@
 
 import sys
 import tempfile
+from contextlib import closing
 import subprocess
 import hashlib
 from pathlib import Path
 from test_zmodem_menu import transfer
 from zmodem_host_fixture import install_zmodem_host
 from member_fixture import login_member, register_in_order
+from connection_fixture import tracked_connections
 from test_board import Server
 from test_members import PASSWORD
 from test_telnet import Client as Telnet
@@ -72,9 +74,8 @@ def run(binary, ctl, receiver, sender):
             encoding=None,
             timeout=10,
         )
-        s = Server(binary, notes, members=users, vault=v)
-        register_in_order(s, ('alice',))
-        s.close()
+        with closing(Server(binary, notes, members=users, vault=v)) as seed:
+            register_in_order(seed, ('alice',))
         s = Server(
             binary,
             notes,
@@ -85,23 +86,19 @@ def run(binary, ctl, receiver, sender):
             language='en',
             zhelper=helper,
         )
-        c = Telnet(s.port)
-        api = LineConnector('127.0.0.1', s.port, 'alice', PASSWORD)
+        with closing(s), tracked_connections() as track:
+            c = track(Telnet(s.port))
+            api = track(LineConnector('127.0.0.1', s.port, 'alice', PASSWORD))
 
-        def count(i):
-            api.protocol.send('FILESTATS ' + str(i))
-            return read_download_count(api, end_prefix=b'END NEXT')
+            def count(i):
+                api.protocol.send('FILESTATS ' + str(i))
+                return read_download_count(api, end_prefix=b'END NEXT')
 
-        try:
             _publish_batch_files(api)
             login_member(c, 'alice', PASSWORD)
             c.cmd('PAGER OFF')
             _check_partial_batch(c, target, receiver, count)
             _check_pending_retry(c, target, receiver, count)
-        finally:
-            c.close()
-            api.close()
-            s.close()
     print(
         'PASS actual Telnet ZMODEM: partial completion, receipts, retry pending only, no double counting'
     )
