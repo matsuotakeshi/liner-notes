@@ -743,22 +743,18 @@ static void structured_import(const char *database_path) {
     storage_shutdown();
 }
 
-int main(int argc, char **argv) {
-    assert(argc == 2);
-    cached_block_queries();
-    stream_names();
-    stream_boundaries();
-    puts("PASS: empty, single-block and multi-block stream boundaries");
-    puts("PASS: stream name limits and wide ID lookup");
+/* Leave the database open for the stream checks only after ownership can
+ * be acquired again following the failed initialization. */
+static void retry_directory_sync(const char *database_path) {
     fail_directory_sync = 1;
-    assert(!storage_init(argv[1]));
+    assert(!storage_init(database_path));
     assert(storage_database() == NULL);
     fail_directory_sync = 0;
-    assert(storage_init(argv[1]));
+    assert(storage_init(database_path));
     assert(storage_database() != NULL);
-    char path[PATH_MAX];
-    int written = snprintf(path, sizeof(path), "%s-body", argv[1]);
-    assert(written > 0 && written < (int)sizeof(path));
+}
+
+static void verify_body_reads(const char *path) {
     int stream = storage_open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
     assert(stream >= 0);
     assert(storage_write(stream, "body", 4) == 4 && storage_sync(stream) == 0);
@@ -769,6 +765,20 @@ int main(int argc, char **argv) {
     assert(!db_read_text(stream, 1, 4, body, sizeof(body)) && !body[0]);
     assert(!storage_close(stream));
     reopen_body(path);
+}
+
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    cached_block_queries();
+    stream_names();
+    stream_boundaries();
+    puts("PASS: empty, single-block and multi-block stream boundaries");
+    puts("PASS: stream name limits and wide ID lookup");
+    retry_directory_sync(argv[1]);
+    char path[PATH_MAX];
+    int written = snprintf(path, sizeof(path), "%s-body", argv[1]);
+    assert(written > 0 && written < (int)sizeof(path));
+    verify_body_reads(path);
     written = snprintf(path, sizeof(path), "%s-blocks", argv[1]);
     assert(written > 0 && written < (int)sizeof(path));
     verify_block_rollback(path);
