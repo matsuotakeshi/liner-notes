@@ -63,7 +63,10 @@ def application_pages(binary, root):
 
 
 def check_initial_rights(binary, data, users):
-    with closing(Server(binary, data, members=users)) as bbs, connected_clients(Client, bbs.port, 2) as (alice, bob):
+    with (
+        closing(Server(binary, data, members=users)) as bbs,
+        connected_clients(Client, bbs.port, 2) as (alice, bob),
+    ):
         auth(alice, 'alice', True)
         auth(bob, 'bob', True)
         cmd(bob, 'RIGHTS', b'RIGHTS 2 LEVEL 2 GROUPS - STATUS active')
@@ -189,7 +192,10 @@ def approve_after_invalid_requests(alice):
 
 
 def check_approval(server, users):
-    with closing(server(['--registration', 'approval'])) as bbs, connected_clients(Client, bbs.port, 2) as clients:
+    with (
+        closing(server(['--registration', 'approval'])) as bbs,
+        connected_clients(Client, bbs.port, 2) as clients,
+    ):
         alice, applicant = clients
         auth(alice, 'alice')
         cmd(applicant, 'REGISTER charlie', b'PASSWORD')
