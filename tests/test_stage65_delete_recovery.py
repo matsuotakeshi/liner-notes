@@ -6,27 +6,16 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from connection_fixture import station_client
+from member_fixture import register_with_admin
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth
 from test_stage58 import cmd
 
 
-def register_admin(start, admins):
-    server = start()
-    admin = Client(server.port)
-    try:
-        auth(admin, 'admin', True)
-    finally:
-        admin.close()
-        server.close()
-    admins.write_text('1\n')
-
-
 def seed_cascade(start):
-    server = start()
-    admin = Client(server.port)
-    try:
+    with station_client(start(), Client) as admin:
         auth(admin, 'admin')
         for spec in (
             '2|1|all|member|Parent|parent',
@@ -39,9 +28,6 @@ def seed_cascade(start):
         cmd(admin, 'BOARD 3')
         post(admin, 'child', 'body child')
         assert cmd(admin, 'BOARDDELETEALL 4 CASCADE CONFIRM') == b'BOARD TREE DELETED'
-    finally:
-        admin.close()
-        server.close()
 
 
 def commit_deletion_intent(directory):
@@ -50,16 +36,11 @@ def commit_deletion_intent(directory):
 
 
 def check_recovered_tree(start):
-    server = start()
-    admin = Client(server.port)
-    try:
+    with station_client(start(), Client) as admin:
         auth(admin, 'admin')
         assert cmd(admin, 'BOARD 2') == b'ERR board unavailable'
         assert cmd(admin, 'BOARD 3') == b'ERR board unavailable'
         assert post(admin, 'survivor', 'root') >= 3
-    finally:
-        admin.close()
-        server.close()
 
 
 def check_no_pending_deletions(directory):
@@ -81,7 +62,7 @@ def run(binary):
                 admins=admins if admins.exists() else None,
             )
 
-        register_admin(start, admins)
+        register_with_admin(start, admins, ('admin',), encoding=None)
         seed_cascade(start)
         commit_deletion_intent(directory)
         before = None
@@ -97,14 +78,8 @@ def run(binary):
     )
 
 
-def register_plan_admin(start, admins):
-    with closing(start()) as server, closing(Client(server.port)) as admin:
-        auth(admin, 'admin', True)
-    admins.write_text('1\n', encoding='ascii')
-
-
 def check_rejected_plan(start, database):
-    with closing(start()) as server, closing(Client(server.port)) as admin:
+    with station_client(start(), Client) as admin:
         auth(admin, 'admin')
         for board, parent in ((2, 1), (3, 2), (4, 2), (5, 3)):
             spec = f'{board}|{parent}|all|member|Board{board}|test'
@@ -160,7 +135,7 @@ def check_partial_completion(database):
 
 
 def check_completion_order(start, database):
-    with closing(start()) as server, closing(Client(server.port)) as admin:
+    with station_client(start(), Client) as admin:
         auth(admin, 'admin')
         for board in (2, 3, 4, 5):
             assert cmd(admin, f'BOARD {board}') == b'ERR board unavailable'
@@ -186,7 +161,7 @@ def interrupted_plan(binary, root, sqlite):
             options=options,
         )
 
-    register_plan_admin(start, admins)
+    register_with_admin(start, admins, ('admin',))
     check_rejected_plan(start, database)
 
     seed_interrupted_plan(database)
