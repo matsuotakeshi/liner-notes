@@ -125,13 +125,18 @@ class Policy(unittest.TestCase):
         self.assertEqual(journal.call_count, 5)
         self.assertEqual([call.args for call in sleep.call_args_list].count((6,)), 2)
 
-    def test_service_policy_retargets_package_paths_and_game_transition(self):
+    def _service_policy(self, *, area=False):
         with patch.object(sys, 'path', [str(ROOT), *sys.path]):
             from ci.apparmor_services import policy_text
         paths = sorted((POLICY / 'profiles').iterdir())
         names = {path.name: 'isolated-' + path.name for path in paths}
         root = PurePosixPath('/var/lib/fixture')
-        text = policy_text(paths, names, root, root / 'venv')
+        if area:
+            names['area-consumer'] = 'isolated-area-consumer'
+        return policy_text(paths, names, root, root / 'venv')
+
+    def test_service_policy_retargets_package_paths_and_game_transition(self):
+        text = self._service_policy()
         self.assertIn('/var/lib/fixture/usr/sbin/liner-notes mr,', text)
         self.assertIn(
             '/var/lib/fixture/usr/bin/liner-notes-zmodem rPx -> isolated-liner-notes//&isolated-liner-notes-transfer,',
@@ -154,6 +159,23 @@ class Policy(unittest.TestCase):
         self.assertNotIn('owner link subset /var/lib/liner-notes/', text)
         self.assertIn('/var/lib/fixture/var/lib/liner-notes/{,**} rwk,', text)
         self.assertNotRegex(text, r'(?m)^  /usr/(?:sbin|bin|libexec|share)/liner-notes')
+
+    def test_area_consumer_profile_requires_the_optional_fixture(self):
+        ordinary = self._service_policy()
+        self.assertNotIn('areapc88', ordinary)
+        self.assertNotIn('/run/area/', ordinary)
+        self.assertNotIn('profile isolated-area-consumer ', ordinary)
+
+        policy = self._service_policy(area=True)
+        marker = 'profile isolated-area-consumer {'
+        self.assertEqual(policy.count(marker), 1)
+        consumer = policy.split(marker)[1].split('\n}')[0]
+        self.assertIn('/var/lib/fixture/usr/bin/areapc88d mr,', consumer)
+        self.assertIn('/var/lib/fixture/run/area/{,area.sock} rw,', consumer)
+        self.assertIn('/var/lib/fixture/run/liner-notes-door-broker/broker.sock rw,', consumer)
+        self.assertIn('network unix stream,', consumer)
+        self.assertIn('deny network inet,', consumer)
+        self.assertIn('deny network inet6,', consumer)
 
     def test_opt_in_inactive_package_layout(self):
         self.assertFalse(list((ROOT / 'debian').glob('liner-notes-apparmor.*inst')))
