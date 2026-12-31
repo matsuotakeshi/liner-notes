@@ -79,7 +79,6 @@ def _private_mail_server(binary, p, helper):
     )
 
 
-
 @contextmanager
 def _attachment_clients(port):
     clients = []
