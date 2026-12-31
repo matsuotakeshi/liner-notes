@@ -91,5 +91,67 @@ os._exit(0)
         self.check_export("rtbbs")
 
 
+class RestorePublication(unittest.TestCase):
+    """An extracted station is not ready until its database has been published."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        source = self.root / "station"
+        source.mkdir()
+        self.streams = {"notes": b"RTBOARD4", "members": b"RTMEMB01"}
+        for name, content in self.streams.items():
+            (source / name).write_bytes(content)
+        self.archive = self.root / "backup.tgz"
+        tools.maintenance.backup(source, "notes", "members", self.archive)
+        self.original = self.archive.read_bytes()
+        self.output = self.root / "restore"
+
+    def check_incomplete(self, *, published):
+        marker = self.output / tools.maintenance.INCOMPLETE
+        self.assertIn("do not start", marker.read_text())
+        self.assertEqual((self.output / "liner.sqlite").exists(), published)
+        self.assertFalse(list(self.output.glob(".db-import-*")))
+        with self.assertRaisesRegex(ValueError, "incomplete maintenance"):
+            tools.maintenance.inventory(self.output)
+        with self.assertRaisesRegex(ValueError, "output must not exist"):
+            tools.restore(self.archive, self.output)
+        self.assertTrue(marker.is_file())
+        self.assertEqual(self.archive.read_bytes(), self.original)
+
+    def test_failed_stream_check_leaves_no_published_database(self):
+        with patch.object(tools, "_verify_import_streams", side_effect=ValueError("stream error")):
+            with self.assertRaisesRegex(ValueError, "stream error"):
+                tools.restore(self.archive, self.output)
+        self.check_incomplete(published=False)
+
+    def test_directory_sync_failure_after_publication_requires_fresh_restore(self):
+        sync = tools.maintenance.sync_directory
+
+        def fail_after_link(path):
+            if (self.output / "liner.sqlite").exists():
+                raise OSError("directory sync failure")
+            sync(path)
+
+        with patch.object(tools.maintenance, "sync_directory", side_effect=fail_after_link):
+            with self.assertRaisesRegex(OSError, "directory sync failure"):
+                tools.restore(self.archive, self.output)
+        self.check_incomplete(published=True)
+
+        retry = self.root / "retry"
+        result = tools.restore(self.archive, retry)
+        self.assertEqual(result["database"]["streams"], 2)
+        self.assertFalse((retry / tools.maintenance.INCOMPLETE).exists())
+        self.assertTrue((self.output / tools.maintenance.INCOMPLETE).exists())
+        with closing(sqlite3.connect(retry / "liner.sqlite")) as db:
+            rows = db.execute(
+                "SELECT name, substr(value, 1, length) FROM streams JOIN blocks ON id=stream"
+            )
+            self.assertEqual(dict(rows), self.streams)
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+        self.assertEqual(self.archive.read_bytes(), self.original)
+
+
 if __name__ == "__main__":
     unittest.main()
