@@ -613,9 +613,7 @@ def _print_summary(result):
         )
     )
     if SOLARIS_PLATFORM in result["components"]:
-        print(
-            "Solaris component: verified " + result["components"][SOLARIS_PLATFORM]["version"]
-        )
+        print("Solaris component: verified " + result["components"][SOLARIS_PLATFORM]["version"])
 
 
 def main():
