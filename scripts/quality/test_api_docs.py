@@ -187,16 +187,51 @@ class DocumentationTests(unittest.TestCase):
             root = Path(directory)
             (root / "html").mkdir()
             (root / "xml").mkdir()
-            (root / "xml/api.xml").write_text(f"<root>{CONTRACT}</root>", encoding="utf-8")
+            function = ET.fromstring(CONTRACT)
+            function.set("id", "api_1write")
+            document = ET.Element("root")
+            document.append(function)
+            ET.ElementTree(document).write(root / "xml/api.xml", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "HTML"):
                 api_docs.check_file(root, "api", {"write_row"}, set())
-            (root / "html/api.html").write_text("<html></html>", encoding="utf-8")
+            page = root / "html/api.html"
+            page.write_text("<html></html>", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "HTML target for write_row"):
+                api_docs.check_file(root, "api", {"write_row"}, set())
+            page.write_text('<a id="write"></a>', encoding="utf-8")
             api_docs.check_file(root, "api", {"write_row"}, set())
             header = root / "api.h"
             header.write_text("int write_row(int fd);\nvoid close_file(void);\n", encoding="utf-8")
             names = api_docs.expected_functions(api_docs.c_metrics.new_parser(), header)
             with self.assertRaisesRegex(ValueError, "close_file"):
                 api_docs.check_file(root, "api", names, set())
+
+    def test_html_destinations_use_the_matching_page_and_fragment(self):
+        function = ET.fromstring(CONTRACT)
+        function.set("id", "api_1anchor")
+        with tempfile.TemporaryDirectory() as directory:
+            page = Path(directory) / "api.html"
+            for content in ('<a name="anchor"></a>', '<h2 id="anchor">Name</h2>'):
+                page.write_text(content, encoding="utf-8")
+                api_docs.check_html_targets(page, "api", [function])
+                with self.assertRaisesRegex(ValueError, "HTML target"):
+                    api_docs.check_html_targets(page, "other", [function])
+
+    def test_html_fragment_mentions_are_not_destinations(self):
+        function = ET.fromstring(CONTRACT)
+        function.set("id", "api_1anchor")
+        with tempfile.TemporaryDirectory() as directory:
+            page = Path(directory) / "api.html"
+            for content in (
+                '<a href="#anchor">write_row</a>',
+                '<a id="r_anchor"></a>',
+                '<input name="anchor">',
+                '<!-- <a id="anchor"></a> -->',
+                '<script>const s = \'<a id="anchor"></a>\';</script>',
+            ):
+                page.write_text(content, encoding="utf-8")
+                with self.subTest(content=content), self.assertRaisesRegex(ValueError, "HTML target"):
+                    api_docs.check_html_targets(page, "api", [function])
 
     def test_links_must_resolve(self):
         section = ET.fromstring('<simplesect kind="see"><para>close_file</para></simplesect>')

@@ -1,6 +1,7 @@
 """Check the member journal API contract against C declarations and generated documentation."""
 
 import argparse
+from html.parser import HTMLParser
 from pathlib import Path
 import re
 import shutil
@@ -106,9 +107,35 @@ def check_links(sections, targets):
             raise ValueError(f"unresolved API reference: {''.join(section.itertext()).strip()}")
 
 
+class PageTargets(HTMLParser):
+    """Collect real fragment destinations, ignoring links and text mentioning an ID."""
+
+    def __init__(self):
+        super().__init__()
+        self.targets = set()
+
+    def handle_starttag(self, tag, attrs):
+        for key, value in attrs:
+            if value and (key == "id" or (tag == "a" and key == "name")):
+                self.targets.add(value)
+
+
+def check_html_targets(page, refid, functions):
+    """Doxygen combines the page and fragment as <page>_1<anchor> in XML."""
+    parser = PageTargets()
+    parser.feed(page.read_text(encoding="utf-8"))
+    parser.close()
+    prefix = refid + "_1"
+    for function in functions:
+        identifier = function.get("id", "")
+        if not identifier.startswith(prefix) or identifier[len(prefix) :] not in parser.targets:
+            raise ValueError(f"{refid}: missing HTML target for {function.findtext('name')}")
+
+
 def check_file(output, refid, expected, targets):
     """Require the generated file page as well as the functions it should document."""
-    if not (output / "html" / f"{refid}.html").is_file():
+    page = output / "html" / f"{refid}.html"
+    if not page.is_file():
         raise ValueError(f"{refid}: missing HTML page")
     document = ET.parse(output / "xml" / f"{refid}.xml")
     functions = document.findall(".//memberdef[@kind='function']")
@@ -118,6 +145,7 @@ def check_file(output, refid, expected, targets):
     check_links(document.findall(".//simplesect[@kind='see']"), targets)
     for function in functions:
         check_function(function)
+    check_html_targets(page, refid, functions)
     return functions
 
 
