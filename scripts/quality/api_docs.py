@@ -42,6 +42,9 @@ EXTRA_HEADERS = (
     "batch_protocol.h",
     "list_navigation_core.h",
     "list_navigation_protocol.h",
+    "mail_navigation_core.h",
+    "traversal_core.h",
+    "traversal_protocol.h",
 )
 COMPACTION = {
     "members_compact",
