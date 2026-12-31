@@ -146,23 +146,20 @@ def _check_rtbbs_mail_paging(client, mail, mid, attachment, owner, main):
     ), opened
     assert f"Delivered {attachment}: foreign.bin".encode() in opened, opened
     files = client.cmd("FILES", mail)
-    assert (
-        len(re.findall(rb"(?m)^RT owned ", files)) == 8 and b"foreign.bin" not in files
-    ), files
+    assert len(re.findall(rb"(?m)^RT owned ", files)) == 8 and b"foreign.bin" not in files, files
     cursor = re.search(rb"Next: MAIL FILES (\d+)", files)
     assert cursor and int(cursor[1]), files
     tail = client.cmd(b"FILES " + cursor[1], mail)
     assert (
-        f"RT owned {owner[-1]}: owned-8.bin".encode() in tail
-        and b"Next: MAIL FILES 0" in tail
+        f"RT owned {owner[-1]}: owned-8.bin".encode() in tail and b"Next: MAIL FILES 0" in tail
     ), tail
     client.cmd("0", main)
     resize(client, 80, 12)
     client.cmd("PAGER ON", main)
     first_page = client.cmd(f"MAIL READ {mid}", b"[Enter/Q/OFF]> ")
-    assert (
-        f"RT opened {mid}".encode() in first_page and b"Mail line 18" not in first_page
-    ), first_page
+    assert f"RT opened {mid}".encode() in first_page and b"Mail line 18" not in first_page, (
+        first_page
+    )
     remaining = client.cmd("OFF", mail)
     assert b"Mail line 18" in remaining and b"End mail" in remaining, remaining
     client.cmd("0", main)
@@ -173,8 +170,7 @@ def _check_rtbbs_mail_paging(client, mail, mid, attachment, owner, main):
 def _check_rtbbs_vault_search(client, vault_menu, source):
     prompt = client.cmd("VAULT", vault_menu)
     assert (
-        b"Vault (L list/U upload/D download/" in prompt
-        and b"B batch/N date/I info/" in prompt
+        b"Vault (L list/U upload/D download/" in prompt and b"B batch/N date/I info/" in prompt
     ), prompt
     first = client.cmd("FILESEARCH Extra", vault_menu)
     assert first.count(b"RT file ") == 8 and b"Vault search: Extra" in first, first
@@ -205,27 +201,19 @@ def _check_rtbbs_vault_search(client, vault_menu, source):
     assert selection and b"PRIVATE" not in dirs, dirs
     client.cmd(selection[1], vault_menu)
     scope = client.cmd("L", vault_menu)
-    assert (
-        b"Category: UTILITY" in scope
-        and b"Guide.txt" in scope
-        and b"Last.txt" not in scope
-    ), scope
+    assert b"Category: UTILITY" in scope and b"Guide.txt" in scope and b"Last.txt" not in scope, (
+        scope
+    )
 
 
 def _check_mmm_inbox_files(client, mail, mid, owner, body, main):
     inbox = client.cmd("mail", mail)
-    assert (
-        f"Inbox {mid}: author -> reader Subject @BOLD@ ${{ITEM_ID}}".encode() in inbox
-    ), inbox
+    assert f"Inbox {mid}: author -> reader Subject @BOLD@ ${{ITEM_ID}}".encode() in inbox, inbox
     assert b"Owner-only mail" not in inbox and b"\x1b" not in inbox, inbox
     opened = client.cmd(f"read {mid}", mail)
-    assert f"Opened mail {mid}".encode() in opened and b"Body from author" in opened, (
-        opened
-    )
+    assert f"Opened mail {mid}".encode() in opened and b"Body from author" in opened, opened
     files = client.cmd("files", mail)
-    assert (
-        len(re.findall(rb"(?m)^Owned ", files)) == 8 and b"foreign.bin" not in files
-    ), files
+    assert len(re.findall(rb"(?m)^Owned ", files)) == 8 and b"foreign.bin" not in files, files
     cursor = re.search(rb"Next attachment cursor (\d+)", files)
     assert cursor, files
     last = client.cmd(b"files " + cursor[1], mail)
@@ -248,19 +236,14 @@ def _check_mmm_filer(client, filer):
 def _check_wani_notebook_pages(client, article):
     client.cmd("b General", b"/board/1> ")
     index = client.cmd("l", b"/board/1 index> ")
-    assert (
-        b"Notebook index" in index
-        and f"Article {article}: Cover fixture".encode() in index
-    ), index
+    assert b"Notebook index" in index and f"Article {article}: Cover fixture".encode() in index, (
+        index
+    )
     cover = client.cmd(str(article), b"/board/1 read> ")
-    assert (
-        f"Cover {article} Cover fixture".encode() in cover
-        and b"Body from cover" in cover
-    ), cover
+    assert f"Cover {article} Cover fixture".encode() in cover and b"Body from cover" in cover, cover
     pages = client.cmd(".", b"/board/1 pages> ")
     assert (
-        f"Pages for {article}".encode() in pages
-        and b"Position 1 / Article 2: Nested page" in pages
+        f"Pages for {article}".encode() in pages and b"Position 1 / Article 2: Nested page" in pages
     ), pages
     assert b"End of selection" in client.cmd("more", b"/board/1 pages> ")
     page = client.cmd("1", b"/board/1 read> ")
@@ -646,9 +629,9 @@ def _check_online_menu_and_raw(viewer, ready, receiver, memo, extras):
     assert b"RT version Liner notes " in viewer.cmd("V")
     online = viewer.cmd("ONLINE")
     assert f"Online {receiver}: ".encode() + memo in online and b"\x1b" not in online, online
-    assert (
-        online.count(b"Online peer") == len(extras) and b"Online roster finished" in online
-    ), online
+    assert online.count(b"Online peer") == len(extras) and b"Online roster finished" in online, (
+        online
+    )
     raw = ready.cmd("ONLINE", b"CHAT END\r\n")
     assert b"CHAT WHO " in raw and memo in raw and b"Online roster finished" not in raw, raw
 
