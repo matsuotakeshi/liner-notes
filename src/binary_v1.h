@@ -17,20 +17,33 @@ enum {
     BINARY_V1_FILE_BYTES = 768
 };
 
-/** Read four available bytes in network order without requiring alignment. */
+/**
+ * @brief Read four bytes in network order without requiring alignment.
+ * @param[in] p Start of four readable bytes.
+ * @return Decoded unsigned integer.
+ */
 static inline uint32_t binary_v1_read_u32(const unsigned char *p) {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
 }
 
-/** Write four bytes in network order. The caller checks capacity first. */
+/**
+ * @brief Write an unsigned integer in network order.
+ * @param[out] p Start of four writable bytes. The caller checks capacity.
+ * @param[in] value Integer to encode.
+ */
 static inline void binary_v1_write_u32(unsigned char *p, uint32_t value) {
     p[0] = (unsigned char)(value >> 24);
     p[1] = (unsigned char)(value >> 16);
     p[2] = (unsigned char)(value >> 8);
     p[3] = (unsigned char)value;
 }
-/** Validate the whole R or W payload before reading either integer.
- * The length includes the file header but excludes the frame prefix. */
+
+/**
+ * @brief Check the file request shape before reading either integer.
+ * @param[in] kind Request tag from the first byte of the payload.
+ * @param[in] length Payload bytes including the file header, excluding the frame prefix.
+ * @return One for a header-only R or a W with 1 to 768 data bytes, zero otherwise.
+ */
 static inline int binary_v1_file_request(unsigned char kind, size_t length) {
     if (kind == 'R') {
         return length == BINARY_V1_FILE_HEADER;
@@ -39,9 +52,16 @@ static inline int binary_v1_file_request(unsigned char kind, size_t length) {
            length <= BINARY_V1_FILE_HEADER + BINARY_V1_FILE_BYTES;
 }
 
-/** Build a D payload from a borrowed, non-overlapping read buffer.
- * EOF still carries the file header. Return zero without publishing a
- * partial header if the chunk or destination violates the wire bounds. */
+/**
+ * @brief Build a D payload. Even an empty read carries the full file header.
+ * @param[out] out Destination, unchanged on failure.
+ * @param[in] capacity Writable bytes in out.
+ * @param[in] id File identifier supplied by the caller.
+ * @param[in] offset Byte offset of the read.
+ * @param[in] bytes Borrowed source disjoint from out, nullable for an empty read.
+ * @param[in] count Number of bytes to copy.
+ * @return Payload size including the header, or zero for a large chunk or short destination.
+ */
 static inline size_t binary_v1_data_payload(unsigned char *out, size_t capacity, uint32_t id,
                                             uint32_t offset, const unsigned char *bytes,
                                             size_t count) {
