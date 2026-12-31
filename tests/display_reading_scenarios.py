@@ -601,6 +601,55 @@ def _write_activity_overrides(local):
     )
 
 
+def _check_rtbbs_board_access(client, member):
+    access = client.cmd("BOARDACCESS 1")
+    if member == 1:
+        assert b"Board access fixture 1" in access and b"Access 1 by 1" in access, (
+            access
+        )
+        assert b"Access 1 by 1" in client.cmd("+")
+    else:
+        assert (
+            b"Administrator privileges are required." in access
+            and b"fixture" not in access
+        ), access
+
+
+def _check_rtbbs_own_activity(client, member):
+    log = client.cmd("USERLOG")
+    assert b"Event report fixture" in log and f", member {member}".encode() in log, log
+    sessions = client.cmd("USERTABLE")
+    assert (
+        b"Session report" in sessions and f", member {member} live".encode() in sessions
+    ), sessions
+    usage = client.cmd("USERSTATS")
+    assert f"Usage for {member}: ".encode() in usage and b" logins" in usage, usage
+
+
+def _check_rtbbs_all_activity_pages(client):
+    for command, marker in (
+        ("USERLOG ALL", b"Event "),
+        ("USERTABLE ALL", b"Session "),
+    ):
+        first = client.cmd(command)
+        assert re.search(rb"More fixture [1-9]\d*", first), first
+        next_page = client.cmd("+")
+        entries = rb"(?m)^" + marker + rb"(\d+), member"
+        assert re.search(entries, next_page), next_page
+        assert not (
+            set(re.findall(entries, first)) & set(re.findall(entries, next_page))
+        )
+    assert b"Usage for 0:" in client.cmd("USERSTATS ALL")
+
+
+def _check_rtbbs_activity_denials(client):
+    for command in ("USERLOG", "USERTABLE", "USERSTATS"):
+        for scope in ("ALL", "1"):
+            denied = client.cmd(f"{command} {scope}")
+            assert b"Administrator privileges are required." in denied, denied
+            assert b"fixture" not in denied and b"Usage for" not in denied, denied
+
+
 def _check_rtbbs_activity_scopes(terminal):
     with closing(terminal("rtbbs")) as server:
         for name, member in (("operator", 1), ("viewer", 2)):
@@ -608,45 +657,12 @@ def _check_rtbbs_activity_scopes(terminal):
                 client.until()
                 client.cmd("LOGIN " + name, b"> ")
                 client.cmd(PASSWORD)
-                access = client.cmd("BOARDACCESS 1")
+                _check_rtbbs_board_access(client, member)
+                _check_rtbbs_own_activity(client, member)
                 if member == 1:
-                    assert b"Board access fixture 1" in access and b"Access 1 by 1" in access, (
-                        access
-                    )
-                    assert b"Access 1 by 1" in client.cmd("+")
+                    _check_rtbbs_all_activity_pages(client)
                 else:
-                    assert (
-                        b"Administrator privileges are required." in access
-                        and b"fixture" not in access
-                    ), access
-                log = client.cmd("USERLOG")
-                assert b"Event report fixture" in log and f", member {member}".encode() in log, log
-                sessions = client.cmd("USERTABLE")
-                assert (
-                    b"Session report" in sessions and f", member {member} live".encode() in sessions
-                ), sessions
-                usage = client.cmd("USERSTATS")
-                assert f"Usage for {member}: ".encode() in usage and b" logins" in usage, usage
-                if member == 1:
-                    for command, marker in (
-                        ("USERLOG ALL", b"Event "),
-                        ("USERTABLE ALL", b"Session "),
-                    ):
-                        first = client.cmd(command)
-                        assert re.search(rb"More fixture [1-9]\d*", first), first
-                        next_page = client.cmd("+")
-                        entries = rb"(?m)^" + marker + rb"(\d+), member"
-                        assert re.search(entries, next_page), next_page
-                        assert not (
-                            set(re.findall(entries, first)) & set(re.findall(entries, next_page))
-                        )
-                    assert b"Usage for 0:" in client.cmd("USERSTATS ALL")
-                else:
-                    for command in ("USERLOG", "USERTABLE", "USERSTATS"):
-                        for scope in ("ALL", "1"):
-                            denied = client.cmd(f"{command} {scope}")
-                            assert b"Administrator privileges are required." in denied, denied
-                            assert b"fixture" not in denied and b"Usage for" not in denied, denied
+                    _check_rtbbs_activity_denials(client)
 
 
 def _check_wwiv_session_pages(terminal):
