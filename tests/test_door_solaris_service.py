@@ -17,6 +17,22 @@ if os.name == "posix":
     import door_solaris_service as service
 
 
+def handoff_fixture():
+    slot = dict(uid=61001, door=3, level=2, seconds=30, root="/root", helper="/helper")
+    config = {"bbs_uid": 61002, "state_dir": "/state", "slots": [slot]}
+    request = dict(
+        door=3,
+        level=2,
+        user=7,
+        columns=80,
+        rows=24,
+        namehex="74657374",
+        session="s",
+        generation=0,
+    )
+    return config, request
+
+
 @unittest.skipUnless(os.name == "posix", "Unix socket and PTY handoff")
 class SolarisService(unittest.TestCase):
     def test_busy_slot_can_be_skipped_before_launch(self):
@@ -105,18 +121,7 @@ class SolarisService(unittest.TestCase):
             service.DoorWatch(door, Mock(), None).ended(0)
 
     def test_only_the_trusted_bbs_and_a_ready_consumer_receive_the_pty(self):
-        slot = dict(uid=61001, door=3, level=2, seconds=30, root="/root", helper="/helper")
-        config = {"bbs_uid": 61002, "state_dir": "/state", "slots": [slot]}
-        request = dict(
-            door=3,
-            level=2,
-            user=7,
-            columns=80,
-            rows=24,
-            namehex="74657374",
-            session="s",
-            generation=0,
-        )
+        config, request = handoff_fixture()
 
         for peer, ready in ((61002, True), (61002, False), (61004, True)):
             with self.subTest(peer=peer, ready=ready):
@@ -181,18 +186,7 @@ class SolarisService(unittest.TestCase):
             finally:
                 os.close(worker_master)
 
-        slot = dict(uid=61001, door=3, level=2, seconds=30, root="/root", helper="/helper")
-        config = {"bbs_uid": 61002, "state_dir": "/state", "slots": [slot]}
-        request = dict(
-            door=3,
-            level=2,
-            user=7,
-            columns=80,
-            rows=24,
-            namehex="74657374",
-            session="s",
-            generation=0,
-        )
+        config, request = handoff_fixture()
         server, client = socket.socketpair()
         with (
             server,
