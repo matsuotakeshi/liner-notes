@@ -7,9 +7,9 @@ import hashlib
 from pathlib import Path
 from test_zmodem_menu import transfer
 from zmodem_host_fixture import install_zmodem_host
+from member_fixture import register_in_order
 from test_board import Server
-from test_runtime import Client
-from test_members import auth, PASSWORD
+from test_members import PASSWORD
 from test_telnet import Client as Telnet
 from transfer_connectors import LineConnector
 from zmodem_fixture import read_download_count
@@ -73,9 +73,7 @@ def run(binary, ctl, receiver, sender):
             timeout=10,
         )
         s = Server(binary, notes, members=users, vault=v)
-        c = Client(s.port)
-        auth(c, 'alice', True)
-        c.close()
+        register_in_order(s, ('alice',))
         s.close()
         s = Server(
             binary,

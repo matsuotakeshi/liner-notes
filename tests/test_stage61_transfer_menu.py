@@ -5,10 +5,10 @@ import sys
 import tempfile
 import subprocess
 import hashlib
+from member_fixture import register_in_order
 from test_board import Server
-from test_runtime import Client
 from test_telnet import Client as Telnet
-from test_members import auth, PASSWORD
+from test_members import PASSWORD
 from test_zmodem_menu import transfer
 from transfer_peer_fixture import send_xy, receive_xy, transfer_legacy
 from zmodem_host_fixture import write_transfer_helper
@@ -100,9 +100,7 @@ def run(binary, ctl, receiver, sender):
         subprocess.run([ctl, 'init', str(v)], check=True, capture_output=True)
         helper = write_transfer_helper(p, root, receiver, sender, spool, timeout=15)
         s = Server(binary, b, members=m, vault=v)
-        c = Client(s.port)
-        auth(c, 'admin', True)
-        c.close()
+        register_in_order(s, ('admin',))
         s.close()
         admins = p / 'admins'
         admins.write_text('1\n')

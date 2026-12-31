@@ -1,5 +1,6 @@
 """Shared ZMODEM test clients, registration and download accounting."""
 
+from member_fixture import register_in_order
 from test_board import Server
 from test_members import auth
 from test_runtime import Client
@@ -44,9 +45,7 @@ def register_mail_users(binary, data, members):
 
 def register_uploader(binary, notes, users):
     server = Server(binary, notes, members=users)
-    member = Client(server.port)
-    auth(member, 'alice', True)
-    member.close()
+    register_in_order(server, ('alice',))
     server.close()
 
 

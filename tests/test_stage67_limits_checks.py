@@ -9,6 +9,7 @@ import sqlite3
 import time
 import os
 import hashlib
+from member_fixture import register_in_order
 from test_board import Server, post, read
 from test_runtime import Client
 from test_telnet import Client as Telnet
@@ -29,9 +30,7 @@ def create_existing_data(binary, board, members):
     for n in range(4):
         post(client, f'checkpoint {n}', 'body')
     client.close()
-    client = Client(server.port)
-    auth(client, 'bob', True)
-    client.close()
+    register_in_order(server, ('bob',))
     server.close()
 
 

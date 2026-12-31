@@ -4,6 +4,7 @@ import sys
 import tempfile
 import hashlib
 from pathlib import Path
+from member_fixture import seed_admin_station
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, unread
@@ -13,11 +14,7 @@ from test_notes import page, navigate
 
 def register_admin(binary, directory):
     server = Server(binary, directory / 'notes', members=directory / 'members')
-    admin = Client(server.port)
-    auth(admin, 'admin', True)
-    admin.close()
-    server.close()
-    (directory / 'admins').write_text('1\n')
+    seed_admin_station(server, directory / 'admins', ('admin',))
 
 
 def post_thread(bob):
