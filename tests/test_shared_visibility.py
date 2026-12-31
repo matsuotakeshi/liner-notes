@@ -49,6 +49,22 @@ def start_joining_station(binary, directory, source):
     )
 
 
+async def seed_accounts(binary, directory, names, command, password):
+    seed = Server(binary, directory / 'notes', members=directory / 'members', telnet=True)
+    for name in names:
+        b = await Bridge('127.0.0.1', seed.port).open()
+        await command(b, 'REGISTER ' + name)
+        await command(b, password)
+        await b.close()
+    seed.close()
+
+
+async def open_link_core(server, directory):
+    return await Core(
+        dict(port=server.port, login='link', password_file=str(directory / 'secret'))
+    ).open()
+
+
 async def seed_mixed_origin_tree(post, sync, ring, star):
     assert await post(0, 'needle-root') == 1
     await sync(ring)
@@ -88,9 +104,7 @@ async def restart_moderated_station(
     servers[1].close(crash=True)
     d = directories[1]
     servers[1] = start_moderated_station(binary, d)
-    cores[1] = await Core(
-        dict(port=servers[1].port, login='link', password_file=str(d / 'secret'))
-    ).open()
+    cores[1] = await open_link_core(servers[1], d)
     clients[1] = {
         name: await connect(servers[1], name) for name in ('admin', 'sigop', 'alice', 'other')
     }
@@ -218,6 +232,21 @@ async def check_parent_mapping(cores, items, ids, board):
         )
 
 
+async def _check_replayed_state(fresh, probe, board, old_events, ids):
+    for _ in range(8):
+        await apply_pending(fresh, probe, {board: 2})
+    assert fresh.db.execute('SELECT count(*) FROM events WHERE applied=0').fetchone() == (
+        0,
+    ), list(fresh.db.execute('SELECT * FROM retry'))
+    for envelope in old_events:
+        assert fresh.accept(envelope, ids[0]) is False
+    await probe.select(2)
+    items = await probe.page(1)
+    assert len(items) == 6, items
+    assert all(item['state'] != 'LIVE' and not item['title'] for item in items), items
+    return items
+
+
 async def exercise(binary, root):
     names = ('link', 'admin', 'sigop', 'alice', 'other')
     password = 'visibility-test-password'
@@ -302,13 +331,7 @@ async def exercise(binary, root):
             d = root / str(i)
             d.mkdir()
             directories.append(d)
-            seed = Server(binary, d / 'notes', members=d / 'members', telnet=True)
-            for name in names:
-                b = await Bridge('127.0.0.1', seed.port).open()
-                await command(b, 'REGISTER ' + name)
-                await command(b, password)
-                await b.close()
-            seed.close()
+            await seed_accounts(binary, d, names, command, password)
             (d / 'admins').write_text('2\n')
             (d / 'catalog').write_text('1|0|all|member|Forum\n2|1|all|member|Shared\n')
             (d / 'accounts').write_text('2 1\n')
@@ -321,11 +344,7 @@ async def exercise(binary, root):
             clients.append({'admin': admin})
             for name in ('sigop', 'alice', 'other'):
                 clients[i][name] = await connect(server, name)
-            cores.append(
-                await Core(
-                    dict(port=server.port, login='link', password_file=str(d / 'secret'))
-                ).open()
-            )
+            cores.append(await open_link_core(server, d))
             stores.append(
                 Store(
                     d / 'link.sqlite',
@@ -348,12 +367,7 @@ async def exercise(binary, root):
         old_events = await prepare_checkpoints(stores, ids, sync, star)
         d = root / 'new'
         d.mkdir()
-        seed = Server(binary, d / 'notes', members=d / 'members', telnet=True)
-        b = await Bridge('127.0.0.1', seed.port).open()
-        await command(b, 'REGISTER link')
-        await command(b, password)
-        await b.close()
-        seed.close()
+        await seed_accounts(binary, d, ('link',), command, password)
         (d / 'accounts').write_text('2 1\n')
         (d / 'secret').write_text(password + '\n')
         key = Ed25519PrivateKey.generate()
@@ -363,9 +377,7 @@ async def exercise(binary, root):
         )
         fresh = Store(d / 'link.sqlite', key, new_origins, origins)
         new_server = start_joining_station(binary, d, directories[0])
-        probe = await Core(
-            dict(port=new_server.port, login='link', password_file=str(d / 'secret'))
-        ).open()
+        probe = await open_link_core(new_server, d)
         try:
             envelopes = [
                 json.loads(row[0])
@@ -385,20 +397,8 @@ async def exercise(binary, root):
             fresh.close()
             fresh = Store(d / 'boot.sqlite', key, new_origins, origins)
             new_server = start_joining_station(binary, d, directories[0])
-            probe = await Core(
-                dict(port=new_server.port, login='link', password_file=str(d / 'secret'))
-            ).open()
-            for _ in range(8):
-                await apply_pending(fresh, probe, {board: 2})
-            assert fresh.db.execute('SELECT count(*) FROM events WHERE applied=0').fetchone() == (
-                0,
-            ), list(fresh.db.execute('SELECT * FROM retry'))
-            for envelope in old_events:
-                assert fresh.accept(envelope, ids[0]) is False
-            await probe.select(2)
-            items = await probe.page(1)
-            assert len(items) == 6, items
-            assert all(item['state'] != 'LIVE' and not item['title'] for item in items), items
+            probe = await open_link_core(new_server, d)
+            items = await _check_replayed_state(fresh, probe, board, old_events, ids)
             await check_parent_mapping(cores, items, ids, board)
         finally:
             await probe.close()
