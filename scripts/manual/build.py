@@ -282,6 +282,41 @@ def _write_search_index(book, entries):
     )
 
 
+def _legacy_html(dest, title, mapping):
+    return (
+        '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="robots" content="noindex,follow"><meta http-equiv="refresh" content="0;url='
+        + dest
+        + '"><link rel="canonical" href="https://linernotes.site/manual/'
+        + dest
+        + '"><title>マニュアルの移転</title></head><body><p>説明は機能別マニュアルへ統合しました。<a href="'
+        + dest
+        + '">'
+        + html.escape(title)
+        + '</a>を開いてください。</p><script>const routes='
+        + json.dumps(mapping, ensure_ascii=False).replace('<', '\\u003c')
+        + ';let key;try{key=decodeURIComponent(location.hash.slice(1))}catch(e){key=""}location.replace(routes[key]||'
+        + json.dumps(dest)
+        + ');</script></body></html>\n'
+    )
+
+
+def _write_markdown_redirect_rules(out, documents):
+    # Use static fragment-aware redirects for HTML. Apache rules only redirect raw MD.
+    rules = '# Optional: merge into existing Apache configuration; do not replace server rules.\n'
+    rules += (
+        '\n'.join(
+            'RedirectMatch 301 ^/manual/'
+            + re.escape(Path(old).stem)
+            + r'\.md$ /manual/'
+            + target
+            + '.md'
+            for old, target in sorted(documents.items())
+        )
+        + '\n'
+    )
+    (out / 'apache-legacy-redirects.conf').write_text(rules, encoding='utf8', newline='\n')
+
+
 def _write_legacy_redirects(out, book, pages):
     legacy = json.loads((DOC / 'legacy-urls.json').read_text(encoding='utf8'))
     redirects = []
@@ -295,21 +330,8 @@ def _write_legacy_redirects(out, book, pages):
                 **{a: p + '.html#' + a for a, p in legacy['install_anchors'].items()},
                 **mapping,
             }
-        content = (
-            '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="robots" content="noindex,follow"><meta http-equiv="refresh" content="0;url='
-            + dest
-            + '"><link rel="canonical" href="https://linernotes.site/manual/'
-            + dest
-            + '"><title>マニュアルの移転</title></head><body><p>説明は機能別マニュアルへ統合しました。<a href="'
-            + dest
-            + '">'
-            + html.escape(next(p['title'] for p in pages if p['id'] == target))
-            + '</a>を開いてください。</p><script>const routes='
-            + json.dumps(mapping, ensure_ascii=False).replace('<', '\\u003c')
-            + ';let key;try{key=decodeURIComponent(location.hash.slice(1))}catch(e){key=""}location.replace(routes[key]||'
-            + json.dumps(dest)
-            + ');</script></body></html>\n'
-        )
+        title = next(p['title'] for p in pages if p['id'] == target)
+        content = _legacy_html(dest, title, mapping)
         (book / (stem + '.html')).write_text(content, encoding='utf8', newline='\n')
         # Static hosts cannot redirect raw Markdown with HTML. Replace obsolete content with a pointer.
         (book / old).write_text(
@@ -322,20 +344,7 @@ def _write_legacy_redirects(out, book, pages):
     (book / 'redirects.json').write_text(
         json.dumps(redirects, ensure_ascii=False, indent=2) + '\n', encoding='utf8', newline='\n'
     )
-    # Use static fragment-aware redirects for HTML. Apache rules only redirect raw MD.
-    rules = '# Optional: merge into existing Apache configuration; do not replace server rules.\n'
-    rules += (
-        '\n'.join(
-            'RedirectMatch 301 ^/manual/'
-            + re.escape(Path(old).stem)
-            + r'\.md$ /manual/'
-            + target
-            + '.md'
-            for old, target in sorted(legacy['documents'].items())
-        )
-        + '\n'
-    )
-    (out / 'apache-legacy-redirects.conf').write_text(rules, encoding='utf8', newline='\n')
+    _write_markdown_redirect_rules(out, legacy['documents'])
     return legacy
 
 
