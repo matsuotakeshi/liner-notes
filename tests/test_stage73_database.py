@@ -12,7 +12,7 @@ from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_mail import send, read as mail_read
-from test_talk import command
+from chat_fixture import command
 from test_stage58 import cmd
 from transfer_connectors import MailConnector
 

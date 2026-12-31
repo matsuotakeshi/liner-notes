@@ -12,7 +12,7 @@ from test_runtime import Client
 from test_members import auth
 from test_limits import checksum
 from test_mail import send, read as mail_read
-from test_talk import command
+from chat_fixture import command
 from test_members import PASSWORD
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts"))

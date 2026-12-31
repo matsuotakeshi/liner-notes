@@ -10,7 +10,7 @@ from journal_fixture import journal_checksum
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD
-from test_talk import command
+from chat_fixture import command
 from test_mail import send, listing
 from test_notes import page
 from test_telnet import Client as Telnet

@@ -10,7 +10,7 @@ from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
-from test_talk import command
+from chat_fixture import command
 from test_mail import check_mail_records, read
 
 

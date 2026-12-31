@@ -4,6 +4,7 @@ import pathlib
 import sys
 import tempfile
 import time
+from chat_fixture import join, register_members, until
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -11,35 +12,6 @@ from test_telnet import Client as Telnet
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 from transfer_connectors import BinaryConnector, RemoteError
-
-
-def until(c, prefix):
-    for _ in range(80):
-        line = c.line()
-        if line.startswith(prefix):
-            return line
-    raise AssertionError(prefix)
-
-
-def join(c):
-    c.send(b'CHAT\n')
-    c.expect(b'CHAT OPEN')
-    ident = c.greeting.split()[1]
-    return until(c, b'CHAT JOIN ' + ident + b' ')
-
-
-def register_members(binary, data, members, admins):
-    server = Server(binary, data, members=members)
-    try:
-        for name in ('alice', 'bob', 'carol'):
-            client = Client(server.port)
-            try:
-                auth(client, name, True)
-            finally:
-                client.close()
-    finally:
-        server.close()
-    admins.write_text('1\n')
 
 
 def enter_room(alice, bob, observer, admin):

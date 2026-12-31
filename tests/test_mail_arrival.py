@@ -9,7 +9,7 @@ from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_mail import send as raw_send
-from test_talk import command
+from chat_fixture import command
 from test_telnet import Client as Telnet
 
 EN = b'new mail message(s) arrived'

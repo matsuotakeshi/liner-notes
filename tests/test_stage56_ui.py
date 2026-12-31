@@ -5,7 +5,7 @@ from test_board import Server, read
 from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_ui import Menu
-from test_talk import command
+from chat_fixture import command
 from test_preview import preview
 from test_stage64_details import until
 

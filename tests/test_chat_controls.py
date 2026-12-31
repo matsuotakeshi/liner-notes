@@ -7,8 +7,7 @@ import time
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
-from test_chat import join, until
-from test_talk import command, roster
+from chat_fixture import command, join, roster, until
 from test_telnet import Client as Telnet
 
 

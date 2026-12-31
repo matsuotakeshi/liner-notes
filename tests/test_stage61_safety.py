@@ -11,7 +11,7 @@ from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_ui import Menu
 from test_stage58 import cmd, rows
-from test_chat import until, join
+from chat_fixture import join, until
 
 
 def prepare_text_file(ctl, vault_dir, work_dir):

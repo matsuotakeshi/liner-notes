@@ -12,7 +12,7 @@ from runtime_startup_fixture import probe_startup
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, PASSWORD
-from test_talk import command
+from chat_fixture import command
 from test_mail import send, read as mail_read
 from test_preview import preview, screen, MORE
 from test_draft_edit import lines

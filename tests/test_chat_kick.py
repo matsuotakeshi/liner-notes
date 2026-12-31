@@ -11,8 +11,7 @@ from journal_fixture import journal_checksum
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
-from test_chat import join, until
-from test_talk import command, roster
+from chat_fixture import command, join, roster, until
 from test_audit import history
 from test_chat_controls import settings
 from test_telnet import Client as Telnet
