@@ -163,6 +163,7 @@ static void ordered_scans(void) {
     assert(mmm_scan_select(&scan, 0).target == MMM_TARGET_DEFAULT);
     assert(mmm_scan_select(&scan, 1).target == MMM_TARGET_DEFAULT);
     assert(!mmm_scan_advance(&scan) && !mmm_scan_retry(&scan, 0, 0));
+    assert(mmm_scan_continuation(&scan, 28) == 28 && !scan.at);
     MmmScanList list = {.custom = 1};
     mmm_scan_begin(&scan, &list);
     assert(scan.custom && !mmm_scan_current(&scan));
@@ -173,6 +174,10 @@ static void ordered_scans(void) {
     assert(scan.custom && !mmm_scan_current(&scan) && !mmm_scan_has_next(&scan));
     assert(mmm_scan_select(&scan, 1).target == MMM_TARGET_EMPTY);
 
+    list.custom = 0;
+    mmm_scan_begin(&scan, &list);
+    assert(mmm_scan_select(&scan, 0).target == MMM_TARGET_EMPTY);
+    list.custom = 1;
     list.count = MMM_SCAN_MAX;
     for (unsigned i = 0; i < list.count; i++) {
         list.rows[i].board = MMM_SCAN_MAX - i;
@@ -206,6 +211,41 @@ static void ordered_scans(void) {
     assert(!mmm_scan_continuation(&scan, 0) && scan.at == MMM_SCAN_MAX);
 }
 
+static void empty_scan_pages(void) {
+    MmmScanCursor scan;
+    MmmScanList list = {.custom = 1,
+                        .count = 3,
+                        .rows = {{.board = 9, .mode = MMM_SCAN_FALLBACK},
+                                 {.board = 4, .mode = MMM_SCAN_FALLBACK},
+                                 {.board = 7, .mode = MMM_SCAN_NEW}}};
+    mmm_scan_begin(&scan, &list);
+
+    /* A prior match suppresses the index even if the last page is empty. */
+    assert(!mmm_scan_retry(&scan, 1, 82));
+    assert(mmm_scan_continuation(&scan, 82) == 82 && scan.had_match);
+    assert(mmm_scan_retry(&scan, 0, 0));
+    assert(scan.at == 1 && !scan.had_match && !scan.fallback);
+
+    /* An empty index is tried once. Its continuation stays on that index. */
+    assert(mmm_scan_retry(&scan, 0, 0));
+    assert(scan.at == 1 && scan.fallback);
+    assert(mmm_scan_retry(&scan, 0, 17));
+    assert(mmm_scan_select(&scan, 0).target == MMM_TARGET_INDEX);
+    assert(mmm_scan_retry(&scan, 0, 0));
+    assert(scan.at == 2 && !scan.fallback && !scan.had_match);
+    assert(!mmm_scan_retry(&scan, 0, 0));
+    assert(!mmm_scan_advance(&scan));
+    assert(mmm_scan_select(&scan, 0).board == 7);
+    assert(!mmm_scan_continuation(&scan, 0) && !mmm_scan_current(&scan));
+
+    /* A displayed index page keeps its mode until the final page. */
+    mmm_scan_begin(&scan, &list);
+    assert(mmm_scan_retry(&scan, 0, 0));
+    assert(!mmm_scan_retry(&scan, 1, 5));
+    assert(mmm_scan_continuation(&scan, 5) == 5 && scan.fallback);
+    assert(mmm_scan_select(&scan, 0).target == MMM_TARGET_INDEX);
+}
+
 static void copy_board_ids(void) {
     MmmScanList list = {.count = 2};
     list.rows[0].board = 19;
@@ -229,6 +269,7 @@ static void copy_board_ids(void) {
 int main(void) {
     copy_board_ids();
     ordered_scans();
+    empty_scan_pages();
     navigation();
     checkpoints();
     puts(
