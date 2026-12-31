@@ -29,7 +29,9 @@ class Checkpoints(unittest.TestCase):
         )
         first = publisher.sign(event)
         publisher.accept(first)
-        publisher.accept(publisher.sign(dict(event, kind='withdraw', revision=2, title='', body='')))
+        publisher.accept(
+            publisher.sign(dict(event, kind='withdraw', revision=2, title='', body=''))
+        )
         reply = dict(
             event,
             article='2' * 64,
@@ -86,7 +88,11 @@ class Checkpoints(unittest.TestCase):
 
             def restore(source, destination):
                 return bootstrap(
-                    root / source, root / destination, keys[2], origins, other_stations(origins, ids[2])
+                    root / source,
+                    root / destination,
+                    keys[2],
+                    origins,
+                    other_stations(origins, ids[2]),
                 )
 
             self.assertEqual(snapshot(a, root / 'snapshot'), 2)
