@@ -131,7 +131,10 @@ def check_replacement(server, alice):
 
 
 def check_raw_chat(binary, data, members, admins):
-    with closing(Server(binary, data, members=members, admins=admins)) as server, connected_clients(Client, server.port, 4) as clients:
+    with (
+        closing(Server(binary, data, members=members, admins=admins)) as server,
+        connected_clients(Client, server.port, 4) as clients,
+    ):
         alice, bob, observer, admin = clients
         enter_room(alice, bob, observer, admin)
         check_broadcast_and_throttle(server, alice, bob)
