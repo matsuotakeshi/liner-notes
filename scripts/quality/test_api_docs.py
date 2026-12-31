@@ -21,6 +21,57 @@ CONTRACT = """
 </detaileddescription></memberdef>"""
 
 
+class SourceInventoryTests(unittest.TestCase):
+    def setUp(self):
+        self.config = ET.Element("doxyfile")
+        self.inputs = ET.SubElement(self.config, "option", id="INPUT")
+        self.index = ET.Element("doxygenindex")
+        for number, name in enumerate(api_docs.SOURCES):
+            ET.SubElement(self.inputs, "value").text = "src/" + name
+            entry = ET.SubElement(self.index, "compound", kind="file", refid=f"page_{number}")
+            ET.SubElement(entry, "name").text = name
+
+    def test_index_order_is_independent_of_input_order(self):
+        self.index[:] = reversed(self.index)
+        ET.SubElement(self.index, "compound", kind="struct", refid="structUser")
+        pages = api_docs.documentation_files(self.config, self.index)
+        self.assertEqual(set(pages), set(api_docs.SOURCES))
+        self.assertIn("group_epoch_internal.h", pages)
+        self.assertIn("application_repository.h", pages)
+
+    def test_disappearing_input_and_page_are_not_a_smaller_contract(self):
+        del self.inputs[-1]
+        del self.index[-1]
+        with self.assertRaisesRegex(ValueError, "INPUT"):
+            api_docs.documentation_files(self.config, self.index)
+
+    def test_duplicate_and_unreviewed_input_paths(self):
+        for path in (self.inputs[0].text, "other/members.h", "src/../members.h", "src/new.h"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "INPUT"):
+                self.inputs[-1].text = path
+                api_docs.documentation_files(self.config, self.index)
+
+    def test_each_configured_file_requires_a_page(self):
+        for pos, page in enumerate(list(self.index)):
+            with self.subTest(name=page.findtext("name")):
+                self.index.remove(page)
+                with self.assertRaisesRegex(ValueError, "missing from documentation"):
+                    api_docs.documentation_files(self.config, self.index)
+                self.index.insert(pos, page)
+
+    def test_index_rejects_duplicate_or_unreviewed_files(self):
+        for name in (self.index[0].findtext("name"), "foreign.h"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "API file"):
+                self.index[-1].find("name").text = name
+                api_docs.documentation_files(self.config, self.index)
+
+    def test_index_requires_unique_local_page_identifiers(self):
+        for refid in ("", "../outside", self.index[0].get("refid")):
+            with self.subTest(refid=refid), self.assertRaisesRegex(ValueError, "page identifier"):
+                self.index[-1].set("refid", refid)
+                api_docs.documentation_files(self.config, self.index)
+
+
 class DocumentationTests(unittest.TestCase):
     def test_exact_configuration_path(self):
         self.assertEqual(classify(Path("Doxyfile"), b""), "data")
