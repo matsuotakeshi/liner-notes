@@ -367,6 +367,59 @@ def _fixture_launcher_config(p, broker_conf, state, slots, dedicated, wrapper):
     return isolation, launch_conf, doors
 
 
+def _fixture_close_sessions(clients, bbs, cleanup_errors):
+    for c in clients:
+        with contextlib.suppress(OSError):
+            c.close()
+    if bbs:
+        try:
+            bbs.close()
+        except Exception as error:
+            cleanup_errors.append(('bbs', type(error).__name__))
+
+
+def _fixture_stop_services(game, services, cleanup_errors):
+    if game:
+        game.terminate()
+        game.join(5)
+        if game.is_alive():
+            game.kill()
+            game.join(5)
+            cleanup_errors.append(('game', 'stop timeout'))
+    for process in services:
+        if process.poll() is None:
+            process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+            cleanup_errors.append(('service', 'stop timeout'))
+
+
+def _fixture_reap_orphans(fixture_scope, slot_uids, processes, crash_marker):
+    # Reclaim adopted fixture orphans before reading stderr pipes to EOF.
+    fixture_scope.stop()
+    for uid in slot_uids:
+        for _ in range(50):
+            if not processes(uid, terminate=sys.platform.startswith('linux')):
+                break
+            time.sleep(0.03)
+        assert not processes(uid), 'fixture process cleanup failed'
+    if crash_marker:
+        assert crash_marker.read_bytes() == b'BUSY\n', (
+            'orphan cleanup erased crash evidence'
+        )
+
+
+def _fixture_read_diagnostics(services):
+    for process in services:
+        errors = process.stderr.read(2048)
+        if errors:
+            print('Service diagnostics:', errors.decode('utf8', 'replace'), flush=True)
+        process.stderr.close()
+
+
 def run(binary, backend=None, *, dedicated=False):
     door_id = 26 if dedicated else 1
     slot_uids = (SLOT1, SLOT2, 64506, 64507) if dedicated else (SLOT1, SLOT2)
@@ -754,47 +807,10 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
             assert crash_marker.read_bytes() == b'BUSY\n'
         finally:
             cleanup_errors = []
-            for c in clients:
-                with contextlib.suppress(OSError):
-                    c.close()
-            if bbs:
-                try:
-                    bbs.close()
-                except Exception as error:
-                    cleanup_errors.append(('bbs', type(error).__name__))
-            if game:
-                game.terminate()
-                game.join(5)
-                if game.is_alive():
-                    game.kill()
-                    game.join(5)
-                    cleanup_errors.append(('game', 'stop timeout'))
-            for process in services:
-                if process.poll() is None:
-                    process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
-                    cleanup_errors.append(('service', 'stop timeout'))
-            # Reclaim adopted fixture orphans before reading stderr pipes to EOF.
-            fixture_scope.stop()
-            for uid in slot_uids:
-                for _ in range(50):
-                    if not processes(uid, terminate=sys.platform.startswith('linux')):
-                        break
-                    time.sleep(0.03)
-                assert not processes(uid), 'fixture process cleanup failed'
-            if crash_marker:
-                assert crash_marker.read_bytes() == b'BUSY\n', (
-                    'orphan cleanup erased crash evidence'
-                )
-            for process in services:
-                errors = process.stderr.read(2048)
-                if errors:
-                    print('Service diagnostics:', errors.decode('utf8', 'replace'), flush=True)
-                process.stderr.close()
+            _fixture_close_sessions(clients, bbs, cleanup_errors)
+            _fixture_stop_services(game, services, cleanup_errors)
+            _fixture_reap_orphans(fixture_scope, slot_uids, processes, crash_marker)
+            _fixture_read_diagnostics(services)
             assert not cleanup_errors, cleanup_errors
     print(
         'PASS isolated Door: identity/ACL, PTY, persistence, graceful stop, policy deadline, repeated supervisor SIGKILL, worker SIGKILL revocation and durable refusal'
