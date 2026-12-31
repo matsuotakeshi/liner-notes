@@ -228,6 +228,40 @@ class ServiceExercises(unittest.TestCase):
         for check in checks.values():
             check.assert_called_once_with()
 
+    def test_door_fixture_routes_only_the_selected_consumer(self):
+        root = PurePosixPath('/isolated fixture')
+        for area, consumer in ((None, '504'), (root / 'area', '505')):
+            fixture = SimpleNamespace(
+                bbs=501, broker=502, door=503, consumer=504, game=505, area=area
+            )
+            with self.subTest(consumer=consumer):
+                broker = self.services._door_broker_settings(fixture, root / 'broker.sock')
+                self.assertEqual(broker['consumers'], {consumer: [1]})
+                self.assertEqual(broker['door_uids'], [503])
+                self.assertEqual(broker['broker_uid'], fixture.broker)
+                self.assertEqual(broker['socket_gid'], fixture.broker)
+                self.assertEqual(broker['bbs_uid'], fixture.bbs)
+                self.assertEqual(broker['socket'], '/isolated fixture/broker.sock')
+                launch = self.services._door_launch_settings(
+                    fixture,
+                    endpoint=root / 'control.sock',
+                    broker_conf=root / 'broker.json',
+                    state=root / 'state',
+                    exe=root / 'example',
+                    slot=root / 'slot',
+                )
+                self.assertEqual(launch['bbs_uid'], broker['bbs_uid'])
+                self.assertEqual(launch['socket_gid'], fixture.bbs)
+                self.assertEqual(launch['socket'], '/isolated fixture/control.sock')
+                self.assertEqual(launch['state_dir'], '/isolated fixture/state')
+                self.assertEqual(launch['broker_config'], '/isolated fixture/broker.json')
+                (entry,) = launch['slots']
+                self.assertEqual((entry['uid'], entry['gid']), (503, 503))
+                self.assertEqual((entry['door'], entry['node']), (1, 1))
+                self.assertEqual(entry['exe'], '/isolated fixture/example')
+                self.assertEqual(entry['cwd'], '/isolated fixture/slot')
+                self.assertIs(entry['auth'], area is not None)
+
     def test_door_preparation_failure_is_recorded_without_registering_a_probe(self):
         for area, name in ((None, 'door'), ('fixture', 'area-broker')):
             fixture = SimpleNamespace(area=area, results=[])
