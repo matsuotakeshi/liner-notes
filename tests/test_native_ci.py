@@ -47,6 +47,7 @@ from native_receipts import (
 )
 import x86_package
 import test_x86_installed_link as installed_link
+from native_process_fixture import finish_worker
 from native_remote import RESULT, commands_for, host_lock, unpack
 from solaris_package import write_manifest
 
@@ -846,22 +847,6 @@ class ProcessTests(unittest.TestCase):
             stderr=subprocess.STDOUT,
         )
 
-    def finish(self, process, expected):
-        try:
-            process.wait(timeout=12)
-            output = process.stdout.read().decode()
-            self.assertEqual(process.returncode == 0, expected, output)
-            return output
-        finally:
-            if process.poll() is None:
-                process.kill()
-                process.wait()
-            process.stdout.close()
-            try:
-                process.stdin.close()
-            except BrokenPipeError:
-                pass
-
     def test_success_failure_and_split_heartbeat(self):
         for command, expected in (
             ("import time; time.sleep(.5)", True),
@@ -873,7 +858,7 @@ class ProcessTests(unittest.TestCase):
             time.sleep(0.1)
             process.stdin.write(b"ive\n")
             process.stdin.flush()
-            self.finish(process, expected)
+            finish_worker(self, process, expected)
 
     def test_timeout_and_lost_heartbeat_stop_work(self):
         command = [[sys.executable, "-c", "import time; time.sleep(30)"]]
@@ -881,7 +866,7 @@ class ProcessTests(unittest.TestCase):
             process = self.launch(command, timeout, lease)
             process.stdin.write(b"alive\n")
             process.stdin.flush()
-            self.assertIn(message, self.finish(process, False))
+            self.assertIn(message, finish_worker(self, process, False))
 
     def test_disconnect_reaps_child_process_group(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -900,7 +885,7 @@ class ProcessTests(unittest.TestCase):
             self.assertTrue(marker.exists())
             child = int(marker.read_text())
             process.stdin.close()
-            self.assertIn("Runner disconnected", self.finish(process, False))
+            self.assertIn("Runner disconnected", finish_worker(self, process, False))
             status = subprocess.run(
                 ["ps", "-o", "stat=", "-p", str(child)], capture_output=True, text=True
             ).stdout.strip()
