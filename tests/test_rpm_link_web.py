@@ -25,10 +25,7 @@ def run(*args):
     return subprocess.check_output(args, text=True, stderr=subprocess.STDOUT).strip()
 
 
-async def prepare():
-    marker = Path('/root/liner-notes74-installed-link.json')
-    if marker.exists():
-        raise ValueError('Installed-link fixture already exists; use verify')
+async def _register_link_member():
     b = await Bridge('127.0.0.1', 2222, telnet=True).open()
     try:
         await b.command('REGISTER link74test')
@@ -37,6 +34,10 @@ async def prepare():
         assert ident and ident != 1
     finally:
         await b.close()
+    return ident
+
+
+def _stage_link_identity():
     account = pwd.getpwnam('liner_notes_link')
     group = grp.getgrnam('liner_notes_linkctl').gr_gid
     home = Path('/var/lib/liner-notes-link')
@@ -62,6 +63,10 @@ async def prepare():
     password.write_text('link74-disposable-password\n')
     password.chmod(0o600)
     os.chown(password, account.pw_uid, group)
+    return peer_id, cert
+
+
+def _configure_test_services(ident, cert):
     env = Path('/etc/liner-notes/liner-notes.env')
     link = Path('/etc/liner-notes/link.toml')
     web = Path('/etc/liner-notes/web/web.toml')
@@ -112,6 +117,15 @@ port = 19045
             '[web]', '[web]\nlink_control_socket = "/run/liner-notes-link/control.sock"', 1
         )
     )
+
+
+async def prepare():
+    marker = Path('/root/liner-notes74-installed-link.json')
+    if marker.exists():
+        raise ValueError('Installed-link fixture already exists; use verify')
+    ident = await _register_link_member()
+    peer_id, cert = _stage_link_identity()
+    _configure_test_services(ident, cert)
     marker.write_text(json.dumps(dict(peer=peer_id, user=ident)))
     run('systemctl', 'restart', 'liner-notes')
     run('systemctl', 'start', 'liner-notes-link')
