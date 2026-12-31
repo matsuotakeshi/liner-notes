@@ -12,7 +12,8 @@ import time
 from test_members import PASSWORD
 from zmodem_fixture import UploadStation
 from test_telnet import Client as Telnet
-from test_zmodem_menu import transfer, write_transfer_helper
+from test_zmodem_menu import transfer
+from zmodem_host_fixture import write_transfer_helper
 from transfer_connectors import LineConnector
 
 

@@ -20,8 +20,8 @@ from test_zmodem_menu import (
     auth,
     spool_contents,
     transfer,
-    write_transfer_helper,
 )
+from zmodem_host_fixture import write_transfer_helper
 
 SLOTS = 24
 INTERVAL = 900

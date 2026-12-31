@@ -9,7 +9,8 @@ from test_board import Server
 from test_runtime import Client
 from test_telnet import Client as Telnet
 from test_members import auth, PASSWORD
-from test_zmodem_menu import transfer, write_transfer_helper
+from test_zmodem_menu import transfer
+from zmodem_host_fixture import write_transfer_helper
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 from transfer_connectors import LineConnector

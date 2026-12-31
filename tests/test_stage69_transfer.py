@@ -10,7 +10,8 @@ from test_board import Server
 from test_runtime import Client
 from test_telnet import Client as Telnet
 from test_members import auth, PASSWORD
-from test_zmodem_menu import transfer, write_transfer_helper
+from test_zmodem_menu import transfer
+from zmodem_host_fixture import write_transfer_helper
 from test_stage61_protocols import fixture, exact
 
 from liner_test_paths import ROOT

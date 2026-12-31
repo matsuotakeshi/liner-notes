@@ -5,7 +5,8 @@ import tempfile
 import subprocess
 import hashlib
 from pathlib import Path
-from test_zmodem_menu import transfer, install_zmodem_host
+from test_zmodem_menu import transfer
+from zmodem_host_fixture import install_zmodem_host
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD

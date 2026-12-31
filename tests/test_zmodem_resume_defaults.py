@@ -12,7 +12,8 @@ import os
 from test_members import PASSWORD
 from zmodem_fixture import UploadStation
 from test_telnet import Client as Telnet
-from test_zmodem_menu import transfer, zmodem_host_command
+from test_zmodem_menu import transfer
+from zmodem_host_fixture import zmodem_host_command
 from test_zupload_retry import cut_sender
 from transfer_connectors import LineConnector
 
