@@ -5,15 +5,11 @@ import hashlib
 import pathlib
 import sys
 import tempfile
-from test_members import PASSWORD
-from zmodem_fixture import MailCommands
-from test_telnet import Client as Telnet
-from transfer_connectors import MailConnector
 from zmodem_mail_fixture import (
+    MailSessions,
     check_batch_download,
     check_revocation,
     check_single_download,
-    login_members,
     start_mail_server,
     send_batch,
     upload_attachment,
@@ -39,27 +35,18 @@ def run(binary, ctl, receiver, sender):
     with tempfile.TemporaryDirectory(prefix='mail-zmodem-') as d:
         p = pathlib.Path(d)
         s, spool, source, target = start_mail_server(binary, p, root, receiver, sender)
-        c = Telnet(s.port)
-        a = Telnet(s.port)
-        sysop = Telnet(s.port)
-        writer = MailConnector('127.0.0.1', s.port, 'bob', PASSWORD)
-        raw = MailCommands(writer)
-        api = MailConnector('127.0.0.1', s.port, 'alice', PASSWORD)
+        clients = MailSessions(s)
         try:
-            login_members(c, a, sysop)
-            payload, name = upload_attachment(c, sender, source)
-            extras = _send_duplicate_names(writer, name, raw)
-            assert api.info(1) == (len(payload), hashlib.sha256(payload).hexdigest())
-            check_single_download(a, sysop, receiver, target, name, payload)
-            check_batch_download(a, sysop, receiver, p, name, payload, extras)
+            clients.login()
+            payload, name = upload_attachment(clients.bob, sender, source)
+            extras = _send_duplicate_names(clients.writer, name, clients.raw)
+            assert clients.api.info(1) == (len(payload), hashlib.sha256(payload).hexdigest())
+            check_single_download(clients.alice, clients.sysop, receiver, target, name, payload)
+            check_batch_download(clients.alice, clients.sysop, receiver, p, name, payload, extras)
             assert not spool_contents(spool)
-            check_revocation(c, sysop)
+            check_revocation(clients.bob, clients.sysop)
         finally:
-            c.close()
-            a.close()
-            sysop.close()
-            raw.close()
-            api.close()
+            clients.close()
             s.close()
     print(
         'PASS stage64: real 16-attachment ZMODEM batch, duplicate filenames, SYSOP batch denial, single-file upload/download, receipt, SHA256, public-vault independence, SYSOP denial and revocation'

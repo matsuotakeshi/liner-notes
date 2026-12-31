@@ -4,7 +4,9 @@ from chat_fixture import command
 from test_board import Server
 from test_members import PASSWORD
 from test_zmodem_menu import transfer, write_transfer_helper
-from zmodem_fixture import register_mail_users
+from test_telnet import Client as Telnet
+from transfer_connectors import MailConnector
+from zmodem_fixture import MailCommands, register_mail_users
 
 
 def start_mail_server(binary, directory, root, receiver, sender):
@@ -33,12 +35,30 @@ def start_mail_server(binary, directory, root, receiver, sender):
     return server, spool, source, target
 
 
-def login_members(bob, alice, sysop):
-    for session, login in [(bob, 'bob'), (alice, 'alice'), (sysop, 'carol')]:
-        session.until()
-        session.cmd('LOGIN ' + login, b'> ')
-        session.cmd(PASSWORD)
-        session.cmd('PAGER OFF')
+class MailSessions:
+    """Two members and a SYSOP on Telnet, plus separate attachment connections."""
+
+    def __init__(self, server):
+        self.bob = Telnet(server.port)
+        self.alice = Telnet(server.port)
+        self.sysop = Telnet(server.port)
+        self.writer = MailConnector('127.0.0.1', server.port, 'bob', PASSWORD)
+        self.raw = MailCommands(self.writer)
+        self.api = MailConnector('127.0.0.1', server.port, 'alice', PASSWORD)
+
+    def login(self):
+        for session, login in [(self.bob, 'bob'), (self.alice, 'alice'), (self.sysop, 'carol')]:
+            session.until()
+            session.cmd('LOGIN ' + login, b'> ')
+            session.cmd(PASSWORD)
+            session.cmd('PAGER OFF')
+
+    def close(self):
+        self.bob.close()
+        self.alice.close()
+        self.sysop.close()
+        self.raw.close()
+        self.api.close()
 
 
 def upload_attachment(bob, sender, source):

@@ -5,15 +5,11 @@ import hashlib
 import pathlib
 import sys
 import tempfile
-from test_members import PASSWORD
-from zmodem_fixture import MailCommands
-from test_telnet import Client as Telnet
 from chat_fixture import command
-from transfer_connectors import MailConnector
 from zmodem_mail_fixture import (
+    MailSessions,
     check_revocation,
     check_single_download,
-    login_members,
     start_mail_server,
     upload_attachment,
 )
@@ -35,25 +31,16 @@ def run(binary, ctl, receiver, sender):
     with tempfile.TemporaryDirectory(prefix='mail-zmodem-') as d:
         directory = pathlib.Path(d)
         server, spool, source, target = start_mail_server(binary, directory, root, receiver, sender)
-        bob = Telnet(server.port)
-        alice = Telnet(server.port)
-        sysop = Telnet(server.port)
-        writer = MailConnector('127.0.0.1', server.port, 'bob', PASSWORD)
-        raw = MailCommands(writer)
-        api = MailConnector('127.0.0.1', server.port, 'alice', PASSWORD)
+        clients = MailSessions(server)
         try:
-            login_members(bob, alice, sysop)
-            payload, name = upload_attachment(bob, sender, source)
-            send_attachment(raw, api, payload)
-            check_single_download(alice, sysop, receiver, target, name, payload)
+            clients.login()
+            payload, name = upload_attachment(clients.bob, sender, source)
+            send_attachment(clients.raw, clients.api, payload)
+            check_single_download(clients.alice, clients.sysop, receiver, target, name, payload)
             assert not spool_contents(spool)
-            check_revocation(bob, sysop)
+            check_revocation(clients.bob, clients.sysop)
         finally:
-            bob.close()
-            alice.close()
-            sysop.close()
-            raw.close()
-            api.close()
+            clients.close()
             server.close()
     print(
         'PASS: real ZMODEM mail attachment upload/download, receipt, SHA256, public-vault independence, SYSOP denial and revocation'

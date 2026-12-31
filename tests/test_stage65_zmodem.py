@@ -6,15 +6,13 @@ import pathlib
 import sys
 import tempfile
 from test_members import PASSWORD
-from zmodem_fixture import MailCommands
 from test_telnet import Client as Telnet
 from test_zmodem_menu import transfer
-from transfer_connectors import MailConnector
 from zmodem_mail_fixture import (
+    MailSessions,
     check_batch_download,
     check_revocation,
     check_single_download,
-    login_members,
     start_mail_server,
     send_batch,
 )
@@ -86,32 +84,23 @@ def run(binary, ctl, receiver, sender):
     with tempfile.TemporaryDirectory(prefix='mail-zmodem-') as directory:
         workspace = pathlib.Path(directory)
         server, spool, source, target = start_mail_server(binary, workspace, root, receiver, sender)
-        session = Telnet(server.port)
-        recipient = Telnet(server.port)
-        sysop = Telnet(server.port)
-        writer = MailConnector('127.0.0.1', server.port, 'bob', PASSWORD)
-        raw = MailCommands(writer)
-        api = MailConnector('127.0.0.1', server.port, 'alice', PASSWORD)
+        clients = MailSessions(server)
         try:
-            login_members(session, recipient, sysop)
+            clients.login()
             extras, names = prepare_attachments(source)
             name = names[0]
             payload = extras[name]
-            deliver_batch(session, sender, source, names, raw)
-            assert api.info(1) == (len(payload), hashlib.sha256(payload).hexdigest())
-            check_single_download(recipient, sysop, receiver, target, name, payload)
-            check_batch_download(recipient, sysop, receiver, workspace, name, payload, extras)
+            deliver_batch(clients.bob, sender, source, names, clients.raw)
+            assert clients.api.info(1) == (len(payload), hashlib.sha256(payload).hexdigest())
+            check_single_download(clients.alice, clients.sysop, receiver, target, name, payload)
+            check_batch_download(clients.alice, clients.sysop, receiver, workspace, name, payload, extras)
             assert not spool_contents(spool)
-            small, large = interrupt_upload(session, sender, source, spool)
-            session = Telnet(server.port)
-            check_resume(session, sender, source, spool, writer, small, large)
-            check_revocation(session, sysop)
+            small, large = interrupt_upload(clients.bob, sender, source, spool)
+            clients.bob = Telnet(server.port)
+            check_resume(clients.bob, sender, source, spool, clients.writer, small, large)
+            check_revocation(clients.bob, clients.sysop)
         finally:
-            session.close()
-            recipient.close()
-            sysop.close()
-            raw.close()
-            api.close()
+            clients.close()
             server.close()
     print(
         'PASS stage65: real 16-attachment ZMODEM batch, batch upload/download, SYSOP batch denial, private batch TCP-cut resume, receipt, SHA256, public-vault independence, SYSOP denial and revocation'
