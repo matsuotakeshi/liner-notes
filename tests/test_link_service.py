@@ -328,6 +328,46 @@ async def _post_article(user, title, body, parent=0):
     assert 'SAVED' in (await user.command('.'))['text']
 
 
+async def _restart_sink_with_pending_post(binary, servers, users, daemons):
+    # Stopping only the sink BBS must not drop a signed event already pulled
+    # from its peer. Restart the BBS on the same local endpoint with its data.
+    old_port = servers[1].port
+    connector_pid = daemons.processes[1].pid
+    node_before = (await daemons.control(1, 'status'))['node']
+    await users.pop().close()
+    servers.pop().close()
+    await _post_article(
+        users[0], 'post while BBS is stopped', 'must survive in the pending queue'
+    )
+
+    async def queued():
+        return (await daemons.control(1, 'status'))['pending'] > 0
+
+    await daemons.wait_for(queued)
+    user = await _reconnect_station(binary, daemons.dirs[1], old_port, servers, users)
+
+    await _check_sink_recovery(user, daemons, connector_pid, node_before)
+    return old_port, node_before
+
+
+async def _upgrade_peer_in_place(binary, servers, users, daemons, old_port, node_before):
+    # Upgrade the older station in place, preserving its identity and cursors.
+    # Article 7 arrives during downtime. A return reply must reference that
+    # same article on the original sender after the peer has switched builds.
+    daemons.stop(1)
+    await users.pop().close()
+    servers.pop().close()
+    await _post_article(users[0], 'during upgrade', 'offline payload')
+    daemons.services[1] = daemons.services[0]
+    upgraded = await _reconnect_station(binary, daemons.dirs[1], old_port, servers, users)
+    daemons.start(1)
+
+    await _check_peer_upgrade(upgraded, daemons, node_before)
+    await _post_article(upgraded, 'after upgrade', 'online again', 7)
+
+    await _check_reply_acknowledged(users, daemons)
+
+
 async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=None):
     binaries, services = _station_commands(binary, peer_binary, link_cli, peer_script)
     servers = []
@@ -360,27 +400,9 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
         await check_persistent_pause(daemons)
         await check_offline_retitle(users, _post_article, daemons)
 
-        # Stopping only the sink BBS must not drop a signed event already pulled
-        # from its peer. Restart the BBS on the same local endpoint with its data.
-        old_port = servers[1].port
-        connector_pid = daemons.processes[1].pid
-        node_before = (await daemons.control(1, 'status'))['node']
-        await users.pop().close()
-        servers.pop().close()
-        await _post_article(
-            users[0], 'post while BBS is stopped', 'must survive in the pending queue'
+        old_port, node_before = await _restart_sink_with_pending_post(
+            binaries[1], servers, users, daemons
         )
-
-        async def queued():
-            return (await daemons.control(1, 'status'))['pending'] > 0
-
-        await daemons.wait_for(queued)
-        d = dirs[1]
-
-        user = await _reconnect_station(binaries[1], d, old_port, servers, users)
-
-        await _check_sink_recovery(user, daemons, connector_pid, node_before)
-
         await check_reverse_withdrawal(users, _post_article, daemons.wait_for)
         health = await check_cursor_replay_and_lock(daemons)
         print(
@@ -394,21 +416,7 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
             restart=True,
         )
         if peer_script is not None:
-            # Upgrade the older station in place, preserving its identity and cursors.
-            # Article 7 arrives during downtime. A return reply must reference that
-            # same article on the original sender after the peer has switched builds.
-            daemons.stop(1)
-            await users.pop().close()
-            servers.pop().close()
-            await _post_article(users[0], 'during upgrade', 'offline payload')
-            services[1] = services[0]
-            upgraded = await _reconnect_station(binary, d, old_port, servers, users)
-            daemons.start(1)
-
-            await _check_peer_upgrade(upgraded, daemons, node_before)
-            await _post_article(upgraded, 'after upgrade', 'online again', 7)
-
-            await _check_reply_acknowledged(users, daemons)
+            await _upgrade_peer_in_place(binary, servers, users, daemons, old_port, node_before)
             checks.update(
                 peer_upgraded=True, node_preserved=True, catch_up=True, reply_after_upgrade=True
             )
