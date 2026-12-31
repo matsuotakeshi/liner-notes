@@ -20,6 +20,98 @@ from transfer_connectors import LineConnector
 from zmodem_connector import ZmodemProcess
 
 
+def _upload_variant(c, sender, source, protocol, variant, payload):
+    c.cmd('PROTOCOL ' + protocol)
+    c.cmd(f'UPLOAD -|payload.bin|{len(payload)}|{protocol}', b'selected protocol.\r\n')
+    code, out, err = transfer(
+        c,
+        sender,
+        ['--xmodem'] + (['--1k'] if variant == 'k' else []) + ['--', 'payload.bin'],
+        source,
+    )
+    assert code == 0 and b'transfer completed' in out, (protocol, code, out, err)
+
+
+def _check_protocol_metadata(api, ident, payload, protocol):
+    assert api.info(ident) == (len(payload), hashlib.sha256(payload).hexdigest())
+    api.protocol.send('FILE ' + str(ident))
+    lines = []
+    while True:
+        row = api.protocol.line()
+        lines.append(row)
+        if row == b'END FILE':
+            break
+    assert ('PROTOCOL ' + protocol).encode() in lines, lines
+
+
+def _check_download_padding(c, receiver, p, ident, protocol, variant, payload):
+    target = p / variant
+    target.mkdir()
+    c.cmd('DOWNLOAD ' + str(ident), b'selected protocol.\r\n')
+    code, out, err = transfer(
+        c,
+        receiver,
+        ['--xmodem']
+        + ([] if variant == 's' else ['--with-crc'])
+        + ['--', 'payload.bin'],
+        target,
+    )
+    assert code == 0 and b'transfer completed' in out, (protocol, code, out, err)
+    got = (target / 'payload.bin').read_bytes()
+    assert got[: len(payload)] == payload and all(x == 26 for x in got[len(payload) :])
+
+
+def _check_wire_blocks(receiver, sender, variant, path, payload):
+    # Independent receiver verifies actual wire block size and checksum/CRC.
+    engine = ZmodemProcess(receiver, sender, 15, protocol='x', x_variant=variant)
+
+    def partner(sock):
+        sock.settimeout(8)
+        sock.sendall(b'\x15' if variant == 's' else b'C')
+        data = b''
+        seq = 1
+        while True:
+            kind = exact(sock, 1)
+            if kind == b'\x04':
+                sock.sendall(b'\x06')
+                break
+            size = 128 if kind == b'\x01' else 1024 if kind == b'\x02' else 0
+            assert size
+            if seq == 1:
+                assert size == (1024 if variant == 'k' else 128), (variant, size)
+            number, inverse = exact(sock, 2)
+            assert number == seq and number ^ inverse == 255
+            block = exact(sock, size)
+            check = exact(sock, 1 if variant == 's' else 2)
+            assert int.from_bytes(check, 'big') == (
+                sum(block) % 256 if variant == 's' else binascii.crc_hqx(block, 0)
+            )
+            data += block
+            seq = (seq + 1) % 256
+            sock.sendall(b'\x06')
+        assert data[: len(payload)] == payload
+
+    fixture(lambda fd: engine.send(path, fd, fd, lambda: None), partner)
+
+
+def _check_restarted_receipts(binary, notes, users, v):
+    # New protocol names must replay on restart, including completed receipts.
+    from test_stage58 import rows, counts
+
+    s = Server(binary, notes, members=users, vault=v)
+    c = Client(s.port)
+    try:
+        auth(c, 'alice')
+        for ident, protocol in enumerate(('XMODEM-SUM', 'XMODEM', 'XMODEM-1K'), 1):
+            assert ('PROTOCOL ' + protocol).encode() in rows(
+                c, 'FILE ' + str(ident), b'END FILE'
+            )
+            assert counts(c, ident) == 1
+    finally:
+        c.close()
+        s.close()
+
+
 def run(binary, ctl, receiver, sender):
     binary, ctl, receiver, sender = map(
         lambda x: str(Path(x).resolve()), (binary, ctl, receiver, sender)
@@ -63,87 +155,15 @@ def run(binary, ctl, receiver, sender):
             for ident, (protocol, variant) in enumerate(
                 (('XMODEM-SUM', 's'), ('XMODEM', 'x'), ('XMODEM-1K', 'k')), 1
             ):
-                c.cmd('PROTOCOL ' + protocol)
-                c.cmd(f'UPLOAD -|payload.bin|{len(payload)}|{protocol}', b'selected protocol.\r\n')
-                code, out, err = transfer(
-                    c,
-                    sender,
-                    ['--xmodem'] + (['--1k'] if variant == 'k' else []) + ['--', 'payload.bin'],
-                    source,
-                )
-                assert code == 0 and b'transfer completed' in out, (protocol, code, out, err)
-                assert api.info(ident) == (len(payload), hashlib.sha256(payload).hexdigest())
-                api.protocol.send('FILE ' + str(ident))
-                lines = []
-                while True:
-                    row = api.protocol.line()
-                    lines.append(row)
-                    if row == b'END FILE':
-                        break
-                assert ('PROTOCOL ' + protocol).encode() in lines, lines
-                target = p / variant
-                target.mkdir()
-                c.cmd('DOWNLOAD ' + str(ident), b'selected protocol.\r\n')
-                code, out, err = transfer(
-                    c,
-                    receiver,
-                    ['--xmodem']
-                    + ([] if variant == 's' else ['--with-crc'])
-                    + ['--', 'payload.bin'],
-                    target,
-                )
-                assert code == 0 and b'transfer completed' in out, (protocol, code, out, err)
-                got = (target / 'payload.bin').read_bytes()
-                assert got[: len(payload)] == payload and all(x == 26 for x in got[len(payload) :])
-                # Independent receiver verifies actual wire block size and checksum/CRC.
-                engine = ZmodemProcess(receiver, sender, 15, protocol='x', x_variant=variant)
-
-                def partner(sock):
-                    sock.settimeout(8)
-                    sock.sendall(b'\x15' if variant == 's' else b'C')
-                    data = b''
-                    seq = 1
-                    while True:
-                        kind = exact(sock, 1)
-                        if kind == b'\x04':
-                            sock.sendall(b'\x06')
-                            break
-                        size = 128 if kind == b'\x01' else 1024 if kind == b'\x02' else 0
-                        assert size
-                        if seq == 1:
-                            assert size == (1024 if variant == 'k' else 128), (variant, size)
-                        number, inverse = exact(sock, 2)
-                        assert number == seq and number ^ inverse == 255
-                        block = exact(sock, size)
-                        check = exact(sock, 1 if variant == 's' else 2)
-                        assert int.from_bytes(check, 'big') == (
-                            sum(block) % 256 if variant == 's' else binascii.crc_hqx(block, 0)
-                        )
-                        data += block
-                        seq = (seq + 1) % 256
-                        sock.sendall(b'\x06')
-                    assert data[: len(payload)] == payload
-
-                fixture(lambda fd: engine.send(path, fd, fd, lambda: None), partner)
+                _upload_variant(c, sender, source, protocol, variant, payload)
+                _check_protocol_metadata(api, ident, payload, protocol)
+                _check_download_padding(c, receiver, p, ident, protocol, variant, payload)
+                _check_wire_blocks(receiver, sender, variant, path, payload)
         finally:
             c.close()
             api.close()
             s.close()
-        # New protocol names must replay on restart, including completed receipts.
-        from test_stage58 import rows, counts
-
-        s = Server(binary, notes, members=users, vault=v)
-        c = Client(s.port)
-        try:
-            auth(c, 'alice')
-            for ident, protocol in enumerate(('XMODEM-SUM', 'XMODEM', 'XMODEM-1K'), 1):
-                assert ('PROTOCOL ' + protocol).encode() in rows(
-                    c, 'FILE ' + str(ident), b'END FILE'
-                )
-                assert counts(c, ident) == 1
-        finally:
-            c.close()
-            s.close()
+        _check_restarted_receipts(binary, notes, users, v)
     print(
         'PASS Telnet XMODEM SUM/CRC/1K upload/download, exact payload hashes, protocol logs and independent wire validation'
     )
