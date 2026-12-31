@@ -58,6 +58,12 @@ def matrix_for(profile, domain="full"):
     }
 
 
+def _matches_worker(row, target, suite, sha):
+    """Require the same explicit suite and successful run in both receipt formats."""
+    identity = row.get("target"), row.get("suite"), row.get("source_sha"), row.get("status")
+    return identity == (target, suite, sha, "passed")
+
+
 def collect(root, sha, profile="merge", domain="full"):
     suites = selected_suites(profile, domain)
     expected = {f"native-ci-os-{target}" for target in suites}
@@ -77,12 +83,7 @@ def collect(root, sha, profile="merge", domain="full"):
         ):
             raise ValueError(f"Invalid native evidence for {target}")
         row = rows[0]
-        if (row.get("target"), row.get("suite"), row.get("source_sha"), row.get("status")) != (
-            target,
-            suite,
-            sha,
-            "passed",
-        ):
+        if not _matches_worker(row, target, suite, sha):
             raise ValueError(f"Mismatched native evidence for {target}")
         results[target] = row
 
@@ -153,12 +154,7 @@ def verify_release(receipt, sha, *, run_id=None, attempt=None):
         raise ValueError("Release fleet evidence is incomplete")
     for target, suite in expected.items():
         row = results[target]
-        if (row.get("target"), row.get("suite"), row.get("source_sha"), row.get("status")) != (
-            target,
-            suite,
-            sha,
-            "passed",
-        ):
+        if not _matches_worker(row, target, suite, sha):
             raise ValueError(f"Invalid release fleet evidence for {target}")
 
 
