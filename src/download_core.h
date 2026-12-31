@@ -10,6 +10,7 @@
  * Non-null outputs are cleared before validation and contain no partial data on error.
  */
 
+/** Outcome of a single operation, independent of the presentation layer. */
 typedef enum {
     DOWNLOAD_OK,
     DOWNLOAD_DENIED,
@@ -20,52 +21,59 @@ typedef enum {
     DOWNLOAD_TICKET
 } DownloadOutcome;
 
+/** Ticket information captured at open time. */
 typedef struct {
-    char token[33];
-    uint32_t size;
-    unsigned char sha256[32];
+    char token[33];           /**< NUL-terminated token. */
+    uint32_t size;            /**< File size in bytes. */
+    unsigned char sha256[32]; /**< Expected digest. */
 } DownloadOpened;
 
+/** Data copied for a single fetch. */
 typedef struct {
-    uint32_t offset;
-    size_t size;
-    unsigned char bytes[VAULT_BLOCK];
+    uint32_t offset;                  /**< First byte offset. */
+    size_t size;                      /**< Valid byte count, zero at EOF. */
+    unsigned char bytes[VAULT_BLOCK]; /**< Payload up to size bytes. */
 } DownloadBlock;
 
 /** valid=0 preserves command error order for a malformed digest. */
 typedef struct {
-    int valid;
-    unsigned char bytes[32];
+    int valid;               /**< Nonzero on successful parsing. */
+    unsigned char bytes[32]; /**< Digest when valid. */
 } DownloadDigest;
 
+/** Confirmation result. */
 typedef struct {
-    uint32_t file;
+    uint32_t file; /**< Vault file number. */
 } DownloadCompleted;
 
+/** One retained receipt without its ticket. */
 typedef struct {
-    size_t sequence;
-    uint32_t file;
-    uint32_t size;
-    uint64_t at;
-    char subject[80];
-    char protocol[12];
+    size_t sequence;   /**< One-based position in the current history. */
+    uint32_t file;     /**< Vault file number. */
+    uint32_t size;     /**< Recorded file size in bytes. */
+    uint64_t at;       /**< Receipt timestamp. */
+    char subject[80];  /**< Subject of the transfer. */
+    char protocol[12]; /**< Stored worker label. */
 } DownloadHistoryRow;
 
+/** Newest-first scan, optionally filtered by file. */
 typedef struct {
-    size_t count;
-    size_t next;
-    DownloadHistoryRow rows[8];
+    size_t count;               /**< Number of returned receipts. */
+    size_t next;                /**< Continuation cursor or zero at the end. */
+    DownloadHistoryRow rows[8]; /**< Matching receipts. */
 } DownloadHistory;
 
+/** Download statistics for one file. */
 typedef struct {
-    uint32_t file;
-    uint64_t count;
+    uint32_t file;  /**< Vault file number. */
+    uint64_t count; /**< Recorded completions. */
 } DownloadCount;
 
+/** Statistics in ascending file order. */
 typedef struct {
-    size_t count;
-    uint32_t next;
-    DownloadCount rows[8];
+    size_t count;          /**< Number of returned entries. */
+    uint32_t next;         /**< Next eligible file number or zero. */
+    DownloadCount rows[8]; /**< Visible file statistics. */
 } DownloadStats;
 
 /**
