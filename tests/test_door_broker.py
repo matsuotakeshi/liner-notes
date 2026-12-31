@@ -788,7 +788,9 @@ for raw in sys.stdin:
                         cleanup.callback(os.close, master)
                         process = self._start_ticket_worker(slave, worker, root, endpoint, encoded)
                         try:
-                            await asyncio.to_thread(self._expect_lease_line, master, b'LEASE LIVE', encoded)
+                            await asyncio.to_thread(
+                                self._expect_lease_line, master, b'LEASE LIVE', encoded
+                            )
                             with self.assertRaises(AuthorizationError):
                                 await asyncio.to_thread(
                                     door_auth_client.request,
