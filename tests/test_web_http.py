@@ -18,6 +18,7 @@ from webui.app import create_app
 from test_board import Server
 from web_http_fixture import (
     encode_file_field,
+    loopback_config,
     register_first_member,
     start_web_app,
     web_endpoint,
@@ -925,16 +926,8 @@ async def _login_or_register(client, base, name):
 
 async def exercise(bbs, tmp):
     port, origin, base = web_endpoint()
-    config = {
-        'web': {
-            'listen': '127.0.0.1',
-            'origin': origin,
-            'secure_cookies': False,
-            'spool': str(tmp / 'spool'),
-            'messages': str(ROOT / 'webui/messages'),
-        },
-        'bbs': {'host': '127.0.0.1', 'port': bbs.port, 'telnet': True},
-    }
+    config = loopback_config(bbs, tmp, origin, listen='127.0.0.1')
+    config['web']['messages'] = str(ROOT / 'webui/messages')
     controls = []
 
     controller = await _start_link_controller(controls, config, tmp)
@@ -1010,10 +1003,7 @@ async def automatic_registration(bbs, folder, mode, detailed=False):
     from aiohttp.test_utils import TestClient, TestServer
 
     origin = 'http://example.test'
-    cfg = {
-        'web': {'origin': origin, 'secure_cookies': False, 'spool': str(folder / 'spool')},
-        'bbs': {'host': '127.0.0.1', 'port': bbs.port, 'telnet': True},
-    }
+    cfg = loopback_config(bbs, folder, origin)
     async with TestClient(
         TestServer(create_app(cfg)), cookie_jar=aiohttp.CookieJar(unsafe=True)
     ) as client:

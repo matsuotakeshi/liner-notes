@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from webui.app import create_app
 from webui.bridge import BridgeError
 from test_board import Server
-from web_http_fixture import encode_file_field, start_web_app, web_endpoint
+from web_http_fixture import encode_file_field, loopback_config, start_web_app, web_endpoint
 
 
 async def check_resume_records(a, b, base, root, config, session, ident):
@@ -216,15 +216,7 @@ async def _register_transfer_member(client, base, name):
 
 async def exercise(server, root, fixture):
     port, origin, base = web_endpoint()
-    config = {
-        'web': {
-            'origin': origin,
-            'listen': '127.0.0.1',
-            'secure_cookies': False,
-            'spool': str(root / 'spool'),
-        },
-        'bbs': {'host': '127.0.0.1', 'port': server.port, 'telnet': True},
-    }
+    config = loopback_config(server, root, origin, listen='127.0.0.1')
     app = create_app(config)
     runner = await start_web_app(app, port)
     clients = []

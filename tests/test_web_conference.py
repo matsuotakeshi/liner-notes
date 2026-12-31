@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 from test_board import Server
 from webui.app import create_app
 from webui.bridge import Bridge
-from web_http_fixture import register_first_member
+from web_http_fixture import loopback_config, register_first_member
 
 
 async def check_room_permissions(first, second, call, conference):
@@ -85,12 +85,7 @@ async def exercise(bbs, directory):
     listen = socket.socket()
     listen.bind(("127.0.0.1", 0))
     origin = "http://127.0.0.1:" + str(listen.getsockname()[1])
-    app = create_app(
-        {
-            "web": {"origin": origin, "secure_cookies": False, "spool": str(directory / "spool")},
-            "bbs": {"host": "127.0.0.1", "port": bbs.port, "telnet": True},
-        }
-    )
+    app = create_app(loopback_config(bbs, directory, origin))
     async with (
         aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as first,
         aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as second,

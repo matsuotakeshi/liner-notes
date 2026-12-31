@@ -24,6 +24,16 @@ def encode_file_field(text):
     return base64.b64encode(text.encode()).decode()
 
 
+def loopback_config(bbs, root, origin, *, listen=None):
+    web_settings = {'origin': origin, 'secure_cookies': False, 'spool': str(root / 'spool')}
+    if listen is not None:
+        web_settings['listen'] = listen
+    return {
+        'web': web_settings,
+        'bbs': {'host': '127.0.0.1', 'port': bbs.port, 'telnet': True},
+    }
+
+
 def web_endpoint():
     sock = socket.socket()
     sock.bind(('127.0.0.1', 0))

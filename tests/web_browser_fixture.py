@@ -6,12 +6,12 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from aiohttp import web
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from webui.app import create_app
 from webui.bridge import Bridge
 from test_board import Server
+from web_http_fixture import loopback_config, start_web_app
 
 
 async def bootstrap_member(root, binary, ctl):
@@ -63,19 +63,9 @@ def start_board_server(root, binary, probe):
 
 
 async def start_web(root, bbs, port):
-    config = {
-        'web': {
-            'listen': '127.0.0.1',
-            'origin': f'http://127.0.0.1:{port}',
-            'secure_cookies': False,
-            'spool': str(root / 'spool'),
-        },
-        'bbs': {'host': '127.0.0.1', 'port': bbs.port, 'telnet': True},
-    }
-    runner = web.AppRunner(create_app(config))
-    await runner.setup()
-    await web.TCPSite(runner, '127.0.0.1', port).start()
-    return runner
+    origin = f'http://127.0.0.1:{port}'
+    config = loopback_config(bbs, root, origin, listen='127.0.0.1')
+    return await start_web_app(create_app(config), port)
 
 
 async def check_registration(port):
