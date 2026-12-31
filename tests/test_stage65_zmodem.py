@@ -5,6 +5,7 @@ import hashlib
 import pathlib
 import sys
 import tempfile
+from member_fixture import login_member
 from test_members import PASSWORD
 from test_telnet import Client as Telnet
 from test_zmodem_menu import transfer
@@ -55,9 +56,7 @@ def interrupt_upload(session, sender, source, spool):
 
 
 def check_resume(session, sender, source, spool, writer, small, large):
-    session.until()
-    session.cmd('LOGIN bob', b'> ')
-    session.cmd(PASSWORD)
+    login_member(session, 'bob', PASSWORD)
     session.cmd('ZMAILRESUMEBATCH private-resume', b'16 GiB total.\r\n')
     sent = [0]
     original = session.send

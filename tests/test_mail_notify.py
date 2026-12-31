@@ -10,6 +10,7 @@ from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
 from test_board import Server
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from chat_fixture import command
 from test_mail_arrival import send, notice, quiet, JA, MP
@@ -47,9 +48,7 @@ def _check_notifications_across_sessions(binary, data, members):
     a, b, gap, b2 = [Telnet(s.port) for _ in range(4)]
     try:
         for x, name in [(a, 'alice'), (b, 'bob'), (b2, 'bob')]:
-            x.until()
-            x.cmd('LOGIN ' + name, b'> ')
-            x.cmd(PASSWORD)
+            login_member(x, name, PASSWORD)
         # Leave a vacant slot between the two signed-in sessions. The setting
         # change must reach both, and a later delivery must cross the gap.
         gap.until()

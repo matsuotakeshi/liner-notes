@@ -6,6 +6,7 @@ import tempfile
 import time
 from test_board import Server, post
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
 from test_stage58 import cmd
@@ -50,9 +51,7 @@ def check_subtree_listing(binary, notes, users, board_catalog, db_options, datab
 
 
 def login_alice(client):
-    client.until()
-    client.cmd('LOGIN alice', b'> ')
-    client.cmd(PASSWORD)
+    login_member(client, 'alice', PASSWORD)
 
 
 def check_filtered_scan(terminal):

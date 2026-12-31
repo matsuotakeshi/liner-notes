@@ -7,7 +7,7 @@ import sys
 import tempfile
 from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
-from member_fixture import register_in_order
+from member_fixture import login_member, register_in_order
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -176,9 +176,7 @@ def check_telnet_removal(binary, data, args):
     alice, bob = Telnet(server.port), Telnet(server.port)
     try:
         for client, name in [(alice, 'alice'), (bob, 'bob')]:
-            client.until()
-            client.cmd('LOGIN ' + name, b'> ')
-            client.cmd(PASSWORD)
+            login_member(client, name, PASSWORD)
             client.cmd('CHAT', b'Chat> ')
         alice.until(b'Chat> ')
         bob.cmd('/LANG ja', 'チャット> '.encode())

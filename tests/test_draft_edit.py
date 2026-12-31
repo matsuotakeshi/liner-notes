@@ -3,6 +3,7 @@ import sys
 import tempfile
 from test_board import Server, post, read
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_moderation import expect
 from test_preview import preview, screen
@@ -146,9 +147,7 @@ def check_telnet_edits(binary, board, users):
     server = Server(binary, board, members=users, menu=True, telnet=True, language='en')
     editor = TelnetClient(server.port)
     try:
-        editor.until()
-        editor.cmd('LOGIN alice', b'> ')
-        editor.cmd(PASSWORD)
+        login_member(editor, 'alice', PASSWORD)
         check_paged_reply(editor)
         check_japanese_cancel(editor)
     finally:

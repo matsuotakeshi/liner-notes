@@ -7,6 +7,7 @@ import sys
 import tempfile
 from test_board import Server
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_moderation import expect
 from test_notes import page
@@ -127,9 +128,7 @@ def _vault_menu(server, lang):
     bbs = server(menu=True, language=lang)
     terminal = Menu(bbs.port)
     try:
-        terminal.until()
-        terminal.cmd('LOGIN bob', '> ')
-        terminal.cmd(PASSWORD)
+        login_member(terminal, 'bob', PASSWORD, prompt='> ')
         terminal.cmd('PAGER OFF')
         yield terminal
     finally:

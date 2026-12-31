@@ -6,6 +6,7 @@ import struct
 import datetime
 from test_board import Server
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_notes import page
 from reader_fixture import register_readers
@@ -88,9 +89,7 @@ def check_telnet_management(binary, data, args):
     bbs = Server(binary, data, **args, menu=True, telnet=True, language='en')
     client = Telnet(bbs.port)
     try:
-        client.until()
-        client.cmd('LOGIN alice', b'> ')
-        client.cmd(PASSWORD)
+        login_member(client, 'alice', PASSWORD)
         assert b'New files since' in client.cmd('FILENEWS 2020-01-01')
         client.cmd('1')
         assert b'file-12.bin' in client.cmd('+')

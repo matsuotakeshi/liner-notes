@@ -7,8 +7,8 @@ from pathlib import Path
 import re
 import shutil
 
-from display_resource_fixture import login_member, defaults, put, stage_stock_display, validate
-from member_fixture import register_raw_members
+from display_resource_fixture import defaults, put, stage_stock_display, validate
+from member_fixture import login_member, register_raw_members
 from test_board import Server
 from test_mail_resources import MailConnector
 from test_members import PASSWORD, auth

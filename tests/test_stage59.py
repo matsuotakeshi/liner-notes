@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 from runtime_startup_fixture import probe_startup
-from member_fixture import seed_admin_station
+from member_fixture import login_member, seed_admin_station
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import assert_password_record, auth, PASSWORD
@@ -196,9 +196,7 @@ def check_telnet_reset_and_help(binary, board, options):
     admin, sigop = Telnet(server.port), Telnet(server.port)
     try:
         for peer, name in ((admin, 'admin'), (sigop, 'sigop')):
-            peer.until()
-            peer.cmd('LOGIN ' + name, b'> ')
-            peer.cmd(PASSWORD)
+            login_member(peer, name, PASSWORD)
         sigop.cmd('BOARD 2')
         assert b'Board SIGOP' in sigop.cmd('MENU')
         assert b'HIDE' in sigop.cmd('HELP SIGOP')

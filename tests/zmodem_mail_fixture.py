@@ -2,6 +2,7 @@
 
 from chat_fixture import command
 from test_board import Server
+from member_fixture import login_member
 from test_members import PASSWORD
 from test_zmodem_menu import transfer
 from zmodem_host_fixture import write_transfer_helper
@@ -49,9 +50,7 @@ class MailSessions:
 
     def login(self):
         for session, login in [(self.bob, 'bob'), (self.alice, 'alice'), (self.sysop, 'carol')]:
-            session.until()
-            session.cmd('LOGIN ' + login, b'> ')
-            session.cmd(PASSWORD)
+            login_member(session, login, PASSWORD)
             session.cmd('PAGER OFF')
 
     def close(self):

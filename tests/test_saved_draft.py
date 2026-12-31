@@ -7,6 +7,7 @@ from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
 from test_board import Server, post, read
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD, unread
 from test_moderation import expect
 from test_preview import preview
@@ -122,9 +123,7 @@ def check_telnet_drafts(binary, board, args):
     server = Server(binary, board, **args, menu=True, telnet=True, language='en')
     alice = TelnetClient(server.port)
     try:
-        alice.until()
-        alice.cmd('LOGIN alice', b'> ')
-        alice.cmd(PASSWORD)
+        login_member(alice, 'alice', PASSWORD)
         alice.cmd('POST empty', b'Body > ')
         assert b'revision 4' in alice.cmd('/SAVE', b'Body > ')
         alice.cmd('/CANCEL')

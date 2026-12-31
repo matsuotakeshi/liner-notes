@@ -8,6 +8,7 @@ import sys
 import tempfile
 from test_board import Server, post
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_moderation import expect, checksum
 from test_audit import history, prepare_article_audit
@@ -91,9 +92,7 @@ def check_menu_filters(binary, data, server_options, saved):
     filtered, independent = Menu(server.port), Menu(server.port)
     try:
         for client in (filtered, independent):
-            client.until()
-            client.cmd('LOGIN alice', '> ')
-            client.cmd(PASSWORD)
+            login_member(client, 'alice', PASSWORD, prompt='> ')
         view = filtered.cmd('AUDIT ARTICLE 1 ACTOR bob')
         assert '絞り込み: 記事 #1' in view and '操作者ID 2' in view and '#12 ' in view
         assert '#4 ' in filtered.cmd('+') and '#1 ' in filtered.cmd('1')
@@ -125,9 +124,7 @@ def check_telnet_filters(binary, data, server_options):
     server = Server(binary, data, **server_options, menu=True, telnet=True, language='en')
     alice = TelnetClient(server.port)
     try:
-        alice.until()
-        alice.cmd('LOGIN alice', b'> ')
-        alice.cmd(PASSWORD)
+        login_member(alice, 'alice', PASSWORD)
         assert b'Filter: Actor ID 2' in alice.cmd('AUDIT ACTOR bob')
         assert b'#4 ' in alice.cmd('+') and b'#12 ' in alice.cmd('audit refresh')
     finally:

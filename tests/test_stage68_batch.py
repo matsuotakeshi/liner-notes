@@ -7,7 +7,7 @@ import hashlib
 from pathlib import Path
 from test_zmodem_menu import transfer
 from zmodem_host_fixture import install_zmodem_host
-from member_fixture import register_in_order
+from member_fixture import login_member, register_in_order
 from test_board import Server
 from test_members import PASSWORD
 from test_telnet import Client as Telnet
@@ -94,9 +94,7 @@ def run(binary, ctl, receiver, sender):
 
         try:
             _publish_batch_files(api)
-            c.until()
-            c.cmd('LOGIN alice', b'> ')
-            c.cmd(PASSWORD)
+            login_member(c, 'alice', PASSWORD)
             c.cmd('PAGER OFF')
             _check_partial_batch(c, target, receiver, count)
             _check_pending_retry(c, target, receiver, count)

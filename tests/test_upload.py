@@ -6,7 +6,7 @@ import pathlib
 import struct
 import sys
 import tempfile
-from member_fixture import register_alice
+from member_fixture import login_member, register_alice
 from test_board import Server
 from test_runtime import Client
 from test_members import auth
@@ -109,9 +109,7 @@ def check_bilingual_audit(binary, data, args):
     server = Server(binary, data, **args, menu=True, telnet=True, language='en')
     client = Telnet(server.port)
     try:
-        client.until()
-        client.cmd('LOGIN alice', b'> ')
-        client.cmd(PASSWORD)
+        login_member(client, 'alice', PASSWORD)
         client.cmd('PAGER OFF')
         assert b'Upload reserved' in client.cmd('FILEAUDIT')
         assert b'Upload published' in client.cmd('+')

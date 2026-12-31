@@ -5,6 +5,7 @@ import re
 from reader_fixture import prepare_reader_boards, store_snapshot
 from test_board import Server, post, read
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, mark, PASSWORD
 from test_catalog import boards, switch
 from test_moderation import expect
@@ -93,9 +94,7 @@ def check_japanese_counts(binary, data, settings):
     server = Server(binary, data, **settings, menu=True)
     terminal = Menu(server.port)
     try:
-        terminal.until()
-        terminal.cmd('LOGIN bob', '> ')
-        terminal.cmd(PASSWORD)
+        login_member(terminal, 'bob', PASSWORD, prompt='> ')
         out = terminal.cmd('BOARDS')
         assert '未読: 0' in out and 'unread=' not in out and 'Private' not in out
         out = terminal.cmd('+')

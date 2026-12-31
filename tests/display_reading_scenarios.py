@@ -6,9 +6,10 @@ import re
 import subprocess
 import time
 
-from display_resource_fixture import login_member, defaults, put, validate
+from display_resource_fixture import defaults, put, validate
 from test_board import Server, post
 from test_mail import send as send_mail
+from member_fixture import login_member
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw, test_wait_timeout
 from test_telnet import Client

@@ -5,7 +5,7 @@ import sys
 import tempfile
 import subprocess
 import hashlib
-from member_fixture import register_in_order
+from member_fixture import login_member, register_in_order
 from test_board import Server
 from test_telnet import Client as Telnet
 from test_members import PASSWORD
@@ -118,9 +118,7 @@ def run(binary, ctl, receiver, sender):
         c = Telnet(s.port)
         api = LineConnector('127.0.0.1', s.port, 'admin', PASSWORD)
         try:
-            c.until()
-            c.cmd('LOGIN admin', b'> ')
-            c.cmd(PASSWORD)
+            login_member(c, 'admin', PASSWORD)
             _check_xy_roundtrips(c, api, sender, receiver, origin, p)
             _check_wildcard_batch(c, receiver, p)
             _check_legacy_peers(c, api, origin, root, p)

@@ -3,6 +3,7 @@ import sys
 import tempfile
 from test_board import Server, post, read
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD, unread
 from test_moderation import expect
 from test_telnet import Client as TelnetClient
@@ -162,9 +163,7 @@ def check_telnet_preview(binary, board, users, admins):
     )
     author = TelnetClient(server.port)
     try:
-        author.until()
-        author.cmd('LOGIN alice', b'> ')
-        author.cmd(PASSWORD)
+        login_member(author, 'alice', PASSWORD)
         check_paged_preview(author)
         check_pager_controls(author)
         check_japanese_preview(author)

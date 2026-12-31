@@ -11,6 +11,7 @@ import tempfile
 from runtime_startup_fixture import probe_startup
 from test_board import Server, post, read
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from chat_fixture import command
 from test_mail import send, read as mail_read
@@ -148,9 +149,7 @@ def check_telnet_paging(binary, compacted):
     )
     alice = Telnet(server.port)
     try:
-        alice.until()
-        alice.cmd('LOGIN alice', b'> ')
-        alice.cmd(PASSWORD)
+        login_member(alice, 'alice', PASSWORD)
         alice.cmd('PAGER OFF')
         assert b'END-LARGE' in alice.cmd('READ 2')
         assert b'END-LARGE' in alice.cmd('MAIL READ 1', b'0 exit)> ')

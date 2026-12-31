@@ -4,6 +4,7 @@ import tempfile
 from test_board import Server, post, read
 from reader_fixture import prepare_reader_boards, store_snapshot
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, mark, PASSWORD
 from test_catalog import switch
 from test_moderation import expect
@@ -96,9 +97,7 @@ def check_telnet_navigation(binary, data, settings):
     server = Server(binary, data, **settings, menu=True, telnet=True, language='en')
     terminal = TelnetClient(server.port)
     try:
-        terminal.until()
-        terminal.cmd('LOGIN bob', b'> ')
-        terminal.cmd(PASSWORD)
+        login_member(terminal, 'bob', PASSWORD)
         out = terminal.cmd('NEXTBOARD')
         assert b'Second' in out and b'note-2' in out
         assert b'No other board has unread articles' in terminal.cmd('NEXTBOARD')

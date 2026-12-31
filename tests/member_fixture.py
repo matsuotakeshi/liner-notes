@@ -7,6 +7,13 @@ from test_members import auth
 from test_runtime import Client
 
 
+def login_member(client, name, password, *, prompt=b"> "):
+    """Start at the default menu prompt and return the reply after password entry."""
+    client.until()
+    client.cmd("LOGIN " + name, prompt)
+    return client.cmd(password)
+
+
 def member_server_factory(binary, store, *, members, admins, database, vault=None):
     """Recheck the admin file on each start, including the first restart after registration."""
 

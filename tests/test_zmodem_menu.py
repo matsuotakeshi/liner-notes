@@ -16,6 +16,7 @@ from zmodem_host_fixture import write_transfer_helper
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 from test_board import Server
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
 from transfer_connectors import LineConnector
@@ -300,9 +301,7 @@ def personal_file_checks(server, bob, sender, source, spool, receiver, target):
         return client.cmd('pfile -t', MMM_MAIN)
 
     def login(client, name):
-        client.until()
-        client.cmd('LOGIN ' + name, b'> ')
-        client.cmd(PASSWORD)
+        login_member(client, name, PASSWORD)
         client.cmd('UI mmm', b'UI preference saved.')
         client.until(MMM_MAIN)
 
@@ -521,9 +520,7 @@ def check_engine_limit(terminal, bbs, failed):
         for _ in range(8):
             peer = Telnet(bbs.port)
             waiting.append(peer)
-            peer.until()
-            peer.cmd('LOGIN bob', b'> ')
-            peer.cmd(PASSWORD)
+            login_member(peer, 'bob', PASSWORD)
         for peer in waiting:
             peer.cmd('ZUPLOAD', b'1 GiB.\r\n')
         begin_menu_upload(terminal, '')
@@ -580,9 +577,7 @@ def check_mmm_transfers(bbs, sender, receiver, source, target, spool, downloaded
     # Exercise the same native helpers with the independent MMM menu.
     mmm = Telnet(bbs.port)
     try:
-        mmm.until()
-        mmm.cmd('LOGIN bob', b'> ')
-        mmm.cmd(PASSWORD)
+        login_member(mmm, 'bob', PASSWORD)
         mmm.cmd('UI mmm', b'UI preference saved.')
         mmm.until(b'MAIN>> ')
         mmm.cmd('filer', b'FILER>> ')
@@ -673,9 +668,7 @@ def run(binary, ctl, receiver, sender, rights=False):
             guest.until()
             assert b'log in' in guest.cmd('ZUPLOAD').lower()
             guest.close()
-            terminal.until()
-            terminal.cmd('LOGIN bob', b'> ')
-            terminal.cmd(PASSWORD)
+            login_member(terminal, 'bob', PASSWORD)
             assert b'Vault (' in terminal.cmd('VAULT')
             check_file_round_trips(
                 terminal, sender, receiver, source, target, api, downloaded, spool

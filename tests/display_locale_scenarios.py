@@ -6,8 +6,9 @@ import sqlite3
 import subprocess
 import time
 
-from display_resource_fixture import login_member, connect, defaults, put, validate
+from display_resource_fixture import connect, defaults, put, validate
 from test_board import Server
+from member_fixture import login_member
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
 from test_telnet import Client

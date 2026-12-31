@@ -14,6 +14,7 @@ import time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 from test_board import Server
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
 from test_zmodem_menu import transfer
@@ -152,9 +153,7 @@ def set_vault_policies(ctl, vault):
 
 
 def login_on_terminal(terminal):
-    terminal.until()
-    terminal.cmd('LOGIN alice', b'> ')
-    terminal.cmd(PASSWORD)
+    login_member(terminal, 'alice', PASSWORD)
 
 
 def check_initial_batch(terminal, sender, source, api, spool):

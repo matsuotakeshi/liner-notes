@@ -9,6 +9,7 @@ import hashlib
 import socket
 import select
 import time
+from member_fixture import login_member
 from test_members import PASSWORD
 from zmodem_fixture import UploadStation
 from test_telnet import Client as Telnet
@@ -78,9 +79,7 @@ def write_transfer_helpers(directory, receiver, sender, root, spool):
 
 
 def login(client):
-    client.until()
-    client.cmd('LOGIN alice', b'> ')
-    client.cmd(PASSWORD)
+    login_member(client, 'alice', PASSWORD)
     client.cmd('PAGER OFF')
 
 

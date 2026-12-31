@@ -4,7 +4,7 @@ import pathlib
 import sys
 import tempfile
 import subprocess
-from member_fixture import seed_admin_station
+from member_fixture import login_member, seed_admin_station
 from test_board import Server
 from test_members import PASSWORD
 from contextlib import closing
@@ -93,9 +93,7 @@ def check_history_paging(alice):
 
 def check_custom_receipts(alice, bob):
     for client, user in ((alice, 'alice'), (bob, 'bob')):
-        client.until()
-        client.cmd('LOGIN ' + user, b'> ')
-        client.cmd(PASSWORD)
+        login_member(client, user, PASSWORD)
         client.cmd('LANG en')
         client.cmd('PAGER OFF')
     history = alice.cmd('FILEHISTORY 1')

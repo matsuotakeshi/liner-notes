@@ -4,7 +4,7 @@ import pathlib
 import sys
 import tempfile
 import hashlib
-from member_fixture import register_in_order
+from member_fixture import login_member, register_in_order
 from test_board import Server
 from test_telnet import Client as Telnet
 from test_members import PASSWORD
@@ -95,9 +95,7 @@ def run(binary, receiver, sender):
         other = MailConnector('127.0.0.1', s.port, 'admin', PASSWORD)
         try:
             for client, name in ((c, 'alice'), (a, 'bob')):
-                client.until()
-                client.cmd('LOGIN ' + name, b'> ')
-                client.cmd(PASSWORD)
+                login_member(client, name, PASSWORD)
                 client.cmd('PAGER OFF')
             for ident, (mode, code) in enumerate(
                 (

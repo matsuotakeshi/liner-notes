@@ -9,6 +9,7 @@ import shlex
 import hashlib
 import time
 import os
+from member_fixture import login_member
 from test_members import PASSWORD
 from zmodem_fixture import UploadStation
 from test_telnet import Client as Telnet
@@ -49,9 +50,7 @@ def prepare_receiver(station, root, receiver, sender, spool):
 def enter_file_board(terminal, payload_file):
     if payload_file:
         terminal.sock.settimeout(1800)
-    terminal.until()
-    terminal.cmd('LOGIN alice', b'> ')
-    terminal.cmd(PASSWORD)
+    login_member(terminal, 'alice', PASSWORD)
     terminal.cmd('PAGER OFF')
     terminal.cmd('FILEBOARD apps')
 

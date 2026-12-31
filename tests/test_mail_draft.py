@@ -7,6 +7,7 @@ import os
 from runtime_startup_fixture import probe_startup
 from test_board import Server
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
 from chat_fixture import command
@@ -118,9 +119,7 @@ def check_telnet_editor(binary, data, members, lang):
     prompt = b'0 exit)> ' if lang == 'en' else '0終了)> '.encode()
     body_prompt = b'Body > ' if lang == 'en' else '本文 > '.encode()
     try:
-        alice.until()
-        alice.cmd('LOGIN alice', b'> ')
-        alice.cmd(PASSWORD)
+        login_member(alice, 'alice', PASSWORD)
         alice.cmd('MAIL SEND bob subject', body_prompt)
         alice.cmd('hello', body_prompt)
         saved = alice.cmd('/SAVE', prompt)

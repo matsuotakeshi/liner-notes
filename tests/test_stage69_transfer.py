@@ -9,6 +9,7 @@ import binascii
 from test_board import Server
 from test_runtime import Client
 from test_telnet import Client as Telnet
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_zmodem_menu import transfer
 from zmodem_fixture import register_uploader
@@ -139,9 +140,7 @@ def run(binary, ctl, receiver, sender):
         c = Telnet(s.port)
         api = LineConnector('127.0.0.1', s.port, 'alice', PASSWORD)
         try:
-            c.until()
-            c.cmd('LOGIN alice', b'> ')
-            c.cmd(PASSWORD)
+            login_member(c, 'alice', PASSWORD)
             c.cmd('PAGER OFF')
             payload = bytes(range(256)) * 10 + b'final'
             path = source / 'payload.bin'

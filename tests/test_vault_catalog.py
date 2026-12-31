@@ -7,6 +7,7 @@ import sys
 import tempfile
 from test_board import Server
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_moderation import expect
 from test_notes import page
@@ -96,9 +97,7 @@ def check_telnet_catalog(binary, data, args):
     admin, reader = Telnet(bbs.port), Telnet(bbs.port)
     try:
         for client, user in [(admin, 'alice'), (reader, 'bob')]:
-            client.until()
-            client.cmd('LOGIN ' + user, b'> ')
-            client.cmd(PASSWORD)
+            login_member(client, user, PASSWORD)
         admin.cmd('PAGER OFF')
         reader.cmd('PAGER OFF')
         assert b'Vault search' in admin.cmd('FILESEARCH Alpha')

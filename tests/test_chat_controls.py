@@ -6,6 +6,7 @@ import tempfile
 import time
 from test_board import Server
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from chat_fixture import command, join, roster, until
 from test_telnet import Client as Telnet
@@ -129,9 +130,7 @@ def check_bilingual_menu(binary, directory):
     )
     terminal = Telnet(server.port)
     try:
-        terminal.until()
-        terminal.cmd('LOGIN alice', b'> ')
-        terminal.cmd(PASSWORD)
+        login_member(terminal, 'alice', PASSWORD)
         assert b'/MUTE' in terminal.cmd('HELP TALK')
         terminal.cmd('CHAT', b'Chat> ')
         assert b'Private reception: OFF' in terminal.cmd('/TALK OFF', b'Chat> ')

@@ -7,6 +7,7 @@ import time
 import os
 from test_runtime import Client
 from test_board import Server, post
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 
 
@@ -196,9 +197,7 @@ def check_seen_failure(binary, board, members, config, directory):
     )
     member = Menu(server.port)
     try:
-        member.until()
-        member.cmd('LOGIN alice', '> ')
-        member.cmd(PASSWORD)
+        login_member(member, 'alice', PASSWORD, prompt='> ')
         member.cmd('3')
         reply = member.cmd('SEEN NEXT')
         assert '未読巡回は進めていません' in reply and '記事 3]' in reply

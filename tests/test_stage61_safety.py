@@ -6,7 +6,7 @@ import tempfile
 import subprocess
 import os
 import signal
-from member_fixture import register_in_order
+from member_fixture import login_member, register_in_order
 from test_board import Server, read
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -176,9 +176,7 @@ def check_menu_text(binary, board, server_options, all_groups):
     server = Server(binary, board, **server_options, menu=True, language='en')
     client = Menu(server.port)
     try:
-        client.until()
-        client.cmd('LOGIN bob', '> ')
-        client.cmd(PASSWORD)
+        login_member(client, 'bob', PASSWORD, prompt='> ')
         client.cmd('LANG EN')
         assert all_groups in client.cmd('RIGHTS')
         text = client.cmd('FILETYPE 1')

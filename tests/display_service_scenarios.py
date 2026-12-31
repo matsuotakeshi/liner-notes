@@ -7,8 +7,8 @@ import re
 import subprocess
 import time
 
-from display_resource_fixture import login_member, defaults, put
-from member_fixture import register_raw_members
+from display_resource_fixture import defaults, put
+from member_fixture import login_member, register_raw_members
 from test_board import Server, post
 from test_mail import listing as raw_mail, send as send_mail
 from test_mail_resources import MailConnector, files as raw_mail_files

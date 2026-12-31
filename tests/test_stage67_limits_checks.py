@@ -9,7 +9,7 @@ import sqlite3
 import time
 import os
 import hashlib
-from member_fixture import register_in_order
+from member_fixture import login_member, register_in_order
 from test_board import Server, post, read
 from test_runtime import Client
 from test_telnet import Client as Telnet
@@ -106,9 +106,7 @@ def check_display_progress(binary, board, members, options, db):
     )
     client = Telnet(server.port)
     try:
-        client.until()
-        client.cmd('LOGIN bob', b'> ')
-        client.cmd(PASSWORD)
+        login_member(client, 'bob', PASSWORD)
         check_cancelled_page(client, db)
         check_full_display(client, db)
     finally:

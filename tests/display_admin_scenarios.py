@@ -6,14 +6,13 @@ import re
 import subprocess
 
 from display_resource_fixture import (
-    login_member,
     PROFILES,
     PROMPTS,
     defaults,
     put,
     stage_stock_display,
 )
-from member_fixture import register_raw_members
+from member_fixture import login_member, register_raw_members
 from test_board import Server, post
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw

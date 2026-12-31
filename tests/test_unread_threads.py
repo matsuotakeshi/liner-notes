@@ -2,7 +2,7 @@ from preference_assertions import assert_preferences_only
 import pathlib
 import sys
 import tempfile
-from member_fixture import register_alice
+from member_fixture import login_member, register_alice
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, mark, PASSWORD
@@ -109,9 +109,7 @@ def check_telnet_pages(binary, data, server_options):
     server = Server(binary, data, **server_options, menu=True, telnet=True, language='en')
     alice = TelnetClient(server.port)
     try:
-        alice.until()
-        alice.cmd('LOGIN alice', b'> ')
-        alice.cmd(PASSWORD)
+        login_member(alice, 'alice', PASSWORD)
         alice.cmd('LANG en')
         alice.cmd('PAGER OFF')
         assert b'Threads with unread articles: 7' in alice.cmd('NOTES UNREAD')

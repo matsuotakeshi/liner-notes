@@ -9,6 +9,7 @@ import os
 from journal_fixture import journal_checksum
 from test_board import Server, post
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, PASSWORD
 from chat_fixture import command
 from test_mail import send, listing
@@ -174,9 +175,7 @@ def check_raw_search_and_contact(binary, data, users, config, admins, directory)
 
 def login_telnet_pair(alice, bob):
     for client, name in [(alice, 'alice'), (bob, 'bob')]:
-        client.until()
-        client.cmd('LOGIN ' + name, b'> ')
-        client.cmd(PASSWORD)
+        login_member(client, name, PASSWORD)
         client.cmd('LANG en')
         client.cmd('PAGER OFF')
 

@@ -8,6 +8,7 @@ from journal_fixture import journal_checksum
 from test_board import Server, post, read
 from runtime_startup_fixture import probe_startup
 from test_runtime import Client
+from member_fixture import login_member
 from test_members import auth, unread, PASSWORD
 from test_catalog import switch
 from test_notes import page, tree
@@ -248,9 +249,7 @@ def check_search_menu(binary, data, args, other_article):
     bbs = Server(binary, data, **args, menu=True, language='en')
     terminal = Menu(bbs.port)
     try:
-        terminal.until()
-        terminal.cmd('LOGIN bob', '> ')
-        terminal.cmd(PASSWORD)
+        login_member(terminal, 'bob', PASSWORD, prompt='> ')
         assert 'Information: 日本語の案内' in terminal.cmd('INFO')
         out = terminal.cmd('FIND ALL alice *')
         assert '[board 3' in out
@@ -292,9 +291,7 @@ def check_telnet_reading(binary, data, args, other_article):
     bbs = Server(binary, data, **args, menu=True, telnet=True, language='en')
     alice = TelnetClient(bbs.port)
     try:
-        alice.until()
-        alice.cmd('LOGIN alice', b'> ')
-        alice.cmd(PASSWORD)
+        login_member(alice, 'alice', PASSWORD)
         assert b'Article #' + str(other_article).encode() in alice.cmd(
             'READGLOBAL ' + str(other_article)
         )
