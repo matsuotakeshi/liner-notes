@@ -79,18 +79,16 @@ def _check_rtbbs_password_prompts(client, prompt, password):
     entry = client.cmd("LOGIN member", prompt)
     assert b"Local password instructions" in entry and b"\x1b[" not in entry, entry
     signed_in = client.cmd(password)
-    assert (
-        b"Local location MAIN [member] > " in signed_in and password.encode() not in signed_in
-    ), signed_in
+    assert b"Local location MAIN [member] > " in signed_in and password.encode() not in signed_in, (
+        signed_in
+    )
     client.cmd("I")
     resize(client, 60, 24)
     assert b"Settings fixture en 60x24 / " in client.cmd("D")
     client.cmd("MENU")
     time.sleep(1.05)  # The existing credential throttle applies after login.
     current = client.cmd("PASSWD", prompt)
-    assert b"Local current-password instructions" in current and b"member/0" not in current, (
-        current
-    )
+    assert b"Local current-password instructions" in current and b"member/0" not in current, current
     new = client.cmd(password, prompt)
     assert b"Local new-password instructions" in new and b"\x1b[" not in new, new
     assert b"Local cancellation notice" in client.cmd("/CANCEL")
