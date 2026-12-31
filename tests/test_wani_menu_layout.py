@@ -148,7 +148,9 @@ def capture(binary, output, baseline):
                     for role in ("moderator", "writer"):
                         client, response = login(stack, active, role, lang, width, rows)
 
-                        save = screen_recorder(output, reports, lang, width, rows, role, baseline=baseline)
+                        save = screen_recorder(
+                            output, reports, lang, width, rows, role, baseline=baseline
+                        )
 
                         capture_notebook(client, response, save, baseline, lang)
                         capture_flat_board(client, save, baseline, lang)

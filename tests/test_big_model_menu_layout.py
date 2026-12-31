@@ -174,7 +174,9 @@ def capture_pair(server, language, width, rows, baseline, output, records):
         for name, client in peers.items():
             other = "writer" if name == "moderator" else "moderator"
 
-            capture = screen_recorder(output, records, language, width, rows, name, baseline=baseline)
+            capture = screen_recorder(
+                output, records, language, width, rows, name, baseline=baseline
+            )
 
             capture_board(client, capture)
             capture_mail_and_files(client, capture)
