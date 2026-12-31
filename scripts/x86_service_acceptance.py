@@ -20,6 +20,17 @@ PLATFORMS = {
     "debian12-i386": ("debian12-i386", "i386", r"Debian GNU/Linux 12(?: \(bookworm\))? \(12\)"),
     "opensuse-tumbleweed-i586": ("opensuse-i586", "i586", r"openSUSE Tumbleweed \(20\d{6}\)"),
 }
+# The job checked for success must also be the producer of the installed link evidence.
+LINUX_TRANSACTIONS = {
+    "debian12-i386": (
+        "debian-transactions",
+        "Exercise APT and retained data inside a disposable i386 container",
+    ),
+    "opensuse-i586": (
+        "opensuse-transactions",
+        "Install the candidate RPMs and exercise real i586 and amd64 link peers",
+    ),
+}
 COMMON = ("elf32", "dependencies", "make-check")
 SERVICES = ("liner-notes", "liner-notes-web", "liner-notes-link")
 DEB_STAGES = (
@@ -123,14 +134,9 @@ def official_run(folder, sha, slug):
         "packages": "Run on each selected guest",
         "sqlite-readback": "Reopen the returned databases with the same source on amd64",
     }
-    if slug == "debian12-i386":
-        expected["debian-transactions"] = (
-            "Exercise APT and retained data inside a disposable i386 container"
-        )
-    elif slug == "opensuse-i586":
-        expected["opensuse-transactions"] = (
-            "Install the candidate RPMs and exercise real i586 and amd64 link peers"
-        )
+    if slug in LINUX_TRANSACTIONS:
+        job_name, required_step = LINUX_TRANSACTIONS[slug]
+        expected[job_name] = required_step
     passed = {}
     for name, step in expected.items():
         job = select(jobs, name)
@@ -574,9 +580,7 @@ def collect_acceptance(folder, candidate_folder, platform, source_sha, metadata)
                 inputs.append("SYSTEMD-CHECKPOINTS.txt")
                 scope = suse_trials(folder, service, candidate)
             inputs.append("X86-LINK.zip")
-            transaction = (
-                "debian-transactions" if slug == "debian12-i386" else "opensuse-transactions"
-            )
+            transaction, _ = LINUX_TRANSACTIONS[slug]
             scope["installed_link"] = linux_link(
                 folder, metadata, candidate, slug, run, jobs[transaction]
             )
