@@ -6,6 +6,23 @@ import tempfile
 import time
 
 
+def _reap_ssh_child(child):
+    """Keep the original exit status separate from test-initiated termination."""
+    cleanup = 'already exited'
+    before_cleanup = child.poll() if child else None
+    if child:
+        if before_cleanup is None:
+            cleanup = 'test SIGTERM'
+            child.terminate()
+        try:
+            child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            cleanup = 'test SIGKILL'
+            child.kill()
+            child.wait(timeout=5)
+    return before_cleanup, cleanup
+
+
 def pty_ping(command, timeout=12):
     import errno
     import pty
@@ -19,7 +36,6 @@ def pty_ping(command, timeout=12):
     pending = b''
     phase = 'start'
     failure = None
-    cleanup = 'already exited'
     with tempfile.TemporaryFile() as errors:
         try:
             tty.setraw(slave)
@@ -71,17 +87,7 @@ def pty_ping(command, timeout=12):
         finally:
             if slave is not None:
                 os.close(slave)
-            before_cleanup = child.poll() if child else None
-            if child:
-                if before_cleanup is None:
-                    cleanup = 'test SIGTERM'
-                    child.terminate()
-                try:
-                    child.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    cleanup = 'test SIGKILL'
-                    child.kill()
-                    child.wait(timeout=5)
+            before_cleanup, cleanup = _reap_ssh_child(child)
             os.close(master)
             errors.seek(0, os.SEEK_END)
             errors.seek(max(0, errors.tell() - 4096))
