@@ -30,18 +30,14 @@ def validate_entry(number, row):
 
     require(None not in row and None not in row.values(), "invalid column count")
     require(row["調査ID"] == f"LN-SV-{number:03}", "missing, duplicated or reordered ID")
-    require(
-        all(row[k] for k in ("対象機能", "課題名", "確認内容", "照合先")), "missing evidence"
-    )
+    require(all(row[k] for k in ("対象機能", "課題名", "確認内容", "照合先")), "missing evidence")
     require(row["現在"] in STATES and row["調査時"] in STATES, "unknown status")
     require(row["優先度"] in PRIORITIES, "unknown priority")
     require(bool(row["次の確認"].strip()) == (row["現在"] not in CLOSED), "check next action")
     for key in ("関連PR", "関連Issue", "追加コミット"):
         parts = row[key].split()
         pattern = r"[0-9a-f]{7,40}" if key == "追加コミット" else r"#[1-9][0-9]*"
-        require(
-            len(parts) == len(set(parts)) and all(re.fullmatch(pattern, s) for s in parts), key
-        )
+        require(len(parts) == len(set(parts)) and all(re.fullmatch(pattern, s) for s in parts), key)
     if row["現在"] != row["調査時"]:
         require(row["追加コミット"], "status change requires evidence")
     ref = Path(row["照合先"])
@@ -91,9 +87,7 @@ def section(title, group):
     if not group:
         lines.append("該当なし。")
         return lines
-    lines.extend(
-        ["| ID | 優先度 | 状態 | 照合先 | 判定理由・次の確認 |", "|---|---|---|---|---|"]
-    )
+    lines.extend(["| ID | 優先度 | 状態 | 照合先 | 判定理由・次の確認 |", "|---|---|---|---|---|"])
     for r in sorted(group, key=lambda r: r["優先度"]):
         reason = r["確認内容"] if r["現在"] in CLOSED else r["次の確認"]
         lines.append(
