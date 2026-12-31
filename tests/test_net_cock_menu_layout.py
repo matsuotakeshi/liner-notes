@@ -7,10 +7,10 @@ import re
 import subprocess
 import tempfile
 
+from menu_capture_fixture import register_menu_users
 from test_board import Server
-from test_members import PASSWORD, auth
+from test_members import PASSWORD
 from test_net_cock_ui import MENU, PROFILE, READ
-from test_runtime import Client as Raw
 from test_telnet import Client
 from test_terminal_menu_layout import cell_count, resize
 
@@ -34,16 +34,6 @@ def prepare_vault(root, binary, vault, data):
         check=True,
         capture_output=True,
     )
-
-
-def register_members(binary, notes, members, catalog, data, admins):
-    with closing(
-        Server(str(binary), notes, members=members, catalog=catalog, options=data)
-    ) as seed:
-        for user in ("alice", "bob", "observer"):
-            with closing(Raw(seed.port)) as raw:
-                auth(raw, user, True)
-    admins.write_text("1\n", encoding="ascii")
 
 
 def login_observer(observer):
@@ -176,7 +166,7 @@ def capture(binary, destination, baseline):
             )
             data = ["--database-structured", str(root / "state.sqlite")]
             prepare_vault(root, binary, vault, data)
-            register_members(binary, notes, members, catalog, data, admins)
+            register_menu_users(binary, notes, members, catalog, data, admins)
             write = (
                 b"Write (Y/N/T/E/C/Q)> " if language == "en" else "書込 (Y/N/T/E/C/Q)> ".encode()
             )

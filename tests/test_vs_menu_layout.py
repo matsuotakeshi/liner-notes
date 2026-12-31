@@ -8,9 +8,9 @@ import subprocess
 import tempfile
 import time
 
+from menu_capture_fixture import register_menu_users
 from test_board import Server
-from test_members import PASSWORD, auth
-from test_runtime import Client as Raw
+from test_members import PASSWORD
 from test_telnet import Client
 from test_terminal_menu_layout import cell_count, resize
 from test_vs_ui import BOARD, MAIN, NEWS, OPTIONS, READ
@@ -54,16 +54,6 @@ def prepare_vault_and_catalog(binary, root, catalog, vault, db):
         check=True,
         capture_output=True,
     )
-
-
-def prepare_users(binary, notes, members, catalog, db, admins):
-    with closing(
-        Server(str(binary), notes, members=members, catalog=catalog, options=db)
-    ) as server:
-        for user in ("alice", "bob", "observer"):
-            with closing(Raw(server.port)) as raw:
-                auth(raw, user, True)
-    admins.write_text("1\n", encoding="ascii")
 
 
 def seed_articles_and_mail(server):
@@ -241,7 +231,7 @@ def capture(binary, output, baseline):
             )
             db = ["--database-structured", str(root / "state.sqlite")]
             prepare_vault_and_catalog(binary, root, catalog, vault, db)
-            prepare_users(binary, notes, members, catalog, db, admins)
+            register_menu_users(binary, notes, members, catalog, db, admins)
             with closing(
                 Server(
                     str(binary),

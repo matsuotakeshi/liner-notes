@@ -1,8 +1,13 @@
 """Shared command-line options and screen index for Telnet menu captures."""
 
 import argparse
+from contextlib import closing
 import json
 from pathlib import Path
+
+from test_board import Server
+from test_members import auth
+from test_runtime import Client as Raw
 
 
 def capture_arguments(description, *, allow_menu_dir=False):
@@ -23,3 +28,13 @@ def capture_arguments(description, *, allow_menu_dir=False):
 def write_screen_index(output, records):
     if output:
         (output / "screens.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
+
+
+def register_menu_users(binary, notes, members, catalog, data, admins):
+    with closing(
+        Server(str(binary), notes, members=members, catalog=catalog, options=data)
+    ) as seed:
+        for user in ("alice", "bob", "observer"):
+            with closing(Raw(seed.port)) as raw:
+                auth(raw, user, True)
+    admins.write_text("1\n", encoding="ascii")
