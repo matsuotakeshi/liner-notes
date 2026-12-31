@@ -180,7 +180,8 @@ async def check_cursor_replay_and_lock(daemons):
     assert (await daemons.control(0, 'status'))['protocol'] == health['protocol']
     # Live daemon owns its lock, so maintenance must not reset its cursor.
     result = subprocess.run(
-        [*daemons.services[1], 'reset-peer', '--config', str(daemons.configs[1]), peer], capture_output=True
+        [*daemons.services[1], 'reset-peer', '--config', str(daemons.configs[1]), peer],
+        capture_output=True,
     )
     assert result.returncode != 0
     return health
@@ -366,7 +367,9 @@ async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=No
         node_before = (await daemons.control(1, 'status'))['node']
         await users.pop().close()
         servers.pop().close()
-        await _post_article(users[0], 'post while BBS is stopped', 'must survive in the pending queue')
+        await _post_article(
+            users[0], 'post while BBS is stopped', 'must survive in the pending queue'
+        )
 
         async def queued():
             return (await daemons.control(1, 'status'))['pending'] > 0
