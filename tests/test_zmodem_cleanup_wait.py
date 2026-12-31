@@ -103,9 +103,10 @@ class SpoolCleanup(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             workflows.assert_spool_empty(root)
-            entries = [root / name for name in (
-                'pfile-private', 'pfile-second', 'liner-zmodem-log-private', 'private'
-            )]
+            entries = [
+                root / name
+                for name in ('pfile-private', 'pfile-second', 'liner-zmodem-log-private', 'private')
+            ]
             with patch.object(workflows, 'spool_contents', side_effect=[entries, []]) as scan:
                 with self.assertRaises(AssertionError) as error:
                     workflows.assert_spool_empty(root)
