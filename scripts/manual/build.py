@@ -45,9 +45,7 @@ def plain(s):
     return html.unescape(re.sub(r'<[^>]+>', ' ', s))
 
 
-def build(out):
-    if out.exists():
-        raise SystemExit('Output must be a new directory: ' + str(out))
+def _load_publication():
     m = json.loads((DOC / 'manifest.json').read_text(encoding='utf8'))
     pages = m['pages']
     ids = [p['id'] for p in pages]
@@ -58,6 +56,10 @@ def build(out):
     expected = {i + '.md' for i in ids}
     if {p.name for p in DOC.glob('*.md')} != expected:
         raise SystemExit('Unmanifested/missing canonical Markdown')
+    return m, pages, ids
+
+
+def _prepare_book(out):
     out.mkdir(parents=True)
     book = out / 'manual'
     book.mkdir()
@@ -65,7 +67,10 @@ def build(out):
     for p in (DOC / 'assets').iterdir():
         shutil.copyfile(p, out / 'assets' / p.name)
     shutil.copyfile(ROOT / 'LICENSE', book / 'LICENSE')
+    return book
 
+
+def _page_renderer(m, pages):
     def nav(current):
         s = (
             '<a class="manual-back" href="index.html">統合目次</a><p class="manual-version">Liner Notes '
@@ -141,7 +146,10 @@ def build(out):
             + 'assets/manual.js"></script>'
             + '</body></html>\n'
         )
+    return shell
 
+
+def _write_pages(book, pages, shell):
     entries = []
     hashes = {}
     for n, p in enumerate(pages):
@@ -192,6 +200,10 @@ def build(out):
         hashes[p['id']] = dict(
             markdown=sha(book / (p['id'] + '.md')), html=sha(book / (p['id'] + '.html'))
         )
+    return entries, hashes
+
+
+def _write_contents(book, m, pages, shell):
     home = (
         '<h1>Liner Notes 統合マニュアル</h1><p>対象バージョン '
         + m['version']
@@ -221,6 +233,9 @@ def build(out):
     # Offline ZIP cannot contain itself; replace this one external-only download link.
     home = home.replace('../downloads/', 'https://linernotes.site/downloads/')
     (book / 'index.html').write_text(shell('統合目次', home), encoding='utf8', newline='\n')
+
+
+def _write_english_guide(book, m, pages, ids, shell):
     (book / 'en').mkdir()
     eng = (
         '<h1>Liner Notes manual</h1><p>This is the canonical manual for version '
@@ -254,6 +269,9 @@ def build(out):
     (book / 'en/index.html').write_text(
         shell('English guide', eng, lang='en', depth='en/'), encoding='utf8', newline='\n'
     )
+
+
+def _write_search_index(book, entries):
     (book / 'search-data.js').write_text(
         'window.LINER_MANUAL_SEARCH='
         + json.dumps(entries, ensure_ascii=False).replace('<', '\\u003c')
@@ -261,6 +279,9 @@ def build(out):
         encoding='utf8',
         newline='\n',
     )
+
+
+def _write_legacy_redirects(out, book, pages):
     legacy = json.loads((DOC / 'legacy-urls.json').read_text(encoding='utf8'))
     redirects = []
     anchor_map = legacy.get('anchors', {})
@@ -314,6 +335,10 @@ def build(out):
         + '\n'
     )
     (out / 'apache-legacy-redirects.conf').write_text(rules, encoding='utf8', newline='\n')
+    return legacy
+
+
+def _write_book_metadata(out, book, m, hashes):
     (book / 'book.json').write_text(
         json.dumps({**m, 'hashes': hashes}, ensure_ascii=False, indent=2) + '\n',
         encoding='utf8',
@@ -324,10 +349,30 @@ def build(out):
         encoding='utf8',
         newline='\n',
     )
+
+
+def _write_bundle_hashes(out):
     hashes = {p.relative_to(out).as_posix(): sha(p) for p in sorted(out.rglob('*')) if p.is_file()}
     (out / 'bundle-hashes.json').write_text(
         json.dumps(hashes, ensure_ascii=False, indent=2) + '\n', encoding='utf8', newline='\n'
     )
+
+
+def build(out):
+    if out.exists():
+        raise SystemExit('Output must be a new directory: ' + str(out))
+    m, pages, ids = _load_publication()
+    book = _prepare_book(out)
+
+    shell = _page_renderer(m, pages)
+
+    entries, hashes = _write_pages(book, pages, shell)
+    _write_contents(book, m, pages, shell)
+    _write_english_guide(book, m, pages, ids, shell)
+    _write_search_index(book, entries)
+    legacy = _write_legacy_redirects(out, book, pages)
+    _write_book_metadata(out, book, m, hashes)
+    _write_bundle_hashes(out)
     print(
         json.dumps(
             {
