@@ -731,12 +731,22 @@ async def check_all_boards_checkpoint(b, post):
     assert r['text'].startswith('CHECKPOINT SAVED'), r
 
 
-async def check_password_challenges(b, outsider, post, base, password_prompt):
+async def _password_prompt(c, post):
+    # Registration and login impose a one-second BBS cooldown. Retry only
+    # the explicit rejection, which has not opened a password prompt.
+    deadline = asyncio.get_running_loop().time() + 3
+    while True:
+        r = await post(c, 'action', {'action': 'settings.password'})
+        if r['text'].strip() != 'ERR try later':
+            return r
+        assert not r['state']['secret'] and not r['secret_challenge'], r
+        assert asyncio.get_running_loop().time() < deadline, r['text']
+        await asyncio.sleep(0.1)
+
+
+async def _check_password_refusals(b, outsider, base, challenge):
     # The same-session challenge must never be sent as a line command or
     # accepted for a different prompt, account, or missing CSRF token.
-    r = await password_prompt(outsider)
-    challenge = r['secret_challenge']
-    assert r['state']['secret'] and challenge and 'CURRENT PASSWORD' in r['text'], r
     async with outsider.post(base + 'input', json={'line': 'web-test-password'}) as refused:
         assert refused.status == 409, await refused.text()
     async with outsider.post(base + 'action', json={'action': 'settings.prefs'}) as refused:
@@ -751,6 +761,13 @@ async def check_password_challenges(b, outsider, post, base, password_prompt):
         base + 'secret', json={'challenge': challenge, 'password': 'web-test-password'}
     ) as refused:
         assert refused.status == 409, await refused.text()
+
+
+async def check_password_change(b, outsider, post, base):
+    r = await _password_prompt(outsider, post)
+    challenge = r['secret_challenge']
+    assert r['state']['secret'] and challenge and 'CURRENT PASSWORD' in r['text'], r
+    await _check_password_refusals(b, outsider, base, challenge)
     r = await post(outsider, 'secret', {'challenge': challenge, 'password': 'web-test-password'})
     next_challenge = r['secret_challenge']
     assert r['state']['secret'] and next_challenge != challenge and 'NEW PASSWORD' in r['text'], r
@@ -769,7 +786,10 @@ async def check_password_challenges(b, outsider, post, base, password_prompt):
         not r['state']['secret'] and not r['secret_challenge'] and 'PASSWORD CHANGED' in r['text']
     ), r
     assert 'web-other-password' not in json.dumps(r), r
-    r = await password_prompt(b)
+
+
+async def check_password_cancel(b, post, base):
+    r = await _password_prompt(b, post)
     assert r['state']['secret'] and r['secret_challenge'] and 'CURRENT PASSWORD' in r['text'], r
     async with b.get(base + 'session') as pending:
         assert (
@@ -923,18 +943,6 @@ async def exercise(bbs, tmp):
         assert r.status == 200, (r.status, await r.text())
         return await r.json()
 
-    async def password_prompt(c):
-        # Registration and login impose a one-second BBS cooldown. Retry only
-        # the explicit rejection, which has not opened a password prompt.
-        deadline = asyncio.get_running_loop().time() + 3
-        while True:
-            r = await post(c, 'action', {'action': 'settings.password'})
-            if r['text'].strip() != 'ERR try later':
-                return r
-            assert not r['state']['secret'] and not r['secret_challenge'], r
-            assert asyncio.get_running_loop().time() < deadline, r['text']
-            await asyncio.sleep(0.1)
-
     try:
         a = await client('alice')
         b = await client('bob')
@@ -975,7 +983,8 @@ async def exercise(bbs, tmp):
         await check_saved_preferences(outsider, post)
         await check_all_boards_checkpoint(b, post)
 
-        await check_password_challenges(b, outsider, post, base, password_prompt)
+        await check_password_change(b, outsider, post, base)
+        await check_password_cancel(b, post, base)
         await check_shutdown_confirmation(a, b, post, base)
 
         print(
