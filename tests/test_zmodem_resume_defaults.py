@@ -1,5 +1,6 @@
 """Real Telnet: saved description, receiver checks, progress timeout, exact payload."""
 
+from contextlib import closing
 from pathlib import Path
 from test_zmodem_workflows import spool_contents
 import sys
@@ -9,6 +10,7 @@ import shlex
 import hashlib
 import time
 import os
+from connection_fixture import tracked_connections
 from member_fixture import login_member
 from test_members import PASSWORD
 from zmodem_fixture import UploadStation
@@ -115,9 +117,9 @@ def run(binary, ctl, receiver, sender, payload_file=None):
         prepare_vault(ctl, station.vault)
         receipt, helper = prepare_receiver(directory, root, receiver, sender, station.spool)
         server = station.start(binary, helper, display_dir=root / 'resources/default')
-        terminal = Telnet(server.port)
-        api = LineConnector('127.0.0.1', server.port, 'alice', PASSWORD)
-        try:
+        with closing(server), tracked_connections() as track:
+            terminal = track(Telnet(server.port))
+            api = track(LineConnector('127.0.0.1', server.port, 'alice', PASSWORD))
             server.expected_errors = [
                 'ZMODEM failure: TIMEOUT',
                 'ZMODEM failure: MISMATCH',
@@ -137,10 +139,6 @@ def run(binary, ctl, receiver, sender, payload_file=None):
             print(
                 f'PASS: bare ZRESUME reuses current board and saved description; missing receipt/mismatch/no partial diagnosed; {len(original)} bytes SHA256 {hashlib.sha256(original).hexdigest()} resumed in {elapsed:.1f}s with 3s idle timeout; original name preserved'
             )
-        finally:
-            terminal.close()
-            api.close()
-            server.close()
 
 
 if __name__ == '__main__':

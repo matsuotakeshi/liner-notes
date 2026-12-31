@@ -1,6 +1,7 @@
 from pathlib import Path
 import sys
 import tempfile
+from connection_fixture import station_client
 from test_board import Server, post
 from test_runtime import Client
 from member_fixture import login_member
@@ -12,35 +13,27 @@ def run(binary):
     binary = str(Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='ui65-') as tmp:
         p = Path(tmp)
-        s = Server(binary, p / 'notes', members=p / 'members', language='en')
-        a = Client(s.port)
-        try:
-            auth(a, 'alice', True)
+        server = Server(binary, p / 'notes', members=p / 'members', language='en')
+        with station_client(server, Client) as client:
+            auth(client, 'alice', True)
             for i in range(8):
-                post(a, 'auto ' + str(i), 'article body ' + str(i))
-        finally:
-            a.close()
-            s.close()
-        s = Server(binary, p / 'notes', members=p / 'members', language='en', menu=True)
-        a = Menu(s.port)
-        try:
-            login_member(a, 'alice', PASSWORD, prompt='> ')
-            assert '[Read and search]' in a.cmd('MENUMODE BEGINNER')
-            assert '[Read and search]' in a.cmd('PING')
-            a.cmd('MENUMODE STANDARD')
-            assert '[Read and search]' not in a.cmd('PING')
-            assert '[Read and search]' in a.cmd('?')
-            assert '[Read and search]' not in a.cmd('MENUMODE EXPERT')
-            a.cmd('SCAN ASC ALL * *')
-            a.send(b'F\n')
-            text = a.until()
+                post(client, 'auto ' + str(i), 'article body ' + str(i))
+        server = Server(binary, p / 'notes', members=p / 'members', language='en', menu=True)
+        with station_client(server, Menu) as client:
+            login_member(client, 'alice', PASSWORD, prompt='> ')
+            assert '[Read and search]' in client.cmd('MENUMODE BEGINNER')
+            assert '[Read and search]' in client.cmd('PING')
+            client.cmd('MENUMODE STANDARD')
+            assert '[Read and search]' not in client.cmd('PING')
+            assert '[Read and search]' in client.cmd('?')
+            assert '[Read and search]' not in client.cmd('MENUMODE EXPERT')
+            client.cmd('SCAN ASC ALL * *')
+            client.send(b'F\n')
+            text = client.until()
             while 'SCAN END' not in text and 'End of' not in text and 'article body 7' not in text:
-                text += a.until()
+                text += client.until()
             assert 'article body 7' in text, text
-            a.cmd('QUIT', ending='Goodbye')
-        finally:
-            a.close()
-            s.close()
+            client.cmd('QUIT', ending='Goodbye')
     print('stage65 menu quantity and continuous reader passed')
 
 

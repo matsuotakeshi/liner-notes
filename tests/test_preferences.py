@@ -1,10 +1,12 @@
 import pathlib
 import sys
 import tempfile
+from contextlib import closing
 import os
 import struct
 from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
+from connection_fixture import connected_clients, station_client
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -43,48 +45,34 @@ def check_session_isolation(peer, client):
 
 def save_account_preferences(binary, data, users):
     server = Server(binary, data, members=users)
-    client, bob, peer = Client(server.port), Client(server.port), Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 3) as (client, bob, peer):
         expect(peer, 'PREFS SAVE', 'ERR login required')
         auth(client, 'alice', True)
         auth(bob, 'bob', True)
         check_save_and_reload(client, bob, users)
         check_session_isolation(peer, client)
         post(client, 'kept article', 'unchanged body')
-    finally:
-        client.close()
-        bob.close()
-        peer.close()
-        server.close()
 
 
 def check_english_menu(binary, data, users):
     server = Server(binary, data, members=users, menu=True, language='ja')
-    client = Menu(server.port)
-    try:
+    with station_client(server, Menu) as client:
         client.until()
         client.cmd('LOGIN alice', '> ')
         assert 'Logged in as alice' in client.cmd(PASSWORD)
         assert 'OFF' in client.cmd('PAGER')
         client.cmd('PAGER ON')
         assert 'saved' in client.cmd('PREFS SAVE')
-    finally:
-        client.close()
-        server.close()
 
 
 def check_japanese_telnet(binary, data, users):
     server = Server(binary, data, members=users, menu=True, telnet=True, language='en')
-    client = TelnetClient(server.port)
-    try:
+    with station_client(server, TelnetClient) as client:
         client.until()
         client.cmd('LOGIN bob', b'> ')
         assert 'ログインしました'.encode() in client.cmd(PASSWORD)
         assert b'OFF' in client.cmd('PAGER')
         assert '保存済み設定'.encode() in client.cmd('PREFS')
-    finally:
-        client.close()
-        server.close()
 
 
 def check_corrupt_records(binary, data, users, raw):
@@ -113,25 +101,24 @@ def check_short_write(binary, data, users, raw, board):
     limit = len(raw) + 64
 
     server = limited_journal_server(binary, data, users, limit)
-    client, peer = Client(server.port), Client(server.port)
-    try:
-        auth(client, 'alice')
-        expect(client, 'PAGER OFF', 'PAGER OFF')
-        expect(client, 'PREFS SAVE', 'ERR member storage unavailable')
-        expect(client, 'PREFS LOAD', 'ERR member storage unavailable')
-        expect(client, 'READ 1', 'ERR member storage unavailable')
-        peer.send(b'LOGIN alice\n' + PASSWORD.encode() + b'\n')
-        peer.expect(b'PASSWORD')
-        peer.expect(b'ERR member storage unavailable')
-        expect(client, 'PING', 'PONG')
-    finally:
-        client.close()
-        peer.close()
-        # The injected short write also makes disconnect autosave fail.
-        server.proc.terminate()
-        server.proc.wait(timeout=5)
-        diagnostic = server.proc.stderr.read()
-        assert diagnostic == 'disconnect preferences: ERR member storage unavailable\n', diagnostic
+    with server.observe_exit() as proc:
+        try:
+            with connected_clients(Client, server.port, 2) as (client, peer):
+                auth(client, 'alice')
+                expect(client, 'PAGER OFF', 'PAGER OFF')
+                expect(client, 'PREFS SAVE', 'ERR member storage unavailable')
+                expect(client, 'PREFS LOAD', 'ERR member storage unavailable')
+                expect(client, 'READ 1', 'ERR member storage unavailable')
+                peer.send(b'LOGIN alice\n' + PASSWORD.encode() + b'\n')
+                peer.expect(b'PASSWORD')
+                peer.expect(b'ERR member storage unavailable')
+                expect(client, 'PING', 'PONG')
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+            diagnostic = proc.stderr.read()
+    # The injected short write also makes disconnect autosave fail.
+    assert diagnostic == 'disconnect preferences: ERR member storage unavailable\n', diagnostic
     assert users.stat().st_size == limit and data.read_bytes() == board
     result = probe_startup(binary, data, users)
     assert result.returncode and users.stat().st_size == limit

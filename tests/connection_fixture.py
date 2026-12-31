@@ -6,8 +6,35 @@ from contextlib import ExitStack, closing, contextmanager
 def close_in_order(connections):
     """Attempt every close in the supplied order, propagating cleanup errors."""
     with ExitStack() as pending:
-        for connection in reversed(connections):
-            pending.callback(connection.close)
+        _schedule_closes(pending, connections)
+
+
+def _schedule_closes(pending, connections):
+    for connection in reversed(connections):
+        pending.callback(connection.close)
+
+
+@contextmanager
+def _connection_group():
+    clients = []
+    # Keep the stack around setup so a cleanup error retains the original exception.
+    with ExitStack() as pending:
+        try:
+            yield clients
+        finally:
+            _schedule_closes(pending, clients)
+
+
+@contextmanager
+def tracked_connections():
+    """Register each opened connection immediately, then close them in registration order."""
+    with _connection_group() as clients:
+
+        def track(client):
+            clients.append(client)
+            return client
+
+        yield track
 
 
 @contextmanager
@@ -17,16 +44,28 @@ def station_client(server, factory):
         yield client
 
 
+def _connect(clients, factory, port, count):
+    for _ in range(count):
+        clients.append(factory(port))
+
+
 @contextmanager
 def connected_clients(factory, port, count):
     """Open a group before login and close even a partially connected group in order."""
-    clients = []
-    try:
-        for _ in range(count):
-            clients.append(factory(port))
+    with _connection_group() as clients:
+        _connect(clients, factory, port, count)
         yield clients
-    finally:
-        close_in_order(clients)
+
+
+@contextmanager
+def crash_with_clients(server, factory, count):
+    """Stop the writer before any disconnect can update the logs under test."""
+    with _connection_group() as clients:
+        try:
+            _connect(clients, factory, server.port, count)
+            yield clients
+        finally:
+            server.close(crash=True)
 
 
 def reconnect_client(clients, current, factory, port):

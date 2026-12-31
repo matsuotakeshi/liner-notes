@@ -267,6 +267,33 @@ def _check_narrow_mash(start):
         assert "子ボード".encode() in parent, parent
 
 
+def _raw_login(client, profile, user):
+    client.until(LOGIN[profile][0])
+    client.cmd("RAW", b"RAW\r\n")
+    client.cmd("LOGIN " + user, b"PASSWORD\r\n")
+    client.cmd(PASSWORD, f"LOGGED IN {user}\r\n".encode())
+
+
+def _check_selector(start, profile, message):
+    with closing(start(profile)) as server, closing(Client(server.port)) as client:
+        login(client, profile)
+        if profile == "wwiv":
+            _check_wwiv_pages(client, message)
+        elif profile == "erika-k":
+            erika_tree(client, message)
+        elif profile in TREES:
+            tree(client, profile)
+        else:
+            with closing(Client(server.port)) as admin:
+                _raw_login(admin, profile, "admin")
+                if profile == "rtbbs":
+                    legacy = admin.cmd("BOARDS", b"END NEXT ")
+                    assert b"  #2 parent=1 depth=1 " in legacy, legacy
+                    admin.until(b"\r\n")
+                flat(client, profile, admin)
+        print(f"PASS: {profile} board selector", flush=True)
+
+
 def run(binary, display=False):
     with tempfile.TemporaryDirectory(prefix="ln-board-reach-") as tmp:
         root = Path(tmp)
@@ -303,14 +330,6 @@ def run(binary, display=False):
                 options=options + ["--ui-default", profile] + presentation,
             )
 
-        def raw_login(server, profile, user):
-            client = Client(server.port)
-            client.until(LOGIN[profile][0])
-            client.cmd("RAW", b"RAW\r\n")
-            client.cmd("LOGIN " + user, b"PASSWORD\r\n")
-            client.cmd(PASSWORD, f"LOGGED IN {user}\r\n".encode())
-            return client
-
         # Populate in RAW so the exact same articles and replies are seen by
         # the flat and hierarchical selectors, including across restarts.
         with closing(
@@ -318,22 +337,7 @@ def run(binary, display=False):
         ) as server:
             message = _seed_shared_thread(server)
         for profile in (*FLAT, *HIERARCHICAL):
-            with closing(start(profile)) as server, closing(Client(server.port)) as client:
-                login(client, profile)
-                if profile == "wwiv":
-                    _check_wwiv_pages(client, message)
-                elif profile == "erika-k":
-                    erika_tree(client, message)
-                elif profile in TREES:
-                    tree(client, profile)
-                else:
-                    with closing(raw_login(server, profile, "admin")) as admin:
-                        if profile == "rtbbs":
-                            legacy = admin.cmd("BOARDS", b"END NEXT ")
-                            assert b"  #2 parent=1 depth=1 " in legacy, legacy
-                            admin.until(b"\r\n")
-                        flat(client, profile, admin)
-                print(f"PASS: {profile} board selector", flush=True)
+            _check_selector(start, profile, message)
         _check_delegated_switch(start)
         _check_narrow_mash(start)
         with closing(start("rtbbs")) as server:

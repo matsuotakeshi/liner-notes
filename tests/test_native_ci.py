@@ -99,6 +99,37 @@ class PolicyTests(unittest.TestCase):
             self.assertNotEqual(rejected.returncode, 0)
             self.assertIn(b"does not match the selected run", rejected.stderr)
 
+    def test_collection_and_release_reject_mismatched_worker_rows(self):
+        suites = suites_for("release")
+        rows = _passing_rows(suites)
+        receipt = dict(profile="release", source_sha=SHA, results=rows)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_release_artifacts(root)
+            self.assertEqual(collect(root, SHA, "release"), rows)
+            verify_release(receipt, SHA)
+            for target in ("solaris", "debian12-i386", "openbsd8-i386"):
+                path = root / f"native-ci-os-{target}" / "results.json"
+                original = path.read_bytes()
+                evidence = json.loads(original)
+                changes = {
+                    "target": "rocky",
+                    "source_sha": "b" * 40,
+                    "suite": "core" if suites[target] != "core" else "compiler-smoke",
+                    "status": "cancelled",
+                }
+                for key, value in changes.items():
+                    with self.subTest(target=target, field=key):
+                        altered = {**rows[target], key: value}
+                        changed = dict(evidence, results=[altered])
+                        path.write_text(json.dumps(changed), encoding="utf8")
+                        with self.assertRaisesRegex(ValueError, "Mismatched native evidence"):
+                            collect(root, SHA, "release")
+                        fleet = dict(receipt, results={**rows, target: altered})
+                        with self.assertRaisesRegex(ValueError, "Invalid release fleet evidence"):
+                            verify_release(fleet, SHA)
+                path.write_bytes(original)
+
     def test_release_fleet_is_bound_to_the_selected_aggregation(self):
         rows = _passing_rows(suites_for("release"))
         self.assertEqual(len(rows), 17)
@@ -599,6 +630,43 @@ class PolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             remote_directory_command("solaris;id", "/usr/bin/python3")
 
+    def test_worker_inputs_follow_target_and_suite(self):
+        cases = (
+            ("freebsd", "core", False, False),
+            ("freebsd", "ssh", True, False),
+            ("solaris", "ssh", True, False),
+            ("rocky", "ssh", False, False),
+            ("solaris", "package", False, False),
+            ("opensuse-i586", "x86-package", False, True),
+            ("freebsd14-i386", "x86-core", False, False),
+        )
+        log, cancelled = io.BytesIO(), threading.Event()
+        for target, suite, wheels, backup in cases:
+            directory = "/tmp/ci/native-" + target + "-abc"
+            with (
+                self.subTest(target=target, suite=suite),
+                patch.dict(native_ci.TARGETS, {target: ("guest", "key")}),
+                patch.object(native_ci, "run_setup") as setup,
+                patch.object(native_ci, "copy_offline_ssh_wheels") as copy,
+            ):
+                native_ci._upload_inputs(target, suite, Path("source"), directory, log, cancelled)
+                transfers = [["source", "guest:" + directory + "/source.tar.gz"]]
+                if backup:
+                    transfers.append(
+                        [
+                            str(ROOT / "build/x86-amd64-backup.tar.gz"),
+                            "guest:" + directory + "/x86-amd64-backup.tar.gz",
+                        ]
+                    )
+                self.assertEqual(
+                    [call.args for call in setup.call_args_list],
+                    [(["scp", *ssh_options("key"), *pair], log, cancelled) for pair in transfers],
+                )
+                if wheels:
+                    copy.assert_called_once_with("guest", "key", directory, log, cancelled)
+                else:
+                    copy.assert_not_called()
+
     def test_native_directory_accepts_solaris_underscore_only(self):
         good = "/export/home/ci-test/ci/native-solaris-XX1U_6Wa"
         self.assertEqual(validate_remote_directory("solaris", good), good)
@@ -647,6 +715,36 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(set(workflow[True]), {"workflow_dispatch"})
         self.assertIn("refs/heads/main", workflow["jobs"]["package"]["if"])
         self.assertEqual(workflow["concurrency"]["group"], "liner-notes-native-solaris")
+
+    def test_solaris_receipt_must_match_source_and_archive(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder)
+            payload = b"fixture archive"
+            archive = output / native_ci.SOLARIS_ARCHIVE
+            receipt = output / native_ci.SOLARIS_RECEIPT
+            archive.write_bytes(payload)
+            valid = {
+                "source_sha": SHA,
+                "acceptance": "passed",
+                "archive": archive.name,
+                "sha256": hashlib.sha256(payload).hexdigest(),
+            }
+            receipt.write_text(json.dumps(valid), encoding="ascii")
+            native_ci._verify_solaris_package(output, SHA)
+            for field, value in (
+                ("source_sha", "b" * 40),
+                ("acceptance", "failed"),
+                ("archive", "other.p5p"),
+                ("sha256", "0" * 64),
+            ):
+                with self.subTest(field=field):
+                    receipt.write_text(json.dumps({**valid, field: value}), encoding="ascii")
+                    with self.assertRaisesRegex(ValueError, "Invalid Solaris package"):
+                        native_ci._verify_solaris_package(output, SHA)
+            receipt.write_text(json.dumps(valid), encoding="ascii")
+            archive.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "Invalid Solaris package"):
+                native_ci._verify_solaris_package(output, SHA)
 
     @unittest.skipUnless(os.name == "posix", "IPS file modes require POSIX permissions")
     def test_solaris_package_manifest(self):

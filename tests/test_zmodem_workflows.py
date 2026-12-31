@@ -31,6 +31,17 @@ def spool_contents(root):
     return entries
 
 
+def assert_spool_empty(root):
+    """Report only category counts, without a second scan or session identifiers."""
+    entries = spool_contents(root)
+    if not entries:
+        return
+    personal = sum(entry.name.startswith('pfile-') for entry in entries)
+    logs = sum(entry.name.startswith('liner-zmodem-log-') for entry in entries)
+    other = len(entries) - personal - logs
+    raise AssertionError(f'spool not empty: pfile={personal} log={logs} other={other}')
+
+
 class Member:
     chunk_size = 257
 
@@ -173,7 +184,7 @@ def test_personal_spool():
                 pass
             else:
                 raise AssertionError('Removed another active transfer')
-        assert not spool_contents(root)
+        assert_spool_empty(root)
         # Stop a helper without executing its finally block. The external
         # receiver inherits the lease, so the staged file stays active.
         proc = subprocess.Popen(
@@ -214,7 +225,7 @@ with personal_stage(sys.argv[1], 8, 13) as (data, lease):
         assert not manage(root, 'remove', row['id'])['applied']
         assert manage(root, 'remove', row['id'], True)['applied']
         (root / 'stop').unlink()
-        assert not spool_contents(root)
+        assert_spool_empty(root)
 
 
 if __name__ == '__main__':

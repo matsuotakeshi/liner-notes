@@ -8,7 +8,13 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from connection_fixture import connected_clients, reconnect_client
+from connection_fixture import (
+    connected_clients,
+    crash_with_clients,
+    reconnect_client,
+    station_client,
+    tracked_connections,
+)
 import test_board
 import test_members
 import test_runtime
@@ -53,6 +59,87 @@ def exited_server(stderr):
 
 
 class ConnectionFixtureTests(unittest.TestCase):
+    def test_mixed_connections_close_in_order_after_partial_setup(self):
+        closed = []
+
+        def disconnect(name):
+            closed.append(name)
+            if name == 'terminal':
+                raise OSError('disconnect')
+
+        terminal = SimpleNamespace(close=lambda: disconnect('terminal'))
+        transfer = SimpleNamespace(close=lambda: disconnect('transfer'))
+        with self.assertRaisesRegex(OSError, 'disconnect') as error:
+            with tracked_connections() as track:
+                self.assertIs(track(terminal), terminal)
+                self.assertIs(track(transfer), transfer)
+                raise RuntimeError('setup')
+        self.assertIsInstance(error.exception.__context__, RuntimeError)
+        self.assertEqual(closed, ['terminal', 'transfer'])
+
+    def test_single_connection_releases_server_on_failure(self):
+        for stage in ('connect', 'operation', 'close'):
+            with self.subTest(stage=stage):
+                closed = []
+
+                def close_client():
+                    closed.append('client')
+                    if stage == 'close':
+                        raise OSError(stage)
+
+                server = SimpleNamespace(port=1234, close=lambda: closed.append('server'))
+                client = SimpleNamespace(close=close_client)
+                factory = Mock(return_value=client)
+                if stage == 'connect':
+                    factory.side_effect = OSError(stage)
+                with self.assertRaisesRegex(OSError, stage):
+                    with station_client(server, factory) as current:
+                        self.assertIs(current, client)
+                        if stage == 'operation':
+                            raise OSError(stage)
+                factory.assert_called_once_with(server.port)
+                self.assertEqual(closed, ['server'] if stage == 'connect' else ['client', 'server'])
+
+    def test_writer_crashes_before_partial_connections_close(self):
+        events = []
+        server = SimpleNamespace(port=1234, close=lambda **kw: events.append(kw))
+        first = SimpleNamespace(close=lambda: events.append('first'))
+        factory = Mock(side_effect=[first, ConnectionError('second')])
+        with self.assertRaisesRegex(ConnectionError, 'second'):
+            with crash_with_clients(server, factory, 2):
+                self.fail('partial client group was exposed')
+        self.assertEqual(events, [{'crash': True}, 'first'])
+
+    def test_crash_failure_still_releases_reconnected_group(self):
+        events = []
+
+        def stop(*, crash):
+            events.append(crash)
+            raise OSError('stop')
+
+        def client(name):
+            return SimpleNamespace(close=lambda: events.append(name))
+
+        server = SimpleNamespace(port=1234, close=stop)
+        factory = Mock(side_effect=[client(name) for name in ('old', 'peer', 'new')])
+        with self.assertRaisesRegex(OSError, 'stop') as error:
+            with crash_with_clients(server, factory, 2) as clients:
+                reconnect_client(clients, clients[0], factory, server.port)
+                raise RuntimeError('operation')
+        self.assertIsInstance(error.exception.__context__, RuntimeError)
+        self.assertEqual(events, ['old', True, 'new', 'peer'])
+
+    def test_new_session_is_owned_before_authentication(self):
+        original, replacement, guest = Mock(), Mock(), Mock()
+        factory = Mock(side_effect=[original, guest, replacement])
+        with self.assertRaisesRegex(OSError, 'login'):
+            with connected_clients(factory, 1234, 2) as clients:
+                current = reconnect_client(clients, original, factory, 1234)
+                self.assertIs(current, replacement)
+                raise OSError('login')
+        for client in (original, replacement, guest):
+            client.close.assert_called_once_with()
+
     def test_partial_group_closes_every_open_client(self):
         first, second = Mock(), Mock()
         factory = Mock(side_effect=[first, second, OSError('connect')])
@@ -61,6 +148,17 @@ class ConnectionFixtureTests(unittest.TestCase):
                 self.fail('partial client group was exposed')
         first.close.assert_called_once_with()
         second.close.assert_called_once_with()
+
+    def test_failed_group_cleanup_preserves_connection_error(self):
+        first = Mock()
+        first.close.side_effect = OSError('disconnect')
+        failure = ConnectionError('second connection')
+        factory = Mock(side_effect=[first, failure])
+        with self.assertRaisesRegex(OSError, 'disconnect') as error:
+            with connected_clients(factory, 1234, 2):
+                self.fail('partial client group was exposed')
+        self.assertIs(error.exception.__context__, failure)
+        first.close.assert_called_once_with()
 
     def test_replacement_keeps_shutdown_position(self):
         closed = []
@@ -129,6 +227,40 @@ class DiagnosticsTests(unittest.TestCase):
                 client.expect.side_effect = TimeoutError('still stalled')
                 with self.assertRaises(TimeoutError):
                     test_members.auth(client, 'bob', True)
+
+    def test_observed_exit_keeps_status_and_diagnostic_until_checked(self):
+        server = object.__new__(test_board.Server)
+        child = server.proc = process(stderr='userlog: failure', code=23)
+        with server.observe_exit() as proc:
+            self.assertEqual(proc.wait(timeout=5), 23)
+            self.assertEqual(proc.stderr.read(), 'userlog: failure')
+        child.kill.assert_not_called()
+        child.wait.assert_called_once_with(timeout=5)
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    def test_exit_timeout_is_not_a_successful_fault_probe(self):
+        server = object.__new__(test_board.Server)
+        child = server.proc = process()
+        timeout = subprocess.TimeoutExpired('test', 5)
+        child.wait.side_effect = [timeout, -9]
+        with self.assertRaises(subprocess.TimeoutExpired) as caught:
+            with server.observe_exit() as proc:
+                proc.wait(timeout=5)
+        self.assertIs(caught.exception, timeout)
+        child.kill.assert_called_once_with()
+        self.assertEqual(child.wait.call_count, 2)
+        child.wait.assert_called_with()
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    def test_missing_exit_observation_fails_and_reaps_the_writer(self):
+        server = object.__new__(test_board.Server)
+        child = server.proc = process()
+        with self.assertRaisesRegex(AssertionError, 'did not wait'):
+            with server.observe_exit():
+                pass
+        child.kill.assert_called_once_with()
+        child.wait.assert_called_once_with()
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
 
     def test_extended_shutdown_still_fails_and_keeps_diagnostics(self):
         with patch.dict(os.environ, {'LINER_TEST_STOP_TIMEOUT': '30'}):
@@ -277,6 +409,7 @@ class DiagnosticsTests(unittest.TestCase):
             self.assertRaises(AssertionError) as failure,
         ):
             server.close()
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
         self.assertIs(failure.exception.__cause__, timeout)
         self.assertEqual(child.wait.call_args_list[0].kwargs, {'timeout': wait})
         child.terminate.assert_called_once_with()
@@ -308,6 +441,44 @@ class DiagnosticsTests(unittest.TestCase):
         evidence = self.shutdown_failure(ps_error=subprocess.TimeoutExpired('ps', 2))
         self.assertEqual(evidence['ps'], 'unavailable')
 
+    def test_invalid_stop_timeout_reaps_a_running_child(self):
+        server = object.__new__(test_board.Server)
+        child = server.proc = process()
+        with (
+            patch.dict(os.environ, {'LINER_TEST_STOP_TIMEOUT': 'inf'}),
+            self.assertRaisesRegex(ValueError, 'LINER_TEST_STOP_TIMEOUT'),
+        ):
+            server.close()
+        child.terminate.assert_not_called()
+        child.kill.assert_called_once_with()
+        child.wait.assert_called_once_with()
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    def test_interrupted_stop_wait_preserves_error_and_reaps_child(self):
+        server = object.__new__(test_board.Server)
+        child = server.proc = process()
+        error = InterruptedError('wait')
+        child.wait.side_effect = [error, -9]
+        with self.assertRaises(InterruptedError) as caught:
+            server.close()
+        self.assertIs(caught.exception, error)
+        child.terminate.assert_called_once_with()
+        child.kill.assert_called_once_with()
+        self.assertEqual(child.wait.call_count, 2)
+        child.wait.assert_called_with()
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    def test_crash_shutdown_preserves_exit_status_and_closes_pipes(self):
+        server = object.__new__(test_board.Server)
+        child = server.proc = process()
+        server.expected_errors = []
+        server.close(crash=True)
+        child.terminate.assert_not_called()
+        child.kill.assert_called_once_with()
+        child.wait.assert_called_once_with(timeout=5)
+        self.assertEqual(child.returncode, -9)
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
     def test_explicit_stderr_validator_runs_after_process_wait(self):
         server = exited_server('expected audit\n')
 
@@ -319,6 +490,7 @@ class DiagnosticsTests(unittest.TestCase):
         check = Mock(side_effect=validate)
         server.close(error_check=check)
         check.assert_called_once_with('expected audit\n')
+        self.assertTrue(server.proc.stdout.closed and server.proc.stderr.closed)
         server.proc.kill.assert_not_called()
 
     def test_stderr_validator_failure_is_not_swallowed(self):
@@ -328,6 +500,7 @@ class DiagnosticsTests(unittest.TestCase):
             server.close(error_check=check)
         server.proc.wait.assert_called_once_with(timeout=5)
         check.assert_called_once_with('wrong audit\n')
+        self.assertTrue(server.proc.stdout.closed and server.proc.stderr.closed)
 
     def test_normal_shutdown_keeps_stderr_assertion(self):
         server = exited_server('unexpected stderr\n')

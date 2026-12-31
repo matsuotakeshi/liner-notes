@@ -157,3 +157,15 @@ Windows UCRT64 で変更前後に以下の既存 13 本と表示台帳の照合�
 - `test-message-flow-core`
 - `test-editor-interface`
 - `test-session-ui-lifecycle`
+
+## テンプレートの公開契約（2027-01-01）
+
+- `427a5663` で `src/display_template.h` の公開 4 関数の引数と返却値を実装に照らして記載した。
+  `DisplayCapabilities` の同じ宣言に並んでいた `ansi` と `bell` は型と順を保って個別に説明した。
+  型・定数のトークンは、コメントを除いてこの宣言を同じ書き方に揃えると一致する。
+- 検査は名前と型を照合する。表示に必要なバイト数は実際の値や端末設定に依存するため、構文検査の成功だけでは確定しない。
+  [再試行試験](V079_TEST_SCENARIOS.md)で必須項目の扱い、改行展開と属性リセット、末尾 NUL を含む上限を確認した。
+- 比較元は `d46b9496`。Windows UCRT64 で両版の関数宣言を同じ翻訳単位に置いて C11 の構文を検査し、
+  実装とも名前と型を照合した。Doxygen 1.18.0 の一時入力をこのヘッダーだけにして HTML と XML を生成し、
+  4 関数の引数と返却値の記述を検査した。通常の会員 API 用の生成範囲は維持した。
+  変更後に `test-display-template`、`test-display-catalog`、`test-ui-format` 相当の 3 本を再実行して成功した。

@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+from contextlib import closing
 import hashlib
 import sys
 import tempfile
@@ -9,8 +10,9 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+from connection_fixture import close_in_order
 from link_store import Store, Ed25519PrivateKey, identity, public_bytes
-from link_fixture import board_origins, other_stations, relay_batches, station_keys
+from link_fixture import board_origins, open_station_store, relay_batches, station_keys
 from cryptography.exceptions import InvalidSignature
 from link_bbs import Core, export_board
 from unittest.mock import AsyncMock
@@ -136,19 +138,15 @@ class Links(unittest.TestCase):
             key, board, origins = _export_source()
             path = Path(tmp) / 'store'
             core = ExportSource()
-            store = Store(path, key, origins, {})
-            try:
+            with closing(Store(path, key, origins, {})) as store:
                 self.assertEqual(asyncio.run(export_board(store, core, board, 1)), 128)
-                store.close()
-                store = Store(path, key, origins, {})
+            with closing(Store(path, key, origins, {})) as store:
                 self.assertEqual(asyncio.run(export_board(store, core, board, 1)), 2)
                 self.assertEqual(core.bodies, 130)
                 core.title = 'edited after first pass'
                 self.assertEqual(asyncio.run(export_board(store, core, board, 1)), 1)
                 self.assertEqual(core.bodies, 130)
                 self.assertEqual(store.db.execute('SELECT count(*) FROM events').fetchone()[0], 131)
-            finally:
-                store.close()
 
     def test_topology(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -157,48 +155,50 @@ class Links(unittest.TestCase):
             origins = board_origins(keys, ids, board)
 
             def open_node(i):
-                return Store(
-                    Path(tmp) / str(i),
-                    keys[i],
-                    origins,
-                    other_stations(origins, ids[i]),
-                )
+                return open_station_store(Path(tmp) / str(i), keys, ids, origins, i)
 
-            stores = [open_node(i) for i in range(len(keys))]
-            event = dict(
-                version=1,
-                origin=ids[0],
-                board=board,
-                article='1' * 64,
-                parent=None,
-                revision=1,
-                kind='post',
-                author='alice',
-                title='日本語',
-                body='hello\r\n',
-                created=1,
-            )
-            first = stores[0].sign(event)
-            self.assertTrue(stores[0].accept(first))
-            self.check_ring_and_star_replay(stores)
+            stores = []
+            try:
+                for i in range(len(keys)):
+                    stores.append(open_node(i))
+                self.check_topology(stores, ids, origins, board, open_node)
+            finally:
+                close_in_order(stores)
 
-            for kind, title in [('title', 'renamed'), ('withdraw', '')]:
-                event = dict(event, kind=kind, title=title, body='', revision=event['revision'] + 1)
-                envelope = stores[0].sign(event)
-                stores[0].accept(envelope)
-                stores[1].accept(envelope, ids[0])
-            stores[1].close()
-            stores[1] = open_node(1)
-            batch, cursor = stores[1].batch(ids[2], stores[2].cursor(ids[1]))
-            for envelope in batch:
-                stores[2].accept(envelope, ids[1])
-            self.assertEqual(len(stores[2].pending()), 3)
+    def check_topology(self, stores, ids, origins, board, open_node):
+        event = dict(
+            version=1,
+            origin=ids[0],
+            board=board,
+            article='1' * 64,
+            parent=None,
+            revision=1,
+            kind='post',
+            author='alice',
+            title='日本語',
+            body='hello\r\n',
+            created=1,
+        )
+        first = stores[0].sign(event)
+        self.assertTrue(stores[0].accept(first))
+        self.check_ring_and_star_replay(stores)
 
-            self.check_rejected_events(stores, ids, first)
-            self.check_cursor_and_retry_state(stores, ids)
-            self.check_relay_limits(stores, ids, origins, first)
-            for s in stores:
-                s.close()
+        for kind, title in [('title', 'renamed'), ('withdraw', '')]:
+            event = dict(event, kind=kind, title=title, body='', revision=event['revision'] + 1)
+            envelope = stores[0].sign(event)
+            stores[0].accept(envelope)
+            stores[1].accept(envelope, ids[0])
+        # Leave only live stores in the cleanup list if reopening fails.
+        stores.pop(1).close()
+        stores.insert(1, open_node(1))
+        batch, cursor = stores[1].batch(ids[2], stores[2].cursor(ids[1]))
+        for envelope in batch:
+            stores[2].accept(envelope, ids[1])
+        self.assertEqual(len(stores[2].pending()), 3)
+
+        self.check_rejected_events(stores, ids, first)
+        self.check_cursor_and_retry_state(stores, ids)
+        self.check_relay_limits(stores, ids, origins, first)
 
     def check_ring_and_star_replay(self, stores):
         for edges in ([(0, 1), (1, 2), (2, 0)], [(0, 1), (0, 2), (1, 0), (2, 0)]):

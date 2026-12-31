@@ -201,6 +201,25 @@ static sqlite3_int64 stream_revision(Store *s) {
     return revision;
 }
 
+/* Missing metadata must invalidate a checkpoint, not select the file fallback.
+ * Change only the disposable database and restore the row before testing sync. */
+static void verify_revision_recovery(int fd, const unsigned char expected[32]) {
+    Store *s = lookup(fd);
+    unsigned char digest[32];
+    assert(s && !s->dirty && sqlite3_get_autocommit(s->db));
+    DbCheckpointSignature before = db_checkpoint_signature(&fd, 1);
+    assert(before.valid);
+    assert(sql(s->db, "BEGIN;DELETE FROM storage_meta WHERE id=1"));
+    assert(sqlite3_changes(s->db) == 1);
+    assert(storage_signature(fd, digest) == -1);
+    assert(!db_checkpoint_signature(&fd, 1).valid);
+    idle_statements(s->db);
+    assert(sql(s->db, "ROLLBACK"));
+    assert(storage_signature(fd, digest) == 1 && !memcmp(expected, digest, sizeof(digest)));
+    DbCheckpointSignature after = db_checkpoint_signature(&fd, 1);
+    assert(after.valid && !memcmp(before.digest, after.digest, sizeof(before.digest)));
+}
+
 static void reject_sync_update(int fd, unsigned char digest[32]) {
     Store *s = lookup(fd);
     assert(s && !s->dirty);
@@ -209,11 +228,14 @@ static void reject_sync_update(int fd, unsigned char digest[32]) {
     assert(storage_write(fd, "bc", 2) == 2 && !storage_sync(fd));
     assert(!storage_sync(fd) && stream_revision(s) == before + 2);
     assert(s->committed == 3 && storage_signature(fd, digest) == 1);
+    verify_revision_recovery(fd, digest);
 
     /* Block writes succeed. Reject the metadata change that would publish them. */
     assert(sql(s->db, "CREATE TEMP TRIGGER reject_length BEFORE UPDATE ON streams "
                       "BEGIN SELECT RAISE(ABORT,'length'); END"));
     assert(storage_write(fd, "def", 3) == 3);
+    unsigned char pending[32];
+    assert(storage_signature(fd, pending) == 0);
     assert(storage_sync(fd) < 0 && errno == EIO);
     assert(s->broken && s->dirty && s->committed == 3);
     assert(sqlite3_get_autocommit(s->db) && stream_revision(s) == before + 2);
@@ -721,22 +743,18 @@ static void structured_import(const char *database_path) {
     storage_shutdown();
 }
 
-int main(int argc, char **argv) {
-    assert(argc == 2);
-    cached_block_queries();
-    stream_names();
-    stream_boundaries();
-    puts("PASS: empty, single-block and multi-block stream boundaries");
-    puts("PASS: stream name limits and wide ID lookup");
+/* Leave the database open for the stream checks only after ownership can
+ * be acquired again following the failed initialization. */
+static void retry_directory_sync(const char *database_path) {
     fail_directory_sync = 1;
-    assert(!storage_init(argv[1]));
+    assert(!storage_init(database_path));
     assert(storage_database() == NULL);
     fail_directory_sync = 0;
-    assert(storage_init(argv[1]));
+    assert(storage_init(database_path));
     assert(storage_database() != NULL);
-    char path[PATH_MAX];
-    int written = snprintf(path, sizeof(path), "%s-body", argv[1]);
-    assert(written > 0 && written < (int)sizeof(path));
+}
+
+static void verify_body_reads(const char *path) {
     int stream = storage_open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
     assert(stream >= 0);
     assert(storage_write(stream, "body", 4) == 4 && storage_sync(stream) == 0);
@@ -747,6 +765,20 @@ int main(int argc, char **argv) {
     assert(!db_read_text(stream, 1, 4, body, sizeof(body)) && !body[0]);
     assert(!storage_close(stream));
     reopen_body(path);
+}
+
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    cached_block_queries();
+    stream_names();
+    stream_boundaries();
+    puts("PASS: empty, single-block and multi-block stream boundaries");
+    puts("PASS: stream name limits and wide ID lookup");
+    retry_directory_sync(argv[1]);
+    char path[PATH_MAX];
+    int written = snprintf(path, sizeof(path), "%s-body", argv[1]);
+    assert(written > 0 && written < (int)sizeof(path));
+    verify_body_reads(path);
     written = snprintf(path, sizeof(path), "%s-blocks", argv[1]);
     assert(written > 0 && written < (int)sizeof(path));
     verify_block_rollback(path);

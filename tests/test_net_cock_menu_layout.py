@@ -1,14 +1,17 @@
 """Verify NET-COCK menu routes and capture the real Telnet byte stream."""
 
-import argparse
 from contextlib import closing
 from pathlib import Path
 import re
 import subprocess
 import tempfile
 
-from menu_capture_fixture import register_menu_users, save_menu_frame
-from test_board import Server
+from menu_capture_fixture import (
+    observed_menu_cases,
+    run_raw_capture,
+    save_menu_frame,
+    start_observed_menu,
+)
 from test_members import PASSWORD
 from test_net_cock_ui import MENU, PROFILE, READ
 from test_telnet import Client
@@ -149,52 +152,30 @@ def capture(binary, destination, baseline):
     for language in ("en", "ja"):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            notes, members, catalog, admins, vault = [
-                root / n for n in ("notes", "members", "catalog", "admins", "vault")
-            ]
+            catalog, vault = root / "catalog", root / "vault"
             catalog.write_text(
                 "1|0|all|member|Free\n2|1|all|member|Lab\n3|1|g1|g1|Restricted fixture\n",
                 encoding="ascii",
             )
             data = ["--database-structured", str(root / "state.sqlite")]
             prepare_vault(root, binary, vault, data)
-            register_menu_users(binary, notes, members, catalog, data, admins)
             write = (
                 b"Write (Y/N/T/E/C/Q)> " if language == "en" else "書込 (Y/N/T/E/C/Q)> ".encode()
             )
             with (
                 closing(
-                    Server(
-                        str(binary),
-                        notes,
-                        members=members,
-                        catalog=catalog,
-                        admins=admins,
-                        vault=vault,
-                        telnet=True,
-                        menu=True,
-                        language=language,
-                        options=data + PROFILE,
+                    start_observed_menu(
+                        binary, root, catalog, vault, data=data, language=language, profile=PROFILE
                     )
                 ) as server,
                 closing(Client(server.port)) as observer,
             ):
                 login_observer(observer)
-                for width in (40, 60, 80, 120):
-                    for role, user in (("admin", "alice"), ("member", "bob")):
-                        capture_session(
-                            server, width, role, user, language, destination, baseline, write
-                        )
+                for width, role, user in observed_menu_cases():
+                    capture_session(
+                        server, width, role, user, language, destination, baseline, write
+                    )
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("binary", type=Path)
-    parser.add_argument("output", type=Path, nargs="?")
-    parser.add_argument("--baseline", action="store_true")
-    args = parser.parse_args()
-    if args.output is not None:
-        capture(args.binary.resolve(), args.output, args.baseline)
-    else:
-        with tempfile.TemporaryDirectory(prefix="ln-net-cock-layout-") as tmp:
-            capture(args.binary.resolve(), Path(tmp), args.baseline)
+    run_raw_capture(capture, prefix="ln-net-cock-layout-")

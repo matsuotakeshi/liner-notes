@@ -1,3 +1,10 @@
+from contextlib import closing
+from connection_fixture import (
+    connected_clients,
+    crash_with_clients,
+    reconnect_client,
+    station_client,
+)
 import pathlib
 import tempfile
 import sys
@@ -137,12 +144,9 @@ def check_wrong_password(alice):
 
 def merge_read_markers(server, alice):
     def shared(article_id):
-        client = Client(server.port)
-        try:
+        with closing(Client(server.port)) as client:
             auth(client, 'alice')
             mark(client, article_id)
-        finally:
-            client.close()
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(shared, [2, 3]))
@@ -152,8 +156,8 @@ def merge_read_markers(server, alice):
 
 def check_live_sessions(binary, board, members):
     server = Server(binary, board, members=members)
-    alice, bob = Client(server.port), Client(server.port)
-    try:
+    with crash_with_clients(server, Client, 2) as clients:
+        alice, bob = clients
         check_guest_commands(alice)
         auth(alice, 'alice', True)
         auth(bob, 'bob', True)
@@ -165,20 +169,14 @@ def check_live_sessions(binary, board, members):
             'PASS: member-only posting, authors, per-article unread holes, thread filter and explicit acknowledgement'
         )
         check_logged_out(alice)
-        alice.close()
-        alice = Client(server.port)
+        alice = reconnect_client(clients, alice, Client, server.port)
         check_wrong_password(alice)
-        alice.close()
-        alice = Client(server.port)
+        alice = reconnect_client(clients, alice, Client, server.port)
         auth(alice, 'alice')
         assert 10 not in unread(alice) and 13 not in unread(alice)
         print('PASS: logout, wrong password and reconnect preserve isolation')
 
         merge_read_markers(server, alice)
-    finally:
-        server.close(crash=True)
-        alice.close()
-        bob.close()
 
 
 def check_stored_password(members):
@@ -191,16 +189,11 @@ def check_stored_password(members):
 
 def check_restart(binary, board, members):
     server = Server(binary, board, members=members)
-    alice, bob = Client(server.port), Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 2) as (alice, bob):
         auth(alice, 'alice')
         auth(bob, 'bob')
         assert unread(alice) == [1, 4, 5, 6, 7, 8, 9, 11, 12]
         assert unread(bob) == list(range(1, 14))
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
     print(
         'PASS: forced restart restores accounts and independent read sets; no plaintext password stored'
     )
@@ -233,8 +226,7 @@ def check_short_write(binary, board, members, path):
         preexec_fn=size_limit,
         options=["--user-log", "-"],
     )
-    client = Client(server.port)
-    try:
+    with station_client(server, Client) as client:
         auth(client, 'alice')
         client.send(b'SEEN 1\n')
         client.expect(b'ERR read-state storage')
@@ -244,9 +236,6 @@ def check_short_write(binary, board, members, path):
         client.expect(b'PONG')
         client.send(b'SEEN 4\n')
         client.expect(b'ERR member storage unavailable')
-    finally:
-        client.close()
-        server.close()
     assert failed_members.stat().st_size == limit
     print('PASS: OS short-write in read journal does not acknowledge or mark article seen')
 

@@ -15,8 +15,7 @@ from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT))
-from link_bbs import Core
-from webui.bridge import Bridge
+from link_fixture import link_connector, link_reader
 from test_board import Server
 
 PASSWORD = "link-core-test-password"
@@ -36,19 +35,12 @@ async def rejected(core, event, expected, parent=0):
         raise AssertionError(("unexpected event acceptance", event["kind"]))
 
 
-def connector(server, root):
-    return Core(dict(port=server.port, login="link", password_file=str(root / "secret")))
-
-
 async def register_link_accounts(start, root):
     with closing(start()) as seed:
         for name in ("link", "admin"):
-            client = await Bridge("127.0.0.1", seed.port).open()
-            try:
+            async with link_reader(seed.port) as client:
                 await command(client, "REGISTER " + name, "PASSWORD")
                 await command(client, PASSWORD, "LOGGED IN " + name)
-            finally:
-                await client.close()
     (root / "accounts").write_text("1 1\n", encoding="utf-8")
     (root / "admins").write_text("2\n", encoding="utf-8")
     (root / "secret").write_text(PASSWORD + "\n", encoding="utf-8")
@@ -123,8 +115,7 @@ async def check_interrupted_restart(start, root, sqlite, original):
         db.execute("UPDATE link_articles SET done=0")
         db.commit()
     with closing(start(True)) as server:
-        core = await connector(server, root).open()
-        try:
+        async with link_connector(server.port, root, "link") as core:
             await core.select(1)
             assert await core.lookup(original["origin"], original["article"]) == (1, 2)
             item = await core.snapshot(3, True)
@@ -137,8 +128,6 @@ async def check_interrupted_restart(start, root, sqlite, original):
             assert [x["id"] for x in await core.page(33)] == [33, 34]
             assert await core.apply(original) == 1
             assert not await core.snapshot(35)
-        finally:
-            await core.close()
 
 
 async def scenario(binary, root, sqlite):
@@ -166,16 +155,14 @@ async def scenario(binary, root, sqlite):
         body="root body\r\n",
     )
     with closing(start(True)) as server:
-        core = await connector(server, root).open()
-        admin = await Bridge("127.0.0.1", server.port).open()
-        try:
+        async with (
+            link_connector(server.port, root, "link") as core,
+            link_reader(server.port) as admin,
+        ):
             child = await check_authority_and_import(admin, core, original)
             await check_local_visibility(admin, core, child)
             await check_withdrawal_and_replay(admin, core, original)
             await check_metadata_pages(core, original)
-        finally:
-            await admin.close()
-            await core.close()
     await check_interrupted_restart(start, root, sqlite, original)
     print(
         "PASS: link Core authority, visibility, checkpoints, paging, replay and restart",

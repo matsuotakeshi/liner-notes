@@ -761,6 +761,48 @@ class FreeBSDDelivery(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Native OS execution evidence is incomplete'):
                 self.evidence_fixture(connectivity=False, native_debian_target=label)
 
+    def test_incomplete_upgrade_cannot_claim_a_rehearsed_restore(self):
+        original = self._upgrade_receipt
+        for field, value in (
+            ('source_sha', 'c' * 40),
+            ('candidate_package_sha256', '0' * 64),
+            ('candidate_version', '0.74'),
+            ('revision_only_fixture', True),
+            ('full_service_update_verified', False),
+            ('backup_restore_verified', False),
+            ('config_data_retained', False),
+            ('unrelated_services_untouched', False),
+            ('old_package_restoration_verified', 1),
+        ):
+
+            def incomplete(*args, field=field, value=value):
+                return {**original(*args), field: value}
+
+            with self.subTest(field=field), patch.object(self, '_upgrade_receipt', incomplete):
+                (evidence, _), _ = self.evidence_fixture(connectivity=False)
+                self.assertIs(evidence['freebsd_service_upgrade_verified'], False)
+                row = evidence['rehearsals'][policy.FREEBSD_TARGETS[0]]
+                self.assertEqual(row['restore'], 'unverified')
+                self.assertIsNone(row['previous_version'])
+
+    def test_native_summary_success_does_not_override_an_invalid_worker_result(self):
+        original = native_receipt
+        for label in ('native', 'solaris'):
+            for change in ({'source_sha': 'c' * 40}, {'status': 'failed'}):
+
+                def invalid(sha, name, debian, *, label=label, change=change):
+                    receipt = original(sha, name, debian)
+                    if name == label:
+                        receipt['results'][0].update(change)
+                    return receipt
+
+                with (
+                    self.subTest(label=label, change=change),
+                    patch(__name__ + '.native_receipt', invalid),
+                    self.assertRaisesRegex(ValueError, 'execution evidence is incomplete'),
+                ):
+                    self.evidence_fixture(connectivity=False)
+
     def test_published_upgrade_receipt_binds_reviewed_controller(self):
         (evidence, _), _ = self.evidence_fixture(connectivity=False, historical=True)
         self.assertTrue(evidence['freebsd_service_upgrade_verified'])

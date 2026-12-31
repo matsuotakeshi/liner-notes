@@ -8,6 +8,7 @@ import tempfile
 import time
 from runtime_startup_fixture import probe_startup
 from test_runtime import Client
+from connection_fixture import connected_clients, reconnect_client, station_client
 from test_board import Server, post, read
 from test_members import assert_password_record, auth, mark, unread, PASSWORD
 from test_moderation import expect
@@ -87,8 +88,8 @@ def check_draft_revocation(owner, peer):
 
 def check_password_sessions(binary, board, users):
     server = Server(binary, board, members=users)
-    owner, peer, visitor = Client(server.port), Client(server.port), Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 3) as clients:
+        owner, peer, visitor = clients
         expect(visitor, 'PASSWD', 'ERR login required')
         auth(owner, 'alice', True)
         auth(peer, 'alice')
@@ -99,14 +100,8 @@ def check_password_sessions(binary, board, users):
         visitor.send(b'LOGIN alice\n' + PASSWORD.encode() + b'\n')
         visitor.expect(b'PASSWORD')
         visitor.expect(b'ERR authentication')
-        visitor.close()
-        visitor = Client(server.port)
+        visitor = reconnect_client(clients, visitor, Client, server.port)
         auth(visitor, 'alice', password=NEW)
-    finally:
-        owner.close()
-        peer.close()
-        visitor.close()
-        server.close()
 
 
 def check_password_records(board, users):
@@ -124,21 +119,16 @@ def check_password_records(board, users):
 
 def check_replay_and_max_length(binary, board, users):
     server = Server(binary, board, members=users)
-    owner = Client(server.port)
-    try:
+    with station_client(server, Client) as owner:
         auth(owner, 'alice', password=NEW)
         assert unread(owner) == []
         change(owner, NEW, 'x' * 128)
-    finally:
-        owner.close()
-        server.close()
 
 
 def check_telnet_change(binary, board, users):
     # Real Telnet negotiation and echo suppression for all three input stages.
     server = Server(binary, board, members=users, menu=True, telnet=True, language='en')
-    owner = TelnetClient(server.port)
-    try:
+    with station_client(server, TelnetClient) as owner:
         owner.until()
         owner.cmd('LOGIN alice', b'> ')
         owner.cmd('x' * 128)
@@ -156,9 +146,6 @@ def check_telnet_change(binary, board, users):
         assert '新しいパスワード'.encode() in owner.cmd(NEW, b'> ')
         owner.cmd(PASSWORD, b'> ')
         assert 'パスワードを変更しました'.encode() in owner.cmd(PASSWORD)
-    finally:
-        owner.close()
-        server.close()
 
 
 def check_truncated_record(binary, board, users, raw):
@@ -174,8 +161,7 @@ def check_short_write(binary, board, users, raw, original_board):
     limit = len(raw) + 64
 
     server = limited_journal_server(binary, board, users, limit)
-    owner, visitor = Client(server.port), Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 2) as (owner, visitor):
         auth(owner, 'alice')
         change(owner, PASSWORD, result='ERR member storage unavailable')
         expect(owner, 'READ 1', 'ERR member storage unavailable')
@@ -183,10 +169,6 @@ def check_short_write(binary, board, users, raw, original_board):
         visitor.expect(b'PASSWORD')
         visitor.expect(b'ERR member storage unavailable')
         expect(owner, 'PING', 'PONG')
-    finally:
-        owner.close()
-        visitor.close()
-        server.close()
     assert users.stat().st_size == limit and board.read_bytes() == original_board
     result = probe_startup(binary, board, users)
     assert result.returncode and users.stat().st_size == limit

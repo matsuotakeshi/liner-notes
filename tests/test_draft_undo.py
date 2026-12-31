@@ -1,6 +1,8 @@
 import pathlib
 import sys
 import tempfile
+from contextlib import closing
+from connection_fixture import connected_clients, station_client
 from test_board import Server, read
 from test_runtime import Client
 from test_moderation import expect
@@ -96,8 +98,7 @@ def check_reset_after_save(author):
 
 def check_undo_history(binary, board):
     server = Server(binary, board)
-    author, other = Client(server.port), Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 2) as (author, other):
         check_insert_and_undo(author)
         check_each_edit(author)
         check_failed_and_unchanged_edits(author)
@@ -105,16 +106,11 @@ def check_undo_history(binary, board):
         check_independent_history(author, other)
         check_body_limit(author)
         check_reset_after_save(author)
-    finally:
-        author.close()
-        other.close()
-        server.close()
 
 
 def check_telnet_undo(binary, board):
     server = Server(binary, board, menu=True, telnet=True, language='en')
-    author = TelnetClient(server.port)
-    try:
+    with station_client(server, TelnetClient) as author:
         author.until()
         author.cmd('POST draft', b'Body > ')
         assert b'line inserted' in author.cmd('/INSERT 1 text', b'Body > ')
@@ -126,22 +122,15 @@ def check_telnet_undo(binary, board):
         assert '挿入しました'.encode() in author.cmd('/INSERT 1 本文', '本文 > '.encode())
         assert '戻しました'.encode() in author.cmd('/UNDO', '本文 > '.encode())
         author.cmd('/CANCEL')
-    finally:
-        author.close()
-        server.close()
 
 
 def check_restart(binary, board):
     server = Server(binary, board)
-    author = Client(server.port)
-    try:
+    with station_client(server, Client) as author:
         assert read(author, 1)[1:] == ('final', 'saved\r\n')
         expect(author, 'READ 2', 'ERR no article')
         expect(author, 'POST reconnect', 'EDIT end with . or /CANCEL')
         expect(author, '/UNDO', 'ERR no undo')
-    finally:
-        author.close()
-        server.close()
 
 
 def run(binary):

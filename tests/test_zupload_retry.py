@@ -9,6 +9,7 @@ import shlex
 import hashlib
 import socket
 import time
+from connection_fixture import tracked_connections
 from member_fixture import login_member
 from test_members import PASSWORD
 from zmodem_fixture import UploadStation, relay_until_cut, start_upload_sender
@@ -112,9 +113,9 @@ def run(binary, ctl, receiver, sender, mode='fixed'):
         subprocess.run([ctl, 'init', str(station.vault)], check=True, capture_output=True)
         count, helper = write_transfer_helpers(directory, receiver, sender, root, station.spool)
         server = station.start(binary, helper)
-        client = Telnet(server.port)
-        api = LineConnector('127.0.0.1', server.port, 'alice', PASSWORD)
-        try:
+        with closing(server), tracked_connections() as track:
+            client = track(Telnet(server.port))
+            api = track(LineConnector('127.0.0.1', server.port, 'alice', PASSWORD))
             server.expected_errors = ['ZMODEM failure: TIMEOUT']
             login(client)
             partial, data = interrupt_upload(client, sender, station.source, station.spool, count)
@@ -126,10 +127,6 @@ def run(binary, ctl, receiver, sender, mode='fixed'):
             print(
                 'PASS: real timeout retains partial; next two ZUPLOADs on same Telnet connection start lrz and publish exact payload; original partial preserved'
             )
-        finally:
-            client.close()
-            api.close()
-            server.close()
 
 
 if __name__ == '__main__':

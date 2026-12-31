@@ -1,11 +1,13 @@
 """Interactive Telnet flows, including returning from auxiliary editor commands."""
 
+from contextlib import closing
 from pathlib import Path
 import sys
 import tempfile
 import subprocess
 import time
 import datetime
+from connection_fixture import connected_clients, station_client
 from test_board import Server
 from test_runtime import Client
 from test_telnet import Client as Telnet
@@ -36,14 +38,11 @@ def prepare_files(ctl, root, vault_path):
 
 def create_accounts(binary, notes, users, admins):
     server = Server(binary, notes, members=users)
-    admin, bob = Client(server.port), Client(server.port)
-    auth(admin, 'admin', True)
-    auth(bob, 'bob', True)
-    today = datetime.datetime.now(datetime.timezone.utc).strftime('%m-%d')
-    assert cmd(bob, 'PROFILESET BIRTHDAY 2000-' + today) == b'PROFILE SAVED'
-    admin.close()
-    bob.close()
-    server.close()
+    with closing(server), connected_clients(Client, server.port, 2) as (admin, bob):
+        auth(admin, 'admin', True)
+        auth(bob, 'bob', True)
+        today = datetime.datetime.now(datetime.timezone.utc).strftime('%m-%d')
+        assert cmd(bob, 'PROFILESET BIRTHDAY 2000-' + today) == b'PROFILE SAVED'
     admins.write_text('1\n')
 
 
@@ -185,8 +184,7 @@ def check_local_copy_receipt(binary, root, notes, users, vault_path, admins):
         language='en',
         options=['--display-local-dir', str(local)],
     )
-    admin, bob = Telnet(server.port), Telnet(server.port)
-    try:
+    with closing(server), connected_clients(Telnet, server.port, 2) as (admin, bob):
         for client, name in ((admin, 'admin'), (bob, 'bob')):
             client.until()
             ui(client, 'LOGIN ' + name)
@@ -197,10 +195,6 @@ def check_local_copy_receipt(binary, root, notes, users, vault_path, admins):
         ), denied
         result = ui(admin, 'FILECOPY 1 files/child')
         assert b'Copy receipt from 1 to 3' in result, result
-    finally:
-        admin.close()
-        bob.close()
-        server.close()
 
 
 def fill_registration_form(applicant, handle):
@@ -229,8 +223,7 @@ def check_registration_confirmation(binary, root):
             'detailed',
         ],
     )
-    applicant = Telnet(server.port)
-    try:
+    with station_client(server, Telnet) as applicant:
         applicant.until()
         applicant.cmd('REGISTER', b': ')
         fill_registration_form(applicant, 'MixedName')
@@ -242,9 +235,6 @@ def check_registration_confirmation(binary, root):
         result = ui(applicant, PASSWORD)
         assert b'bbs00001' in result, result
         assert b'FinalHandle' in ui(applicant, 'PROFILE bbs00001')
-    finally:
-        applicant.close()
-        server.close()
 
 
 def run(binary, ctl):
@@ -268,18 +258,13 @@ def run(binary, ctl):
             language='en',
             options=['--login-text-dir', str(root)],
         )
-        admin, bob = Telnet(server.port), Telnet(server.port)
-        try:
+        with closing(server), connected_clients(Telnet, server.port, 2) as (admin, bob):
             bob_line = check_login_and_birthday(admin, bob)
             check_profile_search(admin)
             check_file_selection_and_batch(admin)
             check_editor_search_and_numbering(admin)
             check_editor_talk_return(admin, bob_line)
             check_private_and_public_chat(admin, bob_line)
-        finally:
-            admin.close()
-            bob.close()
-            server.close()
         check_local_copy_receipt(binary, root, notes, users, vault_path, admins)
         check_registration_confirmation(binary, root)
     print(

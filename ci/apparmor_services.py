@@ -101,19 +101,7 @@ def unused_slot_ids():
     raise RuntimeError('No unused test-only numeric identities')
 
 
-def policy_text(paths, names, root, venv):
-    """Keep the shipped allowlists. Relocate paths into the private staging tree."""
-
-    def fixture_stack(match):
-        parent, child = match.groups()
-        return '-> ' + names[parent] + '//&' + names[child]
-
-    policy = aa.assemble(
-        [STACK_TARGET.sub(fixture_stack, p.read_text()) for p in paths],
-        names,
-        root,
-        root / 'fixture-unused',
-    )
+def _relocate_service_paths(policy, root):
     policy = re.sub(
         r'(?m)^  owner link subset [^\n]+',
         lambda m: (
@@ -124,12 +112,15 @@ def policy_text(paths, names, root, venv):
         policy,
     )
     policy = policy.replace('  /var/backups/liner-notes/', f'  {root}/var/backups/liner-notes/')
-    policy = re.sub(
+    return re.sub(
         r'(?m)^(  (?:audit deny )?)(/usr/(?:share/liner-notes|'
         r'libexec/liner-notes|sbin/liner-notes|bin/liner-notes|\{,local/\}bin/\{lrz)[^ ]*)',
         lambda m: m[1] + root.as_posix() + m[2],
         policy,
     )
+
+
+def _fixture_rules(root, venv, fixture_stack, *, include_area):
     # The link comparison uses the same fixture dependency wheel set in both
     # implementations. No persistent Python profile is installed or modified.
     door_rules = (PROFILES / 'examples/door-launcher.local').read_text().splitlines()
@@ -163,7 +154,7 @@ def policy_text(paths, names, root, venv):
             if line.startswith('  ')
         ),
     }
-    if 'area-consumer' in names:
+    if include_area:
         game = f'{root}/usr/libexec/liner-notes/doors'
         ipc = f'{root}/run/area/area.sock'
         additions['liner-notes-door'] = (
@@ -172,8 +163,12 @@ def policy_text(paths, names, root, venv):
             'network unix stream,',
         )
         additions['liner-notes-door-launcher'] += (f'{game}/areapc88lobby rix,', f'{ipc} rw,')
-        policy += f'''
-profile {names['area-consumer']} {{
+    return additions
+
+
+def _area_consumer_profile(root, consumer):
+    return f'''
+profile {consumer} {{
   include <abstractions/base>
   {root}/usr/bin/areapc88d mr,
   {root}/var/lib/area/{{,**}} rwk,
@@ -185,6 +180,26 @@ profile {names['area-consumer']} {{
   signal (receive) peer=unconfined,
 }}
 '''
+
+
+def policy_text(paths, names, root, venv):
+    """Keep the shipped allowlists. Relocate paths into the private staging tree."""
+
+    def fixture_stack(match):
+        parent, child = match.groups()
+        return '-> ' + names[parent] + '//&' + names[child]
+
+    policy = aa.assemble(
+        [STACK_TARGET.sub(fixture_stack, p.read_text()) for p in paths],
+        names,
+        root,
+        root / 'fixture-unused',
+    )
+    policy = _relocate_service_paths(policy, root)
+    include_area = 'area-consumer' in names
+    additions = _fixture_rules(root, venv, fixture_stack, include_area=include_area)
+    if include_area:
+        policy += _area_consumer_profile(root, names['area-consumer'])
     for key, rules in additions.items():
         opening = rf'(?m)^profile {names[key]}[^\n]*\{{\n'
         policy = re.sub(opening, lambda m: m[0] + ''.join(f'  {rule}\n' for rule in rules), policy)
@@ -437,13 +452,8 @@ def key_setup(fixture):
     return key, client, members
 
 
-def door_setup(fixture):
+def _build_fixture_door(fixture):
     root = fixture.path
-    slot = fixture.layout('var/lib/liner-notes-door-slots/example', 0o700, fixture.door)
-    state = fixture.layout('var/lib/liner-notes-door-isolation', 0o711)
-    socket_dir = fixture.layout('run/liner-notes-door-isolation')
-    broker_dir = fixture.layout('run/liner-notes-door-broker', 0o755, fixture.broker)
-    endpoint = socket_dir / 'control.sock'
     exe = root / 'usr/libexec/liner-notes/doors/example'
     exe.parent.mkdir(parents=True)
     source = fixture.file('door-probe.c', DOOR)
@@ -457,50 +467,65 @@ def door_setup(fixture):
             '  execv(argv[0], argv);\n  return 126;\n}\n'
         )
     command('clang', '-Wall', '-Wextra', '-Werror', source, '-o', exe)
+    return exe
+
+
+def _door_broker_settings(fixture, broker_socket):
+    consumer = fixture.game if fixture.area else fixture.consumer
+    return dict(
+        bbs='aa-fixture',
+        bbs_uid=fixture.bbs,
+        broker_uid=fixture.broker,
+        socket=str(broker_socket),
+        socket_gid=fixture.broker,
+        door_uids=[fixture.door],
+        consumers={str(consumer): [1]},
+    )
+
+
+def _door_launch_settings(fixture, *, endpoint, broker_conf, state, exe, slot):
+    return dict(
+        bbs_uid=fixture.bbs,
+        socket=str(endpoint),
+        socket_gid=fixture.bbs,
+        broker_config=str(broker_conf),
+        state_dir=str(state),
+        slots=[
+            dict(
+                door=1,
+                node=1,
+                uid=fixture.door,
+                gid=fixture.door,
+                exe=str(exe),
+                cwd=str(slot),
+                level=0,
+                seconds=30,
+                drop=False,
+                auth=bool(fixture.area),
+            )
+        ],
+    )
+
+
+def door_setup(fixture):
+    root = fixture.path
+    slot = fixture.layout('var/lib/liner-notes-door-slots/example', 0o700, fixture.door)
+    state = fixture.layout('var/lib/liner-notes-door-isolation', 0o711)
+    socket_dir = fixture.layout('run/liner-notes-door-isolation')
+    broker_dir = fixture.layout('run/liner-notes-door-broker', 0o755, fixture.broker)
+    endpoint = socket_dir / 'control.sock'
+    exe = _build_fixture_door(fixture)
     # chdir/stat by the BBS must succeed without access to the slot's contents.
     slot.chmod(0o711)
-    consumer = fixture.game if fixture.area else fixture.consumer
+    broker_socket = broker_dir / 'broker.sock'
     broker_conf = fixture.file(
         'etc/liner-notes/door-broker.json',
-        json.dumps(
-            dict(
-                bbs='aa-fixture',
-                bbs_uid=fixture.bbs,
-                broker_uid=fixture.broker,
-                socket=str(broker_dir / 'broker.sock'),
-                socket_gid=fixture.broker,
-                door_uids=[fixture.door],
-                consumers={str(consumer): [1]},
-            )
-        ),
+        json.dumps(_door_broker_settings(fixture, broker_socket)),
     )
-    launch_conf = fixture.file(
-        'etc/liner-notes/door-isolation.json',
-        json.dumps(
-            dict(
-                bbs_uid=fixture.bbs,
-                socket=str(endpoint),
-                socket_gid=fixture.bbs,
-                broker_config=str(broker_conf),
-                state_dir=str(state),
-                slots=[
-                    dict(
-                        door=1,
-                        node=1,
-                        uid=fixture.door,
-                        gid=fixture.door,
-                        exe=str(exe),
-                        cwd=str(slot),
-                        level=0,
-                        seconds=30,
-                        drop=False,
-                        auth=bool(fixture.area),
-                    )
-                ],
-            )
-        ),
-        0o600,
+    launch = _door_launch_settings(
+        fixture, endpoint=endpoint, broker_conf=broker_conf, state=state, exe=exe, slot=slot
     )
+    launch_conf = fixture.file('etc/liner-notes/door-isolation.json', json.dumps(launch), 0o600)
     catalog = fixture.file('etc/liner-notes/doors.conf', f'1|0|30|{exe}|{slot}|Fixture Door\n')
     for executable, script, config, role, uid in (
         ('door-broker', 'door_broker.py', broker_conf, 'liner-notes-door-broker', fixture.broker),
@@ -521,7 +546,6 @@ def door_setup(fixture):
             uid=uid,
             internet=False,
         )
-    broker_socket = broker_dir / 'broker.sock'
     for path in (endpoint, broker_socket):
         for _ in range(50):
             if path.is_socket():
@@ -592,6 +616,94 @@ def exercise_door(fixture, port, slot):
         c.close()
 
 
+def _database_arguments(core, port):
+    return [
+        '--database-structured',
+        str(core / 'liner.sqlite'),
+        str(port),
+        str(core / 'notes.dat'),
+        str(core / 'members.dat'),
+    ]
+
+
+def _verify_backup(fixture, live, executable, listener, core, port):
+    fixture.stop(live)
+    restored = maintenance_probe(fixture, ROOT, core, copy)
+    restored_args = [
+        *listener,
+        '--vault-dir',
+        str(restored / 'vault'),
+        *_database_arguments(restored, port),
+    ]
+    unit = fixture.start(
+        'restored', executable, restored_args, restored, '', role='liner-notes', uid=fixture.bbs
+    )
+    fixture.ready(port)
+    asyncio.run(verify_restored(port, getattr(fixture, 'web_article', None)))
+    fixture.stop(unit)
+
+
+def _run_exercises(fixture, exercises):
+    for name, exercise in exercises.items():
+        try:
+            exercise()
+        except Exception as error:
+            fixture.results.append({'service': name, 'success': False, 'error': repr(error)})
+        else:
+            fixture.results.append({'service': name, 'success': True})
+
+
+def _transfer_exercises(fixture, core, scripts, receiver, sender, port):
+    root = fixture.path
+    spool = fixture.layout('var/lib/liner-notes/spool', 0o700, fixture.bbs)
+    marker = spool / 'mac-probe'
+    lrz = copy(receiver, root / 'usr/bin/lrz')
+    lsz = copy(sender, root / 'usr/bin/lsz')
+    receipt = core / 'lrz-resume.json'
+    command(sys.executable, ROOT / 'ports/test-resume.py', lrz, lsz, '--receipt', receipt)
+    os.chown(receipt, fixture.bbs, fixture.bbs)
+    transfer = fixture.file(
+        'usr/bin/liner-notes-zmodem',
+        '#!/bin/sh\n'
+        f'export LINER_NOTES_RESUME_RECEIPT="{receipt}"\n'
+        f'printf "%s" "$$" > "{marker}"\n'
+        f'exec /usr/bin/python3 -B "{scripts}/zmodem_host.py" --receiver "{lrz}" --sender "{lsz}" --spool-root "{spool}" --timeout 3 -- "$@"\n',
+        0o755,
+    )
+    exercises = {
+        'transfer': lambda: transfer_probe(
+            fixture,
+            port,
+            marker,
+            (lrz, lsz),
+            observe=lambda pid: fixture.check_label(pid, 'liner-notes-transfer'),
+        ),
+        'transfer-resume': lambda: resume_probe(fixture, port, spool, marker, lsz),
+    }
+    return transfer, exercises
+
+
+def _door_exercises(fixture, port, args):
+    door_checks = {}
+    try:
+        endpoint, catalog, slot = door_setup(fixture)
+        args = ['--doors', str(catalog), '--door-isolation-socket', str(endpoint), *args]
+        door_checks['area-broker' if fixture.area else 'door'] = (
+            (lambda: area_probe(fixture, port, copy))
+            if fixture.area
+            else (lambda: exercise_door(fixture, port, slot))
+        )
+    except Exception as error:
+        fixture.results.append(
+            {
+                'service': 'area-broker' if fixture.area else 'door',
+                'success': False,
+                'error': str(error),
+            }
+        )
+    return args, door_checks
+
+
 def acceptance(fixture, binary, receiver, sender):
     root = fixture.path
     scripts = fixture.layout('usr/share/liner-notes/scripts')
@@ -619,21 +731,7 @@ def acceptance(fixture, binary, receiver, sender):
     command(ROOT / 'vaultctl', 'init', vault)
     for entry in [vault, *vault.rglob('*')]:
         os.chown(entry, fixture.bbs, fixture.bbs)
-    spool = fixture.layout('var/lib/liner-notes/spool', 0o700, fixture.bbs)
-    marker = spool / 'mac-probe'
-    lrz = copy(receiver, root / 'usr/bin/lrz')
-    lsz = copy(sender, root / 'usr/bin/lsz')
-    receipt = core / 'lrz-resume.json'
-    command(sys.executable, ROOT / 'ports/test-resume.py', lrz, lsz, '--receipt', receipt)
-    os.chown(receipt, fixture.bbs, fixture.bbs)
-    transfer = fixture.file(
-        'usr/bin/liner-notes-zmodem',
-        '#!/bin/sh\n'
-        f'export LINER_NOTES_RESUME_RECEIPT="{receipt}"\n'
-        f'printf "%s" "$$" > "{marker}"\n'
-        f'exec /usr/bin/python3 -B "{scripts}/zmodem_host.py" --receiver "{lrz}" --sender "{lsz}" --spool-root "{spool}" --timeout 3 -- "$@"\n',
-        0o755,
-    )
+    transfer, transfer_checks = _transfer_exercises(fixture, core, scripts, receiver, sender, port)
     allow = fixture.file('etc/liner-notes/link-accounts.conf', '1 3\n')
     args = [
         *listener,
@@ -651,29 +749,9 @@ def acceptance(fixture, binary, receiver, sender):
         str(vault),
         '--zmodem-helper',
         str(transfer),
-        '--database-structured',
-        str(core / 'liner.sqlite'),
-        str(port),
-        str(core / 'notes.dat'),
-        str(core / 'members.dat'),
+        *_database_arguments(core, port),
     ]
-    fixtures = {}
-    try:
-        endpoint, catalog, slot = door_setup(fixture)
-        args = ['--doors', str(catalog), '--door-isolation-socket', str(endpoint), *args]
-        fixtures['area-broker' if fixture.area else 'door'] = (
-            (lambda: area_probe(fixture, port, copy))
-            if fixture.area
-            else (lambda: exercise_door(fixture, port, slot))
-        )
-    except Exception as error:
-        fixture.results.append(
-            {
-                'service': 'area-broker' if fixture.area else 'door',
-                'success': False,
-                'error': str(error),
-            }
-        )
+    args, door_checks = _door_exercises(fixture, port, args)
 
     def start_db(name, arguments):
         unit = fixture.start(
@@ -687,58 +765,17 @@ def acceptance(fixture, binary, receiver, sender):
     fixture.stop(unit)
     live = start_db('bbs', args)
     asyncio.run(bbs_probe(port, False))
-    fixtures = {
-        'transfer': lambda: transfer_probe(
-            fixture,
-            port,
-            marker,
-            (lrz, lsz),
-            observe=lambda pid: fixture.check_label(pid, 'liner-notes-transfer'),
+    exercises = {
+        **transfer_checks,
+        **door_checks,
+        'ssh': lambda: ssh_probe(ssh_port, key, client),
+        'link': lambda: asyncio.run(
+            link_probe(fixture, port, password_name='bbs-password', script_directory=scripts)
         ),
-        'transfer-resume': lambda: resume_probe(fixture, port, spool, marker, lsz),
-        **fixtures,
+        'web-write': lambda: asyncio.run(web_write_probe(fixture, port, ROOT)),
+        'backup-restore': lambda: _verify_backup(fixture, live, executable, listener, core, port),
     }
-    fixtures.update(
-        {
-            'ssh': lambda: ssh_probe(ssh_port, key, client),
-            'link': lambda: asyncio.run(
-                link_probe(fixture, port, password_name='bbs-password', script_directory=scripts)
-            ),
-            'web-write': lambda: asyncio.run(web_write_probe(fixture, port, ROOT)),
-        }
-    )
-    for name, exercise in fixtures.items():
-        try:
-            exercise()
-        except Exception as error:
-            fixture.results.append({'service': name, 'success': False, 'error': repr(error)})
-        else:
-            fixture.results.append({'service': name, 'success': True})
-    try:
-        fixture.stop(live)
-        restored = maintenance_probe(fixture, ROOT, core, copy)
-        restored_args = [
-            *listener,
-            '--vault-dir',
-            str(restored / 'vault'),
-            '--database-structured',
-            str(restored / 'liner.sqlite'),
-            str(port),
-            str(restored / 'notes.dat'),
-            str(restored / 'members.dat'),
-        ]
-        unit = fixture.start(
-            'restored', executable, restored_args, restored, '', role='liner-notes', uid=fixture.bbs
-        )
-        fixture.ready(port)
-        asyncio.run(verify_restored(port, getattr(fixture, 'web_article', None)))
-        fixture.stop(unit)
-    except Exception as error:
-        fixture.results.append(
-            {'service': 'backup-restore', 'success': False, 'error': repr(error)}
-        )
-    else:
-        fixture.results.append({'service': 'backup-restore', 'success': True})
+    _run_exercises(fixture, exercises)
 
 
 def main():

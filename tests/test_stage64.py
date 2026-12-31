@@ -6,6 +6,7 @@ import tempfile
 import subprocess
 import sqlite3
 import contextlib
+from connection_fixture import connected_clients, reconnect_client
 from member_fixture import member_server_factory, seed_admin_station
 from test_board import post
 from test_runtime import Client
@@ -150,18 +151,18 @@ def check_vault_password(admin, alice):
 
 
 def exercise_scoped_permissions(start, members, board):
-    server = start()
-    admin, sigop, alice, bob = [Client(server.port) for _ in range(4)]
-    try:
+    with (
+        contextlib.closing(start()) as server,
+        connected_clients(Client, server.port, 4) as clients,
+    ):
+        admin, sigop, alice, bob = clients
         for client, name in zip((admin, sigop, alice, bob), ('admin', 'sigop', 'alice', 'bob')):
             auth(client, name)
         configure_forums(admin)
-        sigop.close()
-        sigop = Client(server.port)
+        sigop = reconnect_client(clients, sigop, Client, server.port)
         auth(sigop, 'sigop')
         check_group_delegation(admin, sigop, members)
-        alice.close()
-        alice = Client(server.port)
+        alice = reconnect_client(clients, alice, Client, server.port)
         auth(alice, 'alice')
         check_migration_denied(sigop, members)
         first = check_subtree_search(admin, sigop, alice)
@@ -173,10 +174,6 @@ def exercise_scoped_permissions(start, members, board):
         # Delete does not renumber articles; management-tool copy removes the bytes.
         assert cmd(alice, 'BOARD 3').startswith(b'BOARD 3')
         assert cmd(alice, f'WITHDRAW {first} CONFIRM').startswith(b'WITHDRAW SAVED')
-    finally:
-        for client in (admin, sigop, alice, bob):
-            client.close()
-        server.close()
 
 
 def check_reclaimed_copy(directory, board):
@@ -188,18 +185,14 @@ def check_reclaimed_copy(directory, board):
 
 def check_roles_after_restart(start):
     # Rebuild indexes on restart and retain scoped roles and checkpoint.
-    server = start()
-    admin = Client(server.port)
-    sigop = Client(server.port)
-    try:
+    with (
+        contextlib.closing(start()) as server,
+        connected_clients(Client, server.port, 2) as (admin, sigop),
+    ):
         auth(admin, 'admin')
         auth(sigop, 'sigop')
         assert cmd(sigop, 'BOARDOPTIONS 3 BOARD 1 0 0 1000') == b'BOARD OPTIONS SAVED'
         assert cmd(admin, 'BOARDGROUP 3 10 11 CONFIRM') == b'BOARD GROUP MOVED'
-    finally:
-        admin.close()
-        sigop.close()
-        server.close()
 
 
 def run(binary, vaultctl):

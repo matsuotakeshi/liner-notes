@@ -1,10 +1,12 @@
 """Authority, all read paths, durable moderation, and real short-write failure."""
 
+from contextlib import closing
 import os
 import pathlib
 import struct
 import sys
 import tempfile
+from connection_fixture import connected_clients, crash_with_clients, station_client
 from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
 from test_runtime import Client
@@ -67,8 +69,7 @@ def malformed_actions(original):
 
 def seed_threads_without_admin(binary, data, users):
     bbs = Server(binary, data, members=users)
-    alice, bob = Client(bbs.port), Client(bbs.port)
-    try:
+    with closing(bbs), connected_clients(Client, bbs.port, 2) as (alice, bob):
         auth(alice, 'alice', True)
         auth(bob, 'bob', True)
         expect(alice, 'ADMIN', 'ROLE member')  # First registered user has no special rights.
@@ -79,10 +80,6 @@ def seed_threads_without_admin(binary, data, users):
         assert post(bob, 'sibling', 'sibling body', 1) == 3
         assert post(bob, 'grandchild', 'grandchild body', 2) == 4
         assert post(bob, 'other', 'other body') == 5
-    finally:
-        alice.close()
-        bob.close()
-        bbs.close()
 
 
 def check_board_authority(alice, bob, guest):
@@ -150,18 +147,14 @@ def check_hidden_read_paths(alice, bob, guest):
 
 def check_live_moderation(binary, data, users, catalog, admins, journal):
     bbs = Server(binary, data, members=users, catalog=catalog, admins=admins)
-    alice, bob, guest = Client(bbs.port), Client(bbs.port), Client(bbs.port)
-    try:
+    with closing(bbs), connected_clients(Client, bbs.port, 3) as (alice, bob, guest):
         auth(alice, 'alice')
         auth(bob, 'bob')
         check_board_authority(alice, bob, guest)
-        alice.close()
-        bob.close()
-        guest.close()
-        bbs.close()
-        before = data.read_bytes()
-        bbs = Server(binary, data, members=users, catalog=catalog, admins=admins)
-        alice, bob, guest = Client(bbs.port), Client(bbs.port), Client(bbs.port)
+
+    before = data.read_bytes()
+    bbs = Server(binary, data, members=users, catalog=catalog, admins=admins)
+    with crash_with_clients(bbs, Client, 3) as (alice, bob, guest):
         auth(alice, 'alice')
         auth(bob, 'bob')
         check_hide_during_reply(alice, bob, guest, journal)
@@ -175,19 +168,13 @@ def check_live_moderation(binary, data, users, catalog, admins, journal):
         print(
             'PASS: draft commit rechecks hidden parent; admin-only inspection and idempotent hide'
         )
-    finally:
-        bbs.close(crash=True)
-        alice.close()
-        bob.close()
-        guest.close()
     assert data.read_bytes() == before
     return before
 
 
 def check_restore_after_crash(binary, data, users, catalog, admins, before):
     bbs = Server(binary, data, members=users, catalog=catalog, admins=admins)
-    alice, bob = Client(bbs.port), Client(bbs.port)
-    try:
+    with closing(bbs), connected_clients(Client, bbs.port, 2) as (alice, bob):
         auth(alice, 'alice')
         auth(bob, 'bob')
         expect(bob, 'READ 1', 'HIDDEN 1 PARENT 0')
@@ -200,10 +187,6 @@ def check_restore_after_crash(binary, data, users, catalog, admins, before):
         assert read(bob, 2)[0] == 1 and read(bob, 4)[0] == 2
         assert unread(bob) == [1, 2, 3, 4, 5]  # Hide did not silently mark anything read.
         expect(alice, 'HIDE 2', 'HIDDEN SAVED 2')
-    finally:
-        alice.close()
-        bob.close()
-        bbs.close()
     assert data.read_bytes() == before
 
 
@@ -223,15 +206,11 @@ def check_moderation_journal(journal):
 def check_revoked_admin(binary, data, users, catalog):
     # Removing admin configuration does not remove moderation or grant a bypass.
     bbs = Server(binary, data, members=users, catalog=catalog)
-    alice = Client(bbs.port)
-    try:
+    with station_client(bbs, Client) as alice:
         auth(alice, 'alice')
         expect(alice, 'ADMIN', 'ROLE member')
         expect(alice, 'RESTORE 2', 'ERR admin required')
         expect(alice, 'READ 2', 'HIDDEN 2 PARENT 1')
-    finally:
-        alice.close()
-        bbs.close()
 
 
 def damaged_journals(raw):
@@ -262,8 +241,7 @@ def check_invalid_startup(binary, data, users, catalog, admins, journal, raw, be
 def check_menu_moderation(binary, data, users, catalog, admins):
     # Same commands and presentation through menu and Telnet adapters.
     bbs = Server(binary, data, members=users, catalog=catalog, admins=admins, menu=True)
-    alice = Menu(bbs.port)
-    try:
+    with station_client(bbs, Menu) as alice:
         login_member(alice, 'alice', PASSWORD, prompt='> ')
         assert '管理者' in alice.cmd('ADMIN')
         assert '非表示' in alice.cmd('READ 2')
@@ -272,9 +250,6 @@ def check_menu_moderation(binary, data, users, catalog, admins):
         assert 'Administrator' in alice.cmd('ADMIN')
         assert 'Local hide cleared' in alice.cmd('RESTORE 2')
         assert 'now hidden' in alice.cmd('HIDE 2')
-    finally:
-        alice.close()
-        bbs.close()
 
 
 def check_telnet_moderation(binary, data, users, catalog, admins):
@@ -288,15 +263,11 @@ def check_telnet_moderation(binary, data, users, catalog, admins):
         telnet=True,
         language='en',
     )
-    alice = TelnetClient(bbs.port)
-    try:
+    with station_client(bbs, TelnetClient) as alice:
         login_member(alice, 'alice', PASSWORD)
         assert b'Administrator' in alice.cmd('ADMIN')
         assert b'Local hide cleared' in alice.cmd('RESTORE 2')
         assert b'now hidden' in alice.cmd('HIDE 2')
-    finally:
-        alice.close()
-        bbs.close()
 
 
 def check_restore_short_write(binary, data, users, catalog, admins, journal, before):
@@ -315,18 +286,13 @@ def check_restore_short_write(binary, data, users, catalog, admins, journal, bef
         preexec_fn=size_limit,
         options=["--user-log", "-"],
     )
-    alice, bob = Client(bbs.port), Client(bbs.port)
-    try:
+    with closing(bbs), connected_clients(Client, bbs.port, 2) as (alice, bob):
         auth(alice, 'alice')
         auth(bob, 'bob')
         expect(alice, 'RESTORE 2', 'ERR moderation storage uncertain')
         expect(alice, 'READ 2', 'ERR moderation storage unavailable')
         expect(bob, 'LIST', 'ERR moderation storage unavailable')
         expect(bob, 'PING', 'PONG')
-    finally:
-        alice.close()
-        bob.close()
-        bbs.close()
     assert journal.stat().st_size == limit and data.read_bytes() == before
     result = probe_startup(binary, data, users, catalog)
     assert result.returncode and b'moderation:' in result.stderr

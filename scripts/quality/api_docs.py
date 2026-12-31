@@ -1,6 +1,9 @@
 """Check the member journal API contract against C declarations and generated documentation."""
 
+import argparse
+from html.parser import HTMLParser
 from pathlib import Path
+import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
@@ -9,7 +12,50 @@ import xml.etree.ElementTree as ET
 import c_metrics
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCES = ("members.h", "member_journal.h", "member_index.h", "member_snapshot.c")
+# Keep this inventory independent of Doxygen. A removed INPUT entry must
+# not silently shrink the contract. Check members.h before member_snapshot.c.
+SOURCES = (
+    "members.h",
+    "member_journal.h",
+    "member_index.h",
+    "member_snapshot.c",
+    "member_startup.h",
+    "registration_policy.h",
+    "member_login.h",
+    "member_id_format.h",
+    "member_frame.h",
+    "member_removal.h",
+    "member_display_name.h",
+    "member_record.h",
+    "member_fields.h",
+    "member_settings_repository.h",
+    "member_core_internal.h",
+    "member_keys.h",
+    "application_repository.h",
+    "group_epoch_internal.h",
+)
+# Build these separately. They must not change the member API archive.
+EXTRA_HEADERS = (
+    "storage_sqlite.h",
+    "display_template.h",
+    "terminal_pager.h",
+    "batch_core.h",
+    "batch_protocol.h",
+    "list_navigation_core.h",
+    "list_navigation_protocol.h",
+    "mail_navigation_core.h",
+    "traversal_core.h",
+    "traversal_protocol.h",
+    "mmm_scan_cursor.h",
+    "connection_core.h",
+    "connection_protocol.h",
+    "connection_labels.h",
+    "binary_v1.h",
+    "connector_core.h",
+    "transfer_protocol.h",
+    "download_protocol.h",
+    "download_core.h",
+)
 COMPACTION = {
     "members_compact",
     "snapshot_account",
@@ -64,9 +110,35 @@ def check_links(sections, targets):
             raise ValueError(f"unresolved API reference: {''.join(section.itertext()).strip()}")
 
 
+class PageTargets(HTMLParser):
+    """Collect real fragment destinations, ignoring links and text mentioning an ID."""
+
+    def __init__(self):
+        super().__init__()
+        self.targets = set()
+
+    def handle_starttag(self, tag, attrs):
+        for key, value in attrs:
+            if value and (key == "id" or (tag == "a" and key == "name")):
+                self.targets.add(value)
+
+
+def check_html_targets(page, refid, functions):
+    """Doxygen combines the page and fragment as <page>_1<anchor> in XML."""
+    parser = PageTargets()
+    parser.feed(page.read_text(encoding="utf-8"))
+    parser.close()
+    prefix = refid + "_1"
+    for function in functions:
+        identifier = function.get("id", "")
+        if not identifier.startswith(prefix) or identifier[len(prefix) :] not in parser.targets:
+            raise ValueError(f"{refid}: missing HTML target for {function.findtext('name')}")
+
+
 def check_file(output, refid, expected, targets):
     """Require the generated file page as well as the functions it should document."""
-    if not (output / "html" / f"{refid}.html").is_file():
+    page = output / "html" / f"{refid}.html"
+    if not page.is_file():
         raise ValueError(f"{refid}: missing HTML page")
     document = ET.parse(output / "xml" / f"{refid}.xml")
     functions = document.findall(".//memberdef[@kind='function']")
@@ -76,6 +148,8 @@ def check_file(output, refid, expected, targets):
     check_links(document.findall(".//simplesect[@kind='see']"), targets)
     for function in functions:
         check_function(function)
+    check_html_targets(page, refid, functions)
+    return functions
 
 
 def check_graph(html):
@@ -98,48 +172,126 @@ def check_graph(html):
     raise ValueError("missing compaction SVG call graph")
 
 
-def verify(output):
+def documentation_files(config, index, sources=SOURCES):
+    """Match effective INPUT paths and unique generated pages to the reviewed sources."""
+    paths = [node.text or "" for node in config.findall(".//option[@id='INPUT']/value")]
+    if sorted(paths) != sorted(f"src/{name}" for name in sources):
+        raise ValueError(f"Doxygen INPUT differs from the reviewed API inventory: {paths}")
+
+    files = {}
+    for item in index.findall("compound[@kind='file']"):
+        name = item.findtext("name")
+        refid = item.get("refid", "")
+        if name not in sources or name in files:
+            raise ValueError(f"unexpected or duplicate API file: {name}")
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", refid) or refid in files.values():
+            raise ValueError(f"{name}: invalid or duplicate page identifier: {refid}")
+        files[name] = refid
+    missing = set(sources) - files.keys()
+    if missing:
+        raise ValueError(f"missing from documentation: {sorted(missing)}")
+    return files
+
+
+def function_names(nodes, attribute, page):
+    """Key names by Doxygen identifier, not by spelling shared across files."""
+    names = {}
+    for node in nodes:
+        identifier = node.get(attribute)
+        name = node.findtext("name")
+        if not identifier or not name or identifier in names:
+            raise ValueError(f"{page}: invalid or duplicate function entry: {identifier}")
+        names[identifier] = name
+    return names
+
+
+def function_index(index):
+    """Only file entries checked against the generated XML can satisfy @see links."""
+    pages = {}
+    targets = set()
+    for item in index.findall("compound[@kind='file']"):
+        page = item.attrib["refid"]
+        names = function_names(item.findall("member[@kind='function']"), "refid", page)
+        if targets.intersection(names):
+            raise ValueError(f"{page}: duplicate function identifier across files")
+        targets.update(names)
+        pages[page] = names
+    return pages, targets
+
+
+def check_function_index(page, functions, expected):
+    actual = function_names(functions, "id", page)
+    if actual != expected:
+        changed = sorted(set(actual.items()) ^ set(expected.items()))
+        raise ValueError(f"{page}: function index differs from file XML: {changed}")
+
+
+def verify_pages(output, sources):
     index = ET.parse(output / "xml" / "index.xml")
-    files = {
-        item.findtext("name"): item.attrib["refid"]
-        for item in index.findall("compound[@kind='file']")
-    }
-    targets = {item.attrib["refid"] for item in index.findall(".//member[@kind='function']")}
+    files = documentation_files(ET.parse(output / "xml" / "Doxyfile.xml"), index, sources)
+    pages, targets = function_index(index)
     parser = c_metrics.new_parser()
     symbols = set()
-    for name in SOURCES:
-        if name not in files:
-            raise ValueError(f"{name}: missing from documentation")
+    for name in sources:
         expected = expected_functions(parser, ROOT / "src" / name)
         # Doxygen may coalesce the definition with its documented public declaration.
         required = expected
         if name == "member_snapshot.c" and "members_compact" in symbols:
             required = expected - {"members_compact"}
-        check_file(output, files[name], required, targets)
+        page = files[name]
+        functions = check_file(output, page, required, targets)
+        check_function_index(page, functions, pages[page])
         symbols.update(expected)
+    return len(symbols)
+
+
+def verify(output):
+    count = verify_pages(output, SOURCES)
     check_graph(output / "html")
-    print(f"Member journal API: {len(symbols)} functions, HTML, XML and compaction graph verified")
+    print(
+        f"Member journal API: {count} functions, {len(SOURCES)} files, "
+        "HTML, XML and compaction graph verified"
+    )
 
 
-def main():
+def build(config, output):
+    subprocess.run(
+        ["doxygen", "-"],
+        input=config + f"\nOUTPUT_DIRECTORY = {output.relative_to(ROOT).as_posix()}\n",
+        encoding="utf-8",
+        check=True,
+        cwd=ROOT,
+        timeout=120,
+    )
+
+
+def check_extra_headers(config, output):
+    inputs = " ".join(f"src/{name}" for name in EXTRA_HEADERS)
+    build(config + f"\nINPUT = {inputs}\n", output)
+    count = verify_pages(output, EXTRA_HEADERS)
+    print(f"Additional API: {count} functions, {len(EXTRA_HEADERS)} headers, HTML and XML verified")
+
+
+def main(*, extra_headers=False):
     """Build from scratch so a stale graph or XML file cannot satisfy the checks."""
     artifacts = ROOT / "build" / "quality"
     artifacts.mkdir(parents=True, exist_ok=True)
     config = (ROOT / "Doxyfile").read_text(encoding="utf-8")
     with TemporaryDirectory(dir=artifacts.parent) as scratch:
         output = Path(scratch) / "api"
-        subprocess.run(
-            ["doxygen", "-"],
-            input=config + f"\nOUTPUT_DIRECTORY = {output.relative_to(ROOT).as_posix()}\n",
-            encoding="utf-8",
-            check=True,
-            cwd=ROOT,
-            timeout=120,
-        )
+        build(config, output)
         verify(output)
+        if extra_headers:
+            check_extra_headers(config, Path(scratch) / "extra")
         archive = shutil.make_archive(str(Path(scratch) / "member-api"), "zip", output)
         Path(archive).replace(artifacts / "member-api.zip")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--extra-headers",
+        action="store_true",
+        help="also verify the additional public headers listed in EXTRA_HEADERS outside the archive",
+    )
+    main(extra_headers=parser.parse_args().extra_headers)

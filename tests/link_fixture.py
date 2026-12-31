@@ -22,14 +22,19 @@ def other_stations(origins, local_id):
     return {n: v for n, v in origins.items() if n != local_id}
 
 
+def open_station_store(path, keys, ids, origins, index, **options):
+    """Open one local database, excluding its own identity from the forwarding peers."""
+    peers = other_stations(origins, ids[index])
+    return Store(path, keys[index], origins, peers, **options)
+
+
 @contextmanager
 def station_stores(root, keys, ids, origins):
     """Open stores as each peer comes online. Close only those successfully opened."""
     stores = []
 
     def open_store(name, index, **options):
-        peers = other_stations(origins, ids[index])
-        store = Store(root / name, keys[index], origins, peers, **options)
+        store = open_station_store(root / name, keys, ids, origins, index, **options)
         stores.append(store)
         return store
 
@@ -51,6 +56,19 @@ def relay_batches(stores, edges, *, reverse=False, check_duplicates=False):
         receiver.acknowledge(sender.node, cursor)
 
 
+async def sync_board_round(
+    stores, cores, board, edges, *, local_board, reverse=False, check_duplicates=False
+):
+    """Export all stations before delivering any batch, then apply each station's inbox."""
+    from link_bbs import apply_pending, export_board
+
+    for store, core in zip(stores, cores):
+        await export_board(store, core, board, local_board)
+    relay_batches(stores, edges, reverse=reverse, check_duplicates=check_duplicates)
+    for store, core in zip(stores, cores):
+        await apply_pending(store, core, {board: local_board})
+
+
 def _stop_running_station(server):
     if server.proc.poll() is None:
         server.close()
@@ -70,10 +88,22 @@ async def close_link_stations(cores, servers, stores, *, clients):
 
 
 @asynccontextmanager
+async def link_connector(port, directory, login):
+    """Close a connected Core even when a second client fails to open or close."""
+    from link_bbs import Core
+
+    config = dict(port=port, login=login, password_file=str(directory / 'secret'))
+    core = await Core(config).open()
+    try:
+        yield core
+    finally:
+        await core.close()
+
+
+@asynccontextmanager
 async def link_station(binary, directory, login):
     """Keep the local BBS alive until its dedicated connector has closed."""
     from test_board import Server
-    from link_bbs import Core
 
     server = Server(
         binary,
@@ -83,12 +113,8 @@ async def link_station(binary, directory, login):
         options=['--link-accounts', str(directory / 'accounts')],
     )
     with closing(server):
-        config = dict(port=server.port, login=login, password_file=str(directory / 'secret'))
-        core = await Core(config).open()
-        try:
+        async with link_connector(server.port, directory, login) as core:
             yield server, core
-        finally:
-            await core.close()
 
 
 @asynccontextmanager

@@ -45,52 +45,74 @@ static void navigation(void) {
     reader_complete(&a, 1, 0, 0);
     assert(!a.active);
 }
+
+typedef struct {
+    const char *selector;
+    unsigned kind;
+    int scope;
+    const char *key;
+} CheckCase;
+
+static void checkpoint_window(const CheckCase *test, uint64_t since, uint64_t until) {
+    CheckTraversal c = {0};
+    CheckCommit commit;
+    unsigned kind = check_traversal_select(&c, test->selector, 42);
+    assert(kind == test->kind && c.board == 42 && !strcmp(c.key, test->key));
+    assert(c.scope == test->scope);
+    check_traversal_begin(&c, kind, since, until);
+    assert(c.cursor == (kind == 0 ? 1u : 0u) && c.since == since && c.until == until);
+    memset(&commit, 0xff, sizeof(commit));
+    assert(!check_traversal_commit(&c, &commit));
+    assert(!commit.kind && !commit.until && !commit.key[0]);
+    c.pending = 1;
+    check_traversal_response(&c, "item\r\nEND NEXT 17\r\n");
+    assert(!c.pending && c.cursor == 17 && !c.finished);
+    check_traversal_response(&c, "ERR storage\r\n");
+    assert(!c.finished);
+    check_traversal_response(&c, "END NEXT 0\r\n");
+    assert(c.finished);
+    assert(check_traversal_commit(&c, &commit));
+    assert(commit.kind == kind && commit.until == until && !strcmp(commit.key, test->key));
+    for (unsigned mask = 0; mask < 64; mask++) {
+        c.automatic = !!(mask & 1);
+        c.finished = !!(mask & 2);
+        assert(check_traversal_auto_ready(&c, mask & 4, mask & 8, mask & 16, mask & 32) ==
+               (mask == 35));
+    }
+    c.finished = 1;
+    c.automatic = 1;
+    c.committing = 1;
+    check_traversal_committed(&c, 0);
+    assert(c.active && c.finished && !c.automatic && !c.committing);
+    assert(c.since == since && c.until == until);
+    assert(!check_traversal_auto_ready(&c, 0, 0, 0, 1));
+    CheckCommit retry;
+    assert(check_traversal_commit(&c, &retry));
+    assert(retry.kind == kind && retry.until == until && !strcmp(retry.key, test->key));
+    c.committing = 1;
+    check_traversal_committed(&c, 1);
+    assert(!c.active && !c.committing && !check_traversal_commit(&c, &commit));
+    c.automatic = 1;
+    check_traversal_begin(&c, kind, 300, 400);
+    c.pending = 1;
+    check_traversal_reset(&c);
+    assert(!c.active && !c.pending && !c.finished && !c.since && !c.until && !c.cursor &&
+           c.automatic);
+}
+
 static void checkpoint_commit_and_retry(void) {
-    const char *kinds[] = {"ARTICLES", "ARTICLES ALL", "ARTICLES HERE",     "ARTICLES SUBTREE",
-                           "MAIL",     "FILES",        "FILES tools/日本語"};
-    const unsigned numbers[] = {0, 0, 0, 0, 1, 2, 2};
-    const char *keys[] = {"", "", "42:0", "42:2", "", "", "tools/日本語"};
-    for (unsigned i = 0; i < sizeof(kinds) / sizeof(*kinds); i++) {
-        CheckTraversal c = {0};
-        CheckCommit commit;
-        unsigned kind = check_traversal_select(&c, kinds[i], 42);
-        assert(kind == numbers[i] && c.board == 42 && !strcmp(c.key, keys[i]));
-        assert(c.scope == (i == 2 ? 0 : i == 3 ? 2 : 1));
-        check_traversal_begin(&c, kind, 100, 200);
-        assert(c.cursor == (kind == 0 ? 1u : 0u) && c.since == 100 && c.until == 200);
-        memset(&commit, 0xff, sizeof(commit));
-        assert(!check_traversal_commit(&c, &commit));
-        assert(!commit.kind && !commit.until && !commit.key[0]);
-        c.pending = 1;
-        check_traversal_response(&c, "item\r\nEND NEXT 17\r\n");
-        assert(!c.pending && c.cursor == 17 && !c.finished);
-        check_traversal_response(&c, "ERR storage\r\n");
-        assert(!c.finished);
-        check_traversal_response(&c, "END NEXT 0\r\n");
-        assert(c.finished);
-        assert(check_traversal_commit(&c, &commit));
-        assert(commit.kind == kind && commit.until == 200 && !strcmp(commit.key, keys[i]));
-        for (unsigned mask = 0; mask < 64; mask++) {
-            c.automatic = !!(mask & 1);
-            c.finished = !!(mask & 2);
-            assert(check_traversal_auto_ready(&c, mask & 4, mask & 8, mask & 16, mask & 32) ==
-                   (mask == 35));
-        }
-        c.finished = 1;
-        c.automatic = 1;
-        c.committing = 1;
-        check_traversal_committed(&c, 0);
-        assert(c.active && c.finished && !c.automatic && !c.committing);
-        assert(check_traversal_commit(&c, &commit)); /* explicit retry retains window */
-        c.committing = 1;
-        check_traversal_committed(&c, 1);
-        assert(!c.active && !c.committing && !check_traversal_commit(&c, &commit));
-        c.automatic = 1;
-        check_traversal_begin(&c, kind, 300, 400);
-        c.pending = 1;
-        check_traversal_reset(&c);
-        assert(!c.active && !c.pending && !c.finished && !c.since && !c.until && !c.cursor &&
-               c.automatic);
+    const CheckCase cases[] = {
+        {"ARTICLES", 0, 1, ""},
+        {"ARTICLES ALL", 0, 1, ""},
+        {"ARTICLES HERE", 0, 0, "42:0"},
+        {"ARTICLES SUBTREE", 0, 2, "42:2"},
+        {"MAIL", 1, 1, ""},
+        {"FILES", 2, 1, ""},
+        {"FILES tools/日本語", 2, 1, "tools/日本語"},
+    };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        checkpoint_window(&cases[i], 100, 200);
+        checkpoint_window(&cases[i], UINT64_C(4294967297), UINT64_C(4294967496));
     }
 }
 
@@ -141,6 +163,7 @@ static void ordered_scans(void) {
     assert(mmm_scan_select(&scan, 0).target == MMM_TARGET_DEFAULT);
     assert(mmm_scan_select(&scan, 1).target == MMM_TARGET_DEFAULT);
     assert(!mmm_scan_advance(&scan) && !mmm_scan_retry(&scan, 0, 0));
+    assert(mmm_scan_continuation(&scan, 28) == 28 && !scan.at);
     MmmScanList list = {.custom = 1};
     mmm_scan_begin(&scan, &list);
     assert(scan.custom && !mmm_scan_current(&scan));
@@ -151,6 +174,10 @@ static void ordered_scans(void) {
     assert(scan.custom && !mmm_scan_current(&scan) && !mmm_scan_has_next(&scan));
     assert(mmm_scan_select(&scan, 1).target == MMM_TARGET_EMPTY);
 
+    list.custom = 0;
+    mmm_scan_begin(&scan, &list);
+    assert(mmm_scan_select(&scan, 0).target == MMM_TARGET_EMPTY);
+    list.custom = 1;
     list.count = MMM_SCAN_MAX;
     for (unsigned i = 0; i < list.count; i++) {
         list.rows[i].board = MMM_SCAN_MAX - i;
@@ -184,6 +211,41 @@ static void ordered_scans(void) {
     assert(!mmm_scan_continuation(&scan, 0) && scan.at == MMM_SCAN_MAX);
 }
 
+static void empty_scan_pages(void) {
+    MmmScanCursor scan;
+    MmmScanList list = {.custom = 1,
+                        .count = 3,
+                        .rows = {{.board = 9, .mode = MMM_SCAN_FALLBACK},
+                                 {.board = 4, .mode = MMM_SCAN_FALLBACK},
+                                 {.board = 7, .mode = MMM_SCAN_NEW}}};
+    mmm_scan_begin(&scan, &list);
+
+    /* A prior match suppresses the index even if the last page is empty. */
+    assert(!mmm_scan_retry(&scan, 1, 82));
+    assert(mmm_scan_continuation(&scan, 82) == 82 && scan.had_match);
+    assert(mmm_scan_retry(&scan, 0, 0));
+    assert(scan.at == 1 && !scan.had_match && !scan.fallback);
+
+    /* An empty index is tried once. Its continuation stays on that index. */
+    assert(mmm_scan_retry(&scan, 0, 0));
+    assert(scan.at == 1 && scan.fallback);
+    assert(mmm_scan_retry(&scan, 0, 17));
+    assert(mmm_scan_select(&scan, 0).target == MMM_TARGET_INDEX);
+    assert(mmm_scan_retry(&scan, 0, 0));
+    assert(scan.at == 2 && !scan.fallback && !scan.had_match);
+    assert(!mmm_scan_retry(&scan, 0, 0));
+    assert(!mmm_scan_advance(&scan));
+    assert(mmm_scan_select(&scan, 0).board == 7);
+    assert(!mmm_scan_continuation(&scan, 0) && !mmm_scan_current(&scan));
+
+    /* A displayed index page keeps its mode until the final page. */
+    mmm_scan_begin(&scan, &list);
+    assert(mmm_scan_retry(&scan, 0, 0));
+    assert(!mmm_scan_retry(&scan, 1, 5));
+    assert(mmm_scan_continuation(&scan, 5) == 5 && scan.fallback);
+    assert(mmm_scan_select(&scan, 0).target == MMM_TARGET_INDEX);
+}
+
 static void copy_board_ids(void) {
     MmmScanList list = {.count = 2};
     list.rows[0].board = 19;
@@ -207,6 +269,7 @@ static void copy_board_ids(void) {
 int main(void) {
     copy_board_ids();
     ordered_scans();
+    empty_scan_pages();
     navigation();
     checkpoints();
     puts(

@@ -1,9 +1,11 @@
 import pathlib
 import sys
 import tempfile
+from contextlib import closing
 import time
 from test_runtime import Client
 from reader_fixture import register_readers
+from connection_fixture import connected_clients, station_client
 from test_board import Server, post
 from test_members import auth, unread
 from test_notes import page
@@ -31,8 +33,7 @@ def ids(rows):
 
 def seed_search_index(binary, data, users, config):
     server = Server(binary, data, members=users, catalog=config)
-    alice, bob = Client(server.port), Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 2) as (alice, bob):
         auth(alice, 'alice')
         auth(bob, 'bob')
         assert results(alice, 'empty') == []
@@ -45,10 +46,6 @@ def seed_search_index(binary, data, users, config):
             post(bob, 'private filler', 'no match')
         expect(bob, 'BOARD 1', 'BOARD 1 Public')
         assert post(bob, 'last needle', 'tail') == 275
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
 
 
 def check_literal_matches(alice, guest):
@@ -108,8 +105,7 @@ def check_visibility_changes(alice, guest):
 
 def check_raw_search(binary, data, users, config, admins):
     server = Server(binary, data, members=users, catalog=config, admins=admins)
-    alice, bob, guest = Client(server.port), Client(server.port), Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 3) as (alice, bob, guest):
         auth(alice, 'alice')
         auth(bob, 'bob')
         expect(alice, 'HIDE 2', 'HIDDEN SAVED 2')
@@ -119,17 +115,11 @@ def check_raw_search(binary, data, users, config, admins):
         check_board_scope(alice, bob, before)
         check_index_gaps(alice, guest)
         check_visibility_changes(alice, guest)
-    finally:
-        alice.close()
-        bob.close()
-        guest.close()
-        server.close()
 
 
 def check_menu_pagination(binary, data, users, config, admins):
     server = Server(binary, data, members=users, catalog=config, admins=admins, menu=True)
-    first, second = Menu(server.port), Menu(server.port)
-    try:
+    with closing(server), connected_clients(Menu, server.port, 2) as (first, second):
         first.until()
         second.until()
         assert '検索語' in first.cmd('SEARCH', '> ')
@@ -145,10 +135,6 @@ def check_menu_pagination(binary, data, users, config, admins):
         assert 'Article #13' in first.cmd('13')
         assert 'Reply tree' in first.cmd('TREE')
         assert 'Search results' in second.cmd('SEARCH needle')
-    finally:
-        first.close()
-        second.close()
-        server.close()
 
 
 def check_telnet_search(binary, data, users, config, admins):
@@ -162,16 +148,12 @@ def check_telnet_search(binary, data, users, config, admins):
         telnet=True,
         language='en',
     )
-    client = TelnetClient(server.port)
-    try:
+    with station_client(server, TelnetClient) as client:
         client.until()
         assert b'Search text' in client.cmd('SEARCH', b'> ')
         out = client.cmd('needle')
         assert b'Search results' in out and b'last needle' in out
         assert b'Article #275' in client.cmd('275')
-    finally:
-        client.close()
-        server.close()
 
 
 def run(binary):

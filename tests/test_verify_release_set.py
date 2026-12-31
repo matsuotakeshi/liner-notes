@@ -23,6 +23,7 @@ from verify_release_set import (
     X86_CHECKS,
     X86_PLATFORMS,
     verify_set,
+    verify_x86,
 )
 import release_manifest
 
@@ -208,6 +209,57 @@ class ReuseArtifacts:
             return {'total_count': 1, 'artifacts': [artifact]}
         else:
             return {'id': 5}
+
+
+class NativeBuildTests(unittest.TestCase):
+    def setUp(self):
+        from x86_package import verify_candidate, write_candidate
+
+        self.verify_candidate = verify_candidate
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.candidates = {}
+        for platform in X86_PLATFORMS:
+            receipt, record = x86_fixture(Path(temp.name), platform)
+            info = {key: record[key] for key in ("platform", "architecture", "os_version")}
+            write_candidate(receipt.parent, info, SHA, record["version"], {})
+            target = "opensuse-i586" if platform == "opensuse-tumbleweed-i586" else platform
+            self.candidates[platform] = (target, receipt.parent)
+
+    def test_build_and_release_require_the_same_provenance(self):
+        for platform, (target, folder) in self.candidates.items():
+            self.verify_candidate(folder, target, SHA)
+            verify_x86(folder, platform, SHA, "0.74")
+            info = folder / "BUILD-INFO.txt"
+            original = info.read_text(encoding="ascii")
+            for key in ("platform", "architecture", "version"):
+                with self.subTest(platform=platform, key=key):
+                    lines = [
+                        key + "=different" if line.startswith(key + "=") else line
+                        for line in original.splitlines()
+                    ]
+                    info.write_text("\n".join(lines) + "\n", encoding="ascii")
+                    with self.assertRaisesRegex(ValueError, "32-bit package provenance"):
+                        self.verify_candidate(folder, target, SHA)
+                    with self.assertRaisesRegex(ValueError, "32-bit build provenance"):
+                        verify_x86(folder, platform, SHA, "0.74")
+
+    def test_native_checks_are_required_and_cannot_replace_service_acceptance(self):
+        for platform, (target, folder) in self.candidates.items():
+            (folder / "X86-ACCEPTANCE.json").unlink()
+            self.verify_candidate(folder, target, SHA)
+            with self.assertRaisesRegex(ValueError, "Missing or unsafe 32-bit acceptance"):
+                verify_x86(folder, platform, SHA, "0.74")
+            report = folder / "X86-CANDIDATE.json"
+            data = json.loads(report.read_text(encoding="utf8"))
+            checks = dict.fromkeys(("elf32", "dependencies", "make-check", "ssh"), "passed")
+            self.assertEqual(data["checks"], checks)
+            for key in checks:
+                with self.subTest(platform=platform, missing=key):
+                    data["checks"] = {k: v for k, v in checks.items() if k != key}
+                    report.write_text(json.dumps(data), encoding="utf8")
+                    with self.assertRaisesRegex(ValueError, "missing build or regression evidence"):
+                        self.verify_candidate(folder, target, SHA)
 
 
 class ReleaseSetTests(unittest.TestCase):

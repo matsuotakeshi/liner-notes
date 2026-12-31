@@ -1,6 +1,7 @@
 """Authoritative SQLite migration, restart, crash, exclusivity and rollback."""
 
-from contextlib import ExitStack, closing, contextmanager
+from contextlib import closing
+from connection_fixture import crash_with_clients
 from pathlib import Path
 import hashlib
 import sqlite3
@@ -53,20 +54,9 @@ def check_migrated_copy(binary, tool, p):
             assert read(client, 1)[2] == 'legacy article\r\n'
 
 
-@contextmanager
-def crash_with_live_client(server):
-    """Stop the writer before closing its client, even on a failed assertion."""
-    with ExitStack() as connections:
-        try:
-            client = connections.enter_context(closing(Client(server.port)))
-            yield client
-        finally:
-            server.close(crash=True)
-
-
 def check_exclusive_writer_and_crash(binary, board, members, options):
     server = Server(binary, board, members=members, options=options)
-    with crash_with_live_client(server) as client:
+    with crash_with_clients(server, Client, 1) as (client,):
         auth(client, 'alice')
         assert read(client, 1)[2] == 'legacy article\r\n'
         assert post(client, 'sqlite', 'SQLite authoritative article') == 2

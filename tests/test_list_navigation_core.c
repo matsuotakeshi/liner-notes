@@ -168,24 +168,72 @@ static void vaults(void) {
         assert(!p[i]);
     }
 }
+
+/** RTBBS consumes typed child rows directly, without parsing the legacy text listing. */
+static void replace_child_page(void) {
+    VaultNavigation v = {.path = "public"};
+    VaultNavigation source = {0};
+    const VaultNavigation *page = &source;
+    for (unsigned i = 0; i < VAULT_CHILD_SLOTS; i++) {
+        snprintf(source.children[i], sizeof(source.children[i]), "public/sub%u", i + 1);
+    }
+    vault_children_replace(&v, page->children, VAULT_CHILD_SLOTS + 1, 17);
+    assert(v.child_view && v.count == VAULT_CHILD_SLOTS && v.next == 17);
+    assert(!strcmp(vault_navigation_path(&v), "public"));
+    for (unsigned i = 0; i < VAULT_CHILD_SLOTS; i++) {
+        const char *child = vault_children_select(&v, i + 1);
+        assert(child && !strcmp(child, source.children[i]));
+    }
+
+    /* Reuse the worker's buffer. The visible page owns its copy. */
+    strcpy(source.children[0], "public/last");
+    assert(!strcmp(vault_children_select(&v, 1), "public/sub1"));
+    vault_children_replace(&v, page->children, 1, 0);
+    assert(v.count == 1 && !v.next && !vault_children_select(&v, 2));
+    assert(!strcmp(vault_children_select(&v, 1), "public/last"));
+    vault_children_replace(&v, page->children, 0, 0);
+    assert(v.child_view && !v.count && !v.next && !vault_children_select(&v, 1));
+    assert(!strcmp(vault_navigation_path(&v), "public"));
+}
+
+/** Reject malformed targets and cursors without committing a partially decoded scope. */
+static void rejected_report_fields(void) {
+    static const struct {
+        const char *suffix;
+        int paged;
+    } cases[] = {
+        {"", 1},       {"ALL 3", 0},  {"1 0", 1},        {"3 4 ", 1},         {"ALL ", 1},
+        {"ALL  3", 1}, {"ALL +3", 1}, {"ALL 1 2", 1},    {"1 3", 0},          {"1 2 3", 1},
+        {"0", 1},      {"-1", 1},     {"2147483648", 1}, {"1 2147483648", 1}, {"ALL 2147483648", 1},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        ReportArguments fields = {.target = 2, .cursor = 9, .all = 1};
+        assert(!report_arguments_parse(cases[i].suffix, cases[i].paged, &fields));
+        assert(fields.target == 2 && fields.cursor == 9 && fields.all == 1);
+    }
+}
+
 static void report_fields(void) {
     ReportArguments fields = {.target = 2, .cursor = 9, .all = 1};
-    assert(!report_arguments_parse("", 1, &fields));
-    assert(!report_arguments_parse("ALL 3", 0, &fields));
-    assert(!report_arguments_parse("1 0", 1, &fields));
-    assert(!report_arguments_parse("3 4 ", 1, &fields));
-    assert(fields.target == 2 && fields.cursor == 9 && fields.all == 1);
     assert(report_arguments_parse(NULL, 0, &fields));
     assert(!fields.target && !fields.cursor && !fields.all);
     assert(report_arguments_parse("ALL", 0, &fields));
     assert(!fields.target && !fields.cursor && fields.all);
+    assert(report_arguments_parse("0007 0003", 1, &fields));
+    assert(fields.target == 7 && fields.cursor == 3 && !fields.all);
+    assert(report_arguments_parse("ALL 2147483647", 1, &fields));
+    assert(!fields.target && fields.cursor == 2147483647u && fields.all);
+    assert(report_arguments_parse("2147483647", 0, &fields));
+    assert(fields.target == 2147483647u && !fields.cursor && !fields.all);
 }
 
 int main(void) {
+    rejected_report_fields();
     report_fields();
     reports();
     profiles();
     vaults();
+    replace_child_page();
     puts(
         "PASS: report scopes/capacity/markers, profile snapshot lifetime, vault selection/denial/parent/16-row boundaries");
     return 0;

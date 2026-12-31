@@ -1,7 +1,7 @@
 """Two real BBSes and two separate mutually authenticated link daemons."""
 
 import argparse
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 import asyncio
 import hashlib
 import json
@@ -16,6 +16,7 @@ from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
+from connection_fixture import close_in_order
 from test_board import Server
 from webui.bridge import Bridge, response_data
 import link_transport as tls
@@ -303,10 +304,19 @@ class _LinkDaemons:
         )
 
     def stop(self, i):
-        if self.processes[i]:
-            self.processes[i].terminate()
-            self.processes[i].wait(timeout=40)
+        process = self.processes[i]
+        if process is None:
+            return
+        process.terminate()
+        try:
+            process.wait(timeout=40)
+        except subprocess.TimeoutExpired:
+            # Reap only this fixture child. A forced shutdown must still fail the test.
+            process.kill()
+            process.wait(timeout=5)
             self.processes[i] = None
+            raise
+        self.processes[i] = None
 
     async def wait_for(self, test, seconds=45):
         deadline = time.monotonic() + seconds
@@ -375,6 +385,11 @@ async def _upgrade_peer_in_place(binary, servers, users, daemons, old_port, node
     await _check_reply_acknowledged(users, daemons)
 
 
+def _show_service_log(path):
+    if path.exists():
+        print(path.read_text())
+
+
 @asynccontextmanager
 async def _station_pair(p, binaries, services):
     """Own both stations through partial startup, restarts and peer replacement."""
@@ -405,20 +420,19 @@ async def _station_pair(p, binaries, services):
 
         yield servers, users, dirs, daemons
     finally:
-        for reservation in reservations:
-            reservation.close()
-        for i in range(2):
-            daemons.stop(i)
-        for log in logs:
-            log.close()
-        if sys.exc_info()[0]:
-            for d in dirs:
-                if (d / 'service.log').exists():
-                    print((d / 'service.log').read_text())
-        for b in users:
-            await b.close()
-        for server in servers:
-            server.close()
+        # Register the current pair after any replacements. Unwind in the original
+        # shutdown order, even when a stop, log read or client close fails.
+        async with AsyncExitStack() as pending:
+            pending.callback(close_in_order, servers)
+            for user in reversed(users):
+                pending.push_async_callback(user.close)
+            if sys.exc_info()[0]:
+                for d in reversed(dirs):
+                    pending.callback(_show_service_log, d / 'service.log')
+            pending.callback(close_in_order, logs)
+            for i in reversed(range(len(daemons.processes))):
+                pending.callback(daemons.stop, i)
+            pending.callback(close_in_order, reservations)
 
 
 async def exercise(binary, p, *, peer_binary=None, link_cli=None, peer_script=None):

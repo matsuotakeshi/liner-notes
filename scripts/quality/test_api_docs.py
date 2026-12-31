@@ -3,7 +3,9 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
+import zipfile
 
 import api_docs
 from scope import classify
@@ -21,7 +23,145 @@ CONTRACT = """
 </detaileddescription></memberdef>"""
 
 
+class SourceInventoryTests(unittest.TestCase):
+    def setUp(self):
+        self.populate(api_docs.SOURCES)
+
+    def populate(self, sources):
+        self.config = ET.Element("doxyfile")
+        self.inputs = ET.SubElement(self.config, "option", id="INPUT")
+        self.index = ET.Element("doxygenindex")
+        for number, name in enumerate(sources):
+            ET.SubElement(self.inputs, "value").text = "src/" + name
+            entry = ET.SubElement(self.index, "compound", kind="file", refid=f"page_{number}")
+            ET.SubElement(entry, "name").text = name
+
+    def test_index_order_is_independent_of_input_order(self):
+        self.index[:] = reversed(self.index)
+        ET.SubElement(self.index, "compound", kind="struct", refid="structUser")
+        pages = api_docs.documentation_files(self.config, self.index)
+        self.assertEqual(set(pages), set(api_docs.SOURCES))
+        self.assertIn("group_epoch_internal.h", pages)
+        self.assertIn("application_repository.h", pages)
+
+    def test_extra_headers_have_their_own_inventory(self):
+        headers = api_docs.EXTRA_HEADERS
+        self.assertTrue(set(headers).isdisjoint(api_docs.SOURCES))
+        with self.assertRaisesRegex(ValueError, "INPUT"):
+            api_docs.documentation_files(self.config, self.index, headers)
+
+        self.populate(headers)
+        pages = api_docs.documentation_files(self.config, self.index, headers)
+        self.assertEqual(set(pages), set(headers))
+        with self.assertRaisesRegex(ValueError, "INPUT"):
+            api_docs.documentation_files(self.config, self.index)
+        del self.index[-1]
+        with self.assertRaisesRegex(ValueError, "missing from documentation"):
+            api_docs.documentation_files(self.config, self.index, headers)
+
+    def test_disappearing_input_and_page_are_not_a_smaller_contract(self):
+        del self.inputs[-1]
+        del self.index[-1]
+        with self.assertRaisesRegex(ValueError, "INPUT"):
+            api_docs.documentation_files(self.config, self.index)
+
+    def test_duplicate_and_unreviewed_input_paths(self):
+        for path in (self.inputs[0].text, "other/members.h", "src/../members.h", "src/new.h"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "INPUT"):
+                self.inputs[-1].text = path
+                api_docs.documentation_files(self.config, self.index)
+
+    def test_each_configured_file_requires_a_page(self):
+        for pos, page in enumerate(list(self.index)):
+            with self.subTest(name=page.findtext("name")):
+                self.index.remove(page)
+                with self.assertRaisesRegex(ValueError, "missing from documentation"):
+                    api_docs.documentation_files(self.config, self.index)
+                self.index.insert(pos, page)
+
+    def test_index_rejects_duplicate_or_unreviewed_files(self):
+        for name in (self.index[0].findtext("name"), "foreign.h"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "API file"):
+                self.index[-1].find("name").text = name
+                api_docs.documentation_files(self.config, self.index)
+
+    def test_function_ids_are_unique_across_file_pages(self):
+        for page in self.index[:2]:
+            member = ET.SubElement(page, "member", kind="function", refid="same")
+            ET.SubElement(member, "name").text = "members_compact"
+        with self.assertRaisesRegex(ValueError, "across files"):
+            api_docs.function_index(self.index)
+        member.set("refid", "definition")
+        pages, targets = api_docs.function_index(self.index)
+        self.assertEqual(targets, {"same", "definition"})
+        self.assertEqual(pages["page_1"], {"definition": "members_compact"})
+
+    def test_file_functions_require_matching_index_entries(self):
+        member = ET.SubElement(self.index[0], "member", kind="function", refid="first")
+        ET.SubElement(member, "name").text = "write_row"
+        ET.SubElement(self.index[0], "member", kind="typedef", refid="type")
+        pages, targets = api_docs.function_index(self.index)
+        self.assertEqual(targets, {"first"})
+        function = ET.fromstring(CONTRACT)
+        function.set("id", "first")
+        expected = pages["page_0"]
+        api_docs.check_function_index("page_0", [function], expected)
+        for changed in (
+            {},
+            {"extra": "write_row"},
+            {"first": "other"},
+            {"first": "write_row", "extra": "other"},
+        ):
+            with self.subTest(index=changed), self.assertRaisesRegex(ValueError, "page_0"):
+                api_docs.check_function_index("page_0", [function], changed)
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            api_docs.check_function_index("page_0", [function, function], expected)
+        del function.attrib["id"]
+        with self.assertRaisesRegex(ValueError, "invalid"):
+            api_docs.check_function_index("page_0", [function], expected)
+
+    def test_index_requires_unique_local_page_identifiers(self):
+        for refid in ("", "../outside", self.index[0].get("refid")):
+            with self.subTest(refid=refid), self.assertRaisesRegex(ValueError, "page identifier"):
+                self.index[-1].set("refid", refid)
+                api_docs.documentation_files(self.config, self.index)
+
+
 class DocumentationTests(unittest.TestCase):
+    def test_archive_lifecycle(self):
+        def write_page(config, output):
+            output.mkdir()
+            (output / "index.html").write_text(config, encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "Doxyfile").write_text("member configuration", encoding="utf-8")
+            target = root / "build/quality/member-api.zip"
+            with (
+                patch("builtins.print"),
+                patch.object(api_docs, "ROOT", root),
+                patch.object(api_docs, "build", side_effect=write_page),
+                patch.object(api_docs, "verify") as members,
+                patch.object(api_docs, "verify_pages", return_value=63) as additional,
+            ):
+                api_docs.main()
+                members.assert_called_once()
+                additional.assert_not_called()
+                api_docs.main(extra_headers=True)
+                self.assertEqual(members.call_count, 2)
+                additional.assert_called_once()
+                self.assertEqual(additional.call_args.args[1], api_docs.EXTRA_HEADERS)
+                with zipfile.ZipFile(target) as archive:
+                    self.assertEqual(archive.namelist(), ["index.html"])
+                    self.assertEqual(archive.read("index.html"), b"member configuration")
+
+                before = target.read_bytes()
+                (root / "Doxyfile").write_text("changed configuration", encoding="utf-8")
+                additional.side_effect = ValueError("missing page")
+                with self.assertRaisesRegex(ValueError, "missing page"):
+                    api_docs.main(extra_headers=True)
+                self.assertEqual(target.read_bytes(), before)
+
     def test_exact_configuration_path(self):
         self.assertEqual(classify(Path("Doxyfile"), b""), "data")
         with self.assertRaises(ValueError):
@@ -47,16 +187,54 @@ class DocumentationTests(unittest.TestCase):
             root = Path(directory)
             (root / "html").mkdir()
             (root / "xml").mkdir()
-            (root / "xml/api.xml").write_text(f"<root>{CONTRACT}</root>", encoding="utf-8")
+            function = ET.fromstring(CONTRACT)
+            function.set("id", "api_1write")
+            document = ET.Element("root")
+            document.append(function)
+            ET.ElementTree(document).write(root / "xml/api.xml", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "HTML"):
                 api_docs.check_file(root, "api", {"write_row"}, set())
-            (root / "html/api.html").write_text("<html></html>", encoding="utf-8")
+            page = root / "html/api.html"
+            page.write_text("<html></html>", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "HTML target for write_row"):
+                api_docs.check_file(root, "api", {"write_row"}, set())
+            page.write_text('<a id="write"></a>', encoding="utf-8")
             api_docs.check_file(root, "api", {"write_row"}, set())
             header = root / "api.h"
             header.write_text("int write_row(int fd);\nvoid close_file(void);\n", encoding="utf-8")
             names = api_docs.expected_functions(api_docs.c_metrics.new_parser(), header)
             with self.assertRaisesRegex(ValueError, "close_file"):
                 api_docs.check_file(root, "api", names, set())
+
+    def test_html_destinations_use_the_matching_page_and_fragment(self):
+        function = ET.fromstring(CONTRACT)
+        function.set("id", "api_1anchor")
+        with tempfile.TemporaryDirectory() as directory:
+            page = Path(directory) / "api.html"
+            for content in ('<a name="anchor"></a>', '<h2 id="anchor">Name</h2>'):
+                page.write_text(content, encoding="utf-8")
+                api_docs.check_html_targets(page, "api", [function])
+                with self.assertRaisesRegex(ValueError, "HTML target"):
+                    api_docs.check_html_targets(page, "other", [function])
+
+    def test_html_fragment_mentions_are_not_destinations(self):
+        function = ET.fromstring(CONTRACT)
+        function.set("id", "api_1anchor")
+        with tempfile.TemporaryDirectory() as directory:
+            page = Path(directory) / "api.html"
+            for content in (
+                '<a href="#anchor">write_row</a>',
+                '<a id="r_anchor"></a>',
+                '<input name="anchor">',
+                '<!-- <a id="anchor"></a> -->',
+                '<script>const s = \'<a id="anchor"></a>\';</script>',
+            ):
+                page.write_text(content, encoding="utf-8")
+                with (
+                    self.subTest(content=content),
+                    self.assertRaisesRegex(ValueError, "HTML target"),
+                ):
+                    api_docs.check_html_targets(page, "api", [function])
 
     def test_links_must_resolve(self):
         section = ET.fromstring('<simplesect kind="see"><para>close_file</para></simplesect>')

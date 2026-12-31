@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from liner_test_paths import ROOT
 
@@ -26,6 +27,30 @@ class Names(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 seed_libraries(Path('/nonexistent-fixture'), required)
+
+
+class ProviderIdentity(unittest.TestCase):
+    def test_changed_provider_after_inspection_is_not_copied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'fixture'
+            root.mkdir()
+            dirs = [Path(tmp) / name for name in ('base', 'system', 'ports')]
+            for directory in dirs:
+                directory.mkdir()
+            source = dirs[0] / 'libfixture.so.1'
+            source.write_bytes(b'original')
+            source.chmod(0o444)
+
+            def change_file(path, readelf):
+                path.chmod(0o600)
+                path.write_bytes(b'different size')
+                path.chmod(0o444)
+                return path.name, []
+
+            with patch('freebsd_fixture_libraries.elf_dependencies', side_effect=change_file):
+                with self.assertRaisesRegex(ValueError, 'changed during inspection'):
+                    seed_libraries(root, [source.name], dirs)
+            self.assertEqual(list(root.iterdir()), [])
 
 
 class DynamicTags(unittest.TestCase):

@@ -4,6 +4,8 @@ import pathlib
 import sys
 import tempfile
 import time
+from contextlib import closing
+from connection_fixture import connected_clients
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -72,18 +74,12 @@ def check_logout(alice, bob):
 
 def check_outside_room(binary, directory):
     server = Server(binary, directory / 'bbs', members=directory / 'members')
-    alice, bob, carol = [Client(server.port) for _ in range(3)]
-    try:
+    with closing(server), connected_clients(Client, server.port, 3) as (alice, bob, carol):
         bob_id, alice_id = register_members(alice, bob, carol)
         check_online(alice)
         check_reply(alice, bob, bob_id, alice_id)
         check_busy_recipient(alice, bob, carol, bob_id)
         check_logout(alice, bob)
-    finally:
-        alice.close()
-        bob.close()
-        carol.close()
-        server.close()
 
 
 def login_terminals(alice, bob):
@@ -106,8 +102,7 @@ def check_telnet_redraw(binary, directory):
         telnet=True,
         language='en',
     )
-    alice, bob = Telnet(server.port), Telnet(server.port)
-    try:
+    with closing(server), connected_clients(Telnet, server.port, 2) as (alice, bob):
         connection_ids = login_terminals(alice, bob)
         alice.cmd('TALK ' + connection_ids[1].decode(), b'Talk #' + connection_ids[1] + b'> ')
         bob.send(b'PING')
@@ -119,10 +114,6 @@ def check_telnet_redraw(binary, directory):
         assert b'PONG' in response, response
         alice.cmd('//')
         alice.cmd('PING')
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
 
 
 def run(binary):

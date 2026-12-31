@@ -1,11 +1,13 @@
 """Reconcile real public/private reservations, including a lost start reply."""
 
+from contextlib import closing
 from pathlib import Path
 import hashlib
 import json
 import subprocess
 import sys
 import tempfile
+from connection_fixture import tracked_connections
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -120,12 +122,12 @@ def check_completion(args, bindings, states, identifiers, owner, work):
 
 def scenario(base, port, factory):
     spool, identity, work = create_spool(base, port, factory)
-    owner = factory('127.0.0.1', port, 'alice', PASSWORD)
-    stranger = factory('127.0.0.1', port, 'bob', PASSWORD)
-    manifest = {}
-    states = []
-    identifiers = []
-    try:
+    with tracked_connections() as track:
+        owner = track(factory('127.0.0.1', port, 'alice', PASSWORD))
+        stranger = track(factory('127.0.0.1', port, 'bob', PASSWORD))
+        manifest = {}
+        states = []
+        identifiers = []
         stage_reservations(work, owner, manifest, states, identifiers, identity, port, factory)
         write_batch_manifest(work, identity, manifest)
         args = (spool, work.name, identity[0], port, 'alice', PASSWORD)
@@ -133,9 +135,6 @@ def scenario(base, port, factory):
         check_active_cleanup(states, args, bindings)
         check_owner_isolation(stranger, identifiers)
         check_completion(args, bindings, states, identifiers, owner, work)
-    finally:
-        owner.close()
-        stranger.close()
 
 
 if __name__ == '__main__':
@@ -144,18 +143,12 @@ if __name__ == '__main__':
         p = Path(tmp)
         vault = p / 'vault'
         subprocess.run([ctl, 'init', vault], check=True, capture_output=True)
-        s = Server(binary, p / 'notes', members=p / 'members', vault=vault)
-        try:
+        with closing(Server(binary, p / 'notes', members=p / 'members', vault=vault)) as server:
             for user in ('alice', 'bob'):
-                c = Client(s.port)
-                try:
-                    auth(c, user, True)
-                finally:
-                    c.close()
+                with closing(Client(server.port)) as client:
+                    auth(client, user, True)
             for factory in (LineConnector, MailConnector):
-                scenario(p, s.port, factory)
-        finally:
-            s.close()
+                scenario(p, server.port, factory)
     print(
         'PASS real public/private reservation reconcile, lost reply binding, active cleanup refusal, owner isolation and published payload preservation'
     )

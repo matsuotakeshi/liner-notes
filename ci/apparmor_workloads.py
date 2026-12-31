@@ -2,11 +2,9 @@
 
 import asyncio
 import hashlib
-import json
 from pathlib import Path
 import sqlite3
 import subprocess
-import sys
 import time
 
 from ci.selinux_native import bbs_probe, copy_public_code
@@ -63,6 +61,38 @@ def resume_probe(fixture, port, spool, marker, sender):
         api.close()
 
 
+def _area_door_pid(door_uid):
+    pids = []
+    for stat_file in Path('/proc').glob('[0-9]*/status'):
+        try:
+            if f'Uid:\t{door_uid}\t' in stat_file.read_text():
+                pids.append(int(stat_file.parent.name))
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    (pid,) = pids
+    return pid
+
+
+def _exercise_area_member(fixture, c, database, name, member, marker):
+    c.until()
+    time.sleep(1.1)
+    c.cmd('LOGIN ' + name, b'> ')
+    c.cmd(PASSWORD)
+    c.cmd('GAME', b'0:main] > ')
+    c.cmd('1', marker)
+    pid = _area_door_pid(fixture.door)
+    fixture.check_label(pid, 'liner-notes-door')
+    c.send(b'bio\n')
+    c.until('新しい自己紹介 > '.encode())
+    c.send(f'apparmor-{name}\n'.encode())
+    c.until(marker)
+    with sqlite3.connect(database.as_uri() + '?mode=ro', uri=True) as db:
+        bio = db.execute('SELECT bio FROM lobby_bios WHERE user_id=?', (member,)).fetchone()
+    assert bio == (f'apparmor-{name}',), 'Game account does not match the BBS member'
+    c.send(b'q\n')
+    assert b'Back to BBS' in c.until(b'0:main] > ')
+
+
 def area_probe(fixture, port, copy):
     from door_isolation import processes
     from test_door_broker_linux import slot_released, wait_for
@@ -117,32 +147,7 @@ def area_probe(fixture, port, copy):
         for name, member in (('alice', 'LN1'), ('bob', 'LN2')):
             c = Client(port)
             try:
-                c.until()
-                time.sleep(1.1)
-                c.cmd('LOGIN ' + name, b'> ')
-                c.cmd(PASSWORD)
-                c.cmd('GAME', b'0:main] > ')
-                c.cmd('1', marker)
-                pids = []
-                for stat_file in Path('/proc').glob('[0-9]*/status'):
-                    try:
-                        if f'Uid:\t{fixture.door}\t' in stat_file.read_text():
-                            pids.append(int(stat_file.parent.name))
-                    except (FileNotFoundError, ProcessLookupError):
-                        continue
-                (pid,) = pids
-                fixture.check_label(pid, 'liner-notes-door')
-                c.send(b'bio\n')
-                c.until('新しい自己紹介 > '.encode())
-                c.send(f'apparmor-{name}\n'.encode())
-                c.until(marker)
-                with sqlite3.connect(database.as_uri() + '?mode=ro', uri=True) as db:
-                    bio = db.execute(
-                        'SELECT bio FROM lobby_bios WHERE user_id=?', (member,)
-                    ).fetchone()
-                assert bio == (f'apparmor-{name}',), 'Game account does not match the BBS member'
-                c.send(b'q\n')
-                assert b'Back to BBS' in c.until(b'0:main] > ')
+                _exercise_area_member(fixture, c, database, name, member, marker)
             finally:
                 c.close()
             wait_for(
@@ -227,19 +232,9 @@ telnet = true
         fixture.stop(unit)
 
 
-def maintenance_probe(fixture, source, core, copy):
-    root = fixture.path
-    backups = fixture.layout('var/backups/liner-notes', 0o700, fixture.bbs)
-    tools = root / 'usr/bin'
-    copy(source / 'dbconvert', tools / 'liner-notes-dbconvert')
-    archive, restored, done = backups / 'fixture.tar.gz', core / 'restored', backups / 'result'
+def _maintenance_commands(root, core, tools, archive, restored):
     scripts = root / 'usr/share/liner-notes/scripts'
-    fixture.file(
-        'etc/liner-notes/liner-notes.env',
-        'LINER_NOTES_OPTIONS="--database-structured /var/lib/liner-notes/liner.sqlite '
-        '2323 notes.dat members.dat"\n',
-    )
-    commands = [
+    return [
         (
             str(scripts / 'doctor.py'),
             '--root',
@@ -278,16 +273,34 @@ def maintenance_probe(fixture, source, core, copy):
             str(tools),
         ),
     ]
-    entry = fixture.file(
-        'usr/bin/liner-notes-admin',
+
+
+def _maintenance_launcher(commands, backups, done):
+    return (
         '#!/usr/bin/python3 -B\n'
         'import os, subprocess, sys\nfrom pathlib import Path\n'
         f'commands = {commands!r}\n'
         f'os.environ["TMPDIR"] = {str(backups)!r}\n'
         'for arguments in commands:\n'
         '    subprocess.run([sys.executable, "-B", *arguments], check=True)\n'
-        f'Path({str(done)!r}).write_text("verified\\n")\n',
-        0o755,
+        f'Path({str(done)!r}).write_text("verified\\n")\n'
+    )
+
+
+def maintenance_probe(fixture, source, core, copy):
+    root = fixture.path
+    backups = fixture.layout('var/backups/liner-notes', 0o700, fixture.bbs)
+    tools = root / 'usr/bin'
+    copy(source / 'dbconvert', tools / 'liner-notes-dbconvert')
+    archive, restored, done = backups / 'fixture.tar.gz', core / 'restored', backups / 'result'
+    fixture.file(
+        'etc/liner-notes/liner-notes.env',
+        'LINER_NOTES_OPTIONS="--database-structured /var/lib/liner-notes/liner.sqlite '
+        '2323 notes.dat members.dat"\n',
+    )
+    commands = _maintenance_commands(root, core, tools, archive, restored)
+    entry = fixture.file(
+        'usr/bin/liner-notes-admin', _maintenance_launcher(commands, backups, done), 0o755
     )
     unit = fixture.start(
         'backup-restore',

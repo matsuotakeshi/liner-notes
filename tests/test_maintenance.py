@@ -1,5 +1,6 @@
 """Offline archive safety, original preservation and real runtime round trips."""
 
+from contextlib import closing, contextmanager
 import shutil
 import hashlib
 import io
@@ -13,6 +14,7 @@ import tarfile
 import tempfile
 from unittest.mock import patch
 
+from connection_fixture import connected_clients, reconnect_client, tracked_connections
 from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -351,14 +353,23 @@ def login_accounts(alice, bob, admin):
 
 
 def register_accounts(binary, root):
-    from member_fixture import register_in_order
+    from member_fixture import seed_admin_station
 
-    server = start_live_server(binary, root, False)
-    try:
-        register_in_order(server, ('admin', 'alice', 'bob'))
-    finally:
-        server.close()
-    (root / 'admins').write_text('1\n')
+    seed_admin_station(
+        start_live_server(binary, root, False), root / 'admins', ('admin', 'alice', 'bob')
+    )
+
+
+@contextmanager
+def live_accounts(binary, root):
+    from test_runtime import Client
+
+    with (
+        closing(start_live_server(binary, root)) as server,
+        connected_clients(Client, server.port, 3) as clients,
+    ):
+        login_accounts(*clients)
+        yield server, clients
 
 
 def prepare_moved_thread_and_profile(alice, admin):
@@ -404,28 +415,15 @@ def prepare_live_data(binary, root, workspace, payload):
     from test_members import auth, PASSWORD
     from transfer_connectors import MailConnector
 
-    server = start_live_server(binary, root)
-    alice = Client(server.port)
-    bob = Client(server.port)
-    admin = Client(server.port)
-    connector = None
-    try:
-        login_accounts(alice, bob, admin)
+    with live_accounts(binary, root) as (server, clients):
+        alice, _, admin = clients
         prepare_moved_thread_and_profile(alice, admin)
-        alice.close()
-        alice = Client(server.port)
+        alice = reconnect_client(clients, alice, Client, server.port)
         auth(alice, 'alice')
-        connector = MailConnector('127.0.0.1', server.port, 'alice', PASSWORD)
-        ident = prepare_mail_history(alice, connector, payload)
-        rejected(lambda: tool.backup(root, 'notes', 'members', workspace / 'busy.tar.gz'))
-        assert not (workspace / 'busy.tar.gz').exists()
-    finally:
-        if connector:
-            connector.close()
-        alice.close()
-        bob.close()
-        admin.close()
-        server.close()
+        with closing(MailConnector('127.0.0.1', server.port, 'alice', PASSWORD)) as connector:
+            ident = prepare_mail_history(alice, connector, payload)
+            rejected(lambda: tool.backup(root, 'notes', 'members', workspace / 'busy.tar.gz'))
+            assert not (workspace / 'busy.tar.gz').exists()
     return ident
 
 
@@ -462,31 +460,17 @@ def check_restored_attachments(sender, recipient, sysop, ident, payload):
 
 
 def check_live_restore(binary, target, ident, payload):
-    from test_runtime import Client
     from test_members import PASSWORD
     from transfer_connectors import MailConnector
 
-    server = start_live_server(binary, target)
-    alice = Client(server.port)
-    bob = Client(server.port)
-    admin = Client(server.port)
-    sender = recipient = sysop = None
-    try:
-        login_accounts(alice, bob, admin)
-        check_restored_messages_and_profile(alice, bob, admin)
-        sender, recipient, sysop = [
-            MailConnector('127.0.0.1', server.port, name, PASSWORD)
-            for name in ('alice', 'bob', 'admin')
-        ]
-        check_restored_attachments(sender, recipient, sysop, ident, payload)
-    finally:
-        for conn in (sender, recipient, sysop):
-            if conn:
-                conn.close()
-        alice.close()
-        bob.close()
-        admin.close()
-        server.close()
+    with live_accounts(binary, target) as (server, clients):
+        check_restored_messages_and_profile(*clients)
+        with tracked_connections() as track:
+            sender, recipient, sysop = [
+                track(MailConnector('127.0.0.1', server.port, name, PASSWORD))
+                for name in ('alice', 'bob', 'admin')
+            ]
+            check_restored_attachments(sender, recipient, sysop, ident, payload)
 
 
 def integration(binary, ctl, memberctl=None):

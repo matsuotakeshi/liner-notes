@@ -1,7 +1,7 @@
 """Stage 2 real-socket and on-disk acceptance tests; no third-party modules."""
 
 import concurrent.futures
-from contextlib import ExitStack
+from contextlib import ExitStack, closing, contextmanager
 import pathlib
 import subprocess
 import sys
@@ -52,13 +52,25 @@ class Server:
         self.port = self._wait_for_listener()
         self.expected_errors = []
 
-    def _reap_failed_start(self):
+    def _reap_child(self):
         # EOF can mean a child crash. Retain its exit status before any kill.
         status = self.proc.poll()
         if status is None:
             self.proc.kill()
         self.proc.wait()
         return status
+
+    @contextmanager
+    def observe_exit(self):
+        """Close both pipes after the caller waits and reads diagnostics, even on failure."""
+        with closing(self.proc.stdout), closing(self.proc.stderr):
+            try:
+                yield self.proc
+                if self.proc.returncode is None:
+                    raise AssertionError('test did not wait for the server to exit')
+            finally:
+                if self.proc.returncode is None:
+                    self._reap_child()
 
     def _wait_for_listener(self):
         result = []
@@ -76,10 +88,10 @@ class Server:
                     failed.pop_all()
                     return port
             except BaseException:
-                self._reap_failed_start()
+                self._reap_child()
                 raise
 
-            exit_before_cleanup = self._reap_failed_start()
+            exit_before_cleanup = self._reap_child()
             raise AssertionError(
                 (
                     'startup',
@@ -94,16 +106,17 @@ class Server:
             )
 
     def close(self, crash=False, *, error_check=None):
-        timeout = test_wait_timeout("LINER_TEST_STOP_TIMEOUT", 5)
-        if crash:
-            self.proc.kill()
-        else:
-            self.proc.terminate()
-        try:
-            self.proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired as error:
-            self._fail_slow_shutdown(timeout, error)
-        errors = self.proc.stderr.read()
+        with self.observe_exit() as proc:
+            timeout = test_wait_timeout("LINER_TEST_STOP_TIMEOUT", 5)
+            if crash:
+                proc.kill()
+            else:
+                proc.terminate()
+            try:
+                proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired as error:
+                self._fail_slow_shutdown(timeout, error)
+            errors = proc.stderr.read()
         if error_check is None:
             assert errors.splitlines() == self.expected_errors, errors
         else:
@@ -264,10 +277,11 @@ def check_concurrent_posts(server, reader):
 
 
 def check_board_session(binary, store):
+    # The isolated Door consumer imports Server without the other test fixtures.
+    from connection_fixture import connected_clients
+
     server = Server(binary, store)
-    author = reader = None
-    try:
-        author, reader = Client(server.port), Client(server.port)
+    with closing(server), connected_clients(Client, server.port, 2) as (author, reader):
         check_cancelled_draft(author, reader)
         check_multiline_replies(author, reader)
         check_rejected_posts(reader)
@@ -275,52 +289,33 @@ def check_board_session(binary, store):
         check_concurrent_posts(server, reader)
         reject_store(binary, store, check_bytes=False)
         print('PASS: second process cannot open the same store')
-        author.close()
-        reader.close()
-        author = reader = None
-    finally:
-        if author:
-            author.close()
-        if reader:
-            reader.close()
-        server.close()
 
 
 def crash_after_post(binary, store):
+    from connection_fixture import crash_with_clients
+
     server = Server(binary, store)
-    client = Client(server.port)
-    try:
+    # Closing the socket first races SIGKILL against the userlog's
+    # disconnect write, testing a truncated log instead of article durability.
+    with crash_with_clients(server, Client, 1) as (client,):
         assert read(client, 1)[1] == '最初の投稿'
         assert read(client, 2)[0] == read(client, 3)[0] == 1
         assert post(client, 'after restart', 'persist') == 20
-    finally:
-        # Crash after the acknowledged post while the guest is idle.
-        # Closing the socket first races SIGKILL against the userlog's
-        # disconnect write, testing a truncated log instead of article durability.
-        try:
-            server.close(crash=True)
-        finally:
-            client.close()
 
 
 def check_recovery_and_disconnect(binary, store):
-    server = Server(binary, store)
-    client = Client(server.port)
-    try:
-        assert read(client, 20) == (0, 'after restart', 'persist\r\n')
-        client.send(b'POST disconnected draft\n')
-        client.expect(b'EDIT end with . or /CANCEL')
-        client.send(b'not committed\n')
-        client.close()
+    with closing(Server(binary, store)) as server:
+        with closing(Client(server.port)) as client:
+            assert read(client, 20) == (0, 'after restart', 'persist\r\n')
+            client.send(b'POST disconnected draft\n')
+            client.expect(b'EDIT end with . or /CANCEL')
+            client.send(b'not committed\n')
         time.sleep(0.1)
-        client = Client(server.port)
-        client.send(b'LIST 20\n')
-        client.expect(b'LIST 20')
-        assert client.line() == b'20 0 after restart'
-        client.expect(b'END NEXT 0')
-    finally:
-        client.close()
-        server.close()
+        with closing(Client(server.port)) as client:
+            client.send(b'LIST 20\n')
+            client.expect(b'LIST 20')
+            assert client.line() == b'20 0 after restart'
+            client.expect(b'END NEXT 0')
     print('PASS: clean restart and forced process termination retain acknowledged posts')
     print('PASS: disconnected draft is not saved')
 
@@ -346,15 +341,14 @@ def check_damaged_stores(binary, root, store):
 
 
 def check_short_write(binary, root):
+    from connection_fixture import connected_clients
     from fault_io import journal_write_limit
 
     limited_file_size = journal_write_limit(128)
 
     broken = root / 'limited.dat'
     server = Server(binary, broken, preexec_fn=limited_file_size, options=["--user-log", "-"])
-    client = Client(server.port)
-    peer = Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 2) as (client, peer):
         client.send(b'POST failure\n')
         client.expect(b'EDIT end with . or /CANCEL')
         client.send(b'cannot fit\n.\n')
@@ -368,10 +362,6 @@ def check_short_write(binary, root):
         client.expect(b'EDIT end with . or /CANCEL')
         client.send(b'no more writes\n.\n')
         client.expect(b'ERR storage unavailable')
-    finally:
-        client.close()
-        peer.close()
-        server.close()
     assert broken.stat().st_size == 128
     reject_store(binary, broken)
     print('PASS: real OS short-write failure is not acknowledged/published; peers survive')

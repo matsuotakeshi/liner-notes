@@ -6,7 +6,7 @@ import re
 import subprocess
 import time
 
-from display_resource_fixture import defaults, put, validate
+from display_resource_fixture import defaults, put, station_terminal, validate
 from test_board import Server, post
 from test_mail import send as send_mail
 from member_fixture import login_member
@@ -896,20 +896,9 @@ def check_classic_reading_guides(runtime, root):
     ):
         auth(client, "reader", create=True)
         number = post(client, "Title ${ITEM_ID}", "Literal @RESET@ ${ROW_AUTHOR}")
-    with (
-        closing(
-            Server(
-                runtime,
-                board,
-                members=members,
-                menu=True,
-                telnet=True,
-                language="en",
-                options=["--display-local-dir", str(local)],
-            )
-        ) as server,
-        closing(Client(server.port)) as client,
-    ):
+    with station_terminal(
+        runtime, board, members, "en", ["--display-local-dir", str(local)]
+    ) as client:
         client.until()
         client.cmd("LOGIN reader", b"> ")
         assert b"Signed in as reader" in client.cmd(PASSWORD)

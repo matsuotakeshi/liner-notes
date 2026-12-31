@@ -75,6 +75,15 @@ def wait_state(session, wanted, timeout=45):
     raise AssertionError("SMF did not reach " + wanted + ": " + repr(state))
 
 
+def wait_for_replacement(session, pidfile, previous, timeout):
+    """Keep the SMF lease alive until the runtime PID changes."""
+    deadline = time.monotonic() + timeout
+    while int(pidfile.read_text()) == previous and time.monotonic() < deadline:
+        session.request("ping")
+        time.sleep(0.2)
+    assert int(pidfile.read_text()) != previous
+
+
 def write_private(path, value):
     path.write_text(json.dumps(value) + "\n")
     path.chmod(0o600)
@@ -117,6 +126,107 @@ def verify_install():
             raise ValueError("Installed fixed SMF fixture differs from reviewed source: " + name)
 
 
+def launcher_source(pidfile, data, port):
+    """Build the private fixture launcher without starting a process."""
+    runtime = str(ROOT / "runtime")
+    arguments = [
+        runtime,
+        "--bind",
+        "127.0.0.1",
+        str(port),
+        str(data / "notes.dat"),
+        str(data / "members.dat"),
+    ]
+    return (
+        f"#!{sys.executable}\n"
+        "import os\nfrom pathlib import Path\n"
+        f"pidfile = Path({str(pidfile)!r})\n"
+        "temporary = pidfile.with_suffix('.new')\n"
+        "temporary.write_text(str(os.getpid()))\n"
+        "os.replace(temporary, pidfile)\n"
+        f"os.execv({runtime!r}, {arguments!r})\n"
+    )
+
+
+def connect_client(session, port, client_factory):
+    """Retry only a refused connection while the private runtime starts."""
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            return client_factory(port)
+        except OSError as error:
+            if isinstance(error, ConnectionRefusedError) and time.monotonic() < deadline:
+                session.request("ping")
+                time.sleep(0.2)
+                continue
+            connection_diagnostics(session, port, error)
+            raise
+
+
+def exercise_runtime(session, port, pidfile, work, config, settings):
+    """Check the selected service while run owns the session and selection."""
+    assert wait_state(session, "disabled")["enabled"] == "false"
+    session.request("enable")
+    assert wait_state(session, "online")["enabled"] == "true"
+    sys.path.insert(0, str(ROOT / "tests"))
+    from test_runtime import Client
+    from test_members import auth
+    from test_board import post, read
+
+    def ping(create=False):
+        client = connect_client(session, port, Client)
+        try:
+            client.send(b"PING\n")
+            client.expect(b"PONG")
+            auth(client, "smfprobe", create)
+            if create:
+                assert post(client, "SMF retained title", "SMF retained body") == 1
+            else:
+                assert "SMF retained body" in read(client, 1)[2]
+        finally:
+            client.close()
+
+    ping(create=True)
+    # The service cannot grant CI permission to replace its root-owned
+    # method/credential metadata. Attempt an unchanged method value only.
+    method = "/usr/bin/python3.13 -I /opt/liner-notes-ci/solaris_smf_method.py"
+    denied = subprocess.run(
+        ["/usr/sbin/svccfg", "-s", FMRI, "setprop", "start/exec", "=", "astring:", method],
+        capture_output=True,
+    )
+    assert denied.returncode != 0, "CI unexpectedly has SMF method modification rights"
+    first = int(pidfile.read_text())
+    session.request("restart")
+    wait_state(session, "online")
+    wait_for_replacement(session, pidfile, first, timeout=30)
+    ping()
+    # Kill only the current synthetic runtime; SMF must recover its contract.
+    crashed = int(pidfile.read_text())
+    owner = subprocess.check_output(
+        ["/usr/bin/ps", "-p", str(crashed), "-o", "uid="], text=True
+    ).strip()
+    executable = Path("/proc") / str(crashed) / "path/a.out"
+    assert int(owner) == os.geteuid() and executable.resolve() == (ROOT / "runtime").resolve()
+    os.kill(crashed, signal.SIGKILL)
+    wait_for_replacement(session, pidfile, crashed, timeout=45)
+    assert wait_state(session, "online")["enabled"] == "true"
+    ping()
+    session.request("disable")
+    assert wait_state(session, "disabled")["enabled"] == "false"
+    # Configuration failure enters maintenance; it must not appear online.
+    write_private(config, {**settings, "program": str(work / "absent")})
+    session.request("enable")
+    wait_state(session, "maintenance")
+    write_private(config, settings)
+    session.request("clear")
+    wait_state(session, "online")
+    ping()
+    log = session.request("log")["log_tail"]
+    assert "LISTEN 127.0.0.1 " in log and "Liner Notes SMF:" in log
+    (work / "service.log").write_text(log)
+    print("SMF_LOG " + json.dumps(log))
+
+
 def run():
     if sys.platform != "sunos5" or os.geteuid() == 0:
         raise ValueError("Non-root Solaris CI only")
@@ -138,31 +248,7 @@ def run():
         port = probe.getsockname()[1]
     pidfile = work / "runtime.pid"
     launcher = work / "launch.py"
-    launcher.write_text(
-        "#!"
-        + sys.executable
-        + "\nimport os\nfrom pathlib import Path\n"
-        + "pidfile = Path("
-        + repr(str(pidfile))
-        + ")\n"
-        + "temporary = pidfile.with_suffix('.new')\n"
-        + "temporary.write_text(str(os.getpid()))\n"
-        + "os.replace(temporary, pidfile)\n"
-        + "os.execv("
-        + repr(str(ROOT / "runtime"))
-        + ", "
-        + repr(
-            [
-                str(ROOT / "runtime"),
-                "--bind",
-                "127.0.0.1",
-                str(port),
-                str(data / "notes.dat"),
-                str(data / "members.dat"),
-            ]
-        )
-        + ")\n"
-    )
+    launcher.write_text(launcher_source(pidfile, data, port))
     launcher.chmod(0o700)
     config = work / "launch.json"
     settings = {"program": str(launcher), "working_directory": str(data), "arguments": ["smf-test"]}
@@ -193,85 +279,7 @@ def run():
             selection.unlink()
         write_private(selection, {"source": str(ROOT), "sha": sha, "config": str(config)})
         selected = True
-        assert wait_state(session, "disabled")["enabled"] == "false"
-        session.request("enable")
-        assert wait_state(session, "online")["enabled"] == "true"
-        sys.path.insert(0, str(ROOT / "tests"))
-        from test_runtime import Client
-        from test_members import auth
-        from test_board import post, read
-
-        def ping(create=False):
-            deadline = time.monotonic() + 30
-            while True:
-                try:
-                    client = Client(port)
-                    break
-                except OSError as error:
-                    if isinstance(error, ConnectionRefusedError) and time.monotonic() < deadline:
-                        session.request("ping")
-                        time.sleep(0.2)
-                        continue
-                    connection_diagnostics(session, port, error)
-                    raise
-            try:
-                client.send(b"PING\n")
-                client.expect(b"PONG")
-                auth(client, "smfprobe", create)
-                if create:
-                    assert post(client, "SMF retained title", "SMF retained body") == 1
-                else:
-                    assert "SMF retained body" in read(client, 1)[2]
-            finally:
-                client.close()
-
-        ping(create=True)
-        # The service cannot grant CI permission to replace its root-owned
-        # method/credential metadata. Attempt an unchanged method value only.
-        method = "/usr/bin/python3.13 -I /opt/liner-notes-ci/solaris_smf_method.py"
-        denied = subprocess.run(
-            ["/usr/sbin/svccfg", "-s", FMRI, "setprop", "start/exec", "=", "astring:", method],
-            capture_output=True,
-        )
-        assert denied.returncode != 0, "CI unexpectedly has SMF method modification rights"
-        first = int(pidfile.read_text())
-        session.request("restart")
-        wait_state(session, "online")
-        deadline = time.monotonic() + 30
-        while int(pidfile.read_text()) == first and time.monotonic() < deadline:
-            session.request("ping")
-            time.sleep(0.2)
-        assert int(pidfile.read_text()) != first
-        ping()
-        # Kill only the current synthetic runtime; SMF must recover its contract.
-        crashed = int(pidfile.read_text())
-        owner = subprocess.check_output(
-            ["/usr/bin/ps", "-p", str(crashed), "-o", "uid="], text=True
-        ).strip()
-        executable = Path("/proc") / str(crashed) / "path/a.out"
-        assert int(owner) == os.geteuid() and executable.resolve() == (ROOT / "runtime").resolve()
-        os.kill(crashed, signal.SIGKILL)
-        deadline = time.monotonic() + 45
-        while int(pidfile.read_text()) == crashed and time.monotonic() < deadline:
-            session.request("ping")
-            time.sleep(0.2)
-        assert int(pidfile.read_text()) != crashed
-        assert wait_state(session, "online")["enabled"] == "true"
-        ping()
-        session.request("disable")
-        assert wait_state(session, "disabled")["enabled"] == "false"
-        # Configuration failure enters maintenance; it must not appear online.
-        write_private(config, {**settings, "program": str(work / "absent")})
-        session.request("enable")
-        wait_state(session, "maintenance")
-        write_private(config, settings)
-        session.request("clear")
-        wait_state(session, "online")
-        ping()
-        log = session.request("log")["log_tail"]
-        assert "LISTEN 127.0.0.1 " in log and "Liner Notes SMF:" in log
-        (work / "service.log").write_text(log)
-        print("SMF_LOG " + json.dumps(log))
+        exercise_runtime(session, port, pidfile, work, config, settings)
     finally:
         if session is not None:
             session.close()

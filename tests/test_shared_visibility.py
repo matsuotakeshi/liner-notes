@@ -21,12 +21,12 @@ from link_store import Store, Ed25519PrivateKey, identity, public_bytes
 from link_fixture import (
     board_origins,
     close_link_stations,
-    other_stations,
-    relay_batches,
+    open_station_store,
     seed_link_members,
     station_keys,
+    sync_board_round,
 )
-from link_bbs import Core, export_board, apply_pending
+from link_bbs import Core, apply_pending
 from link_maintenance import snapshot, bootstrap
 from webui.bridge import Bridge, response_data
 from webui.app import create_app
@@ -94,14 +94,6 @@ async def submit_article(author, title, parent):
     import re
 
     return int(re.search(r'SAVED (\d+)', text)[1])
-
-
-async def sync_round(stores, cores, board, edges, *, reverse):
-    for store, core in zip(stores, cores):
-        await export_board(store, core, board, 2)
-    relay_batches(stores, edges, reverse=reverse, check_duplicates=True)
-    for store, core in zip(stores, cores):
-        await apply_pending(store, core, {board: 2})
 
 
 async def seed_mixed_origin_tree(post, sync, ring, star):
@@ -375,7 +367,9 @@ async def exercise(binary, root):
 
     async def sync(edges, reverse=False):
         for _ in range(5):
-            await sync_round(stores, cores, board, edges, reverse=reverse)
+            await sync_board_round(
+                stores, cores, board, edges, local_board=2, reverse=reverse, check_duplicates=True
+            )
 
     async def concealed(node, numbers):
         await _check_concealed_commands(clients[node]['other'], numbers)
@@ -395,14 +389,7 @@ async def exercise(binary, root):
             clients.append({})
             await connect_moderated_clients(server, clients[i], password, grant_sigop=True)
             cores.append(await open_link_core(server, d))
-            stores.append(
-                Store(
-                    d / 'link.sqlite',
-                    keys[i],
-                    origins,
-                    other_stations(origins, ids[i]),
-                )
-            )
+            stores.append(open_station_store(d / 'link.sqlite', keys, ids, origins, i))
 
         await seed_mixed_origin_tree(post, sync, ring, star)
         await check_local_moderation(clients, stores, ids, sync, star, concealed)

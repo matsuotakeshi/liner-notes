@@ -131,6 +131,54 @@ static void template_bounds(DisplayCapabilities plain) {
     assert(!display_template_validate(embedded, sizeof(embedded), NULL, 0, &error));
 }
 
+static void required_notice(void) {
+    static const char *const missing[] = {"@IF IS_MEMBER@${USER_NAME}@ENDIF@",
+                                          "@IF OTHER@skip@ELSE@${USER_NAME}@ENDIF@",
+                                          "${USER_NAME:L4}", "$${USER_NAME}", "${USER_NO}"};
+    DisplayError error;
+    for (size_t i = 0; i < sizeof(missing) / sizeof(*missing); i++) {
+        const char *src = missing[i];
+        assert(display_template_validate(src, strlen(src), fields, FIELD_COUNT, NULL));
+        assert(!display_template_validate_required(src, strlen(src), fields, FIELD_COUNT,
+                                                   "USER_NAME", &error));
+        assert(error.line == 1 && error.message);
+    }
+    const char valid[] = "@IF IS_MEMBER@${USER_NAME:L4}@ENDIF@\n${USER_NAME}";
+    assert(display_template_validate_required(valid, sizeof(valid) - 1, fields, FIELD_COUNT,
+                                              "USER_NAME", &error));
+    assert(!error.line && !error.message);
+}
+
+static void reset_capacity(DisplayCapabilities color) {
+    const char src[] = "@BOLD@X";
+    const char expected[] = "\033[1mX\033[0m";
+    char out[sizeof(expected)];
+    DisplayError error;
+    /* The text fits. The final reset and terminator must fit as well. */
+    assert(!display_template_render(src, sizeof(src) - 1, NULL, 0, color, out, sizeof(out) - 1,
+                                    &error));
+    assert(!out[0] && error.line == 1 && error.message);
+    assert(display_template_render(src, sizeof(src) - 1, NULL, 0, color, out, sizeof(out), &error));
+    assert(!error.line && !error.message && !memcmp(out, expected, sizeof(out)));
+}
+
+static void expanded_output_limit(DisplayCapabilities plain) {
+    /* One LF expands to two bytes. A larger caller buffer cannot raise the limit. */
+    static char source[DISPLAY_OUTPUT_MAX / 2];
+    static char out[DISPLAY_OUTPUT_MAX + 1];
+    DisplayError error;
+    memset(source, '\n', sizeof(source));
+    assert(display_template_validate(source, sizeof(source), NULL, 0, &error));
+    assert(
+        !display_template_render(source, sizeof(source), NULL, 0, plain, out, sizeof(out), &error));
+    assert(!out[0] && error.line == sizeof(source) && error.message);
+    source[0] = 'X';
+    assert(
+        display_template_render(source, sizeof(source), NULL, 0, plain, out, sizeof(out), &error));
+    assert(!error.line && !error.message);
+    assert(strlen(out) == DISPLAY_OUTPUT_MAX - 1 && out[0] == 'X');
+}
+
 int main(void) {
     DisplayCapabilities plain = {0}, color = {.ansi = 1, .bell = 1};
     palette_roles();
@@ -139,5 +187,8 @@ int main(void) {
     column_layout(plain);
     template_validation(plain);
     template_bounds(plain);
+    required_notice();
+    reset_capacity(color);
+    expanded_output_limit(plain);
     return 0;
 }

@@ -5,7 +5,7 @@ import pathlib
 import sys
 import tempfile
 import hashlib
-from connection_fixture import close_in_order
+from connection_fixture import tracked_connections
 from member_fixture import login_member, register_station_members
 from test_board import Server
 from test_telnet import Client as Telnet
@@ -82,13 +82,8 @@ def _private_mail_server(binary, p, helper):
 
 @contextmanager
 def _attachment_clients(port):
-    clients = []
-
-    def track(client):
-        clients.append(client)
-        return client
-
-    try:
+    # Close the terminals before the connectors, also on partial setup.
+    with tracked_connections() as track:
         sender = track(Telnet(port))
         recipient = track(Telnet(port))
         api = track(MailConnector('127.0.0.1', port, 'alice', PASSWORD))
@@ -98,9 +93,6 @@ def _attachment_clients(port):
             login_member(client, name, PASSWORD)
             client.cmd('PAGER OFF')
         yield sender, recipient, api, raw, admin
-    finally:
-        # Close the terminals before the connectors, also on partial setup.
-        close_in_order(clients)
 
 
 def run(binary, receiver, sender):

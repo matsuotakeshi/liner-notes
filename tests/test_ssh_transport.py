@@ -95,6 +95,17 @@ def check_socket_flags(pid, ports):
     assert checked == {(port, state) for port in ports for state in ('01', '0A')}, checked
 
 
+def _write_member_keys(root, key):
+    private = root / 'client-key'
+    key.write_private_key_file(str(private))
+    private.chmod(0o600)
+    keys = root / 'member-keys'
+    fingerprint = hashlib.sha256(key.asbytes()).hexdigest()
+    keys.write_text(f'1 {fingerprint}\n')
+    keys.chmod(0o600)
+    return private, keys, fingerprint
+
+
 def prepare_ssh_doors(root):
     game = root / 'game'
     write_python_door(
@@ -617,13 +628,7 @@ def run(binary):
         subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(host)], check=True)
         key = paramiko.RSAKey.generate(2048)
         wrong_key = paramiko.RSAKey.generate(2048)
-        private = root / 'client-key'
-        key.write_private_key_file(str(private))
-        private.chmod(0o600)
-        keys = root / 'member-keys'
-        fingerprint = hashlib.sha256(key.asbytes()).hexdigest()
-        keys.write_text(f'1 {fingerprint}\n')
-        keys.chmod(0o600)
+        private, keys, fingerprint = _write_member_keys(root, key)
         admins = root / 'admins'
         admins.write_text('1\n')
         doors = prepare_ssh_doors(root)

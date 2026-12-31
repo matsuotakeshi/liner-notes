@@ -11,6 +11,7 @@ from display_resource_fixture import (
     defaults,
     put,
     stage_stock_display,
+    station_terminal,
 )
 from member_fixture import login_member, register_raw_members
 from test_board import Server, post
@@ -463,20 +464,7 @@ def check_stock_settings_and_role_guides(runtime, root):
         _customize_stock_settings(stock, lang)
         board, members = root / ("board-" + lang), root / ("members-" + lang)
         options = ["--ui-policy", "ALL", "--ui-allow", ",".join(PROFILES)]
-        with (
-            closing(
-                Server(
-                    str(installed),
-                    board,
-                    members=members,
-                    telnet=True,
-                    menu=True,
-                    language=lang,
-                    options=options,
-                )
-            ) as server,
-            closing(Client(server.port)) as client,
-        ):
+        with station_terminal(str(installed), board, members, lang, options) as client:
             _check_installed_settings_across_profiles(client, lang)
 
     board, members, admins = root / "roles", root / "accounts", root / "admins"

@@ -6,10 +6,16 @@ from pathlib import Path
 import sys
 import tempfile
 
-from display_resource_fixture import PROFILES, PROMPTS, connect, defaults, put, validate
+from display_resource_fixture import (
+    PROFILES,
+    PROMPTS,
+    connect,
+    defaults,
+    put,
+    station_terminal,
+    validate,
+)
 from display_menu_inventory import guide_names
-from test_board import Server
-from test_telnet import Client
 from display_menu_scenarios import (
     check_custom_panels,
     check_menu_recovery,
@@ -134,25 +140,12 @@ def check_member_news(runtime, root, local, options):
         "ui/rtbbs/en/systemnews.txt",
         "@IF IS_MEMBER@Signed in as ${USER_NAME}@ELSE@Guest news@ENDIF@\n",
     )
-    server = Server(
-        runtime,
-        root / "board",
-        members=root / "members",
-        telnet=True,
-        menu=True,
-        language="en",
-        options=options,
-    )
-    client = Client(server.port)
-    try:
+    with station_terminal(runtime, root / "board", root / "members", "en", options) as client:
         assert b"Guest news" in client.until()
         client.send(b"REGISTER alice\r\nexample-test-only-4812\r\n")
         member = client.until()
         assert b"Signed in as alice" in member and b"Guest news" not in member, member
         assert b"example-test-only-4812" not in client.wire
-    finally:
-        client.close()
-        server.close()
 
 
 def check_custom_ui_selection(runtime, root, local, options):
@@ -169,17 +162,9 @@ def check_custom_ui_selection(runtime, root, local, options):
         "Chooser: ${UI_NAME} / ${UI_POLICY} / ${DEFAULT_UI}\n",
     )
     switch = ["--ui-policy", "MEMBERS", "--ui-allow", ",".join(profiles)]
-    server = Server(
-        runtime,
-        root / "board",
-        members=root / "members",
-        telnet=True,
-        menu=True,
-        language="en",
-        options=[*options, *switch, "--disable", "mail"],
-    )
-    client = Client(server.port)
-    try:
+    with station_terminal(
+        runtime, root / "board", root / "members", "en", [*options, *switch, "--disable", "mail"]
+    ) as client:
         client.until()
         client.cmd("LOGIN alice", b"> ")
         client.cmd("example-test-only-4812", prompts[0])
@@ -192,9 +177,6 @@ def check_custom_ui_selection(runtime, root, local, options):
             assert f"Chooser: {name} / MEMBERS / rtbbs".encode() in chooser, chooser
             assert b"erika-k" in chooser, chooser
             client.cmd("UI CANCEL", prompt)
-    finally:
-        client.close()
-        server.close()
     return switch
 
 

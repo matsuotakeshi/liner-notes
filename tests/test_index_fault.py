@@ -6,6 +6,7 @@ import subprocess
 import os
 import signal
 from pathlib import Path
+from connection_fixture import station_client
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth
@@ -21,14 +22,9 @@ def run(binary):
         p = Path(tmp)
         board = p / 'notes'
         members = p / 'members'
-        s = Server(binary, board, members=members)
-        c = Client(s.port)
-        try:
+        with station_client(Server(binary, board, members=members), Client) as c:
             auth(c, 'alice', True)
             post(c, 'original', 'unchanged')
-        finally:
-            c.close()
-            s.close()
         before = {
             x: x.read_bytes()
             for x in p.iterdir()

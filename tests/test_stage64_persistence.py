@@ -7,6 +7,7 @@ import tempfile
 import subprocess
 import sqlite3
 import time
+from connection_fixture import connected_clients
 from member_fixture import member_server_factory
 from test_board import post
 from test_runtime import Client
@@ -35,10 +36,7 @@ def import_file(ctl, vault, source):
 
 
 def seed_accounts_and_news(start, admins):
-    server = start()
-    admin = Client(server.port)
-    alice = Client(server.port)
-    try:
+    with closing(start()) as server, connected_clients(Client, server.port, 2) as (admin, alice):
         auth(admin, 'admin', True)
         auth(alice, 'alice', True)
         for i in range(10):
@@ -47,10 +45,6 @@ def seed_accounts_and_news(start, admins):
         admin.send(b'old mail\n')
         assert cmd(admin, '.') == b'MAIL SENT 1'
         cmd(admin, 'MAIL EXIT')
-    finally:
-        admin.close()
-        alice.close()
-        server.close()
     admins.write_text('1\n')
     time.sleep(1.05)
 
@@ -80,10 +74,7 @@ def read_checkpoints(board):
 
 
 def save_checkpoints_and_group(start, board):
-    server = start()
-    admin = Client(server.port)
-    alice = Client(server.port)
-    try:
+    with closing(start()) as server, connected_clients(Client, server.port, 2) as (admin, alice):
         auth(admin, 'admin')
         auth(alice, 'alice')
         save_articles(alice)
@@ -91,10 +82,6 @@ def save_checkpoints_and_group(start, board):
         saved = read_checkpoints(board)
         assert cmd(admin, 'BOARDSET 2|1|l2+g10|l2+g10|Group|guide') == b'BOARD UPDATED 2'
         assert cmd(admin, 'GROUP 2 10').startswith(b'RIGHTS 2')
-    finally:
-        admin.close()
-        alice.close()
-        server.close()
     return saved
 
 
@@ -128,19 +115,12 @@ def check_recovered_state(board, saved):
 
 
 def check_recovery(start, board, saved):
-    server = start()
-    admin = Client(server.port)
-    alice = Client(server.port)
-    try:
+    with closing(start()) as server, connected_clients(Client, server.port, 2) as (admin, alice):
         auth(admin, 'admin')
         auth(alice, 'alice')
         check_migrated_rights(admin, alice)
         cancel_news_checks(alice)
         check_recovered_state(board, saved)
-    finally:
-        admin.close()
-        alice.close()
-        server.close()
 
 
 def run(binary, ctl):

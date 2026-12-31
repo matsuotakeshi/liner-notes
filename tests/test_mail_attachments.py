@@ -5,7 +5,7 @@ import hashlib
 import pathlib
 import sys
 import tempfile
-from connection_fixture import close_in_order
+from connection_fixture import tracked_connections
 from runtime_startup_fixture import probe_startup
 from test_board import Server
 from test_runtime import Client
@@ -90,19 +90,13 @@ def mail_connector(server, login):
 @contextmanager
 def attachment_sessions(server, logins):
     """Open RAW clients before the private transfer sessions and close in that order."""
-    with closing(server):
-        clients = []
-        try:
-            clients.append(Client(server.port))
-            clients.append(Client(server.port))
-            alice, bob = clients
-            for login in logins:
-                clients.append(mail_connector(server, login))
-            auth(alice, 'alice')
-            auth(bob, 'bob')
-            yield clients
-        finally:
-            close_in_order(clients)
+    with closing(server), tracked_connections() as track:
+        alice = track(Client(server.port))
+        bob = track(Client(server.port))
+        transfers = [track(mail_connector(server, login)) for login in logins]
+        auth(alice, 'alice')
+        auth(bob, 'bob')
+        yield [alice, bob, *transfers]
 
 
 def share_attachment(start, payload, digest):

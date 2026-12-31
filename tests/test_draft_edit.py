@@ -1,6 +1,8 @@
 import pathlib
 import sys
 import tempfile
+from contextlib import closing
+from connection_fixture import connected_clients, station_client
 from test_board import Server, post, read
 from test_runtime import Client
 from member_fixture import login_member
@@ -28,13 +30,9 @@ def lines(c):
 
 def seed_parent(binary, board, users):
     server = Server(binary, board, members=users)
-    editor = Client(server.port)
-    try:
+    with station_client(server, Client) as editor:
         auth(editor, 'alice', True)
         post(editor, 'root', 'body')
-    finally:
-        editor.close()
-        server.close()
 
 
 def check_line_edits(editor):
@@ -98,18 +96,13 @@ def check_draft_limits(editor):
 
 def check_unsaved_edits(binary, board, users):
     server = Server(binary, board, members=users)
-    editor, peer = Client(server.port), Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 2) as (editor, peer):
         auth(editor, 'alice')
         auth(peer, 'alice')
         check_line_edits(editor)
         check_rejected_edits(editor)
         check_literal_commands(editor, peer)
         check_draft_limits(editor)
-    finally:
-        editor.close()
-        peer.close()
-        server.close()
 
 
 def check_paged_reply(editor):
@@ -145,26 +138,18 @@ def check_japanese_cancel(editor):
 
 def check_telnet_edits(binary, board, users):
     server = Server(binary, board, members=users, menu=True, telnet=True, language='en')
-    editor = TelnetClient(server.port)
-    try:
+    with station_client(server, TelnetClient) as editor:
         login_member(editor, 'alice', PASSWORD)
         check_paged_reply(editor)
         check_japanese_cancel(editor)
-    finally:
-        editor.close()
-        server.close()
 
 
 def check_saved_reply(binary, board, users):
     server = Server(binary, board, members=users)
-    reader = Client(server.port)
-    try:
+    with station_client(server, Client) as reader:
         parent, title, body = read(reader, 2)
         assert parent == 1 and title == 'final'
         assert body == 'changed\r\n' + ''.join(f'row-{i:02d}\r\n' for i in range(1, 11))
-    finally:
-        reader.close()
-        server.close()
 
 
 def run(binary):

@@ -7,6 +7,8 @@ import subprocess
 import struct
 import hashlib
 import socket
+from contextlib import closing
+from connection_fixture import connected_clients, tracked_connections
 from member_fixture import register_alice
 from test_board import Server, post, read
 from test_runtime import Client
@@ -61,49 +63,36 @@ def check_upper_account(member, alice):
 
 
 def check_registration(server):
-    client = Client(server.port)
-    client.send(b'REGISTER overflow\n')
-    client.line()
-    client.send(b'password-long\n')
-    assert client.line().startswith(b'LOGGED IN overflow')
-    client.close()
+    with closing(Client(server.port)) as client:
+        client.send(b'REGISTER overflow\n')
+        client.line()
+        client.send(b'password-long\n')
+        assert client.line().startswith(b'LOGGED IN overflow')
 
 
 def check_default_connections(server):
-    clients = [Client(server.port) for _ in range(126)]
-    for client in clients:
-        client.send(b'PING\n')
-        client.expect(b'PONG')
-    excess = socket.create_connection(('127.0.0.1', server.port))
-    excess.settimeout(2)
-    assert excess.recv(1) == b''
-    excess.close()
-    for client in clients:
-        client.close()
+    with connected_clients(Client, server.port, 126) as clients:
+        for client in clients:
+            client.send(b'PING\n')
+            client.expect(b'PONG')
+        with socket.create_connection(('127.0.0.1', server.port)) as excess:
+            excess.settimeout(2)
+            assert excess.recv(1) == b''
 
 
 def check_member_and_connection_limits(binary, board, users, catalog, admins):
     server = Server(binary, board, members=users, catalog=catalog, admins=admins)
-    member = Client(server.port)
-    alice = Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 2) as (member, alice):
         check_upper_account(member, alice)
         check_registration(server)
         check_default_connections(server)
-    finally:
-        member.close()
-        alice.close()
-        server.close()
 
 
 def check_configured_connections(binary, work_dir):
     limits = work_dir / 'connections.conf'
     limits.write_text('connections=129\n')
     server = Server(binary, work_dir / 'configured-board', options=['--limits', str(limits)])
-    clients = []
-    try:
-        for _ in range(129):
-            clients.append(Client(server.port))
+    with closing(server), connected_clients(Client, server.port, 129) as clients:
         clients[-1].send(b'WHO\n')
         clients[-1].expect(b'WHO 129')
         with socket.create_connection(('127.0.0.1', server.port), timeout=2) as excess:
@@ -122,10 +111,6 @@ def check_configured_connections(binary, work_dir):
         clients[-1].expect(b'WHO 129')
         clients[0].send(b'PING\n')
         clients[0].expect(b'PONG')
-    finally:
-        for client in clients:
-            client.close()
-        server.close()
     limits.write_text('connections=321\n')
     rejected = subprocess.run(
         [binary, '--limits', str(limits), '0'], capture_output=True, timeout=5
@@ -176,26 +161,19 @@ def prepare_private_attachments(users, ctl, rows):
 
 def check_upper_attachment(binary, board, users, catalog):
     server = Server(binary, board, members=users, catalog=catalog)
-    member = Client(server.port)
-    alice = Client(server.port)
-    api = MailConnector('127.0.0.1', server.port, 'u9999', PASSWORD)
-    recipient = MailConnector('127.0.0.1', server.port, 'alice', PASSWORD)
-    try:
-        auth(member, 'u9999')
-        auth(alice, 'alice')
-        assert api.info(2000) == (1, hashlib.sha256(b'x').hexdigest())
-        command(member, 'MAIL SEND alice upper-attachment', b'MAIL EDIT')
-        command(member, '/ATTACH 2000', b'MAIL ATTACHMENT 2000')
-        member.send(b'body\n.\n')
-        member.expect(b'MAIL SENT 2')
-        assert recipient.read(2000, 0) == b'x'
-        assert b'2000' in mail_read(alice, 2)
-    finally:
-        api.close()
-        recipient.close()
-        member.close()
-        alice.close()
-        server.close()
+    with closing(server), connected_clients(Client, server.port, 2) as (member, alice):
+        with tracked_connections() as track:
+            api = track(MailConnector('127.0.0.1', server.port, 'u9999', PASSWORD))
+            recipient = track(MailConnector('127.0.0.1', server.port, 'alice', PASSWORD))
+            auth(member, 'u9999')
+            auth(alice, 'alice')
+            assert api.info(2000) == (1, hashlib.sha256(b'x').hexdigest())
+            command(member, 'MAIL SEND alice upper-attachment', b'MAIL EDIT')
+            command(member, '/ATTACH 2000', b'MAIL ATTACHMENT 2000')
+            member.send(b'body\n.\n')
+            member.expect(b'MAIL SENT 2')
+            assert recipient.read(2000, 0) == b'x'
+            assert b'2000' in mail_read(alice, 2)
 
 
 def check_deleted_id_not_reused(ctl, vault, source):

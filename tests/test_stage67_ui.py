@@ -1,9 +1,11 @@
 """Telnet reading, prompts, assets, scoped vault listings and permissions."""
 
+from contextlib import closing
 from pathlib import Path
 import sys
 import tempfile
 import subprocess
+from connection_fixture import connected_clients
 from test_board import Server, post
 from test_runtime import Client
 from test_telnet import Client as Telnet
@@ -26,17 +28,12 @@ def prepare_vault(cli, vault, directory):
 
 def seed_messages(binary, board, users):
     server = Server(binary, board, members=users)
-    admin, bob = Client(server.port), Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 2) as (admin, bob):
         auth(admin, 'admin', True)
         auth(bob, 'bob', True)
         post(admin, 'buffer source', 'COMMON BUFFER BODY')
         send(admin, 'bob', 'first mail', 'FIRST MAIL BODY')
         send(admin, 'bob', 'second mail', 'SECOND MAIL BODY')
-    finally:
-        admin.close()
-        bob.close()
-        server.close()
 
 
 def login_members(admin, bob):
@@ -132,8 +129,7 @@ def check_telnet_services(binary, board, users, admins, vault, options):
         menu_dir=ROOT / 'menus',
         options=options,
     )
-    admin, bob = Telnet(server.port), Telnet(server.port)
-    try:
+    with closing(server), connected_clients(Telnet, server.port, 2) as (admin, bob):
         login_members(admin, bob)
         check_role_menus(admin, bob)
         check_article_buffer(bob)
@@ -141,10 +137,6 @@ def check_telnet_services(binary, board, users, admins, vault, options):
         check_scoped_files(bob)
         check_transfer_prompts(bob)
         check_logoff(bob)
-    finally:
-        admin.close()
-        bob.close()
-        server.close()
 
 
 def check_optional_info(binary, board, users, options, info):

@@ -13,17 +13,16 @@ from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT))
-from link_store import Store
 from link_fixture import (
     board_origins,
     close_link_stations,
-    other_stations,
+    open_station_store,
     register_connector,
     register_local_user,
-    relay_batches,
     station_keys,
+    sync_board_round,
 )
-from link_bbs import Core, export_board, apply_pending
+from link_bbs import Core, apply_pending
 from webui.bridge import response_data
 from test_board import Server
 
@@ -290,22 +289,11 @@ async def exercise(binary, p):
             cores.append(core)
             user = await register_local_user(server, users)
             assert 'ERR link denied' in (await user.command('LINKSNAP 1'))['text']
-            stores.append(
-                Store(
-                    d / 'link.sqlite',
-                    keys[i],
-                    origins,
-                    other_stations(origins, ids[i]),
-                )
-            )
+            stores.append(open_station_store(d / 'link.sqlite', keys, ids, origins, i))
 
         async def sync(edges):
             for _ in range(3):
-                for store, core in zip(stores, cores):
-                    await export_board(store, core, board, 1)
-                relay_batches(stores, edges)
-                for store, core in zip(stores, cores):
-                    await apply_pending(store, core, {board: 1})
+                await sync_board_round(stores, cores, board, edges, local_board=1)
 
         await check_replication(users, _post_article, sync)
         await check_idempotent_replay(dirs, stores, cores, board)

@@ -4,7 +4,9 @@ import pathlib
 import struct
 import sys
 import tempfile
+from contextlib import closing
 
+from connection_fixture import connected_clients
 from test_board import Server
 from test_content_audit import checksum
 from test_runtime import Client
@@ -193,8 +195,10 @@ def check_suspended_profile(admin, viewer):
 
 def check_live_profiles(binary, board, options, members):
     server = Server(binary, board, **options)
-    admin, owner, viewer, guest = [Client(server.port) for _ in range(4)]
-    try:
+    with (
+        closing(server),
+        connected_clients(Client, server.port, 4) as (admin, owner, viewer, guest),
+    ):
         login_participants(admin, owner, viewer)
         check_old_fields(admin, owner, viewer, guest)
         set_machine_modes(admin, owner, viewer)
@@ -204,17 +208,12 @@ def check_live_profiles(binary, board, options, members):
         size = check_rejected_edits(admin, owner, viewer, journal)
         lines, expected = check_long_biography(owner, viewer, journal, size)
         check_suspended_profile(admin, viewer)
-    finally:
-        for client in (admin, owner, viewer, guest):
-            client.close()
-        server.close()
     return lines, expected
 
 
 def check_profile_replay(binary, board, options, extras, lines, expected):
     server = Server(binary, board, **options)
-    admin, owner, viewer = [Client(server.port) for _ in range(3)]
-    try:
+    with closing(server), connected_clients(Client, server.port, 3) as (admin, owner, viewer):
         login_participants(admin, owner, viewer)
         assert b'REALNAME secret-person' in profile(owner, 'PROFILE')
         check_legacy_visibility(admin, owner, viewer)
@@ -230,10 +229,6 @@ def check_profile_replay(binary, board, options, extras, lines, expected):
         assert cmd(admin, 'MEMBERPROFILE 2 REALNAME after-restart') == b'PROFILE SAVED'
         assert b'REALNAME after-restart' in profile(owner, 'PROFILE')
         assert not identifiers(rows(viewer, 'PROFILES after-restart'))
-    finally:
-        for client in (admin, owner, viewer):
-            client.close()
-        server.close()
 
 
 def run(binary):

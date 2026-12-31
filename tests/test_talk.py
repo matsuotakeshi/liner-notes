@@ -4,6 +4,8 @@ import pathlib
 import sys
 import tempfile
 import time
+from contextlib import closing
+from connection_fixture import connected_clients
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -38,8 +40,7 @@ def check_private_exchange(alice, bob, carol, alice_id, bob_id):
 
 def check_second_connection(server, alice, bob, carol):
     # Fresh participant and another connection of the recipient see no DM.
-    extra = Client(server.port)
-    try:
+    with closing(Client(server.port)) as extra:
         auth(extra, 'bob')
         extra.send(b'CHAT\n')
         extra.expect(b'CHAT OPEN')
@@ -53,8 +54,6 @@ def check_second_connection(server, alice, bob, carol):
         assert until(bob, b'CHAT PRIVATE FROM ').endswith(b'//')
         roster(extra)
         roster(carol)
-    finally:
-        extra.close()
 
 
 def reselect_recipient(alice, replacement):
@@ -71,13 +70,11 @@ def reselect_recipient(alice, replacement):
     until(replacement, b'CHAT PRIVATE FROM ')
 
 
-def check_recipient_loss(server, alice, bob, carol, admin):
+def check_recipient_loss(server, alice, carol, admin):
     # Target leaves: sender remains in blocked private mode, never public.
-    bob.close()
     until(alice, b'CHAT TALK GONE')
     command(alice, 'must-not-be-public', b'CHAT ERROR target')
-    replacement = Client(server.port)
-    try:
+    with closing(Client(server.port)) as replacement:
         auth(replacement, 'bob')
         join(replacement)
         command(alice, 'still-must-not-be-public', b'CHAT ERROR target')
@@ -90,8 +87,6 @@ def check_recipient_loss(server, alice, bob, carol, admin):
         command(alice, 'blocked-by-suspension', b'CHAT ERROR target')
         roster(carol, b'blocked-by-suspension')
         command(admin, 'RESUME 2', b'RESUMED 2')
-    finally:
-        replacement.close()
 
 
 def check_explicit_public_return(alice, carol, alice_id):
@@ -110,19 +105,15 @@ def check_explicit_public_return(alice, carol, alice_id):
 
 def check_private_routing(binary, data, members, admins):
     server = Server(binary, data, members=members, admins=admins)
-    alice, bob, carol, admin = [Client(server.port) for _ in range(4)]
-    try:
+    with closing(server), connected_clients(Client, server.port, 4) as clients:
+        alice, bob, carol, admin = clients
         alice_id, bob_id = enter_chat(alice, bob, carol, admin)
         check_private_exchange(alice, bob, carol, alice_id, bob_id)
         check_second_connection(server, alice, bob, carol)
-        check_recipient_loss(server, alice, bob, carol, admin)
-        check_explicit_public_return(alice, carol, alice_id)
-    finally:
-        alice.close()
+        clients.remove(bob)
         bob.close()
-        carol.close()
-        admin.close()
-        server.close()
+        check_recipient_loss(server, alice, carol, admin)
+        check_explicit_public_return(alice, carol, alice_id)
 
 
 def join_via_telnet(alice, bob):
@@ -161,15 +152,10 @@ def check_language_and_exit(alice, bob, ids):
 
 def check_telnet_prompts(binary, data, members):
     server = Server(binary, data, members=members, menu=True, telnet=True, language='en')
-    alice, bob = Telnet(server.port), Telnet(server.port)
-    try:
+    with closing(server), connected_clients(Telnet, server.port, 2) as (alice, bob):
         ids = join_via_telnet(alice, bob)
         check_draft_redraw(alice, bob, ids)
         check_language_and_exit(alice, bob, ids)
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
 
 
 def run(binary):

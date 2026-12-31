@@ -6,8 +6,10 @@ import pathlib
 import struct
 import sys
 import tempfile
+from contextlib import closing
 from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
+from connection_fixture import connected_clients, station_client
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -74,17 +76,11 @@ def check_visibility_and_cursor(alice, bob, carol):
 
 def check_mixed_history(binary, data, server_options):
     server = Server(binary, data, **server_options)
-    alice, bob, carol = [Client(server.port) for _ in range(3)]
-    try:
+    with closing(server), connected_clients(Client, server.port, 3) as (alice, bob, carol):
         for client, name in [(alice, 'alice'), (bob, 'bob'), (carol, 'carol')]:
             auth(client, name)
         record_article_events(alice, bob, carol)
         check_visibility_and_cursor(alice, bob, carol)
-    finally:
-        alice.close()
-        bob.close()
-        carol.close()
-        server.close()
 
 
 def snapshot_journals(directory, data, users, extra):
@@ -109,8 +105,7 @@ def snapshot_journals(directory, data, users, extra):
 
 def check_localized_history(binary, data, server_options):
     server = Server(binary, data, **server_options, menu=True)
-    alice = Menu(server.port)
-    try:
+    with station_client(server, Menu) as alice:
         assert 'AUDIT 操作履歴' not in alice.until()
         assert '管理者権限が必要' in alice.cmd('AUDIT REFRESH')
         alice.cmd('LOGIN alice', '> ')
@@ -127,9 +122,6 @@ def check_localized_history(binary, data, server_options):
         assert 'AUDIT REFRESH: Latest' in view
         assert 'Withdraw article' in view and 'Change article title' in view
         assert '#1 ' in alice.cmd('+')
-    finally:
-        alice.close()
-        server.close()
 
 
 def write_legacy_records(snapshot, extra):
@@ -146,8 +138,7 @@ def write_legacy_records(snapshot, extra):
 
 def check_legacy_append(binary, data, server_options):
     server = Server(binary, data, **server_options)
-    alice = Client(server.port)
-    try:
+    with station_client(server, Client) as alice:
         auth(alice, 'alice')
         rows, _ = history(alice, 'AUDIT 7')
         assert [event[0] for event in rows] == [5, 4, 3, 2, 1]
@@ -156,15 +147,11 @@ def check_legacy_append(binary, data, server_options):
         assert post(alice, 'new', 'new') == 3
         expect(alice, 'RETITLE 3 newer', 'RETITLED 3')
         assert history(alice)[0][0][0] == 18
-    finally:
-        alice.close()
-        server.close()
 
 
 def check_restart_and_read_failure(binary, data, server_options, extra):
     server = Server(binary, data, **server_options)
-    alice = Client(server.port)
-    try:
+    with station_client(server, Client) as alice:
         auth(alice, 'alice')
         assert history(alice)[0][0][0] == 18
         if os.name == 'posix':
@@ -173,9 +160,6 @@ def check_restart_and_read_failure(binary, data, server_options, extra):
             expect(alice, 'AUDIT', 'ERR extras storage')
             expect(alice, 'READ 3', 'ERR extras storage')
             expect(alice, 'PING', 'PONG')
-    finally:
-        alice.close()
-        server.close()
 
 
 def check_malformed_metadata(binary, data, users, config, snapshot, extra):

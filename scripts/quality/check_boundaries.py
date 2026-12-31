@@ -1,6 +1,7 @@
-"""Exercise actual architecture checks before and after formatting disposable trees."""
+"""Exercise architecture checks on archived, reformatted and current disposable trees."""
 
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -8,6 +9,7 @@ import tempfile
 
 from audit import ROOT, reference
 from formatting import executable
+from scope import inventory, materialize
 
 TEST = Path("tests/test_session_boundaries.py")
 # Each specimen must fail in the named test, independently of all other checks.
@@ -71,19 +73,23 @@ SPECIMENS = (
 )
 
 
+def fixture(name):
+    if name.startswith(("src/", "resources/default/")):
+        return True
+    if name.startswith("tests/test_") and name.endswith(".c"):
+        return True
+    return name in (
+        "Makefile",
+        "ports/comms/liner-notes/files/liner_notes.in",
+        "scripts/ssh-key-fingerprint.py",
+        "docs/development/core/DISPLAY_MENU_RESOURCES.tsv",
+        "tests/ssh_openssh.py",
+        "tests/ssh_screen.py",
+    )
+
+
 def populate(root, files):
-    for name, data in files.items():
-        if name.startswith(("src/", "resources/default/")) or name in (
-            "Makefile",
-            "ports/comms/liner-notes/files/liner_notes.in",
-            "scripts/ssh-key-fingerprint.py",
-            "docs/development/core/DISPLAY_MENU_RESOURCES.tsv",
-            "tests/ssh_openssh.py",
-            "tests/ssh_screen.py",
-        ):
-            path = root / name
-            path.parent.mkdir(exist_ok=True, parents=True)
-            path.write_bytes(data)
+    materialize(root, files, names=filter(fixture, files))
     for test in (TEST, "tests/test_ssh_sources.py", "tests/display_menu_inventory.py"):
         shutil.copyfile(ROOT / test, root / test)
 
@@ -106,32 +112,35 @@ def reformat_copy(root):
     makefile.write_text(make, encoding="utf-8", newline="\n")
 
 
-def expect_rejection(root, source, case, extra):
-    path = root / "src" / source
+def reject_change(root, path, changed, command, expected):
+    """Only the intended diagnostic counts. Always restore the disposable fixture."""
     original = path.read_bytes()
+    if changed == original:
+        raise AssertionError(f"No change to {path.name} for {expected}")
     try:
-        path.write_bytes(original + b"\n" + extra.encode("ascii") + b"\n")
-        method = "test_" + case
-        result = subprocess.run(
-            [sys.executable, "-B", TEST, "SessionBoundaries." + method],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-            timeout=60,
-        )
-        if result.returncode != 1 or f"FAIL: {method} " not in result.stderr:
-            raise AssertionError(f"Expected rejection in {method} for {source}: {result.stderr}")
+        path.write_bytes(changed)
+        result = subprocess.run(command, cwd=root, capture_output=True, check=False, timeout=60)
+        if result.returncode != 1 or expected.encode() not in result.stderr:
+            detail = result.stderr.decode("utf-8", errors="replace")
+            raise AssertionError(f"Expected {expected} for {path.name}: {detail}")
     finally:
         path.write_bytes(original)
 
 
-def check_registries(root):
+def expect_rejection(root, source, case, extra):
+    path = root / "src" / source
+    changed = path.read_bytes() + b"\n" + extra.encode("ascii") + b"\n"
+    method = "test_" + case
+    command = [sys.executable, "-B", TEST, "SessionBoundaries." + method]
+    reject_change(root, path, changed, command, f"FAIL: {method} ")
+
+
+def check_registries(root, ssh_source):
     """A layout edit must not alter packaged screen discovery or static SSH checks."""
+    inventory_args = ["tests/display_menu_inventory.py", "--check"]
     cases = (
         (
-            ["tests/display_menu_inventory.py", "--check"],
+            inventory_args,
             "session_ui.c",
             b"session_ui_rtbbs(",
             b"session_ui_missing(",
@@ -139,7 +148,7 @@ def check_registries(root):
         ),
         (
             ["tests/test_ssh_sources.py", "SshSources"],
-            "runtime.c",
+            ssh_source,
             b"OPENSSL_cleanse",
             b"missing_cleanse",
             "FAIL: test_authentication_uses_worker",
@@ -149,29 +158,43 @@ def check_registries(root):
         command = [sys.executable, "-B", *args]
         subprocess.run(command, cwd=root, check=True, timeout=60)
         source = root / "src" / filename
-        original = source.read_bytes()
-        try:
-            source.write_bytes(original.replace(needle, replacement))
-            result = subprocess.run(command, cwd=root, capture_output=True, timeout=60)
-            if result.returncode != 1 or expected.encode() not in result.stderr:
-                raise AssertionError(f"Did not detect changed {filename}")
-        finally:
-            source.write_bytes(original)
-    print("PASS inventory and SSH checks rejected altered source")
+        changed = source.read_bytes().replace(needle, replacement)
+        reject_change(root, source, changed, command, expected)
+
+    inventory_check = [sys.executable, "-B", *inventory_args]
+    # Keep the set and size unchanged so that only the positional check can reject this.
+    catalog = root / "src/display_resources.c"
+    swapped = re.sub(
+        rb'"LANGUAGE_CHANGED",(\s*)"LANGUAGE_ERROR"',
+        rb'"LANGUAGE_ERROR",\1"LANGUAGE_CHANGED"',
+        catalog.read_bytes(),
+        count=1,
+    )
+    reject_change(root, catalog, swapped, inventory_check, "display message order differs")
+
+    print("PASS inventory and SSH checks rejected altered source and message order")
+
+
+def check_tree(root, stage, *, ssh_source):
+    subprocess.run([sys.executable, "-B", TEST], cwd=root, check=True, timeout=90)
+    check_registries(root, ssh_source)
+    for specimen in SPECIMENS:
+        expect_rejection(root, *specimen)
+    print(f"{stage}: rejected {len(SPECIMENS)} forbidden paths")
 
 
 def main():
     with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
+        root = Path(tmp).resolve()
         populate(root, reference())
-        for stage in ("baseline", "formatted"):
-            if stage == "formatted":
-                reformat_copy(root)
-            subprocess.run([sys.executable, "-B", TEST], cwd=root, check=True, timeout=90)
-            check_registries(root)
-            for specimen in SPECIMENS:
-                expect_rejection(root, *specimen)
-            print(f"{stage}: rejected {len(SPECIMENS)} forbidden paths")
+        check_tree(root, "baseline", ssh_source="runtime.c")
+        reformat_copy(root)
+        check_tree(root, "formatted", ssh_source="runtime.c")
+    # The candidate centralizes request cleanup in session_submit_owned.
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        populate(root, inventory(ROOT))
+        check_tree(root, "candidate", ssh_source="session.c")
 
 
 if __name__ == "__main__":

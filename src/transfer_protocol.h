@@ -3,7 +3,11 @@
 
 #include <stddef.h>
 
-/* Stable helper receipt codes. Success is reported separately by the pump.
+/** @file
+ * Transfer settings and helper recovery codes.
+ */
+
+/** Stable helper receipt codes. Success is reported separately by the pump.
  * Older callers pass an int, including unknown values for generic recovery. */
 enum {
     TRANSFER_RECOVERY_NONE = 0,
@@ -14,11 +18,16 @@ enum {
     TRANSFER_RECOVERY_TIMEOUT = 5
 };
 
+/**
+ * @brief Identify the failure codes with a specific recovery explanation.
+ * @param[in] code Helper result, possibly unknown.
+ * @return Nonzero for NO_PENDING through TIMEOUT. Partial progress alone is not a detail.
+ */
 static inline int transfer_recovery_detail(int code) {
     return code >= TRANSFER_RECOVERY_NO_PENDING && code <= TRANSFER_RECOVERY_TIMEOUT;
 }
 
-/* Protocol indexes are shared by the session preferences and the transfer worker. */
+/** Protocol indexes are shared by the session preferences and the transfer worker. */
 enum {
     PROTOCOL_ZMODEM = 0,
     PROTOCOL_XMODEM = 1,
@@ -34,12 +43,16 @@ enum {
 /** Wire labels only. Personal file constraints and batch selection belong
  * to the policy core. ZMODEM uses the helper action without a prefix. */
 typedef struct {
-    const char *upper;
-    const char *lower;
-    char helper_prefix;
+    const char *upper;  /**< Uppercase worker name. */
+    const char *lower;  /**< Lowercase settings name. */
+    char helper_prefix; /**< Action prefix or zero for ZMODEM. */
 } TransferProtocolLabels;
 
-/** Return immutable labels for a session index, or NULL for an unknown index. */
+/**
+ * @brief Look up immutable wire labels without checking transfer policy.
+ * @param[in] index Session protocol index, starting at zero for ZMODEM.
+ * @return Borrowed labels with static lifetime or NULL for an unknown index.
+ */
 static inline const TransferProtocolLabels *transfer_protocol_labels(unsigned index) {
     static const TransferProtocolLabels labels[TRANSFER_PROTOCOL_COUNT] = {
         [PROTOCOL_ZMODEM] = {"ZMODEM", "zmodem", 0},

@@ -4,6 +4,7 @@ import argparse
 from contextlib import closing
 import json
 from pathlib import Path
+import tempfile
 import time
 
 from terminal_screen_fixture import cell_count
@@ -26,6 +27,20 @@ def capture_arguments(description, *, allow_menu_dir=False):
     return args
 
 
+def run_raw_capture(capture, *, prefix=None):
+    """Keep the optional positional output directory used by the raw Telnet captures."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("output", type=Path, nargs="?")
+    parser.add_argument("--baseline", action="store_true")
+    args = parser.parse_args()
+    if args.output is not None:
+        capture(args.binary.resolve(), args.output, args.baseline)
+    else:
+        with tempfile.TemporaryDirectory(prefix=prefix) as directory:
+            capture(args.binary.resolve(), Path(directory), args.baseline)
+
+
 def save_menu_frame(path, frame, *, password, width, check_width, context):
     """Reject exposed passwords even when recording baseline or unbounded screens."""
     screen = frame.decode("utf-8")
@@ -46,9 +61,34 @@ def _register_users(server, names, admins):
     admins.write_text("1\n", encoding="ascii")
 
 
-def register_menu_users(binary, notes, members, catalog, data, admins):
+# Registration order determines the first ID in the admin list.
+_OBSERVED_ROLES = (("admin", "alice"), ("member", "bob"))
+
+
+def observed_menu_cases():
+    for width in (40, 60, 80, 120):
+        for role, user in _OBSERVED_ROLES:
+            yield width, role, user
+
+
+def start_observed_menu(binary, root, catalog, vault, *, data, language, profile):
+    """Close the RAW registration server before starting the three-user Telnet fixture."""
+    notes, members, admins = root / "notes", root / "members", root / "admins"
+    users = tuple(user for _, user in _OBSERVED_ROLES) + ("observer",)
     server = Server(str(binary), notes, members=members, catalog=catalog, options=data)
-    _register_users(server, ("alice", "bob", "observer"), admins)
+    _register_users(server, users, admins)
+    return Server(
+        str(binary),
+        notes,
+        members=members,
+        catalog=catalog,
+        admins=admins,
+        vault=vault,
+        telnet=True,
+        menu=True,
+        language=language,
+        options=data + profile,
+    )
 
 
 def register_menu_roles(server, admins):

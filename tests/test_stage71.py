@@ -11,6 +11,7 @@ from unittest.mock import patch
 from test_board import Server, post, read
 from test_runtime import Client
 from test_telnet import Client as Telnet
+from connection_fixture import connected_clients, station_client
 from member_fixture import login_member
 from test_members import auth, PASSWORD
 from test_stage58 import cmd, rows
@@ -180,26 +181,18 @@ def record_member_activity(alice, bob):
 
 def populate_structured_database(binary, base, options, admins):
     server = Server(binary, base / 'notes', members=base / 'members', options=options)
-    alice = Client(server.port)
-    bob = Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 2) as (alice, bob):
         auth(alice, 'alice', True)
         auth(bob, 'bob', True)
-        alice.close()
-        bob.close()
-        server.close()
-        server = Server(
-            binary, base / 'notes', members=base / 'members', options=options, admins=admins
-        )
-        alice = Client(server.port)
-        bob = Client(server.port)
+
+    # Only reopen with admin rights after both registrations have been persisted.
+    server = Server(
+        binary, base / 'notes', members=base / 'members', options=options, admins=admins
+    )
+    with closing(server), connected_clients(Client, server.port, 2) as (alice, bob):
         auth(alice, 'alice')
         auth(bob, 'bob')
         record_member_activity(alice, bob)
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
 
 
 def check_structured_rows(db):
@@ -246,8 +239,7 @@ def check_reader_privacy(binary, base, options):
         language='en',
         options=options,
     )
-    reader = Telnet(server.port)
-    try:
+    with station_client(server, Telnet) as reader:
         login_member(reader, 'bob', PASSWORD)
         assert b'Body71' in reader.cmd('READ 1')
         text = reader.cmd('s')
@@ -255,22 +247,15 @@ def check_reader_privacy(binary, base, options):
         assert b'Body71' in reader.cmd('L')
         assert b'Body72' in reader.cmd('+1')
         assert b'Alice71' in reader.cmd('S')
-    finally:
-        reader.close()
-        server.close()
 
 
 def check_exported_profile(binary, external):
     server = Server(binary, external / 'notes', members=external / 'members')
-    reader = Client(server.port)
-    try:
+    with station_client(server, Client) as reader:
         auth(reader, 'alice')
         assert any(
             b'private-address-71' in line for line in rows(reader, 'PROFILE', b'END PROFILE')
         )
-    finally:
-        reader.close()
-        server.close()
 
 
 def database_reader(binary, base):

@@ -1,9 +1,11 @@
 """Stage64 actual 256 KiB content, registration review, readers and timed editor."""
 
+from contextlib import closing
 from pathlib import Path
 import sys
 import tempfile
 import time
+from connection_fixture import connected_clients, station_client
 from member_fixture import send_application_fields
 from test_board import Server, post, read
 from test_runtime import Client
@@ -85,23 +87,17 @@ def check_timed_input(admin):
 
 
 def check_content_limits(binary, board, members):
-    server = Server(binary, board, members=members, language='en')
-    admin = Client(server.port)
-    member = Client(server.port)
     body = '\n'.join(['x' * 4094] * 63 + ['y' * 4085 + 'END-LARGE'])
     expected = body.replace('\n', '\r\n') + '\r\n'
     assert len(expected) == 262144
-    try:
+    server = Server(binary, board, members=members, language='en')
+    with closing(server), connected_clients(Client, server.port, 2) as (admin, member):
         auth(admin, 'admin', True)
         auth(member, 'alice', True)
         check_article_and_draft(admin, body, expected)
         check_mail_scan_and_import(admin, member, body, expected)
         check_reverse_scan(admin)
         check_timed_input(admin)
-    finally:
-        admin.close()
-        member.close()
-        server.close()
     return expected
 
 
@@ -145,31 +141,21 @@ def check_registration_and_resume(binary, board, members, admins, expected):
     server = Server(
         binary, board, members=members, admins=admins, language='en', options=registration_options
     )
-    admin = Client(server.port)
-    applicant = Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 2) as (admin, applicant):
         auth(admin, 'admin')
         submit_application(applicant)
         check_application_review(admin, applicant)
         assert cmd(admin, 'RESUME').startswith(b'DRAFT RESUMED')
         assert cmd(admin, '.') == b'SAVED 5'
         assert read(admin, 5)[2] == expected
-    finally:
-        admin.close()
-        applicant.close()
-        server.close()
 
 
 def check_approved_account_after_restart(binary, board, members, admins, expected):
     server = Server(binary, board, members=members, admins=admins, language='en')
-    approved = Client(server.port)
-    try:
+    with station_client(server, Client) as approved:
         auth(approved, 'u000003')
         assert b'MACHINE FreeBSD' in rows(approved, 'PROFILE', b'END PROFILE')
         assert read(approved, 5)[2] == expected
-    finally:
-        approved.close()
-        server.close()
 
 
 def run(binary):

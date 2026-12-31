@@ -1,5 +1,6 @@
 """SMF fixture boundaries; no host service or privilege operations."""
 
+import ast
 import io
 import json
 import os
@@ -63,6 +64,96 @@ class FakeSmf:
 
 
 class SmfTests(unittest.TestCase):
+    def test_launcher_quotes_paths_and_preserves_loopback_arguments(self):
+        root = Path("build") / "site's copy"
+        data = root / 'data'
+        pidfile = root / 'runtime.pid'
+        with patch.object(lifecycle, 'ROOT', root):
+            script = lifecycle.launcher_source(pidfile, data, 49917)
+        self.assertTrue(script.startswith(f'#!{sys.executable}\n'))
+        module = ast.parse(script)
+        assignment = next(
+            node
+            for node in module.body
+            if isinstance(node, ast.Assign) and node.targets[0].id == 'pidfile'
+        )
+        self.assertEqual(ast.literal_eval(assignment.value.args[0]), str(pidfile))
+        launch = module.body[-1].value
+        self.assertEqual(ast.unparse(launch.func), 'os.execv')
+        program, arguments = map(ast.literal_eval, launch.args)
+        self.assertEqual(program, str(root / 'runtime'))
+        self.assertEqual(
+            arguments,
+            [
+                program,
+                '--bind',
+                '127.0.0.1',
+                '49917',
+                str(data / 'notes.dat'),
+                str(data / 'members.dat'),
+            ],
+        )
+
+    def test_startup_refusal_keeps_lease_until_connected(self):
+        events = []
+        session = SimpleNamespace(request=events.append)
+        ticks = iter((10, 39.9))
+        clock = SimpleNamespace(monotonic=lambda: next(ticks), sleep=events.append)
+        client = object()
+
+        def connect(port):
+            events.append(port)
+            if len(events) == 1:
+                raise ConnectionRefusedError()
+            return client
+
+        with patch.object(lifecycle, 'time', clock):
+            self.assertIs(lifecycle.connect_client(session, 49917, connect), client)
+        self.assertEqual(events, [49917, 'ping', 0.2, 49917])
+
+    def test_deadline_and_non_refusal_preserve_original_error(self):
+        for error, times in ((ConnectionRefusedError(), (10, 40)), (ConnectionResetError(), (10,))):
+            with self.subTest(error=type(error).__name__):
+                events = []
+                session = SimpleNamespace(request=events.append)
+                ticks = iter(times)
+                clock = SimpleNamespace(monotonic=lambda: next(ticks), sleep=events.append)
+
+                def connect(port):
+                    events.append(port)
+                    raise error
+
+                with (
+                    patch.object(lifecycle, 'time', clock),
+                    patch.object(lifecycle, 'connection_diagnostics') as diagnose,
+                    self.assertRaises(type(error)) as caught,
+                ):
+                    lifecycle.connect_client(session, 49917, connect)
+                self.assertIs(caught.exception, error)
+                self.assertEqual(events, [49917])
+                diagnose.assert_called_once_with(session, 49917, error)
+
+    def test_restart_wait_pings_until_pid_changes(self):
+        actions = []
+        session = SimpleNamespace(request=actions.append)
+        values = iter(('41', '41', '42', '42'))
+        pidfile = SimpleNamespace(read_text=lambda: next(values))
+        ticks = iter((5, 6, 7))
+        clock = SimpleNamespace(monotonic=lambda: next(ticks), sleep=actions.append)
+        with patch.object(lifecycle, 'time', clock):
+            lifecycle.wait_for_replacement(session, pidfile, 41, timeout=30)
+        self.assertEqual(actions, ['ping', 0.2, 'ping', 0.2])
+
+    def test_recovery_timeout_requires_a_new_pid(self):
+        actions = []
+        session = SimpleNamespace(request=actions.append)
+        pidfile = SimpleNamespace(read_text=lambda: '41')
+        ticks = iter((5, 49, 50))
+        clock = SimpleNamespace(monotonic=lambda: next(ticks), sleep=actions.append)
+        with patch.object(lifecycle, 'time', clock), self.assertRaises(AssertionError):
+            lifecycle.wait_for_replacement(session, pidfile, 41, timeout=45)
+        self.assertEqual(actions, ['ping', 0.2])
+
     def test_connection_diagnostics_limit_socket_output_to_fixture_port(self):
         session = SimpleNamespace(request=lambda action: {'status': action})
         result = SimpleNamespace(

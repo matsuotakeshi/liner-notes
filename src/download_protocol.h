@@ -4,7 +4,11 @@
 #include "transfer_protocol.h"
 #include <string.h>
 
-/** @file Download history and worker labels. Index zero is LINE, unlike session settings. */
+/** @file
+ * Download history and worker labels.
+ */
+
+/** Index zero is LINE. Session protocol indexes are shifted up by one. */
 typedef enum {
     DOWNLOAD_LINE = 0,
     DOWNLOAD_ZMODEM = PROTOCOL_ZMODEM + 1,
@@ -18,7 +22,11 @@ typedef enum {
     DOWNLOAD_PROTOCOL_COUNT = TRANSFER_PROTOCOL_COUNT + 1
 } DownloadProtocol;
 
-/** @return Borrowed receipt label, or NULL for an invalid worker value. */
+/**
+ * @brief Look up the protocol name written to a download receipt.
+ * @param[in] protocol Worker value including DOWNLOAD_LINE.
+ * @return Borrowed receipt label, or NULL for an invalid worker value.
+ */
 static inline const char *download_protocol_name(unsigned protocol) {
     if (protocol == DOWNLOAD_LINE) {
         return "LINE";
@@ -27,7 +35,11 @@ static inline const char *download_protocol_name(unsigned protocol) {
     return labels ? labels->upper : NULL;
 }
 
-/** @return Exact worker protocol or DOWNLOAD_PROTOCOL_COUNT. UNKNOWN is history-only. */
+/**
+ * @brief Parse a case-sensitive worker label. UNKNOWN is history-only.
+ * @param[in] name Non-null, NUL-terminated protocol label.
+ * @return Exact worker protocol or DOWNLOAD_PROTOCOL_COUNT on mismatch.
+ */
 static inline DownloadProtocol download_protocol_parse(const char *name) {
     for (unsigned i = 0; i < DOWNLOAD_PROTOCOL_COUNT; i++) {
         if (!strcmp(name, download_protocol_name(i))) {

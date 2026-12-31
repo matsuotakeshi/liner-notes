@@ -7,6 +7,7 @@ from importlib.metadata import version
 import io
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -15,7 +16,7 @@ import zipfile
 from c_metrics import measure, new_parser
 from formatting import executable, measure_format
 from format_sources import check_equivalence, formatted
-from scope import C_INPUTS, EXCLUSIONS, build_inputs, classify, inventory, materialize
+from scope import C_INPUTS, EXCLUSIONS, build_inputs, inventory, materialize, source_kind
 
 BASE = "6b1cfc71ee8fc246dbc6a823a2e11473c60fc03c"
 HERE = Path(__file__).resolve().parent
@@ -79,9 +80,29 @@ def write_table(directory, name, fields, rows):
         writer.writerows(rows)
 
 
+def write_json_report(path, report, **options):
+    """Keep report line endings independent of the host, as for CSV tables."""
+    text = json.dumps(report, indent=2, **options)
+    path.write_text(text + "\n", encoding="utf-8", newline="\n")
+
+
+def source_lines(data, kind):
+    """Use Ruff's Python line numbers and tree-sitter's LF rows for C.
+
+    Leave CR bytes in the hashed line as before, including the CR in CRLF.
+    An empty row after a final newline can carry an end-of-input diagnostic.
+    """
+    if kind == "python" and b"\r" in data:
+        return re.split(rb"\n|(?<=\r)(?!\n)", data)
+    return data.split(b"\n")
+
+
 def scope_row(name, data, kind, *, direct, included, probes):
     reason = EXCLUSIONS.get(kind, "")
-    lines = data.count(b"\n") + int(bool(data) and not data.endswith(b"\n")) if not reason else None
+    lines = None
+    if not reason:
+        rows = source_lines(data, kind)
+        lines = len(rows) - int(not rows[-1])
     usage = ""
     if name in direct:
         usage = "Makefile"
@@ -103,7 +124,7 @@ def collect(files, directory):
     kinds = Counter()
     c_names, python = [], []
     for name, data in sorted(files.items()):
-        kind = classify(Path(name), data[:160].split(b"\n", 1)[0])
+        kind = source_kind(name, data)
         kinds[kind] += 1
         scope.append(scope_row(name, data, kind, direct=direct, included=included, probes=probes))
         if kind == "python":
@@ -128,9 +149,7 @@ def collect(files, directory):
     write_table(directory, "functions.csv", "path function body_line lines depth", functions)
     write_table(directory, "headers.csv", "path kind line declaration", declarations)
     write_table(directory, "warnings.csv", "path line rule message", sorted(warnings))
-    (directory / "counts.json").write_text(
-        json.dumps(summary, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8"
-    )
+    write_json_report(directory / "counts.json", summary, ensure_ascii=False, sort_keys=True)
     return fingerprints(files, warnings) + [((name, tool, "", ""), 1) for name, tool in changes]
 
 
@@ -154,7 +173,11 @@ def fingerprints(files, warnings):
     lines = {}
     for path, line, rule, message in warnings:
         if path not in lines:
-            lines[path] = files[path].split(b"\n")
+            data = files[path]
+            kind = source_kind(path, data)
+            lines[path] = source_lines(data, kind)
+        if not isinstance(line, int) or isinstance(line, bool) or not 1 <= line <= len(lines[path]):
+            raise ValueError(f"Invalid diagnostic line for {path}: {line}")
         digest = hashlib.sha256(lines[path][line - 1]).hexdigest()
         entries.append(((path, rule, message, digest), line))
     return entries
@@ -218,7 +241,7 @@ def main():
         ],
     )
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    (OUTPUT / "revisions.txt").write_text(f"{BASE}\n{revision}\n", encoding="ascii")
+    (OUTPUT / "revisions.txt").write_text(f"{BASE}\n{revision}\n", encoding="ascii", newline="\n")
     new = list(additions(before, after))
     write_table(OUTPUT, "new.csv", "path line rule", new)
     print(

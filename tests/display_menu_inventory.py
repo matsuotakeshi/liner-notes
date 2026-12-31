@@ -27,7 +27,7 @@ def guide_names():
     return {"GUIDE_" + name for name in names}
 
 
-def registrations():
+def _registered_profiles():
     # Session registration order is also the public UI selection order.
     adapters = re.findall(
         r"\bconfig\s*\.\s*adapters\s*\[\s*(\d+)\s*\]\s*=\s*session_ui_(\w+)\s*\(\s*\)\s*;",
@@ -39,29 +39,52 @@ def registrations():
     installed = {p.name for p in (DEFAULTS / "ui").iterdir() if p.is_dir()}
     if set(profiles) != installed or len(profiles) != len(installed):
         raise ValueError("registered UI and packaged UI directories disagree")
-    source = read(SRC / "display_resources.c")
+    return profiles
+
+
+def _file_screens(source):
     # The formatting baseline predates extraction of the screen table.
     registry = read(SRC / "display_registry.inc") if "display_registry.inc" in source else source
     table = re.split(r"\bfiles\s*\[\s*DISPLAY_SCREEN_COUNT\s*\]\s*=\s*\{", registry, maxsplit=1)[1]
     table = re.split(r"\}\s*;", table, maxsplit=1)[0]
-    screens = dict(re.findall(r'\[\s*(DISPLAY_\w+)\s*\]\s*=\s*"([^"]+)"', table))
+    return dict(re.findall(r'\[\s*(DISPLAY_\w+)\s*\]\s*=\s*"([^"]+)"', table))
+
+
+def _message_names(source):
     names = re.split(r"\bmessage_names\s*\[\s*\]\s*=\s*\{", source, maxsplit=1)[1]
     names = re.split(r"#\s*define\b", names, maxsplit=1)[0]
-    messages = re.findall(r'"([A-Z][A-Z_0-9]+)"', names)
-    messages += sorted(guide_names())
+    return re.findall(r'"([A-Z][A-Z_0-9]+)"', names)
+
+
+def _declared_screens():
+    enum = re.split(r"\btypedef\s+enum\s*\{", read(SRC / "display_resources.h"), maxsplit=1)[1]
+    enum = re.split(r"#\s*define\s+DISPLAY_GUIDE\b", enum, maxsplit=1)[0]
+    return re.findall(r"\bDISPLAY_[A-Z0-9_]+\b", enum)
+
+
+def registrations():
+    profiles = _registered_profiles()
+    source = read(SRC / "display_resources.c")
+    screens = _file_screens(source)
+    names = _message_names(source)
+    messages = names + sorted(guide_names())
     rt_errors = shipped(DEFAULTS / "ui/rtbbs/en")
     for name in messages:
         screens["DISPLAY_" + name] = (
             "errors.txt#" if "errors.txt#" + name in rt_errors else "messages.txt#"
         ) + name
-    enum = re.split(r"\btypedef\s+enum\s*\{", read(SRC / "display_resources.h"), maxsplit=1)[1]
-    enum = re.split(r"#\s*define\s+DISPLAY_GUIDE\b", enum, maxsplit=1)[0]
-    declared = set(re.findall(r"\bDISPLAY_[A-Z0-9_]+\b", enum))
+    symbols = _declared_screens()
+    declared = set(symbols)
     declared.update("DISPLAY_" + name for name in messages if name.startswith("GUIDE_"))
     if declared != set(screens):
         raise ValueError(
             "display enum and resource registry disagree: " + str(sorted(declared ^ set(screens)))
         )
+    # The C lookup adds the array index to DISPLAY_LANGUAGE_CHANGED. Only the
+    # suffix generated from display_guides.def is shared by both declarations.
+    start = symbols.index("DISPLAY_LANGUAGE_CHANGED")
+    if symbols[start:] != ["DISPLAY_" + name for name in names]:
+        raise ValueError("display message order differs from DisplayScreen")
     return profiles, screens
 
 

@@ -3,10 +3,12 @@
 import pathlib
 import sys
 import tempfile
+from contextlib import closing
 import struct
 import datetime
 import os
 from journal_fixture import journal_checksum
+from connection_fixture import connected_clients
 from test_board import Server, post
 from test_runtime import Client
 from member_fixture import login_member
@@ -29,8 +31,7 @@ def roster(c):
 
 def seed_articles_and_mail(binary, data, users):
     server = Server(binary, data, members=users)
-    alice, bob, carol = [Client(server.port) for _ in range(3)]
-    try:
+    with closing(server), connected_clients(Client, server.port, 3) as (alice, bob, carol):
         for client, name in [(alice, 'alice'), (bob, 'bob'), (carol, 'carol')]:
             auth(client, name, True)
         for i in range(12):
@@ -38,11 +39,6 @@ def seed_articles_and_mail(binary, data, users):
         for i in range(12):
             send(alice, 'bob', 'subject-' + str(i), '本文 needle ' + str(i))
         send(alice, 'carol', 'private-title', 'private-body')
-    finally:
-        alice.close()
-        bob.close()
-        carol.close()
-        server.close()
 
 
 def set_article_dates(data):
@@ -147,8 +143,7 @@ def check_memos_and_calls(alice, bob, carol, guest):
 
 def check_raw_search_and_contact(binary, data, users, config, admins, directory):
     server = Server(binary, data, members=users, catalog=config, admins=admins)
-    alice, bob, carol, guest = [Client(server.port) for _ in range(4)]
-    try:
+    with closing(server), connected_clients(Client, server.port, 4) as (alice, bob, carol, guest):
         for client, name in [(alice, 'alice'), (bob, 'bob'), (carol, 'carol')]:
             auth(client, name)
         restrict_articles(alice, bob)
@@ -165,12 +160,6 @@ def check_raw_search_and_contact(binary, data, users, config, admins, directory)
         for client in (alice, bob, carol):
             command(client, 'MAIL 0', b'MAIL CLOSED')
         check_memos_and_calls(alice, bob, carol, guest)
-    finally:
-        alice.close()
-        bob.close()
-        carol.close()
-        guest.close()
-        server.close()
 
 
 def login_telnet_pair(alice, bob):
@@ -209,15 +198,10 @@ def check_telnet_search_and_contact(binary, data, users, config, admins):
         telnet=True,
         language='en',
     )
-    alice, bob = Telnet(server.port), Telnet(server.port)
-    try:
+    with closing(server), connected_clients(Telnet, server.port, 2) as (alice, bob):
         login_telnet_pair(alice, bob)
         check_telnet_pages(alice, bob)
         check_localized_contact(alice, bob)
-    finally:
-        alice.close()
-        bob.close()
-        server.close()
 
 
 def run(binary):
