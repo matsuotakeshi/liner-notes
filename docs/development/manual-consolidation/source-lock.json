@@ -108,7 +108,7 @@
   "src/door_lock.c": "eddd2c3807cf265d0d6aa0f544f5c48e7fa8005098673127f6b75827b630e8b0",
   "scripts/posix_locks.py": "24fa171ceceb488f9d482fc5fda89595c4845ded243b75b4089fb3be116b70de",
   "scripts/build-lrzsz.py": "d0285dd0499de409e5223879c4a2aff1e540e0c5db8be0f68b7c9061dfddef41",
-  "ci/native_ci.py": "340e261964a81205e20bbf905e8f392b34d8f189ba3f3ea570370f465ee449c5",
+  "ci/native_ci.py": "bc5cbd7dc0e82242de833b848e3e32d9353a8d61c9f80a6a5de24088903f6603",
   "ci/deploy_release.py": "0209d1da5e132215c7c2cd859570b6c385762c60690d73b1831910e47c2a16be",
   "scripts/deploy_policy.py": "a47ebe7c40bec953e1aa3291bb479b1bb5bb6c7bceb09a706e5c98771c2fc773",
   "scripts/deploy_host.py": "ba3ee1d650301886ab3c4a1db81121618677523c0c6ba7d4451767a61d537974",
