@@ -644,6 +644,57 @@ def _run_exercises(fixture, exercises):
             fixture.results.append({'service': name, 'success': True})
 
 
+def _transfer_exercises(fixture, core, scripts, receiver, sender, port):
+    root = fixture.path
+    spool = fixture.layout('var/lib/liner-notes/spool', 0o700, fixture.bbs)
+    marker = spool / 'mac-probe'
+    lrz = copy(receiver, root / 'usr/bin/lrz')
+    lsz = copy(sender, root / 'usr/bin/lsz')
+    receipt = core / 'lrz-resume.json'
+    command(sys.executable, ROOT / 'ports/test-resume.py', lrz, lsz, '--receipt', receipt)
+    os.chown(receipt, fixture.bbs, fixture.bbs)
+    transfer = fixture.file(
+        'usr/bin/liner-notes-zmodem',
+        '#!/bin/sh\n'
+        f'export LINER_NOTES_RESUME_RECEIPT="{receipt}"\n'
+        f'printf "%s" "$$" > "{marker}"\n'
+        f'exec /usr/bin/python3 -B "{scripts}/zmodem_host.py" --receiver "{lrz}" --sender "{lsz}" --spool-root "{spool}" --timeout 3 -- "$@"\n',
+        0o755,
+    )
+    exercises = {
+        'transfer': lambda: transfer_probe(
+            fixture,
+            port,
+            marker,
+            (lrz, lsz),
+            observe=lambda pid: fixture.check_label(pid, 'liner-notes-transfer'),
+        ),
+        'transfer-resume': lambda: resume_probe(fixture, port, spool, marker, lsz),
+    }
+    return transfer, exercises
+
+
+def _door_exercises(fixture, port, args):
+    door_checks = {}
+    try:
+        endpoint, catalog, slot = door_setup(fixture)
+        args = ['--doors', str(catalog), '--door-isolation-socket', str(endpoint), *args]
+        door_checks['area-broker' if fixture.area else 'door'] = (
+            (lambda: area_probe(fixture, port, copy))
+            if fixture.area
+            else (lambda: exercise_door(fixture, port, slot))
+        )
+    except Exception as error:
+        fixture.results.append(
+            {
+                'service': 'area-broker' if fixture.area else 'door',
+                'success': False,
+                'error': str(error),
+            }
+        )
+    return args, door_checks
+
+
 def acceptance(fixture, binary, receiver, sender):
     root = fixture.path
     scripts = fixture.layout('usr/share/liner-notes/scripts')
@@ -671,21 +722,7 @@ def acceptance(fixture, binary, receiver, sender):
     command(ROOT / 'vaultctl', 'init', vault)
     for entry in [vault, *vault.rglob('*')]:
         os.chown(entry, fixture.bbs, fixture.bbs)
-    spool = fixture.layout('var/lib/liner-notes/spool', 0o700, fixture.bbs)
-    marker = spool / 'mac-probe'
-    lrz = copy(receiver, root / 'usr/bin/lrz')
-    lsz = copy(sender, root / 'usr/bin/lsz')
-    receipt = core / 'lrz-resume.json'
-    command(sys.executable, ROOT / 'ports/test-resume.py', lrz, lsz, '--receipt', receipt)
-    os.chown(receipt, fixture.bbs, fixture.bbs)
-    transfer = fixture.file(
-        'usr/bin/liner-notes-zmodem',
-        '#!/bin/sh\n'
-        f'export LINER_NOTES_RESUME_RECEIPT="{receipt}"\n'
-        f'printf "%s" "$$" > "{marker}"\n'
-        f'exec /usr/bin/python3 -B "{scripts}/zmodem_host.py" --receiver "{lrz}" --sender "{lsz}" --spool-root "{spool}" --timeout 3 -- "$@"\n',
-        0o755,
-    )
+    transfer, transfer_checks = _transfer_exercises(fixture, core, scripts, receiver, sender, port)
     allow = fixture.file('etc/liner-notes/link-accounts.conf', '1 3\n')
     args = [
         *listener,
@@ -705,23 +742,7 @@ def acceptance(fixture, binary, receiver, sender):
         str(transfer),
         *_database_arguments(core, port),
     ]
-    door_checks = {}
-    try:
-        endpoint, catalog, slot = door_setup(fixture)
-        args = ['--doors', str(catalog), '--door-isolation-socket', str(endpoint), *args]
-        door_checks['area-broker' if fixture.area else 'door'] = (
-            (lambda: area_probe(fixture, port, copy))
-            if fixture.area
-            else (lambda: exercise_door(fixture, port, slot))
-        )
-    except Exception as error:
-        fixture.results.append(
-            {
-                'service': 'area-broker' if fixture.area else 'door',
-                'success': False,
-                'error': str(error),
-            }
-        )
+    args, door_checks = _door_exercises(fixture, port, args)
 
     def start_db(name, arguments):
         unit = fixture.start(
@@ -736,14 +757,7 @@ def acceptance(fixture, binary, receiver, sender):
     live = start_db('bbs', args)
     asyncio.run(bbs_probe(port, False))
     exercises = {
-        'transfer': lambda: transfer_probe(
-            fixture,
-            port,
-            marker,
-            (lrz, lsz),
-            observe=lambda pid: fixture.check_label(pid, 'liner-notes-transfer'),
-        ),
-        'transfer-resume': lambda: resume_probe(fixture, port, spool, marker, lsz),
+        **transfer_checks,
         **door_checks,
         'ssh': lambda: ssh_probe(ssh_port, key, client),
         'link': lambda: asyncio.run(
