@@ -663,6 +663,37 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
     sys.platform.startswith('sunos'), 'Solaris UNIX peer, PTY and process contract'
 )
 class SolarisTicketPTY(unittest.IsolatedAsyncioTestCase):
+    TICKET_WORKER = r'''
+import os, signal, sys
+
+sys.path.insert(0,sys.argv[1])
+from door_auth_client import AuthorizationError, DoorAuthorization
+
+signal.alarm(12)
+os.login_tty(0)
+fd = int(os.environ.pop("LINER_AUTH_FD"))
+with os.fdopen(fd,"rb") as ticket_pipe:
+    line = ticket_pipe.read(512)
+    assert line.endswith(b"\n") and line.count(b"\n") == 1
+token = line[:-1].decode("ascii")
+# Only a descriptor number was supplied through the environment.
+assert token and all(token not in value for value in os.environ.values())
+lease = DoorAuthorization(sys.argv[2],bbs="solaris-fixture",door=1,
+                          ticket=token,broker_uid=os.getuid())
+assert lease.authorize(7)["member"] == 7
+print("LEASE LIVE",flush=True)
+for raw in sys.stdin:
+    if raw.strip() == "check":
+        try:
+            lease.authorize(7)
+        except AuthorizationError:
+            print("LEASE REVOKED",flush=True)
+        else:
+            print("LEASE LIVE",flush=True)
+    elif raw.strip() == "quit":
+        break
+'''
+
     def _expect_lease_line(self, fd, expected, token):
         deadline = time.monotonic() + 3
         output = b''
@@ -720,6 +751,28 @@ class SolarisTicketPTY(unittest.IsolatedAsyncioTestCase):
         finally:
             os.close(slave)
 
+    async def _issue_pty_ticket(self, operator, operator_reader):
+        operator.write(
+            b'{"op":"open","member":7,"door":1,"session":"pty-test","generation":0}\n'
+        )
+        await operator.drain()
+        issued = json.loads(await asyncio.wait_for(operator_reader.readline(), 3))
+        self.assertIs(issued.get('ok'), True)
+        return issued['result']['ticket']
+
+
+    async def _assert_ticket_consumed(self, endpoint, ticket, uid):
+        with self.assertRaises(AuthorizationError):
+            await asyncio.to_thread(
+                door_auth_client.request,
+                endpoint,
+                'consume',
+                bbs='solaris-fixture',
+                door=1,
+                token=ticket,
+                broker_uid=uid,
+            )
+
     async def test_ticket_pipe_to_pty_then_issuer_disconnect(self):
         import contextlib
         import pty
@@ -729,36 +782,6 @@ class SolarisTicketPTY(unittest.IsolatedAsyncioTestCase):
 
         uid = os.getuid()
         self.assertGreater(uid, 0)
-        worker = r'''
-import os, signal, sys
-
-sys.path.insert(0,sys.argv[1])
-from door_auth_client import AuthorizationError, DoorAuthorization
-
-signal.alarm(12)
-os.login_tty(0)
-fd = int(os.environ.pop("LINER_AUTH_FD"))
-with os.fdopen(fd,"rb") as ticket_pipe:
-    line = ticket_pipe.read(512)
-    assert line.endswith(b"\n") and line.count(b"\n") == 1
-token = line[:-1].decode("ascii")
-# Only a descriptor number was supplied through the environment.
-assert token and all(token not in value for value in os.environ.values())
-lease = DoorAuthorization(sys.argv[2],bbs="solaris-fixture",door=1,
-                          ticket=token,broker_uid=os.getuid())
-assert lease.authorize(7)["member"] == 7
-print("LEASE LIVE",flush=True)
-for raw in sys.stdin:
-    if raw.strip() == "check":
-        try:
-            lease.authorize(7)
-        except AuthorizationError:
-            print("LEASE REVOKED",flush=True)
-        else:
-            print("LEASE LIVE",flush=True)
-    elif raw.strip() == "quit":
-        break
-'''
         root = Path(__file__).resolve().parents[1]
         broker = Broker('solaris-fixture', {uid: [1]})
         consumer = Server(broker)
@@ -775,32 +798,17 @@ for raw in sys.stdin:
                 endpoint = str(Path(temporary) / 'broker.sock')
                 listener = await asyncio.start_unix_server(consumer.handle, path=endpoint)
                 async with listener:
-                    operator.write(
-                        b'{"op":"open","member":7,"door":1,"session":"pty-test","generation":0}\n'
-                    )
-                    await operator.drain()
-                    issued = json.loads(await asyncio.wait_for(operator_reader.readline(), 3))
-                    self.assertIs(issued.get('ok'), True)
-                    ticket = issued['result']['ticket']
+                    ticket = await self._issue_pty_ticket(operator, operator_reader)
                     encoded = ticket.encode('ascii')
                     with contextlib.ExitStack() as cleanup:
                         master, slave = pty.openpty()
                         cleanup.callback(os.close, master)
-                        process = self._start_ticket_worker(slave, worker, root, endpoint, encoded)
+                        process = self._start_ticket_worker(slave, self.TICKET_WORKER, root, endpoint, encoded)
                         try:
                             await asyncio.to_thread(
                                 self._expect_lease_line, master, b'LEASE LIVE', encoded
                             )
-                            with self.assertRaises(AuthorizationError):
-                                await asyncio.to_thread(
-                                    door_auth_client.request,
-                                    endpoint,
-                                    'consume',
-                                    bbs='solaris-fixture',
-                                    door=1,
-                                    token=ticket,
-                                    broker_uid=uid,
-                                )
+                            await self._assert_ticket_consumed(endpoint, ticket, uid)
                             operator.close()
                             await asyncio.wait_for(issuer_task, 3)
                             self.assertFalse(broker.leases or broker.sessions or broker.tickets)
