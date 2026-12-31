@@ -9,6 +9,7 @@ import sqlite3
 from contextlib import closing
 from runtime_startup_fixture import probe_startup
 from journal_fixture import journal_checksum
+from connection_fixture import connected_clients, station_client
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -135,48 +136,33 @@ def check_cancel_and_paging(alice, bob):
 
 def exercise_mailbox(binary, data, members):
     server = Server(binary, data, members=members)
-    clients = [Client(server.port) for _ in range(4)]
-    alice, bob, carol, guest = clients
-    try:
+    with closing(server), connected_clients(Client, server.port, 4) as (alice, bob, carol, guest):
         for client, name in [(alice, 'alice'), (bob, 'bob'), (carol, 'carol')]:
             auth(client, name, True)
         command(guest, 'MAIL', b'ERR login required')
         check_recipient_privacy(alice, bob, carol)
         check_reply_and_deletion(alice, bob)
         check_cancel_and_paging(alice, bob)
-    finally:
-        for client in clients:
-            client.close()
-        server.close()
 
 
 def check_admin_privacy_after_restart(binary, data, members, admins):
     admins.write_text('3\n')
     server = Server(binary, data, members=members, admins=admins)
-    bob, carol = Client(server.port), Client(server.port)
-    try:
+    with closing(server), connected_clients(Client, server.port, 2) as (bob, carol):
         auth(bob, 'bob')
         auth(carol, 'carol')
         assert b'UNREAD 10' in listing(bob)[0]
         assert read(carol, 1) == b'MAIL ERROR unavailable'
         assert b'ERROR unavailable' in read(bob, 2)
-    finally:
-        bob.close()
-        carol.close()
-        server.close()
 
 
 def check_rebuilt_indexes(binary, data, members, journal, raw):
     server = Server(binary, data, members=members)
-    bob = Client(server.port)
-    try:
+    with station_client(server, Client) as bob:
         auth(bob, 'bob')
         assert b'UNREAD 10' in listing(bob)[0]
         assert b'READ 1' in read(bob, 1)
         assert b'ERROR unavailable' in read(bob, 2)
-    finally:
-        bob.close()
-        server.close()
     assert journal.read_bytes() == raw
 
 
@@ -260,23 +246,18 @@ def check_partial_write(binary, data, members, journal, raw):
     limit = len(raw) + 100
 
     server = limited_journal_server(binary, data, members, limit)
-    alice = Client(server.port)
-    try:
+    with station_client(server, Client) as alice:
         auth(alice, 'alice')
         command(alice, 'MAIL SEND bob fail', b'MAIL EDIT ')
         alice.send(b'failed-body\n.\n')
         alice.expect(b'MAIL ERROR storage')
-    finally:
-        alice.close()
-        server.close()
     assert journal.stat().st_size == limit
     journal.write_bytes(raw)
 
 
 def check_interactive_mail(binary, data, members):
     server = Server(binary, data, members=members, menu=True, telnet=True, language='en')
-    alice = Telnet(server.port)
-    try:
+    with station_client(server, Telnet) as alice:
         alice.until()
         alice.cmd('LOGIN alice', b'> ')
         assert b'Unread mail:' in alice.cmd(PASSWORD)
@@ -289,9 +270,6 @@ def check_interactive_mail(binary, data, members):
         alice.cmd('LANG ja', '0終了)> '.encode())
         assert 'メール一覧'.encode() in alice.cmd('L', '0終了)> '.encode())
         alice.cmd('0')
-    finally:
-        alice.close()
-        server.close()
 
 
 def run(binary):

@@ -5,6 +5,8 @@ import sys
 import tempfile
 import time
 import select
+from contextlib import closing
+from connection_fixture import connected_clients
 from test_board import Server
 from test_runtime import Client
 from member_fixture import login_member
@@ -40,17 +42,11 @@ def notice(c, marker=EN):
 
 def check_raw_delivery(binary, data, members):
     server = Server(binary, data, members=members)
-    alice, bob, carol = [Client(server.port) for _ in range(3)]
-    try:
+    with closing(server), connected_clients(Client, server.port, 3) as (alice, bob, carol):
         for terminal, name in [(alice, 'alice'), (bob, 'bob'), (carol, 'carol')]:
             auth(terminal, name, True)
         raw_send(alice, 'bob', 'raw', 'body')
         command(bob, 'PING', b'PONG')
-    finally:
-        alice.close()
-        bob.close()
-        carol.close()
-        server.close()
 
 
 def login_terminals(alice, bob, other_bob, carol):
@@ -124,18 +120,13 @@ def check_failed_send_and_logout(alice, bob, other_bob, carol):
 
 def check_live_delivery(binary, data, members):
     server = Server(binary, data, members=members, menu=True, telnet=True, language='en')
-    alice, bob, other_bob, carol = [Telnet(server.port) for _ in range(4)]
-    try:
+    with closing(server), connected_clients(Telnet, server.port, 4) as (alice, bob, other_bob, carol):
         login_terminals(alice, bob, other_bob, carol)
         check_partial_line(alice, bob, other_bob, carol)
         check_editor_deferral(alice, bob, other_bob)
         check_password_deferral(alice, bob, other_bob)
         check_japanese_redraw(alice, bob, other_bob)
         check_failed_send_and_logout(alice, bob, other_bob, carol)
-    finally:
-        for terminal in [alice, bob, other_bob, carol]:
-            terminal.close()
-        server.close()
 
 
 def run(binary):
