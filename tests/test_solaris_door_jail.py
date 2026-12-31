@@ -649,6 +649,79 @@ for line in sys.stdin:
                         control.terminate()
                         control.wait(timeout=3)
 
+    def _check_unprivileged_report(self, binary):
+        # The reporter protocol and diagnostic channel are independent even
+        # without root. Namespace flags must NOT claim isolation on the host.
+        # / is a Solaris no-op and is not a privilege-denial test. Require
+        # an existing distinct /lib target; the expected denial stays true.
+        current, target = os.stat('/'), os.stat('/lib')
+        self.assertNotEqual((current.st_dev, current.st_ino), (target.st_dev, target.st_ino))
+        with subprocess.Popen(
+            [str(binary), '--inside'],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as child:
+            self.assertEqual(child.stdout.read(1), b'R')
+            value = struct.unpack('=iiii', child.stdout.read(16))
+            self.assertEqual(value[1:], (0, 1, 1))
+            output, errors = child.communicate(b'A', timeout=5)
+            self.assertEqual((child.returncode, output), (0, b''))
+            expected = [
+                'payload-entry',
+                'priv-allocate',
+                'priv-basicset',
+                'priv-query',
+                'priv-done',
+                'payload-namespace',
+                'payload-descriptors',
+                'payload-chroot-target',
+                'payload-chroot',
+                'payload-ready',
+                'payload-ack-wait',
+                'payload-ack-done',
+            ]
+            self.assertEqual(
+                errors.decode().splitlines(),
+                ['JAIL_PROGRESS stage=' + stage for stage in expected],
+            )
+
+    def _check_rejected_ack(self, binary):
+        # Diagnostics cannot turn a bad acknowledgement into success or
+        # contaminate the binary observation protocol on stdout.
+        result = subprocess.run(
+            [str(binary), '--inside'], input=b'X', capture_output=True, timeout=5
+        )
+        self.assertEqual(result.returncode, 72)
+        self.assertEqual(result.stdout[:1], b'R')
+        self.assertEqual(len(result.stdout), 17)
+        self.assertIn(b'JAIL_PROGRESS stage=payload-ack-done\n', result.stderr)
+
+    def _check_saturated_diagnostics(self, binary):
+        # A saturated diagnostic pipe must not stall the payload. The root
+        # observer also uses O_NONBLOCK on this pipe; no root/mount needed.
+        read_fd, write_fd = os.pipe()
+        try:
+            os.set_blocking(write_fd, False)
+            while True:
+                try:
+                    os.write(write_fd, b'x' * 4096)
+                except BlockingIOError:
+                    break
+            result = subprocess.run(
+                [str(binary), '--inside'],
+                input=b'A',
+                stdout=subprocess.PIPE,
+                stderr=write_fd,
+                timeout=5,
+            )
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(result.stdout[:1], b'R')
+            self.assertEqual(struct.unpack('=iiii', result.stdout[1:])[1:], (0, 1, 1))
+        finally:
+            os.close(write_fd)
+            os.close(read_fd)
+
     @unittest.skipUnless(
         sys.platform.startswith('sunos'), 'Solaris native compilation only, no root/mount'
     )
@@ -690,75 +763,9 @@ for line in sys.stdin:
             self.assertIn(interpreter, fixture.library_paths(libraries, interpreter))
             print('SOLARIS_JAIL_INTERPRETER ' + str(interpreter), flush=True)
 
-            # The reporter protocol and diagnostic channel are independent even
-            # without root. Namespace flags must NOT claim isolation on the host.
-            # / is a Solaris no-op and is not a privilege-denial test. Require
-            # an existing distinct /lib target; the expected denial stays true.
-            current, target = os.stat('/'), os.stat('/lib')
-            self.assertNotEqual((current.st_dev, current.st_ino), (target.st_dev, target.st_ino))
-            with subprocess.Popen(
-                [str(binary), '--inside'],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            ) as child:
-                self.assertEqual(child.stdout.read(1), b'R')
-                value = struct.unpack('=iiii', child.stdout.read(16))
-                self.assertEqual(value[1:], (0, 1, 1))
-                output, errors = child.communicate(b'A', timeout=5)
-                self.assertEqual((child.returncode, output), (0, b''))
-                expected = [
-                    'payload-entry',
-                    'priv-allocate',
-                    'priv-basicset',
-                    'priv-query',
-                    'priv-done',
-                    'payload-namespace',
-                    'payload-descriptors',
-                    'payload-chroot-target',
-                    'payload-chroot',
-                    'payload-ready',
-                    'payload-ack-wait',
-                    'payload-ack-done',
-                ]
-                self.assertEqual(
-                    errors.decode().splitlines(),
-                    ['JAIL_PROGRESS stage=' + stage for stage in expected],
-                )
-
-            # Diagnostics cannot turn a bad acknowledgement into success or
-            # contaminate the binary observation protocol on stdout.
-            result = subprocess.run(
-                [str(binary), '--inside'], input=b'X', capture_output=True, timeout=5
-            )
-            self.assertEqual(result.returncode, 72)
-            self.assertEqual(result.stdout[:1], b'R')
-            self.assertEqual(len(result.stdout), 17)
-            self.assertIn(b'JAIL_PROGRESS stage=payload-ack-done\n', result.stderr)
-
-            # A saturated diagnostic pipe must not stall the payload. The root
-            # observer also uses O_NONBLOCK on this pipe; no root/mount needed.
-            read_fd, write_fd = os.pipe()
-            try:
-                os.set_blocking(write_fd, False)
-                while True:
-                    try:
-                        os.write(write_fd, b'x' * 4096)
-                    except BlockingIOError:
-                        break
-                result = subprocess.run(
-                    [str(binary), '--inside'],
-                    input=b'A',
-                    stdout=subprocess.PIPE,
-                    stderr=write_fd,
-                    timeout=5,
-                )
-                self.assertEqual(result.returncode, 0)
-                self.assertEqual(result.stdout[:1], b'R')
-                self.assertEqual(struct.unpack('=iiii', result.stdout[1:])[1:], (0, 1, 1))
-            finally:
-                os.close(write_fd)
-                os.close(read_fd)
+            self._check_unprivileged_report(binary)
+            self._check_rejected_ack(binary)
+            self._check_saturated_diagnostics(binary)
 
     @unittest.skipUnless(sys.platform.startswith('sunos'), 'Solaris UNIX peer credentials')
     def test_native_door_client_rejects_nonroot_launcher(self):
