@@ -13,7 +13,7 @@ from test_mail import send as send_mail
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
 from test_telnet import Client
-from terminal_screen_fixture import cell_count, resize
+from terminal_screen_fixture import HEADINGS, PREFERENCE_SAVED, cell_count, resize
 
 
 # Commands and markers are clients' existing routes, including NET-COCK's numbered
@@ -548,19 +548,9 @@ def _standard_menu_options(disabled):
 
 
 def _standard_menu_labels(language):
-    titles = (
-        ("Liner Notes / MMM", "Liner Notes / MMM"),
-        ("MASH | Main", "MASH | 主メニュー"),
-        ("KTBBS | Main", "KTBBS | 主メニュー"),
-        ("BIG-Model | Main", "BIG-Model | 主メニュー"),
-        ("WANI-BBS | /", "WANI-BBS | /"),
-        ("NET-COCK | Menu mode", "NET-COCK | メニュー方式"),
-        ("VS | Main", "VS | 主メニュー"),
-        ("WWIV / Liner Notes  [BBS]", "WWIV / Liner Notes  [BBS]"),
-        ("Liner Notes | ERIKA-K style", "Liner Notes | 絵理香K版風"),
-    )
+    titles = tuple(HEADINGS[name] for name in PROFILES[1:])
     index = int(language == "ja")
-    saved = ("UI preference saved.", "UIの希望設定を保存しました。")[index].encode()
+    saved = PREFERENCE_SAVED[index].encode()
     return titles, index, saved
 
 

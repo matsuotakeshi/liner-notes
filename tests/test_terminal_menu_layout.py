@@ -8,13 +8,12 @@ import tempfile
 import time
 
 from menu_capture_fixture import capture_arguments, write_screen_index
-from terminal_screen_fixture import PROFILES, TITLES, cell_count, resize
+from terminal_screen_fixture import PROFILES, TITLES, PREFERENCE_SAVED, cell_count, resize
 from test_board import Server
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
 from test_telnet import Client
 
-PREFERENCE_SAVED = ("UI preference saved.", "UIの希望設定を保存しました。")
 RESIZES = ((40, 24), (60, 24), (80, 24), (100, 30), (120, 40))
 KTBBS_HEADINGS = {
     "ktbbs": ("Messages", "記事・メール"),

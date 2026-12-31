@@ -26,6 +26,13 @@ TITLES = {
     "ktbbs-files": ("KTBBS | Files", "KTBBS | ファイル"),
     "ktbbs-chat": ("KTBBS | Chat", "KTBBS | チャット"),
 }
+HEADINGS = {
+    **TITLES,
+    "rtbbs": ("Liner notes — RTBBS-style menu", "Liner notes — RTBBS 主メニュー"),
+    "wwiv": ("WWIV / Liner Notes  [BBS]",) * 2,
+    "erika-k": ("Liner Notes | ERIKA-K style", "Liner Notes | 絵理香K版風"),
+}
+PREFERENCE_SAVED = ("UI preference saved.", "UIの希望設定を保存しました。")
 SGR = re.compile(r"\x1b\[[0-9:;]*m")
 
 
