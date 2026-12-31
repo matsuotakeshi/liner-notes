@@ -418,6 +418,147 @@ def _fixture_read_diagnostics(services):
         process.stderr.close()
 
 
+def _new_game(backend, game_socket, endpoint, scripts, door_id, slot_uids):
+    game = (
+        backend.start_game(game_socket, endpoint, scripts)
+        if backend
+        else multiprocessing.Process(
+            target=game_server,
+            args=(game_socket, endpoint, scripts),
+            kwargs={'door_id': door_id, 'slot_uids': slot_uids},
+        )
+    )
+    return game
+
+
+def _start_and_wait_for_game(game, game_socket, backend):
+    if not backend:
+        game.start()
+    for _ in range(100):
+        if game_socket.exists():
+            break
+        time.sleep(0.03)
+
+
+def _check_slot_identities(bbs, clients, dedicated, door_id, slot_uids, game_socket):
+    names = ('alice', 'bob', 'carol', 'dan') if dedicated else ('alice', 'bob')
+    for member, (name, uid) in enumerate(zip(names, slot_uids), 1):
+        c = Client(bbs.port)
+        clients.append(c)
+        c.until()
+        c.send(('REGISTER ' + name + '\r\nfixture-password\r\n').encode())
+        assert b'Logged in' in c.until()
+        try:
+            c.cmd('GAME', b'0:main] > ')
+        except TimeoutError as error:
+            raise AssertionError(('Door menu prompt', c.buf[-500:])) from error
+        try:
+            out = c.cmd(str(door_id), b'KEY> ')
+        except (TimeoutError, AssertionError) as error:
+            raise AssertionError(('isolated Door launch', c.buf[-2000:])) from error
+        assert f'AUTH {member} UID {uid}'.encode() in out, out
+    assert query(game_socket, {})['active'] == len(slot_uids)
+
+
+def _check_dedicated_route(bbs, clients, game_socket, services, released):
+    c = Client(bbs.port)
+    clients.append(c)
+    c.until()
+    c.send(b'REGISTER erin\r\nfixture-password\r\n')
+    assert b'Logged in' in c.until()
+    listing = c.cmd('GAME', b'0:main] > ')
+    assert b'Legacy fixture' in listing and b'AREA-PC88 - Multiplayer Lobby' in listing
+    assert f'LEGACY UID {BBS}'.encode() in c.cmd('21', b'0:main] > ')
+    assert b'Game unavailable' in c.cmd('26', b'0:main] > ')
+    assert query(game_socket, {})['active'] == 4
+    services[1].terminate()
+    services[1].wait(timeout=10)
+    for current in clients[:-1]:
+        current.until(b'0:main] > ')
+    wait_for(released, 'dedicated slot remained occupied after shutdown')
+    assert b'Game unavailable' in c.cmd('26', b'0:main] > ')
+    assert f'LEGACY UID {BBS}'.encode() in c.cmd('21', b'0:main] > ')
+    print(
+        'PASS dedicated FreeBSD route: mixed catalog, separate UIDs, capacity and outage'
+    )
+
+
+def _check_request_deadline(isolation, services, game_socket):
+    # An authenticated BBS UID must not extend a request deadline by
+    # trickling bytes. Existing two Doors/leases remain live throughout.
+    slow_request = r'''
+import select,socket,sys,time
+with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
+    s.settimeout(2);s.connect(sys.argv[1]);end=time.monotonic()+6
+    result=b''
+    while time.monotonic()<end:
+        try:s.sendall(b' ')
+        except BrokenPipeError:pass
+        if select.select([s],[],[],.25)[0]:
+            result+=s.recv(128)
+            if b'ERR\n' in result:break
+    assert b'ERR\n' in result,'partial request kept admission alive'
+'''
+    subprocess.run(
+        [sys.executable, '-c', slow_request, str(isolation)],
+        preexec_fn=identity(BBS),
+        check=True,
+        timeout=10,
+    )
+    assert services[1].poll() is None, 'partial request stopped supervisor'
+    assert query(game_socket, {})['active'] == 2, 'partial request revoked existing games'
+
+
+def _check_resize_and_mutations(clients, game_socket):
+    # Transfer PTY resize and enforce game-side authority on each mutation.
+    clients[0].send(bytes([255, 250, 31, 0, 100, 0, 30, 255, 240]))
+    for _ in range(20):
+        clients[0].send(b's')
+        out = clients[0].until(b'KEY> ')
+        if b'SIZE 100 30' in out:
+            break
+        time.sleep(0.05)
+    assert b'SIZE 100 30' in out, out
+    for client in clients:
+        client.send(b'g')
+        assert b'SAVED' in client.until(b'KEY> ')
+        for key in (b'x', b'r'):
+            client.send(key)
+            assert b'DENIED' in client.until(b'KEY> ')
+    assert query(game_socket, {})['players'] == [[1, 1], [2, 1]]
+
+
+def _check_disconnect_and_exit(clients, processes, game_socket, released):
+    clients[0].send(b'f')
+    out = clients[0].until(b'KEY> ')
+    child = int(re.search(rb'CHILD (\d+)', out)[1])
+    assert child > 0, 'expected a detached child PID before disconnect'
+    clients[0].close()
+    for _ in range(100):
+        if not processes(SLOT1):
+            break
+        time.sleep(0.03)
+    assert not processes(SLOT1), 'detached child survived'
+    assert query(game_socket, {})['active'] == 1
+    clients[1].send(b'q')
+    clients[1].until(b'0:main] > ')
+    for _ in range(50):
+        if query(game_socket, {})['active'] == 0:
+            break
+        time.sleep(0.03)
+    assert query(game_socket, {})['active'] == 0
+    wait_for(released, 'normal Door exit did not release reservations')
+
+
+def _check_persistent_game(clients, game_socket):
+    assert query(game_socket, {}) == {'active': 0, 'players': [[1, 1], [2, 1]]}
+    out = clients[1].cmd('1', b'KEY> ')
+    assert b'AUTH 2' in out
+    clients[1].send(b'g')
+    assert b'SAVED' in clients[1].until(b'KEY> ')
+    assert query(game_socket, {})['players'] == [[1, 1], [2, 2]]
+
+
 def run(binary, backend=None, *, dedicated=False):
     door_id = 26 if dedicated else 1
     slot_uids = (SLOT1, SLOT2, 64506, 64507) if dedicated else (SLOT1, SLOT2)
@@ -521,21 +662,8 @@ def run(binary, backend=None, *, dedicated=False):
             if isinstance(services[1], RcProcess):
                 services[1].restart()
                 ready(isolation, services[1])
-            game = (
-                backend.start_game(game_socket, endpoint, scripts)
-                if backend
-                else multiprocessing.Process(
-                    target=game_server,
-                    args=(game_socket, endpoint, scripts),
-                    kwargs={'door_id': door_id, 'slot_uids': slot_uids},
-                )
-            )
-            if not backend:
-                game.start()
-            for _ in range(100):
-                if game_socket.exists():
-                    break
-                time.sleep(0.03)
+            game = _new_game(backend, game_socket, endpoint, scripts, door_id, slot_uids)
+            _start_and_wait_for_game(game, game_socket, backend)
             assert game_socket.exists()
             bbs = (backend.server if backend else Server)(
                 str(runtime),
@@ -552,129 +680,21 @@ def run(binary, backend=None, *, dedicated=False):
                     str(isolation),
                 ],
             )
-            names = ('alice', 'bob', 'carol', 'dan') if dedicated else ('alice', 'bob')
-            for member, (name, uid) in enumerate(zip(names, slot_uids), 1):
-                c = Client(bbs.port)
-                clients.append(c)
-                c.until()
-                c.send(('REGISTER ' + name + '\r\nfixture-password\r\n').encode())
-                assert b'Logged in' in c.until()
-                try:
-                    c.cmd('GAME', b'0:main] > ')
-                except TimeoutError as error:
-                    raise AssertionError(('Door menu prompt', c.buf[-500:])) from error
-                try:
-                    out = c.cmd(str(door_id), b'KEY> ')
-                except (TimeoutError, AssertionError) as error:
-                    raise AssertionError(('isolated Door launch', c.buf[-2000:])) from error
-                assert f'AUTH {member} UID {uid}'.encode() in out, out
-            assert query(game_socket, {})['active'] == len(slot_uids)
+            _check_slot_identities(bbs, clients, dedicated, door_id, slot_uids, game_socket)
             if dedicated:
-                c = Client(bbs.port)
-                clients.append(c)
-                c.until()
-                c.send(b'REGISTER erin\r\nfixture-password\r\n')
-                assert b'Logged in' in c.until()
-                listing = c.cmd('GAME', b'0:main] > ')
-                assert b'Legacy fixture' in listing and b'AREA-PC88 - Multiplayer Lobby' in listing
-                assert f'LEGACY UID {BBS}'.encode() in c.cmd('21', b'0:main] > ')
-                assert b'Game unavailable' in c.cmd('26', b'0:main] > ')
-                assert query(game_socket, {})['active'] == 4
-                services[1].terminate()
-                services[1].wait(timeout=10)
-                for current in clients[:-1]:
-                    current.until(b'0:main] > ')
-                wait_for(released, 'dedicated slot remained occupied after shutdown')
-                assert b'Game unavailable' in c.cmd('26', b'0:main] > ')
-                assert f'LEGACY UID {BBS}'.encode() in c.cmd('21', b'0:main] > ')
-                print(
-                    'PASS dedicated FreeBSD route: mixed catalog, separate UIDs, capacity and outage'
-                )
+                _check_dedicated_route(bbs, clients, game_socket, services, released)
                 return
-            # An authenticated BBS UID must not extend a request deadline by
-            # trickling bytes. Existing two Doors/leases remain live throughout.
-            slow_request = r'''
-import select,socket,sys,time
-with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
-    s.settimeout(2);s.connect(sys.argv[1]);end=time.monotonic()+6
-    result=b''
-    while time.monotonic()<end:
-        try:s.sendall(b' ')
-        except BrokenPipeError:pass
-        if select.select([s],[],[],.25)[0]:
-            result+=s.recv(128)
-            if b'ERR\n' in result:break
-    assert b'ERR\n' in result,'partial request kept admission alive'
-'''
-            subprocess.run(
-                [sys.executable, '-c', slow_request, str(isolation)],
-                preexec_fn=identity(BBS),
-                check=True,
-                timeout=10,
-            )
-            assert services[1].poll() is None, 'partial request stopped supervisor'
-            assert query(game_socket, {})['active'] == 2, 'partial request revoked existing games'
-            # Transfer PTY resize and enforce game-side authority on each mutation.
-            clients[0].send(bytes([255, 250, 31, 0, 100, 0, 30, 255, 240]))
-            for _ in range(20):
-                clients[0].send(b's')
-                out = clients[0].until(b'KEY> ')
-                if b'SIZE 100 30' in out:
-                    break
-                time.sleep(0.05)
-            assert b'SIZE 100 30' in out, out
-            for client in clients:
-                client.send(b'g')
-                assert b'SAVED' in client.until(b'KEY> ')
-                for key in (b'x', b'r'):
-                    client.send(key)
-                    assert b'DENIED' in client.until(b'KEY> ')
-            assert query(game_socket, {})['players'] == [[1, 1], [2, 1]]
-            clients[0].send(b'f')
-            out = clients[0].until(b'KEY> ')
-            child = int(re.search(rb'CHILD (\d+)', out)[1])
-            assert child > 0, 'expected a detached child PID before disconnect'
-            clients[0].close()
-            for _ in range(100):
-                if not processes(SLOT1):
-                    break
-                time.sleep(0.03)
-            assert not processes(SLOT1), 'detached child survived'
-            assert query(game_socket, {})['active'] == 1
-            clients[1].send(b'q')
-            clients[1].until(b'0:main] > ')
-            for _ in range(50):
-                if query(game_socket, {})['active'] == 0:
-                    break
-                time.sleep(0.03)
-            assert query(game_socket, {})['active'] == 0
-            wait_for(released, 'normal Door exit did not release reservations')
+            _check_request_deadline(isolation, services, game_socket)
+            _check_resize_and_mutations(clients, game_socket)
+            _check_disconnect_and_exit(clients, processes, game_socket, released)
             # Game server restart preserves data, but cannot keep cached authority.
             game.terminate()
             game.join(5)
             assert not game.is_alive()
             game_socket.unlink()
-            game = (
-                backend.start_game(game_socket, endpoint, scripts)
-                if backend
-                else multiprocessing.Process(
-                    target=game_server,
-                    args=(game_socket, endpoint, scripts),
-                    kwargs={'door_id': door_id, 'slot_uids': slot_uids},
-                )
-            )
-            if not backend:
-                game.start()
-            for _ in range(100):
-                if game_socket.exists():
-                    break
-                time.sleep(0.03)
-            assert query(game_socket, {}) == {'active': 0, 'players': [[1, 1], [2, 1]]}
-            out = clients[1].cmd('1', b'KEY> ')
-            assert b'AUTH 2' in out
-            clients[1].send(b'g')
-            assert b'SAVED' in clients[1].until(b'KEY> ')
-            assert query(game_socket, {})['players'] == [[1, 1], [2, 2]]
+            game = _new_game(backend, game_socket, endpoint, scripts, door_id, slot_uids)
+            _start_and_wait_for_game(game, game_socket, backend)
+            _check_persistent_game(clients, game_socket)
             # Losing the Broker must revoke a live Door, reclaim its descendants,
             # and deny new launches. Recovery cannot resurrect cached leases.
             clients[1].send(b'f')
