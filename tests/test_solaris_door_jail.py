@@ -548,9 +548,7 @@ for line in sys.stdin:
         self.assertEqual((columns, rows), (b'80', b'24'))
         leader, detached = int(leader), int(detached)
         self.assertNotEqual(leader, holder.pid)
-        fcntl.ioctl(
-            master, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 100, 0, 0)
-        )
+        fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 100, 0, 0))
         # Wake the worker's terminal read so Python can run the
         # pending signal handler even if Solaris restarts I/O.
         # Require both real replies, even when read together.
@@ -563,15 +561,9 @@ for line in sys.stdin:
     def _check_holder_death(self, master, holder, control, leader, detached, started):
         import signal
 
-        self.assertEqual(
-            len({holder.pid, leader, detached, control.pid}), 4
-        )
-        before = fixture.contract_rows(
-            '/usr/bin/ps', (holder.pid, leader, detached, control.pid)
-        )
-        contract = fixture.verify_membership(
-            before, holder.pid, leader, detached, control.pid
-        )
+        self.assertEqual(len({holder.pid, leader, detached, control.pid}), 4)
+        before = fixture.contract_rows('/usr/bin/ps', (holder.pid, leader, detached, control.pid))
+        contract = fixture.verify_membership(before, holder.pid, leader, detached, control.pid)
         self.assertEqual(before[leader]['session'], leader)
         self.assertLess(time.monotonic() - started, 8)
         holder.kill()
@@ -582,12 +574,8 @@ for line in sys.stdin:
             11,
             'PTY closed too late to attribute to the holder',
         )
-        after = fixture.contract_rows(
-            '/usr/bin/ps', (leader, detached, control.pid)
-        )
-        fixture.verify_cleanup(
-            after, leader, detached, control.pid, contract
-        )
+        after = fixture.contract_rows('/usr/bin/ps', (leader, detached, control.pid))
+        fixture.verify_cleanup(after, leader, detached, control.pid, contract)
 
     @unittest.skipUnless(sys.platform.startswith('sunos'), 'Solaris system contract and PTY only')
     def test_native_pty_inside_system_contract(self):
