@@ -452,6 +452,28 @@ def compact_copy(root, manifest, log_paths, keep_days, gather_count, reclaim_wit
     return result
 
 
+def _check_restore_target(destination, log_paths, keep_days, gather_count):
+    need(not destination.exists() and not destination.is_symlink(), 'Restore output must not exist')
+    need(
+        keep_days is None or (type(keep_days) is int and 0 <= keep_days <= 36500),
+        'keep-log-days must be 0..36500',
+    )
+    need(0 <= gather_count <= 1000, 'gather-count must be 0..1000')
+    need(bool(log_paths) == (keep_days is not None), 'Specify --log and --keep-log-days together')
+    for name in log_paths:
+        relative(name)
+    need(len(set(log_paths)) == len(log_paths), 'Duplicate log path')
+
+
+def _finish_restore(destination, marker):
+    """Sync the extracted tree before removing the incomplete marker."""
+    for base, dirs, files in os.walk(destination, topdown=False):
+        sync_directory(base)
+    marker.unlink()
+    sync_directory(destination)
+    sync_directory(destination.parent)
+
+
 def restore(
     archive,
     destination,
@@ -464,16 +486,7 @@ def restore(
     reclaim_withdrawn=False,
 ):
     destination = Path(destination).absolute()
-    need(not destination.exists() and not destination.is_symlink(), 'Restore output must not exist')
-    need(
-        keep_days is None or (type(keep_days) is int and 0 <= keep_days <= 36500),
-        'keep-log-days must be 0..36500',
-    )
-    need(0 <= gather_count <= 1000, 'gather-count must be 0..1000')
-    need(bool(log_paths) == (keep_days is not None), 'Specify --log and --keep-log-days together')
-    for name in log_paths:
-        relative(name)
-    need(len(set(log_paths)) == len(log_paths), 'Duplicate log path')
+    _check_restore_target(destination, log_paths, keep_days, gather_count)
     report = inspect_archive(archive)
     destination.mkdir(mode=0o700)  # Exclusive reservation: never replace an existing directory.
     marker = destination / INCOMPLETE
@@ -505,11 +518,7 @@ def restore(
                 or os.environ.get('LINER_NOTES_TOOLS_DIR')
                 or Path(__file__).resolve().parents[1],
             )
-        for base, dirs, files in os.walk(destination, topdown=False):
-            sync_directory(base)
-        marker.unlink()
-        sync_directory(destination)
-        sync_directory(destination.parent)
+        _finish_restore(destination, marker)
     except Exception as error:
         raise ValueError(
             'Incomplete output retained at ' + str(destination) + '; do not start it: ' + str(error)
