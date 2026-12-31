@@ -220,9 +220,7 @@ def _check_wwiv_pages(client, message):
     main = LOGIN["wwiv"][1]
     first = client.cmd("*", main)
     second = client.cmd("MORE", main)
-    assert [
-        int(n) for n in re.findall(rb"(?m)^ *(\d+) : ", first + second)
-    ] == VISIBLE
+    assert [int(n) for n in re.findall(rb"(?m)^ *(\d+) : ", first + second)] == VISIBLE
     assert all(name not in first + second for name in PRIVATE)
     assert (first + second).count(b"Common") == 2
     client.cmd("2", b"[2][Shared board]: ")
