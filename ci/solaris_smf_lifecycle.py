@@ -75,6 +75,15 @@ def wait_state(session, wanted, timeout=45):
     raise AssertionError("SMF did not reach " + wanted + ": " + repr(state))
 
 
+def wait_for_replacement(session, pidfile, previous, timeout):
+    """Keep the SMF lease alive until the runtime PID changes."""
+    deadline = time.monotonic() + timeout
+    while int(pidfile.read_text()) == previous and time.monotonic() < deadline:
+        session.request("ping")
+        time.sleep(0.2)
+    assert int(pidfile.read_text()) != previous
+
+
 def write_private(path, value):
     path.write_text(json.dumps(value) + "\n")
     path.chmod(0o600)
@@ -237,11 +246,7 @@ def run():
         first = int(pidfile.read_text())
         session.request("restart")
         wait_state(session, "online")
-        deadline = time.monotonic() + 30
-        while int(pidfile.read_text()) == first and time.monotonic() < deadline:
-            session.request("ping")
-            time.sleep(0.2)
-        assert int(pidfile.read_text()) != first
+        wait_for_replacement(session, pidfile, first, timeout=30)
         ping()
         # Kill only the current synthetic runtime; SMF must recover its contract.
         crashed = int(pidfile.read_text())
@@ -251,11 +256,7 @@ def run():
         executable = Path("/proc") / str(crashed) / "path/a.out"
         assert int(owner) == os.geteuid() and executable.resolve() == (ROOT / "runtime").resolve()
         os.kill(crashed, signal.SIGKILL)
-        deadline = time.monotonic() + 45
-        while int(pidfile.read_text()) == crashed and time.monotonic() < deadline:
-            session.request("ping")
-            time.sleep(0.2)
-        assert int(pidfile.read_text()) != crashed
+        wait_for_replacement(session, pidfile, crashed, timeout=45)
         assert wait_state(session, "online")["enabled"] == "true"
         ping()
         session.request("disable")
