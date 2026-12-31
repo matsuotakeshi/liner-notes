@@ -6,10 +6,13 @@ import subprocess
 import tempfile
 import time
 
-from menu_capture_fixture import capture_arguments, write_screen_index
-from test_board import Server
-from test_members import PASSWORD, auth
-from test_runtime import Client as Raw
+from menu_capture_fixture import (
+    capture_arguments,
+    register_menu_roles,
+    start_role_server,
+    write_screen_index,
+)
+from test_members import PASSWORD
 from test_telnet import Client
 from terminal_screen_fixture import cell_count, resize
 from test_wani_bbs_ui import BOARD, EDITOR, INDEX, MAIN, PAGES, READ, PROFILE, post
@@ -23,15 +26,6 @@ def prepare_site(binary, root):
     )
     subprocess.run([binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True)
     return catalog, admins, vault
-
-
-def register_accounts(server, admins):
-    with closing(server(interactive=False)) as active:
-        for name in ("moderator", "writer"):
-            with closing(Raw(active.port)) as seed:
-                auth(seed, name, True)
-    admins.write_text("1\n", encoding="ascii")
-    time.sleep(1.05)
 
 
 def seed_screens(server, login):
@@ -103,17 +97,15 @@ def capture(binary, output, baseline):
         catalog, admins, vault = prepare_site(binary, root)
 
         def server(language="en", interactive=True):
-            return Server(
-                str(binary),
-                root / "notes",
-                members=root / "members",
-                catalog=catalog,
-                admins=admins if admins.exists() else None,
-                vault=vault,
+            return start_role_server(
+                binary,
+                root,
+                catalog,
+                admins,
+                vault,
                 language=language,
+                interactive=interactive,
                 options=PROFILE if interactive else [],
-                telnet=interactive,
-                menu=interactive,
             )
 
         def login(stack, active, name, lang="en", width=80, rows=24):
@@ -125,7 +117,7 @@ def capture(binary, output, baseline):
             assert PASSWORD.encode() not in response
             return client, response
 
-        register_accounts(server, admins)
+        register_menu_roles(server, admins)
         seed_screens(server, login)
 
         for lang in ("en", "ja"):

@@ -7,12 +7,15 @@ import subprocess
 import tempfile
 import time
 
-from menu_capture_fixture import capture_arguments, write_screen_index
+from menu_capture_fixture import (
+    capture_arguments,
+    register_menu_roles,
+    start_role_server,
+    write_screen_index,
+)
 from test_big_model_ui import ARTICLE, BOARD, ID, INDEX, MAIN, ids
-from test_board import Server
-from test_members import PASSWORD, auth
+from test_members import PASSWORD
 from test_mmm_ui import post
-from test_runtime import Client as Raw
 from test_telnet import Client
 from terminal_screen_fixture import cell_count, resize
 
@@ -47,12 +50,7 @@ def prepare_storage(binary, catalog, vault):
 
 
 def seed_article(server, admins):
-    with closing(server(interactive=False)) as raw_server:
-        for name in ("moderator", "writer"):
-            with closing(Raw(raw_server.port)) as raw:
-                auth(raw, name, True)
-    admins.write_text("1\n", encoding="ascii")
-    time.sleep(1.05)
+    register_menu_roles(server, admins)
     with ExitStack() as stack:
         starter = stack.enter_context(closing(server()))
         writer = login(stack, starter, "writer")
@@ -185,16 +183,14 @@ def run(binary, output, baseline):
         prepare_storage(binary, catalog, vault)
 
         def server(language="en", interactive=True):
-            return Server(
-                str(binary),
-                root / "notes",
-                members=root / "members",
-                catalog=catalog,
-                admins=admins if admins.exists() else None,
-                vault=vault,
+            return start_role_server(
+                binary,
+                root,
+                catalog,
+                admins,
+                vault,
                 language=language,
-                menu=interactive,
-                telnet=interactive,
+                interactive=interactive,
                 options=[
                     "--ui-default",
                     "big-model" if interactive else "rtbbs",
