@@ -17,6 +17,7 @@
 - `x86_ports_acceptance.py` はビルド一覧、BBS と Ports の選択、導入済みファイルと依存の照合を分けた。`x86_service_acceptance.py` は Debian の導入・更新、利用者とプロセス、拒否確認、FreeBSD の導入から削除までと局間リンク、各証跡の作成元の確認を分けた。
 - 抽出処理を展開した構文木を比較し、配布候補21例、従来の構成5例、Ports 17例、サービス受入21例の結果とエラーを変更前後で照合した。合成データを使った比較のため実機での導入・配布試験とは区別する。
 - Windows での関連61試験は前後とも58成功。リンク作成権限不足で2件スキップ、`test_release_manifest.py` の `test_reject_missing_and_path_escape` は WinError 1314 で1件エラー。試験条件は変更せず、リンクを作成できる環境での実行が必要。
+- `9c1949c5` の [Release Set Source Checks](https://github.com/matsuotakeshi/liner-notes/actions/runs/52901377107/job/163776725479) で Ubuntu 24.04 上の同じ5組（7、17、25、5、7件）が全61件成功した。Windows でリンク作成権限が必要だった3件も含む。配布物を集める正式な Release Set Verification は実施していない。
 
 ## 非特権アカウントで行うパッケージ試験（2026-12-31）
 
