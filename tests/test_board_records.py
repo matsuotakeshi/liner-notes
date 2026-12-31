@@ -1,6 +1,6 @@
 """Independent RTBOARD fixtures for replay, append and failed startup."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager
 import os
 from pathlib import Path
 import sqlite3
@@ -38,25 +38,15 @@ def lines(size):
     return "x" * 500 + "\n" + "y" * (size - 504)
 
 
-def check_append(binary, root, version):
-    path = root / f"board-{version}"
-    # Include a 64-bit timestamp and a short compact record left by offline maintenance.
-    original = f"RTBOARD{version}".encode() + record(
-        version, 1, 0, b"Root", b"old\r\n", 0x100000001, compact=version == 4
-    )
-    path.write_bytes(original)
-    sizes = (1024, 1025, 3) if version == 4 else (1024,)
-    server = Server(binary, path)
-    client = Client(server.port)
-    try:
-        assert read(client, 1) == (0, "Root", "old\r\n")
-        for number, size in enumerate(sizes, 2):
-            assert post(client, "Reply", lines(size), 1) == number
-    finally:
-        client.close()
-        server.close()
+@contextmanager
+def board_client(binary, path, **options):
+    """Reopen the store for one session and stop it before inspecting bytes."""
+    with closing(Server(binary, path, **options)) as server:
+        with closing(Client(server.port)) as client:
+            yield client
 
-    saved = path.read_bytes()
+
+def check_appended_records(saved, original, version, sizes):
     assert saved.startswith(original)
     offset = len(original)
     for number, size in enumerate(sizes, 2):
@@ -71,21 +61,33 @@ def check_append(binary, root, version):
         offset += len(expected)
     assert offset == len(saved)
 
+
+def check_append(binary, root, version):
+    path = root / f"board-{version}"
+    # Include a 64-bit timestamp and a short compact record left by offline maintenance.
+    original = f"RTBOARD{version}".encode() + record(
+        version, 1, 0, b"Root", b"old\r\n", 0x100000001, compact=version == 4
+    )
+    path.write_bytes(original)
+    sizes = (1024, 1025, 3) if version == 4 else (1024,)
+    with board_client(binary, path) as client:
+        assert read(client, 1) == (0, "Root", "old\r\n")
+        for number, size in enumerate(sizes, 2):
+            assert post(client, "Reply", lines(size), 1) == number
+
+    saved = path.read_bytes()
+    check_appended_records(saved, original, version, sizes)
+
     # A new path has no saved index, so startup must replay every record.
     copy = root / f"replay-{version}"
     copy.write_bytes(saved)
-    server = Server(binary, copy)
-    client = Client(server.port)
-    try:
+    with board_client(binary, copy) as client:
         for number, size in enumerate(sizes, 2):
             assert read(client, number) == (
                 1,
                 "Reply",
                 lines(size).replace("\n", "\r\n") + "\r\n",
             )
-    finally:
-        client.close()
-        server.close()
     assert copy.read_bytes() == saved
 
 
@@ -117,14 +119,9 @@ def refused_start(binary, path, message):
 
 def check_cached_restarts(binary, path, original):
     for _ in range(2):
-        server = Server(binary, path)
-        client = Client(server.port)
-        try:
+        with board_client(binary, path) as client:
             assert read(client, 2) == (1, "Before", "first\r\n")
             assert ids(results(client, "Before")) == [2]
-        finally:
-            client.close()
-            server.close()
         assert path.read_bytes() == original
 
 
@@ -149,29 +146,19 @@ def check_same_size_replacement(binary, path, parent, original):
     changed = parent + record(4, 2, 1, b"Second", b"later\r\n", 43)
     assert len(changed) == len(original)
     path.write_bytes(changed)
-    server = Server(binary, path)
-    client = Client(server.port)
-    try:
+    with board_client(binary, path) as client:
         assert read(client, 2) == (1, "Second", "later\r\n")
         assert not results(client, "Before") and not results(client, "first")
         assert ids(results(client, "Second")) == [2]
         assert ids(results(client, "later")) == [2]
         assert post(client, "Follow", "reply", 2) == 3
-    finally:
-        client.close()
-        server.close()
     assert path.read_bytes().startswith(changed)
 
 
 def check_reindexed_reply(binary, path):
-    server = Server(binary, path)
-    client = Client(server.port)
-    try:
+    with board_client(binary, path) as client:
         assert read(client, 3) == (2, "Follow", "reply\r\n")
         assert ids(results(client, "Follow")) == [3]
-    finally:
-        client.close()
-        server.close()
 
 
 def check_index_replay(binary, root):
@@ -209,36 +196,34 @@ def check_deep_move(binary, root):
         + record(4, 145, 142, b"Neighbor", b"stay\r\n", 145)
     )
     path.write_bytes(original)
-    with closing(Server(binary, path, members=members)) as server:
-        with closing(Client(server.port)) as client:
-            auth(client, "admin", True)
+    with board_client(binary, path, members=members) as client:
+        auth(client, "admin", True)
     admins.write_text("1\n", encoding="ascii")
 
     for replay in (False, True):
-        with closing(Server(binary, path, members=members, admins=admins)) as server:
-            with closing(Client(server.port)) as client:
-                auth(client, "admin")
-                if not replay:
-                    for number in (2, 3):
-                        command = f"BOARDSET {number}|1|all|member|Board{number}|test"
-                        assert cmd(client, command) == f"BOARD UPDATED {number}".encode()
-                    assert cmd(client, "MOVE 1 2 CONFIRM") == b"THREAD MOVED 1 2"
-                assert read(client, 141) == (0, "Other", "separate\r\n")
-                assert cmd(client, "BOARD 2").startswith(b"BOARD 2 ")
-                if not replay:
-                    assert read(client, 140) == (139, "Item", "text\r\n")
-                    assert cmd(client, "MOVEBRANCH 2 3 CONFIRM") == b"THREAD MOVED 2 3"
-                assert read(client, 1) == (0, "Item", "text\r\n")
-                assert read(client, 142) == (1, "Sibling", "stay\r\n")
-                assert read(client, 145) == (142, "Neighbor", "stay\r\n")
-                assert cmd(client, "READ 143") == b"ERR no article"
-                assert cmd(client, "READ 140") == b"ERR no article"
-                assert cmd(client, "BOARD 3").startswith(b"BOARD 3 ")
-                assert read(client, 2) == (0, "Item", "text\r\n")
+        with board_client(binary, path, members=members, admins=admins) as client:
+            auth(client, "admin")
+            if not replay:
+                for number in (2, 3):
+                    command = f"BOARDSET {number}|1|all|member|Board{number}|test"
+                    assert cmd(client, command) == f"BOARD UPDATED {number}".encode()
+                assert cmd(client, "MOVE 1 2 CONFIRM") == b"THREAD MOVED 1 2"
+            assert read(client, 141) == (0, "Other", "separate\r\n")
+            assert cmd(client, "BOARD 2").startswith(b"BOARD 2 ")
+            if not replay:
                 assert read(client, 140) == (139, "Item", "text\r\n")
-                assert read(client, 143) == (14, "Distant", "move\r\n")
-                assert read(client, 144) == (16, "Boundary", "move\r\n")
-                assert cmd(client, "READ 145") == b"ERR no article"
+                assert cmd(client, "MOVEBRANCH 2 3 CONFIRM") == b"THREAD MOVED 2 3"
+            assert read(client, 1) == (0, "Item", "text\r\n")
+            assert read(client, 142) == (1, "Sibling", "stay\r\n")
+            assert read(client, 145) == (142, "Neighbor", "stay\r\n")
+            assert cmd(client, "READ 143") == b"ERR no article"
+            assert cmd(client, "READ 140") == b"ERR no article"
+            assert cmd(client, "BOARD 3").startswith(b"BOARD 3 ")
+            assert read(client, 2) == (0, "Item", "text\r\n")
+            assert read(client, 140) == (139, "Item", "text\r\n")
+            assert read(client, 143) == (14, "Distant", "move\r\n")
+            assert read(client, 144) == (16, "Boundary", "move\r\n")
+            assert cmd(client, "READ 145") == b"ERR no article"
         # Policy activation may update the format marker, never the article records.
         assert path.read_bytes()[8:] == original[8:]
     print("PASS: whole thread and deep branch moves across index eviction and restart")
@@ -273,14 +258,9 @@ def check_sidecars(binary, root):
     path.write_bytes(original)
     for name, header in journals.items():
         Path(str(path) + name).write_bytes(header)
-    server = Server(binary, path)
-    client = Client(server.port)
-    try:
+    with board_client(binary, path) as client:
         assert read(client, 1) == (0, "Root", "old\r\n")
         assert post(client, "Reply", "new", 1) == 2
-    finally:
-        client.close()
-        server.close()
     assert path.read_bytes().startswith(original)
     print("PASS: RTBOARD5 required journals, six refused starts and intact append")
 
@@ -296,13 +276,8 @@ def check_locked_store(binary, root):
         fcntl.lockf(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
         refused_start(binary, path, b"board: cannot open/lock/validate store")
     assert path.read_bytes() == original
-    server = Server(binary, path)
-    client = Client(server.port)
-    try:
+    with board_client(binary, path) as client:
         assert read(client, 1) == (0, "Root", "held\r\n")
-    finally:
-        client.close()
-        server.close()
     assert path.read_bytes() == original
     print("PASS: article writer lock refusal and reopen after release")
 
