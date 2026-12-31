@@ -20,20 +20,14 @@ from test_talk import command
 
 def _write_mail_payload(source, ident, code):
     name = f'mail{ident}.bin'
-    payload = (
-        b'Mail text\r\nsecond line\r\n'
-        if code == 't'
-        else bytes(range(256)) * 9 + b'end'
-    )
+    payload = b'Mail text\r\nsecond line\r\n' if code == 't' else bytes(range(256)) * 9 + b'end'
     (source / name).write_bytes(payload)
     return name, payload
 
 
 def _upload_attachment(c, source, sender, mode, code, name, payload):
     description = (
-        f'{name}|{len(payload) if code == "x" else 0}|mail'
-        if code in ('x', 't')
-        else 'mail'
+        f'{name}|{len(payload) if code == "x" else 0}|mail' if code in ('x', 't') else 'mail'
     )
     c.cmd('MAILUPLOAD ' + description, b'selected protocol.\r\n')
     if code in ('x', 'y'):
@@ -67,11 +61,7 @@ def _check_attachment_download(a, receiver, target, mode, code, name, payload):
     if code in ('x', 'y'):
         exe, args = (
             receiver,
-            (
-                ['--xmodem', '--with-crc', '--', name]
-                if code == 'x'
-                else ['--ymodem', '--protect']
-            ),
+            (['--xmodem', '--with-crc', '--', name] if code == 'x' else ['--ymodem', '--protect']),
         )
         kw = {}
     else:
