@@ -35,6 +35,27 @@ def baseline_reports(tracked):
         yield root
 
 
+@contextmanager
+def controlled_pair():
+    """Keep real seed files and comparison logic, without building or launching either BBS."""
+
+    def seed(root, command, *, zone):
+        target = command[-1]
+        target.mkdir()
+        (target / "fixture.bin").write_bytes(b"initial")
+
+    with (
+        tempfile.TemporaryDirectory() as folder,
+        patch.object(check_behavior, "reference"),
+        patch.object(check_behavior, "inventory"),
+        patch.object(check_behavior, "build"),
+        patch.object(check_behavior, "reject_numeric_mutation"),
+        patch.object(check_behavior, "run", side_effect=seed) as run,
+        patch.object(check_behavior, "observe", return_value={"sample": "same"}) as observe,
+    ):
+        yield Path(folder), run, observe
+
+
 class RegistryProbeTests(unittest.TestCase):
     def setUp(self):
         tree = tempfile.TemporaryDirectory()
@@ -210,18 +231,9 @@ class BaselineTests(unittest.TestCase):
                 self.assertEqual(actual.strip(), "13 14 14")
 
     def test_same_clock_for_both_captures(self):
-        with (
-            tempfile.TemporaryDirectory() as folder,
-            patch.object(check_behavior, "reference"),
-            patch.object(check_behavior, "inventory"),
-            patch.object(check_behavior, "build"),
-            patch.object(check_behavior, "reject_numeric_mutation"),
-            patch.object(check_behavior, "manifest", return_value={"seed": "hash"}),
-            patch.object(check_behavior, "run") as run,
-            patch.object(check_behavior, "observe", return_value={"sample": "same"}) as observe,
-        ):
+        with controlled_pair() as (folder, run, observe):
             report = {}
-            check_behavior.check_pair(Path(folder), report)
+            check_behavior.check_pair(folder, report)
             zone = report["observation_timezone"]
             self.assertEqual(run.call_args.kwargs["zone"], zone)
             self.assertEqual([call.kwargs["zone"] for call in observe.call_args_list], [zone, zone])
