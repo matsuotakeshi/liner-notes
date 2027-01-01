@@ -20,8 +20,8 @@ RPM_MARKER = b"LINER_SELINUX_RPM "
 RPM_LIMIT = 1024 * 1024
 
 
-def save_response(stream, directory, sha, status):
-    """Keep diagnostics on failure and publish candidate bytes only after success."""
+def _read_response(stream, directory):
+    """Log diagnostics without the binary payload and retain the final receipt line."""
     encoded = None
     last_line = b""
     with (directory / "rocky.txt").open("ab") as log:
@@ -33,8 +33,11 @@ def save_response(stream, directory, sha, status):
             else:
                 log.write(line)
                 last_line = line
-    status.check_returncode()
-    receipt = json.loads(last_line)
+    return encoded, last_line
+
+
+def _verified_rpm(receipt, encoded, sha):
+    """Check the acceptance result and package identity before creating any files."""
     if (
         not encoded
         or receipt["source_sha"] != sha
@@ -56,6 +59,15 @@ def save_response(stream, directory, sha, status):
         or hashlib.sha256(rpm).hexdigest() != receipt["rpm_sha256"]
     ):
         raise ValueError("Transported RPM does not match the tested RPM")
+    return filename, rpm
+
+
+def save_response(stream, directory, sha, status):
+    """Keep diagnostics on failure and publish candidate bytes only after success."""
+    encoded, last_line = _read_response(stream, directory)
+    status.check_returncode()
+    receipt = json.loads(last_line)
+    filename, rpm = _verified_rpm(receipt, encoded, sha)
     candidate = directory / "candidate"
     candidate.mkdir(mode=0o700)
     with (candidate / filename).open("xb") as destination:
