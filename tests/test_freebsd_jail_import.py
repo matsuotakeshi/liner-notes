@@ -18,6 +18,42 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 
 
+class StationCleanup(unittest.TestCase):
+    def test_stop_temporary_bbs_when_client_setup_or_close_fails(self):
+        seed = runpy.run_path('/ci/source/ci/freebsd_upgrade_jail.py')['_seed_station']
+        with tempfile.TemporaryDirectory() as temp:
+            for failure in ('connect', 'send', 'close', None):
+                server = Mock()
+                client = Mock()
+                connect = Mock(return_value=client)
+                send = Mock()
+                if failure:
+                    action = {'connect': connect, 'send': send, 'close': client.close}[failure]
+                    action.side_effect = OSError(failure)
+                with (
+                    self.subTest(failure=failure),
+                    patch.dict(
+                        seed.__globals__,
+                        Server=Mock(return_value=server),
+                        Client=connect,
+                        auth=Mock(),
+                        post=Mock(),
+                        send=send,
+                    ),
+                ):
+                    if failure:
+                        with self.assertRaisesRegex(OSError, failure):
+                            seed('fixture', Path(temp))
+                    else:
+                        seed('fixture', Path(temp))
+                        send.assert_called_once()
+                    server.close.assert_called_once_with()
+                    if failure == 'connect':
+                        client.close.assert_not_called()
+                    else:
+                        client.close.assert_called_once_with()
+
+
 class LinkReadiness(unittest.TestCase):
     """Load the jail's actual service checks and simulate only their I/O."""
 
