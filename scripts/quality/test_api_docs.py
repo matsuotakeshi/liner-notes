@@ -52,6 +52,14 @@ class SourceInventoryTests(unittest.TestCase):
         self.assertIn("vault_record.h", headers)
         self.assertIn("journal_io.h", headers)
         self.assertIn("journal_lock.h", headers)
+        for name in (
+            "durable.h",
+            "record_bytes.h",
+            "journal_text.h",
+            "journal_number.h",
+            "journal_retention.h",
+        ):
+            self.assertIn(name, headers)
         with self.assertRaisesRegex(ValueError, "INPUT"):
             api_docs.documentation_files(self.config, self.index, headers)
 
