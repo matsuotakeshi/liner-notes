@@ -269,6 +269,73 @@ class WatchdogFixture(unittest.TestCase):
         self.check_closed(11, 12, 14, 13)
 
 
+class MenuRelayTests(unittest.TestCase):
+    def setUp(self):
+        self.client = Mock(sock=3, buf=b'')
+        self.child = Mock()
+        self.send = Mock()
+        self.io = Mock()
+        self.poll = Mock()
+        self.clock = Mock()
+        self.clock.monotonic.return_value = 1
+        for name, stub in (('os', self.io), ('select', self.poll), ('time', self.clock)):
+            hook = patch.object(menu, name, stub)
+            hook.start()
+            self.addCleanup(hook.stop)
+
+    def relay(self, data=b''):
+        menu._relay_peer(
+            self.client, self.child, 7, 8, bytearray(data), self.send, deadline=2, send_rate=2
+        )
+
+    def test_short_input_then_broken_pipe_keeps_terminal_tail(self):
+        writes = []
+        effects = iter((BlockingIOError(), 2, BrokenPipeError()))
+
+        def write(fd, data):
+            self.assertEqual(fd, 7)
+            writes.append(bytes(data))
+            result = next(effects)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        self.io.write.side_effect = write
+        self.io.read.return_value = b''
+        self.child.poll.side_effect = [None] * 4 + [0]
+        self.poll.select.side_effect = [([], [7], []), ([], [7], []), ([8], [7], []), ([3], [], [])]
+        self.client.receive.side_effect = lambda: setattr(self.client, 'buf', b'prompt')
+        self.relay(b'OKtail')
+        self.assertEqual(writes, [b'OKtail', b'OKtail', b'tail'])
+        self.poll.select.assert_called_with([3], [], [], 0.02)
+        self.send.assert_not_called()
+        self.assertEqual(self.client.buf, b'tailprompt')
+
+    def test_final_ack_drains_after_exit_without_rate_delay(self):
+        self.child.poll.side_effect = [None, 0]
+        self.poll.select.side_effect = [([8], [], [])] * 3
+        self.io.read.side_effect = [b'data', b'OO', b'']
+        self.relay()
+        self.assertEqual(self.send.call_args_list, [call(b'data'), call(b'OO')])
+        self.clock.sleep.assert_called_once_with(2)
+        self.poll.select.assert_called_with([8], [], [], 0.05)
+
+    def test_expired_peer_is_not_polled_for_more_io(self):
+        self.child.poll.return_value = None
+        self.clock.monotonic.return_value = 3
+        with self.assertRaisesRegex(AssertionError, 'peer timed out'):
+            self.relay()
+        self.poll.select.assert_not_called()
+
+    def test_unexpected_write_failure_stops_before_forwarding_output(self):
+        self.child.poll.side_effect = [None, 0]
+        self.poll.select.return_value = ([8], [7], [])
+        self.io.write.side_effect = OSError('write')
+        with self.assertRaisesRegex(OSError, 'write'):
+            self.relay(b'input')
+        self.io.read.assert_not_called()
+
+
 class MenuPeerCleanup(unittest.TestCase):
     def setUp(self):
         self.child = Mock()
