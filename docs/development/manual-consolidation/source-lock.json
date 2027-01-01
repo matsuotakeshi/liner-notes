@@ -70,7 +70,7 @@
   "src/vault.c": "1d64dd37e41edd86ff1b4fe463cbd8dc6f9b479fb73c125c4b397b522c2e41f1",
   "src/vault.h": "3416c5429e34808891e071e46430454a998bd7746882bf9591349e71324ae28f",
   "tests/test_doctor.py": "f29d264d0a11cd8e23474d9e0a43e35815500145147213cf04682e262d86d6fd",
-  "tests/test_doctor_runtime.py": "10757c7472d3520889385e8fa06f886d2f92f1a9b39ed4736e965a58ac0d01bc",
+  "tests/test_doctor_runtime.py": "e777c578a0a9feadc425970b386bffe29016a58b8cb6d2a5fa2ad240035e73fb",
   "tests/test_freebsd_plist.py": "d235a105e4de5253f08716ff14681416d8e6c293175afd234f7dca28d77234dc",
   "tests/test_help_release.py": "41ea954fcadea7849369a576fde5d6b77aa6176e6ff48bc71d0b6878a1598c82",
   "tests/test_linux_install.py": "4049b5fd8c63bead94f3f7f02bfb4339c16487dff798ef4e0aa4720ddd4edec0",
