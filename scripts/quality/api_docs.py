@@ -90,6 +90,9 @@ EXTRA_HEADERS = (
     "board_policy.h",
     "board_policy_repository.h",
     "ssh_transport.h",
+    "terminal.h",
+    "terminal_charset.h",
+    "telnet.h",
 )
 COMPACTION = {
     "members_compact",
