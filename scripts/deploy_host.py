@@ -277,6 +277,33 @@ def trusted(path):
     return path
 
 
+def _write_command_log(log, program, returncode, stdout, stderr):
+    # Root-local diagnostic only: never return this file in SSH responses or
+    # upload it as an Artifact. In particular, stdin may contain secrets and
+    # is deliberately not recorded.
+    fd = os.open(log, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'a', encoding='utf8') as stream:
+        info = os.fstat(stream.fileno())
+        require(
+            stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o077,
+            'Private command log permissions are invalid',
+        )
+        stream.write(
+            json.dumps(
+                {
+                    'time': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                    'program': str(program),
+                    'returncode': returncode,
+                    'stdout': stdout[-65536:].decode('utf8', errors='replace'),
+                    'stderr': stderr[-65536:].decode('utf8', errors='replace'),
+                }
+            )
+            + '\n'
+        )
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
 def command(
     argv,
     *,
@@ -319,30 +346,7 @@ def command(
     except OSError:
         result = subprocess.CompletedProcess(argv, -1, b'', b'Restricted command could not start')
     if COMMAND_LOG is not None:
-        # Root-local diagnostic only: never return this file in SSH responses or
-        # upload it as an Artifact. In particular, stdin may contain secrets and
-        # is deliberately not recorded.
-        fd = os.open(COMMAND_LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, 'a', encoding='utf8') as stream:
-            info = os.fstat(stream.fileno())
-            require(
-                stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o077,
-                'Private command log permissions are invalid',
-            )
-            stream.write(
-                json.dumps(
-                    {
-                        'time': datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                        'program': str(argv[0]),
-                        'returncode': result.returncode,
-                        'stdout': result.stdout[-65536:].decode('utf8', errors='replace'),
-                        'stderr': result.stderr[-65536:].decode('utf8', errors='replace'),
-                    }
-                )
-                + '\n'
-            )
-            stream.flush()
-            os.fsync(stream.fileno())
+        _write_command_log(COMMAND_LOG, argv[0], result.returncode, result.stdout, result.stderr)
     require(result.returncode in accepted, 'Restricted host command failed')
     output = result.stdout.decode('utf-8', errors='strict').strip()
     return (result.returncode, output) if with_status else output
