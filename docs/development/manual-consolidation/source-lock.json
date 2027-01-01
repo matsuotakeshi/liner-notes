@@ -255,7 +255,7 @@
   "tests/test_terminal_policy.c": "04222ad416362e713d67735a0d142dff511d221f65d2b6035edc0e6cd53b8eee",
   "src/connector_protocol.c": "632e37b238c8e88a58e7aed95207802d6d02fd015314f3f5c7bbbbf01885f1ba",
   "src/connector_protocol.h": "be863eb89b08d8f2c58a424ee19e3aa53fcb7852c5576f527663563f156bfb09",
-  "tests/test_connector_protocol.c": "084ecf0161149fcb9d6018454d44b023de6cfc79d12df0ba8e353ec10e7d0e97",
+  "tests/test_connector_protocol.c": "431ab0e66a1bfcbb4c777f8df015b014ecf2f3cb7f88757786383ebfa3661cb0",
   "src/editor_commands.c": "3e941a031a5e7bb2000887d152018890e2b9dcc211457c6587eaa6fecda81ac6",
   "src/editor_commands.h": "aeb10e988ae6e656853bede78c914f4af08a370996652f61e15e24d30026ef9c",
   "src/editor_view.c": "8e5cfd5fd8784e3ce0689ec74b2f4ea37385afbe99bd1136d8ce876f756e9bbd",
