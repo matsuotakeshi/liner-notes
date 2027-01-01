@@ -173,6 +173,31 @@ def _wait_for_link(cfg, account, node, *, previous=None):
     raise AssertionError('Packaged link rc.d did not become ready')
 
 
+def _exercise_link_restart(rc, cfg, account, node):
+    """Check restart, stop even on failure and verify both replacement PIDs are gone."""
+    try:
+        command([rc, 'onestart'], timeout=15)
+        pid, child = _wait_for_link(cfg, account, node)
+        assert pid in command([rc, 'onestatus'])
+        duplicate = subprocess.run(
+            [rc, 'onestart'], env=ENV, capture_output=True, text=True, timeout=15
+        )
+        assert duplicate.returncode == 1 and pid in duplicate.stderr
+        assert _wait_for_link(cfg, account, node) == (pid, child)
+        command([rc, 'onerestart'], timeout=90)
+        restarted, new_child = _wait_for_link(cfg, account, node, previous=pid)
+        assert (restarted, new_child) != (pid, child)
+    finally:
+        command([rc, 'onestop'], timeout=70)
+    assert not LINK_PIDFILE.exists() and not LINK_CONTROL.exists()
+    for dead_pid in (restarted, new_child):
+        assert (
+            subprocess.run(['/bin/ps', '-p', dead_pid], env=ENV, capture_output=True).returncode
+            != 0
+        )
+    _check_link_node(cfg, account, node)
+
+
 def link_service_check():
     """Run the packaged rc.d in the disposable jail with synthetic keys."""
     import grp
@@ -200,27 +225,7 @@ def link_service_check():
             os.chown(item, account.pw_uid, group.gr_gid)
         command(['/usr/sbin/sysrc', f'liner_notes_link_config={cfg}'])
         command([LINK_WRAPPER, 'check', '--config', cfg], user=account)
-        try:
-            command([rc, 'onestart'], timeout=15)
-            pid, child = _wait_for_link(cfg, account, node)
-            assert pid in command([rc, 'onestatus'])
-            duplicate = subprocess.run(
-                [rc, 'onestart'], env=ENV, capture_output=True, text=True, timeout=15
-            )
-            assert duplicate.returncode == 1 and pid in duplicate.stderr
-            assert _wait_for_link(cfg, account, node) == (pid, child)
-            command([rc, 'onerestart'], timeout=90)
-            restarted, new_child = _wait_for_link(cfg, account, node, previous=pid)
-            assert (restarted, new_child) != (pid, child)
-        finally:
-            command([rc, 'onestop'], timeout=70)
-        assert not LINK_PIDFILE.exists() and not LINK_CONTROL.exists()
-        for dead_pid in (restarted, new_child):
-            assert (
-                subprocess.run(['/bin/ps', '-p', dead_pid], env=ENV, capture_output=True).returncode
-                != 0
-            )
-        _check_link_node(cfg, account, node)
+        _exercise_link_restart(rc, cfg, account, node)
 
 
 def _seed_station(binary, data):
