@@ -89,6 +89,45 @@ def key_fixture(fixture):
     return dict(host=host, client=client, keys=keys, canary=canary, port=port)
 
 
+def check_terminal_session(transport, screen, mail_prompt, ssh_error):
+    """Check the BBS terminal and deny any extra command channel."""
+    assert b'PONG' in screen.cmd('PING')
+    assert '日本語'.encode() in screen.cmd('ECHO 日本語')
+    assert b'Persisted under Enforcing' in screen.cmd('READ 1')
+    # Alice's sent-mail view is independent of Bob's unread state.
+    assert b'Private mail under Enforcing' in screen.cmd('MAIL READ 1', mail_prompt)
+    screen.cmd('0')
+    channel = None
+    try:
+        channel = transport.open_session(timeout=10)
+        channel.exec_command('id')
+    except (ssh_error, EOFError, OSError):
+        pass
+    else:
+        raise AssertionError('Extra SSH channel/exec was accepted')
+    finally:
+        if channel is not None:
+            channel.close()
+
+
+def check_door_disconnects(connect):
+    """Check each Door exit and wait for its process after the transport closes."""
+    for keypress in ('q', 'x', None):
+        transport, screen = connect(password='selinux-only-fixture-password')
+        try:
+            result = screen.cmd('DOOR 1', b'KEY> ')
+            assert b'DENIED' in result, 'Door must reach its MAC rejection probe'
+            from test_door_resize import gone
+
+            pid = int(re.search(rb'CONFINED (\d+) DENIED', result)[1])
+            if keypress is not None:
+                assert b'Back to BBS' in screen.cmd(keypress)
+        finally:
+            transport.close()
+        gone(pid)
+        time.sleep(1.1)
+
+
 def probe(port, host, private, *, door=False):
     import paramiko
     from ssh_screen import Screen, MAIL_PROMPT, loopback_transport
@@ -130,23 +169,7 @@ def probe(port, host, private, *, door=False):
     for credentials in ({'password': 'selinux-only-fixture-password'}, {'public': key}):
         transport, screen = connect(**credentials)
         try:
-            assert b'PONG' in screen.cmd('PING')
-            assert '日本語'.encode() in screen.cmd('ECHO 日本語')
-            assert b'Persisted under Enforcing' in screen.cmd('READ 1')
-            # Alice's sent-mail view is independent of Bob's unread state.
-            assert b'Private mail under Enforcing' in screen.cmd('MAIL READ 1', MAIL_PROMPT)
-            screen.cmd('0')
-            channel = None
-            try:
-                channel = transport.open_session(timeout=10)
-                channel.exec_command('id')
-            except (paramiko.SSHException, EOFError, OSError):
-                pass
-            else:
-                raise AssertionError('Extra SSH channel/exec was accepted')
-            finally:
-                if channel is not None:
-                    channel.close()
+            check_terminal_session(transport, screen, MAIL_PROMPT, paramiko.SSHException)
         finally:
             transport.close()
         time.sleep(1.1)
@@ -163,21 +186,7 @@ def probe(port, host, private, *, door=False):
         transport.close()
     time.sleep(1.1)
     if door:
-        for keypress in ('q', 'x', None):
-            transport, screen = connect(password='selinux-only-fixture-password')
-            try:
-                result = screen.cmd('DOOR 1', b'KEY> ')
-                assert b'DENIED' in result, 'Door must reach its MAC rejection probe'
-                import re
-                from test_door_resize import gone
-
-                pid = int(re.search(rb'CONFINED (\d+) DENIED', result)[1])
-                if keypress is not None:
-                    assert b'Back to BBS' in screen.cmd(keypress)
-            finally:
-                transport.close()
-            gone(pid)
-            time.sleep(1.1)
+        check_door_disconnects(connect)
     print('PASS SSH password/key, host pinning, article/mail, UTF-8 and exec denial', flush=True)
 
 
