@@ -84,6 +84,42 @@ class ReadOnlyRestoreTests(unittest.TestCase):
         self.assertEqual(before, self.state())
         self.assertFalse(Path(str(self.database) + '-shm').exists())
 
+    def test_wal_copy_shares_database_deadline(self):
+        self.database.write_bytes(b'db')
+        Path(str(self.database) + '-wal').write_bytes(b'wal')
+        before = self.state()
+        with patch.object(restore.time, 'monotonic', side_effect=[0, 119, 120]):
+            with self.assertRaisesRegex(ValueError, 'exceeded its time budget'):
+                with restore.private_database_snapshot(self.database):
+                    self.fail('An expired WAL must not be exposed to SQLite')
+        self.assertEqual(self.state(), before)
+
+    def test_replaced_source_is_rejected_after_open(self):
+        self.database.write_bytes(b'original')
+        replacement = self.source / 'replacement'
+        replacement.write_bytes(b'replaced')
+        original_open = os.open
+
+        def replace_at_open(path, flags, *args, **kwargs):
+            if path == self.database:
+                replacement.replace(self.database)
+            return original_open(path, flags, *args, **kwargs)
+
+        with patch.object(restore.os, 'open', side_effect=replace_at_open):
+            with self.assertRaisesRegex(ValueError, 'changed before private copy'):
+                with restore.private_database_snapshot(self.database):
+                    self.fail('A replaced source must not be copied')
+        self.assertEqual(self.database.read_bytes(), b'replaced')
+
+    def test_new_journal_during_verification_discards_copy(self):
+        self.database.write_bytes(b'original')
+        with self.assertRaisesRegex(ValueError, 'changed during verification'):
+            with restore.private_database_snapshot(self.database) as (copy, _):
+                self.assertEqual(copy.read_bytes(), b'original')
+                Path(str(self.database) + '-journal').write_bytes(b'created later')
+        self.assertFalse(copy.exists())
+        self.assertEqual(self.database.read_bytes(), b'original')
+
     def test_wal_without_shm_is_read_only_and_included(self):
         self.create(wal=True)
         before = self.state()

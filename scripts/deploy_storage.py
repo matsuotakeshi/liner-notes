@@ -43,6 +43,35 @@ def require_space(needs, reserve):
         raise StorageError('Insufficient disk space for deployment and isolated restore')
 
 
+def _compress_command_log(log, pending):
+    with (
+        log.open('rb') as source,
+        gzip.GzipFile(filename='', mode='wb', fileobj=pending, mtime=0) as output,
+    ):
+        shutil.copyfileobj(source, output)
+    pending.flush()
+    os.fsync(pending.fileno())
+    with log.open('rb') as source:
+        return hashlib.file_digest(source, 'sha256').hexdigest()
+
+
+def _verify_compressed_log(saved, checksum):
+    info = saved.lstat()
+    require(
+        stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid() and not info.st_mode & 0o077,
+        'Unsafe compressed deployment evidence',
+    )
+    with gzip.open(saved, 'rb') as compressed:
+        require(
+            hashlib.file_digest(compressed, 'sha256').hexdigest() == checksum,
+            'Compressed deployment evidence did not verify',
+        )
+
+
+def _log_fingerprint(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
 class DeploymentStorage:
     def __init__(self, root, profile):
         self.root = root
@@ -157,29 +186,10 @@ class DeploymentStorage:
             'Unsafe deployment archive history',
         )
         with tempfile.NamedTemporaryFile(prefix='.commands-', dir=history) as pending:
-            with (
-                log.open('rb') as source,
-                gzip.GzipFile(filename='', mode='wb', fileobj=pending, mtime=0) as output,
-            ):
-                shutil.copyfileobj(source, output)
-            pending.flush()
-            os.fsync(pending.fileno())
-            with log.open('rb') as source:
-                checksum = hashlib.file_digest(source, 'sha256').hexdigest()
+            checksum = _compress_command_log(log, pending)
             dest = history / f'commands-{checksum}.jsonl.gz'
             saved = dest if os.path.lexists(dest) else Path(pending.name)
-            info = saved.lstat()
-            require(
-                stat.S_ISREG(info.st_mode)
-                and info.st_uid == os.geteuid()
-                and not info.st_mode & 0o077,
-                'Unsafe compressed deployment evidence',
-            )
-            with gzip.open(saved, 'rb') as compressed:
-                require(
-                    hashlib.file_digest(compressed, 'sha256').hexdigest() == checksum,
-                    'Compressed deployment evidence did not verify',
-                )
+            _verify_compressed_log(saved, checksum)
             if saved != dest:
                 os.link(pending.name, dest)
             fd = os.open(history, os.O_RDONLY | os.O_DIRECTORY)
@@ -188,11 +198,8 @@ class DeploymentStorage:
             finally:
                 os.close(fd)
 
-        def fingerprint(info):
-            return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
-
         require(
-            fingerprint(log.lstat()) == fingerprint(original),
+            _log_fingerprint(log.lstat()) == _log_fingerprint(original),
             'Deployment log changed during rotation',
         )
         log.unlink()

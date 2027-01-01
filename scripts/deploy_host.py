@@ -12,7 +12,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import shlex
 import sqlite3
 import stat
@@ -25,7 +24,6 @@ from deploy_policy import (
     PLATFORMS,
     SERVICES,
     HEX64,
-    canonical,
     digest_file,
     machine_identity,
     package_commands,
@@ -94,6 +92,43 @@ def backup_storage(profile):
     return mode
 
 
+def _create_archive(archive, roots, compressed, archive_limit):
+    # GNU tar and bsdtar preserve ACLs and extended attributes. No live DB is
+    # copied: services and workers have been stopped first.
+    tar = '/usr/bin/tar'
+    create = '-czpf' if compressed else '-cpf'
+    command(
+        [
+            tar,
+            '--acls',
+            '--xattrs',
+            create,
+            str(archive),
+            '-C',
+            '/',
+            *[p.lstrip('/') for p in roots],
+        ],
+        file_size_limit=archive_limit,
+    )
+
+
+def _check_restored_databases(restored):
+    checked = 0
+    for path in restored.rglob('*'):
+        if not path.is_file() or path.is_symlink():
+            continue
+        with path.open('rb') as stream:
+            magic = stream.read(16)
+        if magic == b'SQLite format 3\x00':
+            with contextlib.closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
+                require(
+                    db.execute('PRAGMA integrity_check').fetchall() == [('ok',)],
+                    'Restored database integrity failed',
+                )
+            checked += 1
+    require(checked > 0, 'No SQLite database was restored')
+
+
 def verify_local_archive(archive, checksum):
     with trusted(archive).open('r+b') as stream:
         info = os.fstat(stream.fileno())
@@ -131,6 +166,56 @@ def check_debian_archive(name, version, metadata):
     require(
         len(fields) == len(expected) and set(fields) == expected,
         'DEB package name, version or architecture differs from the deployment target',
+    )
+
+
+def _copy_package(src, path, item):
+    """Create and verify a private copy before passing it to a package tool."""
+    fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as stream:
+        require(stat.S_ISREG(os.fstat(stream.fileno()).st_mode), 'Package is not a regular file')
+        require(os.fstat(stream.fileno()).st_size == item['size'], 'Package size mismatch')
+        with path.open('xb') as output:
+            remaining = item['size']
+            while remaining:
+                block = stream.read(min(remaining, 1024 * 1024))
+                require(block, 'Package changed during private copy')
+                output.write(block)
+                remaining -= len(block)
+            require(not stream.read(1), 'Package grew during private copy')
+    require(
+        path.stat().st_size == item['size'] and digest_file(path) == item['sha256'],
+        'Package integrity mismatch',
+    )
+
+
+def _preflight_freebsd_upgrade(directory):
+    command(['/usr/local/sbin/pkg', 'repo', str(directory)])
+    (directory / 'repos').mkdir()
+    (directory / 'repos' / 'liner_notes_release.conf').write_text(
+        'liner_notes_release: { url: "file://'
+        + str(directory)
+        + '", enabled: yes, signature_type: "none" }\n'
+    )
+    base = [
+        '/usr/local/sbin/pkg',
+        '-o',
+        'REPOS_DIR=' + str(directory / 'repos'),
+        '-o',
+        'PKG_CACHEDIR=' + str(directory / 'cache'),
+    ]
+    command(base + ['update', '-f', '-r', 'liner_notes_release'])
+    plan = command(base + ['upgrade', '-n', '-U', '-r', 'liner_notes_release', 'liner-notes'])
+    # A closed repository plus no dependency candidates still needs an
+    # actual upgrade plan. Never silently accept a "New" installation.
+    require(
+        'UPGRADED:' in plan and 'INSTALLED:' not in plan and 'REMOVED:' not in plan,
+        'FreeBSD dry-run did not identify an upgrade-only transaction',
+    )
+    entries = re.findall(r'^\s+([A-Za-z0-9_+.-]+):\s+\S+\s+->\s+\S+', plan, flags=re.MULTILINE)
+    require(
+        entries == ['liner-notes'],
+        'FreeBSD plan includes an unrelated or ambiguous package change',
     )
 
 
@@ -192,6 +277,33 @@ def trusted(path):
     return path
 
 
+def _write_command_log(log, program, returncode, stdout, stderr):
+    # Root-local diagnostic only: never return this file in SSH responses or
+    # upload it as an Artifact. In particular, stdin may contain secrets and
+    # is deliberately not recorded.
+    fd = os.open(log, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'a', encoding='utf8') as stream:
+        info = os.fstat(stream.fileno())
+        require(
+            stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o077,
+            'Private command log permissions are invalid',
+        )
+        stream.write(
+            json.dumps(
+                {
+                    'time': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                    'program': str(program),
+                    'returncode': returncode,
+                    'stdout': stdout[-65536:].decode('utf8', errors='replace'),
+                    'stderr': stderr[-65536:].decode('utf8', errors='replace'),
+                }
+            )
+            + '\n'
+        )
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
 def command(
     argv,
     *,
@@ -234,30 +346,7 @@ def command(
     except OSError:
         result = subprocess.CompletedProcess(argv, -1, b'', b'Restricted command could not start')
     if COMMAND_LOG is not None:
-        # Root-local diagnostic only: never return this file in SSH responses or
-        # upload it as an Artifact. In particular, stdin may contain secrets and
-        # is deliberately not recorded.
-        fd = os.open(COMMAND_LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, 'a', encoding='utf8') as stream:
-            info = os.fstat(stream.fileno())
-            require(
-                stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o077,
-                'Private command log permissions are invalid',
-            )
-            stream.write(
-                json.dumps(
-                    {
-                        'time': datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                        'program': str(argv[0]),
-                        'returncode': result.returncode,
-                        'stdout': result.stdout[-65536:].decode('utf8', errors='replace'),
-                        'stderr': result.stderr[-65536:].decode('utf8', errors='replace'),
-                    }
-                )
-                + '\n'
-            )
-            stream.flush()
-            os.fsync(stream.fileno())
+        _write_command_log(COMMAND_LOG, argv[0], result.returncode, result.stdout, result.stderr)
     require(result.returncode in accepted, 'Restricted host command failed')
     output = result.stdout.decode('utf-8', errors='strict').strip()
     return (result.returncode, output) if with_status else output
@@ -317,6 +406,57 @@ class Host:
                     'Known service owner missing from quiescence inventory',
                 )
 
+    def _check_rc_service(self, service, included):
+        rc = Path('/usr/local/etc/rc.d') / service
+        if included:
+            trusted(rc)
+            require(rc.is_file(), 'Managed FreeBSD service has no installed rc script')
+        if rc.exists() and not included:
+            trusted(rc)
+            status, output = command(
+                service_command(self.platform, service, 'status'),
+                accepted=(0, 1),
+                with_status=True,
+            )
+            require(
+                status == 1 and ('is not running' in output or 'is not ready' in output),
+                'Omitted BBS service is active or its state is unknown',
+            )
+
+    def _check_systemd_service(self, service, included):
+        import pwd
+
+        if included:
+            owner = command(['/usr/bin/systemctl', 'show', '-p', 'User', '--value', service])
+            require(
+                owner in self.profile['quiescence_users'] and pwd.getpwnam(owner).pw_uid != 0,
+                'Configured systemd service owner is absent from quiescence inventory',
+            )
+        else:
+            status, output = command(
+                service_command(self.platform, service, 'status'),
+                accepted=(0, 3, 4),
+                with_status=True,
+            )
+            require(
+                status != 0 and output in ('inactive', 'failed', 'unknown'),
+                'Omitted BBS service is active or its state is unknown',
+            )
+
+    def _check_omitted_workers(self, users):
+        import pwd
+
+        for user_name in users:
+            try:
+                user = pwd.getpwnam(user_name)
+            except KeyError:
+                continue
+            pgrep = '/bin/pgrep' if self.platform == 'freebsd15' else '/usr/bin/pgrep'
+            require(
+                not command([pgrep, '-u', str(user.pw_uid)], accepted=(0, 1)),
+                'Omitted BBS service account still has running workers',
+            )
+
     def check_service_inventory(self):
         """Only the three known BBS services; never operate unrelated services."""
         import pwd
@@ -330,48 +470,11 @@ class Host:
         for service, users in zip(SERVICES[self.platform], SERVICE_USERS):
             included = service in self.profile['services']
             if self.platform == 'freebsd15':
-                rc = Path('/usr/local/etc/rc.d') / service
-                if included:
-                    trusted(rc)
-                    require(rc.is_file(), 'Managed FreeBSD service has no installed rc script')
-                if rc.exists() and not included:
-                    trusted(rc)
-                    status, output = command(
-                        service_command(self.platform, service, 'status'),
-                        accepted=(0, 1),
-                        with_status=True,
-                    )
-                    require(
-                        status == 1 and ('is not running' in output or 'is not ready' in output),
-                        'Omitted BBS service is active or its state is unknown',
-                    )
-            elif included:
-                owner = command(['/usr/bin/systemctl', 'show', '-p', 'User', '--value', service])
-                require(
-                    owner in self.profile['quiescence_users'] and pwd.getpwnam(owner).pw_uid != 0,
-                    'Configured systemd service owner is absent from quiescence inventory',
-                )
+                self._check_rc_service(service, included)
             else:
-                status, output = command(
-                    service_command(self.platform, service, 'status'),
-                    accepted=(0, 3, 4),
-                    with_status=True,
-                )
-                require(
-                    status != 0 and output in ('inactive', 'failed', 'unknown'),
-                    'Omitted BBS service is active or its state is unknown',
-                )
+                self._check_systemd_service(service, included)
             if not included:
-                for user_name in users:
-                    try:
-                        user = pwd.getpwnam(user_name)
-                    except KeyError:
-                        continue
-                    pgrep = '/bin/pgrep' if self.platform == 'freebsd15' else '/usr/bin/pgrep'
-                    require(
-                        not command([pgrep, '-u', str(user.pw_uid)], accepted=(0, 1)),
-                        'Omitted BBS service account still has running workers',
-                    )
+                self._check_omitted_workers(users)
 
     @contextlib.contextmanager
     def lock(self):
@@ -463,6 +566,61 @@ class Host:
                 not os.path.lexists(self.root / (identity + ext)), 'Backup archive already exists'
             )
 
+    def _installed_size(self, name, path, item):
+        """Check platform identity and return the space required in bytes."""
+        if self.platform == 'freebsd15':
+            actual = command(
+                ['/usr/local/sbin/pkg', 'query', '-F', str(path), '%n\t%v\t%o\t%sb']
+            ).split('\t')
+            require(
+                len(actual) == 4 and actual[:3] == [name, item['version'], 'comms/liner-notes'],
+                'FreeBSD package identity/Origin mismatch',
+            )
+            size = int(actual[3])
+            require(self.before[name][1] == 'comms/liner-notes', 'Installed FreeBSD Origin differs')
+            return size
+        if self.platform == 'rocky10':
+            actual = command(
+                [
+                    '/usr/bin/rpm',
+                    '-qp',
+                    '--qf',
+                    '%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\t%{SIZE}',
+                    str(path),
+                ]
+            ).split('\t')
+            require(
+                len(actual) == 4
+                and actual[0] == name
+                and package_identity_matches(self.platform, name, actual[1:3], item),
+                'RPM metadata differs from signed manifest',
+            )
+            return int(actual[3])
+        actual = command(
+            ['/usr/bin/dpkg-deb', '-f', str(path), 'Package', 'Version', 'Architecture']
+        )
+        check_debian_archive(name, item['version'], actual)
+        return 1024 * int(command(['/usr/bin/dpkg-deb', '-f', str(path), 'Installed-Size']))
+
+    def _check_escrow(self):
+        # A root-owned manifest pins archives for every currently installed BBS
+        # package. Copies supplied by the deploy account cannot satisfy escrow.
+        escrow = json.loads(trusted(self.profile['old_package_manifest']).read_text())
+        for name in self.packages:
+            old = escrow[name]
+            path = trusted(old['path'])
+            require(
+                old['version'] == self.before[name][0] and digest_file(path) == old['sha256'],
+                'Old package escrow is missing/stale',
+            )
+            require(
+                any(
+                    path.is_relative_to(Path(r))
+                    for r in self.profile['backup_roots']['old-packages']
+                ),
+                'Escrow is outside the backup inventory',
+            )
+
     def preflight(self, release):
         identity = transaction_id(release)
         self.require_new_backup(identity)
@@ -497,116 +655,16 @@ class Host:
         self.stage_created = True
         installed_bytes = 0
         for name, item in self.packages.items():
-            src = incoming / item['filename']
-            fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-            with os.fdopen(fd, 'rb') as stream:
-                require(
-                    stat.S_ISREG(os.fstat(stream.fileno()).st_mode), 'Package is not a regular file'
-                )
-                require(os.fstat(stream.fileno()).st_size == item['size'], 'Package size mismatch')
-                with (self.stage / item['filename']).open('xb') as output:
-                    remaining = item['size']
-                    while remaining:
-                        block = stream.read(min(remaining, 1024 * 1024))
-                        require(block, 'Package changed during private copy')
-                        output.write(block)
-                        remaining -= len(block)
-                    require(not stream.read(1), 'Package grew during private copy')
             path = self.stage / item['filename']
-            require(
-                path.stat().st_size == item['size'] and digest_file(path) == item['sha256'],
-                'Package integrity mismatch',
-            )
-            if self.platform == 'freebsd15':
-                actual = command(
-                    ['/usr/local/sbin/pkg', 'query', '-F', str(path), '%n\t%v\t%o\t%sb']
-                ).split('\t')
-                require(
-                    len(actual) == 4 and actual[:3] == [name, item['version'], 'comms/liner-notes'],
-                    'FreeBSD package identity/Origin mismatch',
-                )
-                installed_bytes += int(actual[3])
-                require(
-                    self.before[name][1] == 'comms/liner-notes', 'Installed FreeBSD Origin differs'
-                )
-            elif self.platform == 'rocky10':
-                actual = command(
-                    [
-                        '/usr/bin/rpm',
-                        '-qp',
-                        '--qf',
-                        '%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\t%{SIZE}',
-                        str(path),
-                    ]
-                ).split('\t')
-                require(
-                    len(actual) == 4
-                    and actual[0] == name
-                    and package_identity_matches(self.platform, name, actual[1:3], item),
-                    'RPM metadata differs from signed manifest',
-                )
-                installed_bytes += int(actual[3])
-            else:
-                actual = command(
-                    ['/usr/bin/dpkg-deb', '-f', str(path), 'Package', 'Version', 'Architecture']
-                )
-                check_debian_archive(name, item['version'], actual)
-                installed_bytes += 1024 * int(
-                    command(['/usr/bin/dpkg-deb', '-f', str(path), 'Installed-Size'])
-                )
+            _copy_package(incoming / item['filename'], path, item)
+            installed_bytes += self._installed_size(name, path, item)
         require(installed_bytes > 0, 'No installed package size metadata')
         self.package_bytes += installed_bytes
         self.storage.budget(estimated, self.package_bytes, staged=True)
-        # A root-owned manifest pins archives for every currently installed BBS
-        # package. Copies supplied by the deploy account cannot satisfy escrow.
-        escrow = json.loads(trusted(self.profile['old_package_manifest']).read_text())
-        for name in self.packages:
-            old = escrow[name]
-            path = trusted(old['path'])
-            require(
-                old['version'] == self.before[name][0] and digest_file(path) == old['sha256'],
-                'Old package escrow is missing/stale',
-            )
-            require(
-                any(
-                    path.is_relative_to(Path(r))
-                    for r in self.profile['backup_roots']['old-packages']
-                ),
-                'Escrow is outside the backup inventory',
-            )
+        self._check_escrow()
         self.check_service_inventory()
         if self.platform == 'freebsd15':
-            command(['/usr/local/sbin/pkg', 'repo', str(self.stage)])
-            (self.stage / 'repos').mkdir()
-            (self.stage / 'repos' / 'liner_notes_release.conf').write_text(
-                'liner_notes_release: { url: "file://'
-                + str(self.stage)
-                + '", enabled: yes, signature_type: "none" }\n'
-            )
-            base = [
-                '/usr/local/sbin/pkg',
-                '-o',
-                'REPOS_DIR=' + str(self.stage / 'repos'),
-                '-o',
-                'PKG_CACHEDIR=' + str(self.stage / 'cache'),
-            ]
-            command(base + ['update', '-f', '-r', 'liner_notes_release'])
-            plan = command(
-                base + ['upgrade', '-n', '-U', '-r', 'liner_notes_release', 'liner-notes']
-            )
-            # A closed repository plus no dependency candidates still needs an
-            # actual upgrade plan. Never silently accept a "New" installation.
-            require(
-                'UPGRADED:' in plan and 'INSTALLED:' not in plan and 'REMOVED:' not in plan,
-                'FreeBSD dry-run did not identify an upgrade-only transaction',
-            )
-            entries = re.findall(
-                r'^\s+([A-Za-z0-9_+.-]+):\s+\S+\s+->\s+\S+', plan, flags=re.MULTILINE
-            )
-            require(
-                entries == ['liner-notes'],
-                'FreeBSD plan includes an unrelated or ambiguous package change',
-            )
+            _preflight_freebsd_upgrade(self.stage)
         elif self.platform == 'rocky10':
             files = [str(self.stage / p['filename']) for p in self.packages.values()]
             command(['/usr/bin/rpm', '-U', '--test', *files])
@@ -646,71 +704,22 @@ class Host:
         for service in self.profile['services']:
             command(service_command(self.platform, service, 'start'))
 
-    def backup(self, identity):
-        self.require_new_backup(identity)
-        compressed = self.backup_storage == 'local'
-        archive = self.storage.artifacts(identity, '.tar.gz' if compressed else '.tar')
-        roots = self.backup_roots()
-        archive_limit = self.storage.budget(
-            self.storage.archive_budget(roots), self.package_bytes, staged=True
-        )
-        # GNU tar and bsdtar preserve ACLs and extended attributes. No live DB is
-        # copied: services and workers have been stopped first.
-        tar = '/usr/bin/tar'
-        create = '-czpf' if compressed else '-cpf'
-        command(
-            [
-                tar,
-                '--acls',
-                '--xattrs',
-                create,
-                str(archive),
-                '-C',
-                '/',
-                *[p.lstrip('/') for p in roots],
-            ],
-            file_size_limit=archive_limit,
-        )
-        checksum = digest_file(archive)
+    def _verify_backup(self, archive, identity, roots):
         restored = self.root / (identity + '-restore')
         restored.mkdir(mode=0o700)
         # This verification copy is disposable, never a live restore. Python's
         # data filter rejects escaping symlinks and special device nodes.
         with tarfile.open(archive) as stream:
             stream.extractall(restored, filter='data')
-        checked = 0
-        for path in restored.rglob('*'):
-            if not path.is_file() or path.is_symlink():
-                continue
-            with path.open('rb') as stream:
-                magic = stream.read(16)
-            if magic == b'SQLite format 3\x00':
-                with contextlib.closing(
-                    sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)
-                ) as db:
-                    require(
-                        db.execute('PRAGMA integrity_check').fetchall() == [('ok',)],
-                        'Restored database integrity failed',
-                    )
-                checked += 1
-        require(checked > 0, 'No SQLite database was restored')
+        _check_restored_databases(restored)
         # The fixed verifier validates the complete restored set; no arbitrary
         # root commands or shell scripts are accepted through the request.
         from deploy_restore import verify_restored, verify_application
 
         verify_restored(restored, roots, self.profile['database_checks'])
         verify_application(restored, self.profile['restore_application'], trusted)
-        backup_id = self.target + '-' + identity
-        if self.backup_storage == 'local':
-            verify_local_archive(archive, checksum)
-            return {
-                'id': backup_id,
-                'sha256': checksum,
-                'restored': True,
-                'storage': 'local',
-                'local_verified': True,
-                'archive': archive.name,
-            }
+
+    def _transfer_backup(self, archive, checksum, backup_id):
         sink = self.profile['backup_sink']
         require(
             re.fullmatch(r'[a-zA-Z0-9.-]+', sink['host']) and sink['host'] not in PLATFORMS,
@@ -762,6 +771,30 @@ class Host:
         )
         return {'id': backup_id, 'sha256': checksum, 'restored': True, 'off_host_verified': True}
 
+    def backup(self, identity):
+        self.require_new_backup(identity)
+        compressed = self.backup_storage == 'local'
+        archive = self.storage.artifacts(identity, '.tar.gz' if compressed else '.tar')
+        roots = self.backup_roots()
+        archive_limit = self.storage.budget(
+            self.storage.archive_budget(roots), self.package_bytes, staged=True
+        )
+        _create_archive(archive, roots, compressed, archive_limit)
+        checksum = digest_file(archive)
+        self._verify_backup(archive, identity, roots)
+        backup_id = self.target + '-' + identity
+        if self.backup_storage == 'local':
+            verify_local_archive(archive, checksum)
+            return {
+                'id': backup_id,
+                'sha256': checksum,
+                'restored': True,
+                'storage': 'local',
+                'local_verified': True,
+                'archive': archive.name,
+            }
+        return self._transfer_backup(archive, checksum, backup_id)
+
     def install(self, release):
         for argv in package_commands(self.platform, self.packages, self.stage):
             # Match the native package acceptance: only the package-manager
@@ -781,11 +814,8 @@ class Host:
             'Installed version mismatch',
         )
 
-    def health(self, release):
-        from deploy_restore import health_probes
-
-        for service in self.profile['services']:
-            command(service_command(self.platform, service, 'status'))
+    def _check_runtime(self):
+        """Check that the live process and restore probe use the packaged executable."""
         if self.platform == 'freebsd15':
             expected_binary = '/usr/local/sbin/liner-notes'
             pid = int(Path(self.profile['runtime_pidfile']).read_text().strip())
@@ -825,6 +855,13 @@ class Host:
             self.profile['restore_application']['executable'] == expected_binary,
             'Restore probe must use the same packaged executable',
         )
+
+    def health(self, release):
+        from deploy_restore import health_probes
+
+        for service in self.profile['services']:
+            command(service_command(self.platform, service, 'status'))
+        self._check_runtime()
         health_probes(self.profile['probes'])
         inventory = self.inventory()
         if release:

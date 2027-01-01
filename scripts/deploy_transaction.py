@@ -46,6 +46,83 @@ def finish_storage(adapter, identity, state):
         state['storage_cleanup'] = 'cleanup-pending'
 
 
+def _approval(authorization):
+    return dict(
+        run_id=authorization['run_id'],
+        run_attempt=authorization['run_attempt'],
+        actor_id=authorization['actor_id'],
+    )
+
+
+def _recheck_host(adapter, identity, old, fingerprint, release, authorization):
+    """A repeat may only recheck the same healthy release under the host lock."""
+    require(
+        old['manifest_sha256'] == fingerprint,
+        'Release identity already used with different content',
+    )
+    require(
+        old['result'] == 'healthy',
+        'Interrupted or failed deployment: planned restore/recovery required',
+    )
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    repeated = dict(
+        old,
+        repeated=True,
+        original_approval=old['approval'],
+        approval=_approval(authorization),
+        original_finished_at=old.get('finished_at'),
+        started_at=now,
+        finished_at=now,
+    )
+    try:
+        adapter.health(release)
+    except Exception:
+        repeated.update(
+            result='health-recheck-failed',
+            reason='host-health-verification-failed',
+            finished_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        )
+        adapter.save_state(identity, repeated)
+        raise
+    finish_storage(adapter, identity, repeated)
+    return repeated
+
+
+def _record_backup(state, backup):
+    storage = backup.get('storage', 'off-host')
+    verification = {'local': 'local_verified', 'off-host': 'off_host_verified'}
+    require(
+        backup.get('restored') is True
+        and storage in verification
+        and backup.get(verification[storage]) is True,
+        'A verified backup and isolated restore are required',
+    )
+    state['backup_id'] = backup['id']
+    state['backup_sha256'] = backup['sha256']
+    state['backup_storage'] = storage
+    if 'archive' in backup:
+        state['backup_archive'] = backup['archive']
+
+
+def _record_failure(adapter, identity, state, stopped, error):
+    # Exception details can contain credentials/paths from packages.
+    # Preserve private host logs; export only the closed reason code.
+    state['result'] = 'planned-restore-required' if stopped else 'preflight-failed'
+    state['reason'] = (
+        'storage-budget-exceeded' if isinstance(error, StorageError) else 'host-operation-failed'
+    )
+    state['finished_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    if stopped:
+        try:
+            adapter.stop()
+        except Exception:
+            state['reason'] = 'host-operation-and-stop-failed'
+    adapter.save_state(identity, state)
+    finish_storage(adapter, identity, state)
+    if 'storage_cleanup' in state:
+        adapter.save_state(identity, state)
+
+
 def apply_host(release, authorization, target, adapter):
     validate_authorization(authorization, release, target)
     identity = transaction_id(release)
@@ -55,51 +132,14 @@ def apply_host(release, authorization, target, adapter):
     with adapter.lock():
         old = adapter.load_state(identity)
         if old:
-            require(
-                old['manifest_sha256'] == fingerprint,
-                'Release identity already used with different content',
-            )
-            require(
-                old['result'] == 'healthy',
-                'Interrupted or failed deployment: planned restore/recovery required',
-            )
-            now = datetime.datetime.now(datetime.timezone.utc).isoformat()
-            repeated = dict(
-                old,
-                repeated=True,
-                original_approval=old['approval'],
-                approval=dict(
-                    run_id=authorization['run_id'],
-                    run_attempt=authorization['run_attempt'],
-                    actor_id=authorization['actor_id'],
-                ),
-                original_finished_at=old.get('finished_at'),
-                started_at=now,
-                finished_at=now,
-            )
-            try:
-                adapter.health(release)
-            except Exception:
-                repeated.update(
-                    result='health-recheck-failed',
-                    reason='host-health-verification-failed',
-                    finished_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                )
-                adapter.save_state(identity, repeated)
-                raise
-            finish_storage(adapter, identity, repeated)
-            return repeated
+            return _recheck_host(adapter, identity, old, fingerprint, release, authorization)
         state = dict(
             schema=1,
             release=release['tag'],
             source_sha=release['source_sha'],
             target=target,
             manifest_sha256=fingerprint,
-            approval=dict(
-                run_id=authorization['run_id'],
-                run_attempt=authorization['run_attempt'],
-                actor_id=authorization['actor_id'],
-            ),
+            approval=_approval(authorization),
             started_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
             result='preflight',
             backup_id=None,
@@ -117,20 +157,7 @@ def apply_host(release, authorization, target, adapter):
             adapter.stop()
             state['result'] = 'stopped'
             adapter.save_state(identity, state)
-            backup = adapter.backup(identity)
-            storage = backup.get('storage', 'off-host')
-            verification = {'local': 'local_verified', 'off-host': 'off_host_verified'}
-            require(
-                backup.get('restored') is True
-                and storage in verification
-                and backup.get(verification[storage]) is True,
-                'A verified backup and isolated restore are required',
-            )
-            state['backup_id'] = backup['id']
-            state['backup_sha256'] = backup['sha256']
-            state['backup_storage'] = storage
-            if 'archive' in backup:
-                state['backup_archive'] = backup['archive']
+            _record_backup(state, adapter.backup(identity))
             state['result'] = 'backed-up'
             adapter.save_state(identity, state)
             adapter.install(release)
@@ -140,24 +167,7 @@ def apply_host(release, authorization, target, adapter):
             state['after'] = adapter.health(release)
             state['result'] = 'healthy'
         except Exception as error:
-            # Exception details can contain credentials/paths from packages.
-            # Preserve private host logs; export only the closed reason code.
-            state['result'] = 'planned-restore-required' if stopped else 'preflight-failed'
-            state['reason'] = (
-                'storage-budget-exceeded'
-                if isinstance(error, StorageError)
-                else 'host-operation-failed'
-            )
-            state['finished_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
-            if stopped:
-                try:
-                    adapter.stop()
-                except Exception:
-                    state['reason'] = 'host-operation-and-stop-failed'
-            adapter.save_state(identity, state)
-            finish_storage(adapter, identity, state)
-            if 'storage_cleanup' in state:
-                adapter.save_state(identity, state)
+            _record_failure(adapter, identity, state, stopped, error)
             raise
         state['finished_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
         adapter.save_state(identity, state)

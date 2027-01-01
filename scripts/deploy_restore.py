@@ -1,6 +1,6 @@
 """Read-only verification of backup copies and configured local health probes."""
 
-import hashlib
+from collections import namedtuple
 import contextlib
 import json
 import re
@@ -17,6 +17,58 @@ import time
 from deploy_policy import digest_file, require
 
 
+_SnapshotIdentity = namedtuple('_SnapshotIdentity', 'device inode size mtime_ns ctime_ns')
+
+
+def _snapshot_identity(info):
+    return _SnapshotIdentity(
+        info.st_dev,
+        info.st_ino,
+        info.st_size,
+        info.st_mtime_ns,
+        info.st_ctime_ns if os.name != 'nt' else None,
+    )
+
+
+def _snapshot_metadata(paths):
+    values = {}
+    for path in paths:
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            values[path] = None
+            continue
+        require(
+            stat.S_ISREG(info.st_mode) and info.st_nlink == 1, 'Unsafe database snapshot source'
+        )
+        values[path] = _snapshot_identity(info)
+    return values
+
+
+def _copy_snapshot_file(path, destination, expected, deadline):
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+    with os.fdopen(os.open(path, flags), 'rb') as incoming:
+        info = os.fstat(incoming.fileno())
+        require(
+            stat.S_ISREG(info.st_mode)
+            and info.st_nlink == 1
+            and _snapshot_identity(info) == expected,
+            'Database changed before private copy',
+        )
+        with destination.open('xb') as outgoing:
+            os.chmod(destination, 0o600)
+            remaining = expected.size
+            while remaining:
+                require(
+                    time.monotonic() < deadline,
+                    'Database snapshot exceeded its time budget',
+                )
+                block = incoming.read(min(remaining, 1024 * 1024))
+                require(block, 'Database changed during private copy')
+                outgoing.write(block)
+                remaining -= len(block)
+
+
 @contextlib.contextmanager
 def private_database_snapshot(source):
     """Yield a private DB/WAL copy; a SQLite read-only original can create SHM.
@@ -25,38 +77,17 @@ def private_database_snapshot(source):
     rejects the backup instead of letting SQLite recover or lock the original.
     """
     source = Path(source)
-    paths = [source, Path(str(source) + '-wal'), Path(str(source) + '-journal')]
+    wal = Path(str(source) + '-wal')
+    journal = Path(str(source) + '-journal')
+    paths = (source, wal, journal)
 
-    def identity(info):
-        return (
-            info.st_dev,
-            info.st_ino,
-            info.st_size,
-            info.st_mtime_ns,
-            info.st_ctime_ns if os.name != 'nt' else None,
-        )
-
-    def metadata():
-        values = {}
-        for path in paths:
-            try:
-                info = path.lstat()
-            except FileNotFoundError:
-                values[path] = None
-                continue
-            require(
-                stat.S_ISREG(info.st_mode) and info.st_nlink == 1, 'Unsafe database snapshot source'
-            )
-            values[path] = identity(info)
-        return values
-
-    before = metadata()
+    before = _snapshot_metadata(paths)
     require(before[source] is not None, 'Database snapshot source is missing')
     require(
-        before[paths[2]] is None or before[paths[2]][2] == 0,
+        before[journal] is None or before[journal].size == 0,
         'Stopped database has a rollback journal; recovery must be planned',
     )
-    total = sum(item[2] for item in before.values() if item)
+    total = sum(item.size for item in before.values() if item)
     deadline = time.monotonic() + 120
     with tempfile.TemporaryDirectory(prefix='liner-restore-sql-') as temporary:
         os.chmod(temporary, 0o700)
@@ -65,34 +96,14 @@ def private_database_snapshot(source):
             'Insufficient space for private database verification',
         )
         copy = Path(temporary) / 'database.sqlite'
-        for path in paths[:2]:
+        for path in (source, wal):
             if before[path] is None:
                 continue
-            flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
-            with os.fdopen(os.open(path, flags), 'rb') as incoming:
-                info = os.fstat(incoming.fileno())
-                require(
-                    stat.S_ISREG(info.st_mode)
-                    and info.st_nlink == 1
-                    and identity(info) == before[path],
-                    'Database changed before private copy',
-                )
-                destination = copy if path == source else Path(str(copy) + '-wal')
-                with destination.open('xb') as outgoing:
-                    os.chmod(destination, 0o600)
-                    remaining = before[path][2]
-                    while remaining:
-                        require(
-                            time.monotonic() < deadline,
-                            'Database snapshot exceeded its time budget',
-                        )
-                        block = incoming.read(min(remaining, 1024 * 1024))
-                        require(block, 'Database changed during private copy')
-                        outgoing.write(block)
-                        remaining -= len(block)
-        require(metadata() == before, 'Database changed during private copy')
+            destination = copy if path == source else Path(str(copy) + '-wal')
+            _copy_snapshot_file(path, destination, before[path], deadline)
+        require(_snapshot_metadata(paths) == before, 'Database changed during private copy')
         yield copy, deadline
-        require(metadata() == before, 'Database changed during verification')
+        require(_snapshot_metadata(paths) == before, 'Database changed during verification')
 
 
 def snapshot_rows(source, query):
@@ -209,6 +220,44 @@ def link_status_probe(probe, readiness_seconds):
         )
 
 
+def _connect_probe(probe, readiness_seconds):
+    deadline = time.monotonic() + readiness_seconds
+    while True:
+        try:
+            return socket.create_connection((probe['host'], probe['port']), timeout=2)
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise ValueError('Local service did not become ready') from None
+            time.sleep(0.2)
+
+
+def _send_probe(stream, protocol, payload):
+    if protocol:
+        # The BBS closes password mode unless the client
+        # accepts server echo. Do not send credentials if
+        # that negotiation did not happen or was revoked.
+        require(protocol.remote_echo, 'Telnet health probe has not accepted server echo')
+        protocol.send_bytes(payload)
+    else:
+        stream.sendall(payload)
+
+
+def _expect_probe(stream, protocol, received, expected):
+    require(expected, 'Health check expectation must not be empty')
+    deadline = time.monotonic() + 10
+    while expected not in received and len(received) < 1024 * 1024 and time.monotonic() < deadline:
+        if protocol:
+            protocol.receive()
+        else:
+            block = stream.recv(8192)
+            require(block, 'Health probe ended early')
+            received.extend(block)
+    require(expected in received, 'Health probe did not match its expected response')
+    # Preserve later prompts coalesced into the same TCP read.
+    end = received.index(expected) + len(expected)
+    del received[:end]
+
+
 def health_probes(probes, readiness_seconds=30):
     """Local raw TCP or Telnet exchanges, without shell or external hosts.
 
@@ -228,16 +277,7 @@ def health_probes(probes, readiness_seconds=30):
         )
         transport = probe.get('transport', 'raw')
         require(transport in ('raw', 'telnet'), 'Invalid health probe transport')
-        deadline = time.monotonic() + readiness_seconds
-        while True:
-            try:
-                connection = socket.create_connection((probe['host'], probe['port']), timeout=2)
-                break
-            except OSError:
-                if time.monotonic() >= deadline:
-                    raise ValueError('Local service did not become ready') from None
-                time.sleep(0.2)
-        with connection as stream:
+        with _connect_probe(probe, readiness_seconds) as stream:
             stream.settimeout(10)
             protocol = None
             if transport == 'telnet':
@@ -247,35 +287,71 @@ def health_probes(probes, readiness_seconds=30):
             received = protocol.buf if protocol else bytearray()
             for exchange in probe['exchanges']:
                 if exchange.get('send'):
-                    payload = exchange['send'].encode('utf-8')
-                    if protocol:
-                        # The BBS closes password mode unless the client
-                        # accepts server echo. Do not send credentials if
-                        # that negotiation did not happen or was revoked.
-                        require(
-                            protocol.remote_echo, 'Telnet health probe has not accepted server echo'
-                        )
-                        protocol.send_bytes(payload)
-                    else:
-                        stream.sendall(payload)
-                expected = exchange['expect'].encode('utf-8')
-                require(expected, 'Health check expectation must not be empty')
-                deadline = time.monotonic() + 10
-                while (
-                    expected not in received
-                    and len(received) < 1024 * 1024
-                    and time.monotonic() < deadline
-                ):
-                    if protocol:
-                        protocol.receive()
-                    else:
-                        block = stream.recv(8192)
-                        require(block, 'Health probe ended early')
-                        received.extend(block)
-                require(expected in received, 'Health probe did not match its expected response')
-                # Preserve later prompts coalesced into the same TCP read.
-                end = received.index(expected) + len(expected)
-                del received[:end]
+                    _send_probe(stream, protocol, exchange['send'].encode('utf-8'))
+                _expect_probe(stream, protocol, received, exchange['expect'].encode('utf-8'))
+
+
+def _prepare_application_copy(temporary, source, source_root, restored, profile, user):
+    data = temporary / 'data'
+    shutil.copytree(source, data, symlinks=True)
+    catalog = None
+    if profile.get('catalog'):
+        original = Path(profile['catalog'])
+        require(original.is_absolute(), 'Restore catalog must have an absolute source path')
+        if original.is_relative_to(source_root):
+            catalog = data / original.relative_to(source_root)
+        else:
+            copied_config = restored / str(original).lstrip('/')
+            require(
+                copied_config.is_file() and not copied_config.is_symlink(),
+                'Catalog was not included in the verified backup',
+            )
+            catalog = temporary / 'catalog.conf'
+            shutil.copyfile(copied_config, catalog)
+    for path in [temporary, *temporary.rglob('*')]:
+        require(
+            not path.is_symlink() or path.resolve().is_relative_to(temporary),
+            'Restored application has an escaping symlink',
+        )
+        os.chown(path, user.pw_uid, user.pw_gid, follow_symlinks=False)
+    return data, catalog
+
+
+def _application_argv(executable, profile, source_root, data, catalog):
+    def mapped(value):
+        original = Path(value)
+        require(
+            original.is_relative_to(source_root),
+            'Application restore field references a live/external path',
+        )
+        return str(data / original.relative_to(source_root))
+
+    with socket.socket() as reservation:
+        reservation.bind(('127.0.0.1', 0))
+        port = reservation.getsockname()[1]
+    argv = [
+        str(executable),
+        '--bind',
+        '127.0.0.1',
+        '--database-structured' if profile['structured'] else '--database',
+        mapped(profile['database']),
+        str(port),
+        mapped(profile['board']),
+        mapped(profile['members']),
+    ]
+    if catalog is not None:
+        argv.append(str(catalog))
+    return argv, port
+
+
+def _stop_restore_process(process):
+    if process is not None and process.poll() is None:
+        os.killpg(process.pid, signal.SIGTERM)
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait(timeout=10)
 
 
 def verify_application(restored, profile, trusted):
@@ -296,52 +372,10 @@ def verify_application(restored, profile, trusted):
     temporary = Path(tempfile.mkdtemp(prefix='liner-restore-check-', dir='/var/tmp'))
     process = None
     try:
-        data = temporary / 'data'
-        shutil.copytree(source, data, symlinks=True)
-        catalog = None
-        if profile.get('catalog'):
-            original = Path(profile['catalog'])
-            require(original.is_absolute(), 'Restore catalog must have an absolute source path')
-            if original.is_relative_to(source_root):
-                catalog = data / original.relative_to(source_root)
-            else:
-                copied_config = restored / str(original).lstrip('/')
-                require(
-                    copied_config.is_file() and not copied_config.is_symlink(),
-                    'Catalog was not included in the verified backup',
-                )
-                catalog = temporary / 'catalog.conf'
-                shutil.copyfile(copied_config, catalog)
-        for path in [temporary, *temporary.rglob('*')]:
-            require(
-                not path.is_symlink() or path.resolve().is_relative_to(temporary),
-                'Restored application has an escaping symlink',
-            )
-            os.chown(path, user.pw_uid, user.pw_gid, follow_symlinks=False)
-
-        def mapped(value):
-            original = Path(value)
-            require(
-                original.is_relative_to(source_root),
-                'Application restore field references a live/external path',
-            )
-            return str(data / original.relative_to(source_root))
-
-        with socket.socket() as reservation:
-            reservation.bind(('127.0.0.1', 0))
-            port = reservation.getsockname()[1]
-        argv = [
-            str(executable),
-            '--bind',
-            '127.0.0.1',
-            '--database-structured' if profile['structured'] else '--database',
-            mapped(profile['database']),
-            str(port),
-            mapped(profile['board']),
-            mapped(profile['members']),
-        ]
-        if catalog is not None:
-            argv.append(str(catalog))
+        data, catalog = _prepare_application_copy(
+            temporary, source, source_root, restored, profile, user
+        )
+        argv, port = _application_argv(executable, profile, source_root, data, catalog)
         process = subprocess.Popen(
             argv,
             cwd=data,
@@ -365,11 +399,5 @@ def verify_application(restored, profile, trusted):
         health_probes(probes)
         require(process.poll() is None, 'Restored application terminated unexpectedly')
     finally:
-        if process is not None and process.poll() is None:
-            os.killpg(process.pid, signal.SIGTERM)
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait(timeout=10)
+        _stop_restore_process(process)
         shutil.rmtree(temporary)
