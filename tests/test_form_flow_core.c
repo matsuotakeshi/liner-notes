@@ -103,6 +103,49 @@ static void application_tests(void) {
     assert(!other.step && !other.body[0]);
     application_capacity(&f);
 }
+
+static void reject_answer(ApplicationForm *form, const char *text) {
+    char staged[APPLICATION_FORM_CAPACITY];
+    int step = form->step;
+    memcpy(staged, form->body, sizeof(staged));
+    assert(application_form_answer(form, APPLICATION_VALUE, text) == APPLICATION_INVALID);
+    assert(form->step == step && !memcmp(form->body, staged, sizeof(staged)));
+}
+
+/* Both adapters submit the original answer and rely on the current field's rules. */
+static void validated_answers(void) {
+    ApplicationForm form = {0};
+    application_form_begin(&form);
+    reject_answer(&form, "\xc3");
+    assert(application_form_answer(&form, APPLICATION_CONFIRM, "Y") == APPLICATION_PROMPT);
+    assert(!strcmp(form.body, "REALNAME|Y\n"));
+    for (unsigned i = 0; i < 3; i++) {
+        assert(application_form_answer(&form, APPLICATION_VALUE, "") == APPLICATION_PROMPT);
+    }
+    assert(!strcmp(application_form_field(&form), "BIRTHDAY"));
+    reject_answer(&form, "1900-02-29");
+    assert(application_form_answer(&form, APPLICATION_VALUE, "2000-02-29") == APPLICATION_PROMPT);
+    assert(application_form_answer(&form, APPLICATION_VALUE, "") == APPLICATION_PROMPT);
+    assert(!strcmp(application_form_field(&form), "HANDLE"));
+    char handle[82];
+    memset(handle, 'a', sizeof(handle) - 1);
+    handle[81] = 0;
+    reject_answer(&form, handle);
+    handle[80] = 0;
+    assert(application_form_answer(&form, APPLICATION_VALUE, handle) == APPLICATION_PROMPT);
+    for (unsigned i = 0; i < 5; i++) {
+        assert(application_form_answer(&form, APPLICATION_VALUE, "") == APPLICATION_PROMPT);
+    }
+    assert(!strcmp(application_form_field(&form), "FROMBBS"));
+    reject_answer(&form, "bad\nline");
+    assert(application_form_answer(&form, APPLICATION_VALUE, "Test|BBS") == APPLICATION_PROMPT);
+    assert(application_form_answer(&form, APPLICATION_VALUE, "note") == APPLICATION_REVIEW);
+    assert(application_form_answer(&form, APPLICATION_CONFIRM, "Y") == APPLICATION_PASSWORD);
+    assert(strstr(form.body, "BIRTHDAY|2000-02-29\n"));
+    assert(strstr(form.body, "FROMBBS|Test|BBS\nSYSOPNOTE|note\n"));
+    application_form_clear(&form);
+}
+
 static void profile_tests(void) {
     const char *keys[] = {"HANDLE",  "BIO",     "LOCATION", "OCCUPATION", "INTERESTS",
                           "WEBSITE", "CONTACT", "MACHINE",  "BIRTHDAY",   "REALNAME",
@@ -132,6 +175,7 @@ static void profile_tests(void) {
 }
 int main(void) {
     application_tests();
+    validated_answers();
     profile_tests();
     puts(
         "PASS: application field/review/restart/cancel/erase/capacity and profile selection/target/search isolation");
