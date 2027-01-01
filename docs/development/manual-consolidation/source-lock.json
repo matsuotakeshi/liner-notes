@@ -371,7 +371,7 @@
   "solaris/door_solaris_slot.py": "cd6775cf3d16946410ef67c3533baa8969b14099f516e203e299d0b6de3c92c3",
   "solaris/door_solaris_service.py": "050971f686c8df519a9c22521894deb2953bf7e0e2ff3eeb4bdc8c20b5b9a7df",
   "tests/test_door_solaris_service.py": "02ef220d97a434d087f796bf177019fc52f86c7b166a14d26bd37da8a90d3fdd",
-  "ci/solaris_door_bbs_acceptance.py": "7866bc2c357d2aa4095debd8a7bddd284ae710847e5555720d683b5f7df29e05",
+  "ci/solaris_door_bbs_acceptance.py": "65edf7bfa7f69bf41256ecac228e9058079d2d374ccc3f67c4fd08136c40e44e",
   "solaris/door_solaris_supervisor.py": "c35a881187b078a76f81c89b7ececd2838512a89b09d846f3aa3d93a210e1718",
   "solaris/liner-notes-door-isolation.xml": "21c09c7e58a2dfca7d87782e72da4963be32ae07202271c008234e765df65cbd",
   "solaris/door-isolation.example.json": "778640d0b0f373f6842d71cf9ae7cd80875769616527a067485fac8bd44f1d49",
