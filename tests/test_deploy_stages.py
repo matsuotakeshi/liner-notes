@@ -4,7 +4,7 @@ import contextlib
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import sqlite3
 import subprocess
 import sys
@@ -364,6 +364,128 @@ class Transaction(unittest.TestCase):
         self.assertEqual(self.states[-1]['reason'], 'host-operation-and-stop-failed')
         self.assertEqual(self.states[-1]['result'], 'planned-restore-required')
         self.assertNotIn('private', str(self.states))
+
+
+class ProbeExchange(unittest.TestCase):
+    def setUp(self):
+        self.connect = self.enterContext(patch('deploy_restore.socket.create_connection'))
+        self.sock = self.connect.return_value
+        self.sock.__enter__.return_value = self.sock
+        self.sleep = self.enterContext(patch('deploy_restore.time.sleep'))
+        self.clock = self.enterContext(patch('deploy_restore.time.monotonic', return_value=0))
+        self.probe = {
+            'host': '::1',
+            'port': 2222,
+            'exchanges': [{'expect': 'ready'}, {'send': 'hello', 'expect': 'next'}],
+        }
+
+    def run_probe(self):
+        deploy_restore.health_probes({'login': self.probe}, readiness_seconds=3)
+
+    def test_retry_and_consume_only_through_each_expected_prompt(self):
+        self.connect.side_effect = [OSError(), self.sock]
+        self.sock.recv.side_effect = [b're', b'ady next']
+        self.run_probe()
+        self.assertEqual(self.connect.call_args_list, [call(('::1', 2222), timeout=2)] * 2)
+        self.sleep.assert_called_once_with(0.2)
+        self.sock.sendall.assert_called_once_with(b'hello')
+        self.assertEqual(self.sock.recv.call_count, 2)
+        self.sock.__exit__.assert_called_once()
+
+    def test_unavailable_service_stops_at_deadline(self):
+        self.clock.side_effect = [10, 13]
+        self.connect.side_effect = OSError('private details')
+        with self.assertRaisesRegex(ValueError, '^Local service did not become ready$'):
+            self.run_probe()
+        self.sleep.assert_not_called()
+
+    def test_exchange_timeout_does_not_retry_connection(self):
+        self.clock.side_effect = [0, 1, 11]
+        with self.assertRaisesRegex(ValueError, 'did not match'):
+            self.run_probe()
+        self.connect.assert_called_once()
+        self.sock.recv.assert_not_called()
+        self.sock.sendall.assert_not_called()
+        self.sock.__exit__.assert_called_once()
+
+    def test_receive_limit_does_not_start_next_exchange(self):
+        self.sock.recv.side_effect = [b'x' * 8192] * 128
+        with self.assertRaisesRegex(ValueError, 'did not match'):
+            self.run_probe()
+        self.assertEqual(self.sock.recv.call_count, 128)
+        self.sock.sendall.assert_not_called()
+
+    def test_nonlocal_probe_rejected_before_connect(self):
+        self.probe['host'] = 'example.invalid'
+        with self.assertRaisesRegex(ValueError, 'stay on this host'):
+            self.run_probe()
+        self.connect.assert_not_called()
+
+
+class HostHealth(PrivateFiles):
+    def setUp(self):
+        super().setUp()
+        self.host.platform = 'debian13'
+        self.host.profile = {
+            'services': ['liner-notes.service'],
+            'restore_application': {'executable': '/usr/sbin/liner-notes'},
+            'probes': {'login': {}},
+        }
+        self.host.inventory = Mock(return_value={'liner-notes': ['0.75-1'], 'other': ['unused']})
+        self.probes = self.enterContext(patch('deploy_restore.health_probes'))
+        self.readlink = self.enterContext(patch.object(Path, 'readlink', autospec=True))
+        self.readlink.return_value = PurePosixPath('/usr/sbin/liner-notes')
+        self.command.side_effect = ['active', '123']
+
+    def freebsd(self, owner):
+        pidfile = self.root / 'runtime.pid'
+        pidfile.write_text('456\n', encoding='ascii')
+        self.host.platform = 'freebsd15'
+        self.host.profile.update(
+            services=['liner_notes'],
+            runtime_pidfile=str(pidfile),
+            quiescence_users=['fixture'],
+            restore_application={'executable': '/usr/local/sbin/liner-notes'},
+        )
+        fake_pwd = SimpleNamespace(getpwnam=Mock(return_value=SimpleNamespace(pw_uid=123)))
+        self.enterContext(patch.dict(sys.modules, {'pwd': fake_pwd}))
+        self.command.side_effect = ['running', 'header\n456 bbs /usr/local/sbin/liner-notes', owner]
+
+    def test_service_and_binary_before_probes_and_inventory(self):
+        order = Mock()
+        order.attach_mock(self.command, 'command')
+        order.attach_mock(self.probes, 'probes')
+        order.attach_mock(self.host.inventory, 'inventory')
+        self.assertEqual(self.host.health(self.doc), {'liner-notes': '0.75-1'})
+        self.assertEqual(
+            [c[0] for c in order.mock_calls], ['command', 'command', 'probes', 'inventory']
+        )
+        self.readlink.assert_called_once_with(Path('/proc/123/exe'))
+
+    def test_wrong_executable_never_probed(self):
+        self.readlink.return_value = Path('/unexpected')
+        with self.assertRaisesRegex(ValueError, 'packaged binary'):
+            self.host.health(None)
+        self.probes.assert_not_called()
+        self.host.inventory.assert_not_called()
+
+    def test_release_inventory_checked_after_successful_probe(self):
+        self.host.inventory.return_value['liner-notes'] = ['previous']
+        with self.assertRaisesRegex(ValueError, 'Health version mismatch'):
+            self.host.health(self.doc)
+        self.probes.assert_called_once_with(self.host.profile['probes'])
+
+    def test_freebsd_probes_only_the_configured_runtime(self):
+        self.freebsd('123')
+        self.assertEqual(self.host.health(None), {'liner-notes': '0.75-1'})
+        self.assertEqual(self.command.call_args_list[1], call(['/usr/bin/procstat', '-b', '456']))
+        self.probes.assert_called_once_with(self.host.profile['probes'])
+
+    def test_freebsd_rejects_unmanaged_owner(self):
+        self.freebsd('987')
+        with self.assertRaisesRegex(ValueError, 'owner is absent'):
+            self.host.health(None)
+        self.probes.assert_not_called()
 
 
 class RestoredRuntime(unittest.TestCase):
