@@ -15,7 +15,8 @@ def _schedule_closes(pending, connections):
 
 
 @contextmanager
-def _connection_group():
+def connection_group():
+    """Collect opened clients and close them in registration order, even on failure."""
     clients = []
     # Keep the stack around setup so a cleanup error retains the original exception.
     with ExitStack() as pending:
@@ -28,7 +29,7 @@ def _connection_group():
 @contextmanager
 def tracked_connections():
     """Register each opened connection immediately, then close them in registration order."""
-    with _connection_group() as clients:
+    with connection_group() as clients:
 
         def track(client):
             clients.append(client)
@@ -52,7 +53,7 @@ def _connect(clients, factory, port, count):
 @contextmanager
 def connected_clients(factory, port, count):
     """Open a group before login and close even a partially connected group in order."""
-    with _connection_group() as clients:
+    with connection_group() as clients:
         _connect(clients, factory, port, count)
         yield clients
 
@@ -60,7 +61,7 @@ def connected_clients(factory, port, count):
 @contextmanager
 def crash_with_clients(server, factory, count):
     """Stop the writer before any disconnect can update the logs under test."""
-    with _connection_group() as clients:
+    with connection_group() as clients:
         try:
             _connect(clients, factory, server.port, count)
             yield clients

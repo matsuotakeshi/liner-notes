@@ -1,6 +1,6 @@
 """Black-box socket checks. Runs the same probe on Windows and FreeBSD."""
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import math
 import os
 import pathlib
@@ -676,8 +676,29 @@ def startup_log_failures(binary):
     print('PASS: startup log paths, disabled user log and journal failure order')
 
 
+def _stop_probe(process):
+    from connection_fixture import stop_peer
+
+    try:
+        process.terminate()
+        process.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        # The probe permits a forced stop after its grace period.
+        stop_peer(process, terminate_first=False)
+    except BaseException:
+        if process.poll() is None:
+            stop_peer(process, terminate_first=False)
+        raise
+    errors = process.stderr.read()
+    if errors:
+        print(errors, file=sys.stderr)
+
+
 @contextmanager
 def probe(binary, env=None, *, options=(), files=()):
+    # The confined Door consumer imports Client without the probe fixtures.
+    from connection_fixture import connection_group
+
     process = subprocess.Popen(
         [str(pathlib.Path(binary).resolve()), *options, '0', *files],
         env=env,
@@ -685,8 +706,11 @@ def probe(binary, env=None, *, options=(), files=()):
         stderr=subprocess.PIPE,
         text=True,
     )
-    clients = []
-    try:
+    with ExitStack() as cleanup:
+        cleanup.callback(process.stderr.close)
+        cleanup.callback(process.stdout.close)
+        cleanup.callback(_stop_probe, process)
+        clients = cleanup.enter_context(connection_group())
         # Bound startup even if the executable never announces its port.
         startup = []
         reader = threading.Thread(
@@ -697,18 +721,6 @@ def probe(binary, env=None, *, options=(), files=()):
         assert startup and startup[0].startswith('LISTEN 127.0.0.1 '), startup
         port = int(startup[0].split()[-1])
         yield port, clients
-    finally:
-        for c in clients:
-            c.close()
-        process.terminate()
-        try:
-            process.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-        errors = process.stderr.read()
-        if errors:
-            print(errors, file=sys.stderr)
 
 
 def listener_startup(binary):
