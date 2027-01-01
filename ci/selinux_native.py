@@ -7,6 +7,7 @@ Do not invoke from a PR: the orchestrator must pin reviewed main first.
 
 import argparse
 import asyncio
+from contextlib import AsyncExitStack
 import json
 import os
 from pathlib import Path
@@ -411,32 +412,35 @@ async def link_probe(fixture, core_port, *, password_name='password', script_dir
         peer_id: {'public': peer_public, 'boards': {board}},
     }
     key = load_pem_private_key((peer / 'identity/identity.key').read_bytes(), None)
-    store = Store(peer / 'peer.sqlite', key, origins, {own_id: origins[own_id]})
-    store.accept(
-        store.sign(
-            dict(
-                version=1,
-                origin=peer_id,
-                board=board,
-                article='b' * 64,
-                parent=None,
-                revision=1,
-                kind='post',
-                author='remote',
-                title='Confined link import',
-                body='Signed incoming body',
-                created=1,
+    async with AsyncExitStack() as cleanup:
+        store = Store(peer / 'peer.sqlite', key, origins, {own_id: origins[own_id]})
+        cleanup.callback(store.close)
+        store.accept(
+            store.sign(
+                dict(
+                    version=1,
+                    origin=peer_id,
+                    board=board,
+                    article='b' * 64,
+                    parent=None,
+                    revision=1,
+                    kind='post',
+                    author='remote',
+                    title='Confined link import',
+                    body='Signed incoming body',
+                    created=1,
+                )
             )
         )
-    )
-    context = link_transport.context(peer / 'identity', [private / 'identity.crt'], server=True)
-    peer_client = link_transport.context(peer / 'identity', [private / 'identity.crt'])
-    server = await asyncio.start_server(
-        lambda r, w: link_transport.serve(store, r, w), '127.0.0.1', peer_port, ssl=context
-    )
-    bridge = await Bridge('127.0.0.1', core_port, timeout=10).open()
-    unit = None
-    try:
+        context = link_transport.context(peer / 'identity', [private / 'identity.crt'], server=True)
+        peer_client = link_transport.context(peer / 'identity', [private / 'identity.crt'])
+        server = await asyncio.start_server(
+            lambda r, w: link_transport.serve(store, r, w), '127.0.0.1', peer_port, ssl=context
+        )
+        cleanup.push_async_callback(server.wait_closed)
+        cleanup.callback(server.close)
+        bridge = await Bridge('127.0.0.1', core_port, timeout=10).open()
+        cleanup.push_async_callback(bridge.close)
         await bridge.command('LOGIN link')
         await bridge.command('selinux-only-fixture-password')
         assert bridge.state['user'] == 3
@@ -484,6 +488,9 @@ port = {peer_port}
         unit = fixture.start(
             'link', entry, ['serve', '--config', str(config)], own, 'liner_notes_link_t'
         )
+        if unit:
+            # Stop before closing the peer, without blocking its in-flight pull.
+            cleanup.push_async_callback(asyncio.to_thread, fixture.stop, unit)
         for _ in range(150):
             # Exchanges are pull-based in both directions. The peer server
             # supplies incoming events; it cannot receive the daemon's exports
@@ -507,15 +514,6 @@ port = {peer_port}
             raise AssertionError('Confined signed import/export did not converge')
         assert (private / 'tls-current.json').is_file()
         fixture.results.append({'link': 'signed TLS import/export, dedicated domain, TLS rotation'})
-    finally:
-        if unit:
-            # Keep servicing the peer while the daemon finishes an in-flight
-            # pull during orderly shutdown; blocking this loop can deadlock it.
-            await asyncio.to_thread(fixture.stop, unit)
-        await bridge.close()
-        server.close()
-        await server.wait_closed()
-        store.close()
 
 
 def transfer_fixture(fixture, core, secret):
