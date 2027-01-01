@@ -3,21 +3,69 @@
 #include "vault.h"
 #include "hex_lower.h"
 #include <string.h>
-/* Internal persistence seam, not an authorization API. Serialized worker only. */
+
+/**
+ * @file
+ * @brief Receipt journal and in-memory history owned by the serialized worker.
+ * The download Core checks access and ticket state. These storage operations
+ * neither authorize a caller nor manage live tickets.
+ */
 typedef struct {
     char token[33], subject[80], protocol[12];
     uint32_t file, size;
     uint64_t at;
 } DownloadReceipt;
+
+/**
+ * @brief Check token syntax without looking up a ticket or receipt.
+ * @param[in] p Borrowed NUL-terminated string or NULL.
+ * @return Nonzero for exactly 32 lowercase hexadecimal digits.
+ */
 static inline int download_token_valid(const char *p) {
     return hex_lower_valid_field(p, 32);
 }
-int download_repository_open(const char *);
+
+/**
+ * @brief Close the previous journal, then open and replay downloads.dat.
+ * @param[in] directory Borrowed, non-null directory name.
+ * @return Nonzero after a complete replay. On failure do not use partial
+ * history. Close or reopen to discard any rows decoded before the failure.
+ */
+int download_repository_open(const char *directory);
+
+/** @brief Close the journal and release both receipt details and per-file totals. */
 void download_repository_close(void);
+
+/**
+ * @brief Check the journal state before using its history.
+ * @return Nonzero when the journal is open and has not been marked broken.
+ */
 int download_repository_ready(void);
+
+/**
+ * @brief Count detail rows in the current in-memory history.
+ * @pre The worker has checked readiness.
+ * @return Number of retained receipts, excluding summary rows. Per-file totals
+ * can include downloads whose detail rows have already been pruned.
+ */
 size_t download_repository_count(void);
-int download_repository_get(size_t, DownloadReceipt *);
-/* The serialized worker marks its ticket recorded as soon as append succeeds.
- * Retention is a separate operation and cannot roll back the receipt. */
-int download_repository_append(const DownloadReceipt *);
+
+/**
+ * @brief Copy one retained receipt in journal order.
+ * @param[in] index Zero-based position in this history, not a persistent ID.
+ * @param[out] out Caller-owned copy, cleared on failure when non-null.
+ * @return Zero for a null output, an unavailable journal or an invalid index.
+ * Otherwise return one.
+ */
+int download_repository_get(size_t index, DownloadReceipt *out);
+
+/**
+ * @brief Stage a receipt and publish it in memory after a synchronized append.
+ * @param[in] r Borrowed, non-null receipt with terminated strings. The journal
+ * assigns the timestamp and does not modify the supplied record.
+ * @return One on success, zero on validation, allocation or journal failure.
+ * @post The worker must mark the live ticket recorded on success before trying
+ * retention. A retention failure does not undo the append.
+ */
+int download_repository_append(const DownloadReceipt *r);
 #endif

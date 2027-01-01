@@ -1,10 +1,27 @@
 #ifndef MAIL_REPOSITORY_H
 #define MAIL_REPOSITORY_H
 #include <stdint.h>
-/* Internal board-owner policy bridge, not supplied by UI callers. Remaining
- * persistence is the existing mailbox/mail_files API and worker-owned stores. */
+
+/**
+ * @file
+ * @brief Board worker services used by the mail Core.
+ * The UI does not supply these services. The worker still uses mailbox and
+ * mail_files for message and attachment storage.
+ */
+
+/**
+ * @brief Read the board worker's mail feature switch.
+ * @return Nonzero if mail is enabled. The Core checks identity, access and
+ * mailbox health separately.
+ */
 int mail_repository_enabled(void);
-/* Consume the borrowed body synchronously; write only this user's common
- * buffer. Do not retain it or call mailbox functions that invalidate caches. */
+
+/**
+ * @brief Save a delivered message in the authorized member's common buffer.
+ * @param[in] user Member ID checked by the mail Core before the mailbox lookup.
+ * @param[in] body Borrowed, NUL-terminated text. Consume it synchronously without
+ * retaining the pointer or invalidating the mailbox cache.
+ * @return One if the profile store accepted the write, zero otherwise.
+ */
 int mail_repository_buffer_save(uint32_t user, const char *body);
 #endif
