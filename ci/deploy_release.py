@@ -851,6 +851,54 @@ def main():
         raise
 
 
+def _plan_document(release, targets, phrase, evidence):
+    """Describe a proposal without claiming that any target was contacted."""
+    return {
+        'mode': 'plan',
+        'source_sha': release['source_sha'],
+        'controller_sha': os.environ['GITHUB_SHA'],
+        'targets': list(targets),
+        'approval_comment': phrase,
+        'ci_runs': evidence,
+        'production_connectivity': 'not-checked-plan-only',
+    }
+
+
+def _package_download_args(release, item, folder):
+    return [
+        'gh',
+        'release',
+        'download',
+        release['tag'],
+        '--repo',
+        REPO,
+        '--pattern',
+        item['filename'],
+        '--dir',
+        str(folder),
+    ]
+
+
+def _audit_document(release, targets, approval, evidence, results):
+    """Limit the package inventory to hashes for the approved targets."""
+    return {
+        'release': release['tag'],
+        'source_sha': release['source_sha'],
+        'controller_sha': os.environ['GITHUB_SHA'],
+        'targets': list(targets),
+        'package_hashes': {
+            PLATFORMS[target]: {
+                name: item['sha256']
+                for name, item in release['platforms'][PLATFORMS[target]].items()
+            }
+            for target in targets
+        },
+        'approval': approval,
+        'ci_runs': evidence,
+        'results': results,
+    }
+
+
 def execute(args):
     targets = SCOPES[args.scope]
     require(
@@ -875,21 +923,8 @@ def execute(args):
         )
         phrase = approval_phrase(release, run_id, attempt, targets)
         if args.mode == 'plan':
-            args.output.write_text(
-                json.dumps(
-                    {
-                        'mode': 'plan',
-                        'source_sha': release['source_sha'],
-                        'controller_sha': os.environ['GITHUB_SHA'],
-                        'targets': list(targets),
-                        'approval_comment': phrase,
-                        'ci_runs': evidence,
-                        'production_connectivity': 'not-checked-plan-only',
-                    },
-                    indent=2,
-                )
-                + '\n'
-            )
+            plan = _plan_document(release, targets, phrase, evidence)
+            args.output.write_text(json.dumps(plan, indent=2) + '\n')
             print(phrase)
             return
         require(
@@ -911,21 +946,7 @@ def execute(args):
         for target in targets:
             packages = release['platforms'][PLATFORMS[target]]
             for item in packages.values():
-                subprocess.run(
-                    [
-                        'gh',
-                        'release',
-                        'download',
-                        release['tag'],
-                        '--repo',
-                        REPO,
-                        '--pattern',
-                        item['filename'],
-                        '--dir',
-                        str(folder),
-                    ],
-                    check=True,
-                )
+                subprocess.run(_package_download_args(release, item, folder), check=True)
                 path = folder / item['filename']
                 require(
                     path.stat().st_size == item['size'] and digest_file(path) == item['sha256'],
@@ -951,28 +972,9 @@ def execute(args):
         results = []
 
         def save_audit():
-            args.output.write_text(
-                json.dumps(
-                    {
-                        'release': release['tag'],
-                        'source_sha': release['source_sha'],
-                        'controller_sha': os.environ['GITHUB_SHA'],
-                        'targets': list(targets),
-                        'package_hashes': {
-                            PLATFORMS[t]: {
-                                n: i['sha256']
-                                for n, i in release['platforms'][PLATFORMS[t]].items()
-                            }
-                            for t in targets
-                        },
-                        'approval': {'run_id': run_id, 'run_attempt': attempt, 'actor_id': actor},
-                        'ci_runs': evidence,
-                        'results': results,
-                    },
-                    indent=2,
-                )
-                + '\n'
-            )
+            approval = {'run_id': run_id, 'run_attempt': attempt, 'actor_id': actor}
+            audit = _audit_document(release, targets, approval, evidence, results)
+            args.output.write_text(json.dumps(audit, indent=2) + '\n')
 
         save_audit()
         try:
