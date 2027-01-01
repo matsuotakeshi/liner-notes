@@ -450,6 +450,33 @@ print(json.dumps(result))
     return json.loads(link_output.splitlines()[-1])
 
 
+def _check_services(config, port, account, web_account):
+    """Stop after status failure and retry a failed stop before leaving this stage."""
+    rc = '/usr/local/etc/rc.d/liner_notes'
+    rc_env = dict(ENV, LINER_NOTES_RC_CONF=str(config))
+    running = False
+
+    try:
+        command(['/bin/sh', rc, 'start'], env=rc_env)
+        running = True
+        command(['/bin/sh', rc, 'status'], env=rc_env)
+        pid = Path('/var/run/liner-ci-child.pid').read_text().strip()
+        assert int(command(['/bin/ps', '-o', 'uid=', '-p', pid])) == account.pw_uid
+
+        def additional_checks(client):
+            assert b'Back to BBS' in client.cmd('DOOR 1')
+            web_check(port, web_account)
+
+        try:
+            readback(port, after=additional_checks)
+        finally:
+            command(['/bin/sh', rc, 'stop'], env=rc_env)
+            running = False
+    finally:
+        if running:
+            command(['/bin/sh', rc, 'stop'], env=rc_env)
+
+
 def main():
     global PHASE
     assert os.geteuid() == 0 and sys.platform.startswith('freebsd')
@@ -536,161 +563,136 @@ def main():
 
     port = free_port()
     config = _write_service_config(binary, data, port)
-    rc = '/usr/local/etc/rc.d/liner_notes'
-    rc_env = dict(ENV, LINER_NOTES_RC_CONF=str(config))
-    running = False
 
-    def service_check():
-        nonlocal running
-        command(['/bin/sh', rc, 'start'], env=rc_env)
-        running = True
-        command(['/bin/sh', rc, 'status'], env=rc_env)
-        pid = Path('/var/run/liner-ci-child.pid').read_text().strip()
-        assert int(command(['/bin/ps', '-o', 'uid=', '-p', pid])) == account.pw_uid
-
-        def additional_checks(client):
-            assert b'Back to BBS' in client.cmd('DOOR 1')
-            web_check(port, web_account)
-
-        try:
-            readback(port, after=additional_checks)
-        finally:
-            command(['/bin/sh', rc, 'stop'], env=rc_env)
-            running = False
-
-    try:
-        PHASE = 'old-services'
-        service_check()
-        PHASE = 'backup-restore'
-        restored = _verified_backup(binary, data)
-        PHASE = 'package-update'
-        candidate = _prepare_candidate(pkg, manifest, profile['old_version'])
-        _exercise_package_retry(candidate.package, verify_retained_state)
-        display = banner.parent / 'display'
-        check_payload(display)
-        PHASE = 'forced-reinstall'
-        command(package_install_argv([pkg, 'add', '-f', candidate.package]))
-        retained_modes = verify_retained_state()
-        assert (
-            command([pkg, 'query', '%v %o', 'liner-notes'])
-            == candidate.metadata['version'] + ' comms/liner-notes'
-        )
-        check_payload(display)
-        _check_display_config(binary, display, display_local, account)
-        PHASE = 'new-services'
-        registration_stage('upgrade')
-        _check_installed_display(binary, display, display_local, data, account)
-        service_check()
-        PHASE = 'link'
-        link_service_check()
-        link_checks = _exercise_installed_link(account)
-        # Trusted main only, within this existing disposable VNET jail.
-        command([sys.executable, ROOT / 'tests/test_door_broker_linux.py', binary], timeout=180)
-        command(
-            [sys.executable, ROOT / 'tests/test_door_broker_linux.py', binary, '--dedicated'],
-            timeout=90,
-        )
-        # Planned recovery, not automatic rollback: restore the stopped DB copy
-        # together with the old package, never run an old binary on an unknown
-        # new DB schema. No pkg-delete/pkg-add pair is used.
-        PHASE = 'old-recovery'
-        shutil.move(data, '/ci/new-data-retained')
-        shutil.copytree(restored, data)
-        # Logical backup carries file contents. Preserve the administrator's
-        # secret owner separately; never hand the root-owned fixture to the BBS.
-        restore_fixture_ownership(data, (account.pw_uid, account.pw_gid), before_files)
-        restore_old_package(pkg, candidate.metadata['version'], profile['old_version'])
-        assert command([pkg, 'query', '%v', 'liner-notes']) == profile['old_version']
-        service_check()
-        verify_retained_state()
-        registration_stage('rollback')
-        registration = (
-            registration_evidence('\n'.join(stages)) if profile['old_version'] == '0.77' else None
-        )
-        PHASE = 'final-inventory'
-        after = command([pkg, 'query', '%n %v %o']).splitlines()
-        assert sorted(x for x in before if not x.startswith('liner-notes ')) == sorted(
-            x for x in after if not x.startswith('liner-notes ')
-        )
-        # The original rollback and inventory checks precede a separate clean
-        # installation, using the original artifact even for a revision-only update.
-        PHASE = 'fresh-install'
-        old_metadata = json.loads(command(['/usr/bin/tar', '-xOf', '/ci/old.pkg', '+MANIFEST']))
-        samples = rollback_samples(
-            old_metadata,
-            candidate.metadata,
-            lambda member: subprocess.check_output(
-                ['/usr/bin/tar', '-xOf', str(candidate.original), member], env=ENV, timeout=60
-            ),
-        )
-        edits = {str(path): before_files[str(path)] for path in (custom, banner, prompt, menu)}
-        directories = package_directories(old_metadata, candidate.metadata)
-        # Admit only the fixed fixture's parents. validate_retained_tree
-        # still checks every entry, owner, mode, content and link count.
-        directories.update(
-            parent
-            for path in (prompt, menu)
-            for parent in path.parents
-            if parent == display_local or display_local in parent.parents
-        )
-        fresh_modes = fresh_install(
-            pkg,
-            candidate.original,
-            candidate.version,
-            command,
-            package_install_argv,
-            edits,
-            samples,
-            directories,
-        )
-        check_payload(display)
-        assert sorted(command([pkg, 'query', '%n %v %o']).splitlines()) == sorted(
-            [x for x in before if not x.startswith('liner-notes ')]
-            + ['liner-notes ' + candidate.version + ' comms/liner-notes']
-        )
-        Path('/ci/result.json').write_text(
-            json.dumps(
-                {
-                    'source_sha': sha,
-                    'full_service_update_verified': True,
-                    'backup_restore_verified': True,
-                    'registration': registration,
-                    'previous_package_sha256': profile['old_package_sha256'],
-                    'config_data_retained': True,
-                    'unrelated_services_untouched': True,
-                    'station_display': True,
-                    'display_override_retained': True,
-                    'standard_display_verified': True,
-                    'old_package_restoration_verified': True,
-                    'maintainer_scripts_executed': True,
-                    'account_ownership_verified': True,
-                    'web_installed_service_verified': True,
-                    'door_checks': {
-                        'fixture': 'synthetic',
-                        'broker': True,
-                        'dedicated_route': True,
-                    },
-                    'link_checks': link_checks,
-                    'link_installed_daemon_verified': True,
-                    'link_rc_verified': True,
-                    'door_pty_verified': True,
-                    'fixture_public_directory_repairs': public_directory_repairs,
-                    'old_fixture_home_modes_before_operator_setup': original_modes,
-                    'update_and_forced_reinstall_private_homes': retained_modes,
-                    'fresh_private_directory_modes': fresh_modes,
-                    'fresh_foreign_uid_traversal_denied': True,
-                    'revision_only_fixture': candidate.revision_only,
-                    'previous_version': profile['old_version'],
-                    'candidate_version': candidate.metadata['version'],
-                    'previous_source_sha': profile['old_release_source_sha'],
+    PHASE = 'old-services'
+    _check_services(config, port, account, web_account)
+    PHASE = 'backup-restore'
+    restored = _verified_backup(binary, data)
+    PHASE = 'package-update'
+    candidate = _prepare_candidate(pkg, manifest, profile['old_version'])
+    _exercise_package_retry(candidate.package, verify_retained_state)
+    display = banner.parent / 'display'
+    check_payload(display)
+    PHASE = 'forced-reinstall'
+    command(package_install_argv([pkg, 'add', '-f', candidate.package]))
+    retained_modes = verify_retained_state()
+    assert (
+        command([pkg, 'query', '%v %o', 'liner-notes'])
+        == candidate.metadata['version'] + ' comms/liner-notes'
+    )
+    check_payload(display)
+    _check_display_config(binary, display, display_local, account)
+    PHASE = 'new-services'
+    registration_stage('upgrade')
+    _check_installed_display(binary, display, display_local, data, account)
+    _check_services(config, port, account, web_account)
+    PHASE = 'link'
+    link_service_check()
+    link_checks = _exercise_installed_link(account)
+    # Trusted main only, within this existing disposable VNET jail.
+    command([sys.executable, ROOT / 'tests/test_door_broker_linux.py', binary], timeout=180)
+    command(
+        [sys.executable, ROOT / 'tests/test_door_broker_linux.py', binary, '--dedicated'],
+        timeout=90,
+    )
+    # Planned recovery, not automatic rollback: restore the stopped DB copy
+    # together with the old package, never run an old binary on an unknown
+    # new DB schema. No pkg-delete/pkg-add pair is used.
+    PHASE = 'old-recovery'
+    shutil.move(data, '/ci/new-data-retained')
+    shutil.copytree(restored, data)
+    # Logical backup carries file contents. Preserve the administrator's
+    # secret owner separately; never hand the root-owned fixture to the BBS.
+    restore_fixture_ownership(data, (account.pw_uid, account.pw_gid), before_files)
+    restore_old_package(pkg, candidate.metadata['version'], profile['old_version'])
+    assert command([pkg, 'query', '%v', 'liner-notes']) == profile['old_version']
+    _check_services(config, port, account, web_account)
+    verify_retained_state()
+    registration_stage('rollback')
+    registration = (
+        registration_evidence('\n'.join(stages)) if profile['old_version'] == '0.77' else None
+    )
+    PHASE = 'final-inventory'
+    after = command([pkg, 'query', '%n %v %o']).splitlines()
+    assert sorted(x for x in before if not x.startswith('liner-notes ')) == sorted(
+        x for x in after if not x.startswith('liner-notes ')
+    )
+    # The original rollback and inventory checks precede a separate clean
+    # installation, using the original artifact even for a revision-only update.
+    PHASE = 'fresh-install'
+    old_metadata = json.loads(command(['/usr/bin/tar', '-xOf', '/ci/old.pkg', '+MANIFEST']))
+    samples = rollback_samples(
+        old_metadata,
+        candidate.metadata,
+        lambda member: subprocess.check_output(
+            ['/usr/bin/tar', '-xOf', str(candidate.original), member], env=ENV, timeout=60
+        ),
+    )
+    edits = {str(path): before_files[str(path)] for path in (custom, banner, prompt, menu)}
+    directories = package_directories(old_metadata, candidate.metadata)
+    # Admit only the fixed fixture's parents. validate_retained_tree
+    # still checks every entry, owner, mode, content and link count.
+    directories.update(
+        parent
+        for path in (prompt, menu)
+        for parent in path.parents
+        if parent == display_local or display_local in parent.parents
+    )
+    fresh_modes = fresh_install(
+        pkg,
+        candidate.original,
+        candidate.version,
+        command,
+        package_install_argv,
+        edits,
+        samples,
+        directories,
+    )
+    check_payload(display)
+    assert sorted(command([pkg, 'query', '%n %v %o']).splitlines()) == sorted(
+        [x for x in before if not x.startswith('liner-notes ')]
+        + ['liner-notes ' + candidate.version + ' comms/liner-notes']
+    )
+    Path('/ci/result.json').write_text(
+        json.dumps(
+            {
+                'source_sha': sha,
+                'full_service_update_verified': True,
+                'backup_restore_verified': True,
+                'registration': registration,
+                'previous_package_sha256': profile['old_package_sha256'],
+                'config_data_retained': True,
+                'unrelated_services_untouched': True,
+                'station_display': True,
+                'display_override_retained': True,
+                'standard_display_verified': True,
+                'old_package_restoration_verified': True,
+                'maintainer_scripts_executed': True,
+                'account_ownership_verified': True,
+                'web_installed_service_verified': True,
+                'door_checks': {
+                    'fixture': 'synthetic',
+                    'broker': True,
+                    'dedicated_route': True,
                 },
-                indent=2,
-            )
-            + '\n'
+                'link_checks': link_checks,
+                'link_installed_daemon_verified': True,
+                'link_rc_verified': True,
+                'door_pty_verified': True,
+                'fixture_public_directory_repairs': public_directory_repairs,
+                'old_fixture_home_modes_before_operator_setup': original_modes,
+                'update_and_forced_reinstall_private_homes': retained_modes,
+                'fresh_private_directory_modes': fresh_modes,
+                'fresh_foreign_uid_traversal_denied': True,
+                'revision_only_fixture': candidate.revision_only,
+                'previous_version': profile['old_version'],
+                'candidate_version': candidate.metadata['version'],
+                'previous_source_sha': profile['old_release_source_sha'],
+            },
+            indent=2,
         )
-    finally:
-        if running:
-            command(['/bin/sh', rc, 'stop'], env=rc_env)
+        + '\n'
+    )
 
 
 def web_check(bbs_port, account):
