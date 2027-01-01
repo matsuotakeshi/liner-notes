@@ -62,6 +62,9 @@ class SourceInventoryTests(unittest.TestCase):
             "runtime_zmodem.h",
             "runtime_io.h",
             "runtime_stream.h",
+            "runtime_channel.h",
+            "runtime_interactive.h",
+            "runtime_door.h",
         ):
             self.assertIn(name, headers)
         with self.assertRaisesRegex(ValueError, "INPUT"):
