@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from connection_fixture import (
     connected_clients,
@@ -16,6 +16,7 @@ from connection_fixture import (
     tracked_connections,
 )
 import test_board
+import test_listener_restart
 import test_members
 import test_runtime
 from test_runtime import test_wait_timeout
@@ -195,6 +196,129 @@ class ConnectionFixtureTests(unittest.TestCase):
                 pass
         first.close.assert_called_once_with()
         second.close.assert_called_once_with()
+
+
+class ListenerHarnessTests(unittest.TestCase):
+    def start(self, child, thread=ImmediateThread):
+        with patch('subprocess.Popen', return_value=child), patch('threading.Thread', thread):
+            return test_listener_restart.start('server', '127.0.0.1', 4321)
+
+    def test_restart_keeps_live_pipes_until_successful_stop(self):
+        child = process('LISTEN 127.0.0.1 4321\n')
+        p, bound = self.start(child)
+        self.assertEqual(bound, 4321)
+        self.assertFalse(child.stderr.closed or child.stdout.closed)
+
+        def stopped():
+            child.returncode = 0
+
+        child.terminate.side_effect = stopped
+        test_listener_restart.stop(p)
+        child.terminate.assert_called_once_with()
+        child.wait.assert_called_once_with(timeout=10)
+        child.kill.assert_not_called()
+        self.assertTrue(child.stderr.closed and child.stdout.closed)
+
+    def test_restart_reaps_when_reader_thread_cannot_start(self):
+        child = process()
+        with self.assertRaisesRegex(RuntimeError, 'reader'):
+            self.start(child, Mock(side_effect=RuntimeError('reader')))
+        child.kill.assert_called_once_with()
+        child.wait.assert_called_once_with(timeout=5)
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    def test_restart_preserves_evidence_after_failed_startup(self):
+        for line, problem in (
+            ('', 'bind failed'),
+            ('LISTEN 127.0.0.1 4322\n', '4322'),
+            ('LISTEN 127.0.0.1 wrong\n', 'wrong'),
+            ('LISTEN 0.0.0.0 4321\n', '0.0.0.0'),
+        ):
+            child = process(line, 'bind failed')
+            with self.subTest(line=line):
+                with self.assertRaisesRegex((AssertionError, ValueError), problem):
+                    self.start(child)
+                child.kill.assert_called_once_with()
+                child.wait.assert_called_once_with(timeout=5)
+                self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    def test_restart_still_checks_status_and_stderr_after_early_exit(self):
+        for code, errors in ((1, ''), (0, 'failed stop')):
+            child = process(stderr=errors, code=code)
+            with self.subTest(code=code):
+                with self.assertRaises(AssertionError) as error:
+                    test_listener_restart.stop(child)
+                self.assertEqual(error.exception.args[0], (code, errors))
+                child.terminate.assert_not_called()
+                self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    def test_restart_cleanup_does_not_mask_stop_errors(self):
+        for failure in (OSError('terminate'), subprocess.TimeoutExpired('server', 10)):
+            child = process()
+            if isinstance(failure, OSError):
+                child.terminate.side_effect = failure
+            else:
+                child.wait.side_effect = [failure, -9]
+            with self.subTest(failure=failure):
+                with self.assertRaises(type(failure)) as error:
+                    test_listener_restart.stop(child)
+                self.assertIs(error.exception, failure)
+                child.kill.assert_called_once_with()
+                child.wait.assert_called_with(timeout=5)
+                self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+
+class RuntimeProbeTests(unittest.TestCase):
+    def setUp(self):
+        self.child = process('LISTEN 127.0.0.1 5432\n', 'warning\n')
+        self.events = []
+        self.child.terminate.side_effect = lambda: self.events.append('terminate')
+        self.stderr = io.StringIO()
+        for hook in (
+            patch('subprocess.Popen', return_value=self.child),
+            patch('threading.Thread', ImmediateThread),
+            patch('sys.stderr', self.stderr),
+        ):
+            hook.start()
+            self.addCleanup(hook.stop)
+
+    def test_probe_keeps_client_order_and_shutdown_diagnostics(self):
+        with test_runtime.probe('server') as (port, clients):
+            self.assertEqual(port, 5432)
+            clients.extend(SimpleNamespace(close=lambda i=i: self.events.append(i)) for i in (1, 2))
+        self.assertEqual(self.events, [1, 2, 'terminate'])
+        self.child.wait.assert_called_once_with(timeout=3)
+        self.assertIn('warning', self.stderr.getvalue())
+        self.assertTrue(self.child.stdout.closed and self.child.stderr.closed)
+
+    def test_probe_reaps_and_closes_remaining_clients_after_disconnect_error(self):
+        with self.assertRaisesRegex(OSError, 'disconnect') as error:
+            with test_runtime.probe('server') as (_, clients):
+                clients.append(SimpleNamespace(close=Mock(side_effect=OSError('disconnect'))))
+                clients.append(SimpleNamespace(close=lambda: self.events.append('last')))
+                raise ValueError('operation')
+        self.assertIsInstance(error.exception.__context__, ValueError)
+        self.assertEqual(self.events, ['last', 'terminate'])
+        self.child.wait.assert_called_once_with(timeout=3)
+        self.assertTrue(self.child.stdout.closed and self.child.stderr.closed)
+
+    def test_probe_failed_termination_preserves_error_and_forces_cleanup(self):
+        self.child.terminate.side_effect = OSError('terminate')
+        with self.assertRaisesRegex(OSError, 'terminate'):
+            with test_runtime.probe('server'):
+                pass
+        self.child.kill.assert_called_once_with()
+        self.child.wait.assert_called_once_with(timeout=5)
+        self.assertTrue(self.child.stdout.closed and self.child.stderr.closed)
+
+    def test_probe_retains_grace_period_then_limits_kill_wait(self):
+        self.child.wait.side_effect = [subprocess.TimeoutExpired('server', 3), -9]
+        with test_runtime.probe('server'):
+            pass
+        self.child.kill.assert_called_once_with()
+        self.assertEqual(self.child.wait.call_args_list, [call(timeout=3), call(timeout=5)])
+        self.assertIn('warning', self.stderr.getvalue())
+        self.assertTrue(self.child.stdout.closed and self.child.stderr.closed)
 
 
 class DiagnosticsTests(unittest.TestCase):
