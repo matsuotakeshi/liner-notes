@@ -238,6 +238,41 @@ class BaselineTests(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["zone"], zone)
             self.assertEqual([call.kwargs["zone"] for call in observe.call_args_list], [zone, zone])
 
+    def test_seed_change_stops_before_recording_the_affected_capture(self):
+        def capture(root, seed, output, *, zone):
+            if root.name == affected:
+                (seed / "fixture.bin").write_bytes(b"changed")
+            return {"sample": "same"}
+
+        for affected in ("previous", "current"):
+            with self.subTest(affected=affected), controlled_pair() as (folder, _, observe):
+                observe.side_effect = capture
+                report = {}
+                with self.assertRaises(ValueError) as error:
+                    check_behavior.check_pair(folder, report)
+                self.assertEqual(
+                    str(error.exception), "Different or missing observation: fixture.bin"
+                )
+                self.assertNotIn(affected, report)
+                if affected == "previous":
+                    observe.assert_called_once()
+                    self.assertNotIn("current", report)
+                else:
+                    self.assertEqual(observe.call_count, 2)
+                    self.assertEqual(report["previous"], {"sample": "same"})
+
+    def test_output_difference_keeps_both_manifests_and_names_only_the_file(self):
+        with controlled_pair() as (folder, _, observe):
+            report = {}
+            previous = {"flat.json": "original"}
+            current = {"flat.json": "changed"}
+            observe.side_effect = [previous.copy(), current.copy()]
+            with self.assertRaises(ValueError) as error:
+                check_behavior.check_pair(folder, report)
+            self.assertEqual(str(error.exception), "Different or missing observation: flat.json")
+            self.assertEqual(report["previous"], previous)
+            self.assertEqual(report["current"], current)
+
     def test_capture_contract(self):
         names = check_behavior.expected_captures()
         self.assertEqual(len(names), 223)
