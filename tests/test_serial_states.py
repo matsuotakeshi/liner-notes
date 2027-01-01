@@ -30,6 +30,84 @@ class TelnetTest(unittest.TestCase):
             codec.feed(b'\xf0')
 
 
+class DeviceTest(unittest.TestCase):
+    def setUp(self):
+        self.calls = Mock()
+        self.io = self.calls.io
+        self.io.O_RDWR = 1
+        self.io.O_NOCTTY = 2
+        self.io.O_NONBLOCK = 4
+        self.io.O_NOFOLLOW = 8
+        self.io.open.return_value = 3
+        self.io.fstat.return_value.st_mode = sc.stat.S_IFCHR
+        self.lock = self.calls.lock
+        self.lock.LOCK_EX = 16
+        self.lock.LOCK_NB = 32
+        self.tty = self.calls.tty
+        self.tty.CS8 = 1
+        self.tty.CREAD = 2
+        self.tty.CLOCAL = 4
+        self.tty.CRTSCTS = 8
+        self.tty.VMIN = 0
+        self.tty.VTIME = 1
+        self.tty.TIOCEXCL = 10
+        self.tty.TIOCNXCL = 11
+        self.tty.TCSANOW = 12
+        self.tty.TCIOFLUSH = 13
+        self.tty.B9600 = 14
+        self.tty.tcgetattr.side_effect = ['saved', [9, 9, 9, 9, 0, 0, [1, 1]]]
+        for name, value in (('os', self.io), ('fcntl', self.lock), ('termios', self.tty)):
+            replacement = patch.object(sc, name, value)
+            replacement.start()
+            self.addCleanup(replacement.stop)
+        host = patch.object(sc.sys, 'platform', 'linux')
+        host.start()
+        self.addCleanup(host.stop)
+
+    def test_exclusive_settings_and_restore_order(self):
+        with sc.device('/dev/test', 9600, 'rtscts') as fd:
+            self.assertEqual(fd, 3)
+            self.calls.session()
+        self.assertEqual(
+            self.calls.mock_calls,
+            [
+                call.io.open('/dev/test', 15),
+                call.io.fstat(3),
+                call.lock.flock(3, 48),
+                call.lock.ioctl(3, 10),
+                call.tty.tcgetattr(3),
+                call.tty.tcgetattr(3),
+                call.tty.tcsetattr(3, 12, [0, 0, 15, 0, 14, 14, [0, 0]]),
+                call.tty.tcflush(3, 13),
+                call.session(),
+                call.tty.tcsetattr(3, 12, 'saved'),
+                call.lock.ioctl(3, 11),
+                call.io.close(3),
+            ],
+        )
+
+    def test_exclusivity_refused_does_not_unlock_another_session(self):
+        self.lock.ioctl.side_effect = OSError('busy')
+        with self.assertRaisesRegex(OSError, 'busy'), sc.device('/dev/test', 9600, 'none'):
+            self.fail('device should be busy')
+        self.lock.ioctl.assert_called_once_with(3, 10)
+        self.tty.tcgetattr.assert_not_called()
+        self.io.close.assert_called_once_with(3)
+
+    def test_read_failure_releases_lock_without_restoring_unknown_settings(self):
+        self.tty.tcgetattr.side_effect = OSError('read settings')
+        with self.assertRaisesRegex(OSError, 'read settings'), sc.device('/dev/test', 9600, 'none'):
+            self.fail('device should be unavailable')
+        self.tty.tcsetattr.assert_not_called()
+        self.assertEqual(self.calls.mock_calls[-2:], [call.lock.ioctl(3, 11), call.io.close(3)])
+
+    def test_failed_restore_still_unlocks_and_closes(self):
+        self.tty.tcsetattr.side_effect = [None, OSError('restore')]
+        with self.assertRaisesRegex(OSError, 'restore'), sc.device('/dev/test', 9600, 'none'):
+            raise KeyboardInterrupt
+        self.assertEqual(self.calls.mock_calls[-2:], [call.lock.ioctl(3, 11), call.io.close(3)])
+
+
 class ModemTest(unittest.TestCase):
     def answer(self, responses, times=None):
         self.incoming = iter(responses)
