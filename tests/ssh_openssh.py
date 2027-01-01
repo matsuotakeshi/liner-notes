@@ -8,21 +8,32 @@ import tempfile
 import time
 
 
+def _kill_ssh_child(child):
+    child.kill()
+    child.wait(timeout=5)
+
+
 def _reap_ssh_child(child):
     """Keep the original exit status separate from test-initiated termination."""
-    cleanup = 'already exited'
-    before_cleanup = child.poll() if child else None
-    if child:
-        if before_cleanup is None:
-            cleanup = 'test SIGTERM'
-            child.terminate()
-        try:
-            child.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            cleanup = 'test SIGKILL'
-            child.kill()
-            child.wait(timeout=5)
-    return before_cleanup, cleanup
+    if child is None:
+        return None, 'already exited'
+    before_cleanup = child.poll()
+    if before_cleanup is not None:
+        child.wait(timeout=5)
+        return before_cleanup, 'already exited'
+
+    try:
+        child.terminate()
+        child.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        _kill_ssh_child(child)
+        return None, 'test SIGKILL'
+    except BaseException:
+        # An interrupted stop is still a test failure, even after a successful reap.
+        if child.poll() is None:
+            _kill_ssh_child(child)
+        raise
+    return None, 'test SIGTERM'
 
 
 class _PtyReader:
@@ -76,9 +87,12 @@ def _start_ssh(command, slave, errors):
 
 def _finish_pty(master, slave, child):
     try:
-        if slave is not None:
-            os.close(slave)
-        return _reap_ssh_child(child)
+        try:
+            if slave is not None:
+                os.close(slave)
+        finally:
+            result = _reap_ssh_child(child)
+        return result
     finally:
         os.close(master)
 
