@@ -1,5 +1,6 @@
 """Protocol-independent publication/recovery policies, no ZMODEM installation."""
 
+from contextlib import closing
 import hashlib
 import json
 import pathlib
@@ -9,6 +10,8 @@ import subprocess
 import tempfile
 import os
 import stat
+
+from connection_fixture import read_peer_line, stop_peer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 import vault_zmodem as gateway
@@ -171,6 +174,77 @@ def test_personal_content():
         raise AssertionError('Received invalid personal text')
 
 
+def launch_owner(root):
+    # Stop the helper without executing its finally block. Its receiver
+    # inherits the lease and keeps the staged file active.
+    return subprocess.Popen(
+        [
+            sys.executable,
+            '-c',
+            '''
+from pathlib import Path
+import os, subprocess, sys
+from transfer_spool import personal_stage
+with personal_stage(sys.argv[1], 8, 13) as (data, lease):
+    program = 'for i in 1 2 3 4 5 6 7 8 9 10; do [ ! -f "$1" ] || exit; sleep 1; done'
+    child = subprocess.Popen(['/bin/sh', '-c', program, 'sh', sys.argv[1]+'/stop'],
+                             pass_fds=(lease,), stdout=subprocess.DEVNULL)
+    (data/'in.txt').write_text('interrupted')
+    print(child.pid, flush=True)
+    os._exit(0)
+''',
+            str(root),
+        ],
+        env={**os.environ, 'PYTHONPATH': str(pathlib.Path(gateway.__file__).parent)},
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+
+
+def wait_for_release(root):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        rows = manage(root, 'list')
+        if not rows:
+            # Startup failed before staging a file.
+            return None
+        (row,) = rows
+        if row['phase'] == 'interrupted':
+            return row
+        time.sleep(0.02)
+    raise AssertionError('receiver still holds its lease')
+
+
+def observe_inherited_receiver(root, owner):
+    with closing(owner.stdout):
+        try:
+            int(read_peer_line(owner.stdout, timeout=30))
+            assert owner.wait(timeout=5) == 0
+        finally:
+            # Stop the writer before closing a pipe blocked in readline.
+            if owner.poll() is None:
+                stop_peer(owner, terminate_first=False)
+    (active,) = manage(root, 'list')
+    assert active['phase'] == 'active'
+    return active
+
+
+def check_inherited_receiver(root):
+    marker = root / 'stop'
+    owner = launch_owner(root)
+    try:
+        try:
+            active = observe_inherited_receiver(root, owner)
+        finally:
+            marker.touch()
+            released = wait_for_release(root)
+        assert released is not None and released['id'] == active['id']
+        assert not manage(root, 'remove', released['id'])['applied']
+        assert manage(root, 'remove', released['id'], True)['applied']
+    finally:
+        marker.unlink(missing_ok=True)
+
+
 def test_personal_spool():
     with tempfile.TemporaryDirectory(prefix='personal-spool-') as temporary:
         root = pathlib.Path(temporary)
@@ -185,46 +259,7 @@ def test_personal_spool():
             else:
                 raise AssertionError('Removed another active transfer')
         assert_spool_empty(root)
-        # Stop a helper without executing its finally block. The external
-        # receiver inherits the lease, so the staged file stays active.
-        proc = subprocess.Popen(
-            [
-                sys.executable,
-                '-c',
-                '''
-from pathlib import Path
-import os, subprocess, sys
-from transfer_spool import personal_stage
-with personal_stage(sys.argv[1], 8, 13) as (data, lease):
-    program = 'for i in 1 2 3 4 5 6 7 8 9 10; do [ ! -f "$1" ] || exit; sleep 1; done'
-    child = subprocess.Popen(['/bin/sh', '-c', program, 'sh', sys.argv[1]+'/stop'],
-                             pass_fds=(lease,), stdout=subprocess.DEVNULL)
-    (data/'in.txt').write_text('interrupted')
-    print(child.pid, flush=True)
-    os._exit(0)
-''',
-                str(root),
-            ],
-            env={**os.environ, 'PYTHONPATH': str(pathlib.Path(gateway.__file__).parent)},
-            stdout=subprocess.PIPE,
-            text=True,
-        )
-        with proc.stdout:
-            int(proc.stdout.readline())
-        assert proc.wait(timeout=5) == 0
-        (row,) = manage(root, 'list')
-        assert row['phase'] == 'active'
-        (root / 'stop').touch()
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline:
-            (row,) = manage(root, 'list')
-            if row['phase'] == 'interrupted':
-                break
-            time.sleep(0.02)
-        assert row['phase'] == 'interrupted'
-        assert not manage(root, 'remove', row['id'])['applied']
-        assert manage(root, 'remove', row['id'], True)['applied']
-        (root / 'stop').unlink()
+        check_inherited_receiver(root)
         assert_spool_empty(root)
 
 
