@@ -6,7 +6,9 @@
  */
 #include "runtime_peers.h"
 
+/** Destination whose available space limits input decoding. */
 typedef enum { RUNTIME_STREAM_TRANSFER, RUNTIME_STREAM_DOOR } RuntimeStreamTarget;
+/** Next action for the event loop after processing binary input. */
 typedef enum {
     RUNTIME_STREAM_CONTINUE,
     RUNTIME_STREAM_RETURN_TO_BBS,

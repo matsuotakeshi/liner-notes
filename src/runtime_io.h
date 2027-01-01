@@ -15,10 +15,13 @@
  * Keep this object off the stack. Neither the session nor the transport owns it.
  */
 typedef struct {
-    uint64_t rx_bytes, tx_bytes;
-    size_t used;
-    ConnectionOutput pending;
+    /** Confirmed bytes received during this connection. */
+    uint64_t rx_bytes, tx_bytes; /**< Confirmed bytes sent during this connection. */
+    size_t used;                 /**< Length of the received prefix. */
+    ConnectionOutput pending;    /**< Unsent range and extent to erase on discard. */
+    /** Transport input, including bytes waiting for a consumer. */
     unsigned char input[INPUT_LINE_MAX + 4096];
+    /** Output storage shared by the terminal and binary pumps. */
     unsigned char output[CONTENT_DISPLAY * 2];
 } RuntimeIo;
 
