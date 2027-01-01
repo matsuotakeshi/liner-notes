@@ -810,147 +810,190 @@ def core_arguments(arguments, bootstrap=False):
     return result
 
 
+class CoreScenario(NamedTuple):
+    """Paths and arguments shared by the three starts and the restored instance."""
+
+    core: Path
+    executable: Path
+    port: int
+    args: list[str]
+    ssh_python: Path
+    ssh: dict
+    secret: Path
+    marker: Path
+    binaries: list[Path]
+
+
+def prepare_door_config(fixture, games, ssh, secret):
+    """Require both label denials before the test game accepts input."""
+    game = fixture.text(
+        'door',
+        '#!/usr/bin/python3 -B\n'
+        'import os,sys,tty\n'
+        'from pathlib import Path\n'
+        'tty.setraw(0)\n'
+        'try:\n'
+        f'    Path({str(ssh["canary"])!r}).read_text()\n'
+        'except PermissionError:\n'
+        '    pass\n'
+        'else:\n'
+        '    raise RuntimeError("Door read SSH host-key label")\n'
+        'try:\n'
+        f'    Path({str(secret)!r}).read_text()\n'
+        'except PermissionError:\n'
+        '    print("CONFINED",os.getpid(),"DENIED\\r\\nKEY> ",end="",flush=True)\n'
+        'else:\n'
+        '    raise RuntimeError("Door read BBS data")\n'
+        'key=os.read(0,1)\n'
+        'sys.exit(42 if key==b"x" else 0)\n',
+        'liner_notes_door_exec_t',
+        True,
+    )
+    return fixture.text(
+        'doors.conf', f'1|0|30|{game}|{games}|MAC probe|dorinfo1:1\n', 'liner_notes_etc_t'
+    )
+
+
+def prepare_core_scenario(fixture):
+    from ci.selinux_ssh import key_fixture, prepare_client
+    from ci.native_ssh import build_command
+
+    # Rebuild explicitly: the helper initially builds the non-SSH baseline.
+    # This changes only this run's admitted source copy, never OS packages.
+    build = build_command('rocky')
+    subprocess.run([*build, '-B'], cwd=ROOT, check=True, timeout=300)
+    ssh_python = prepare_client()
+    ssh = key_fixture(fixture)
+    core = fixture.directory('core', 'liner_notes_data_t')
+    games = fixture.directory('games', 'liner_notes_door_data_t')
+    executable = fixture.path / 'runtime'
+    shutil.copyfile(ROOT / 'runtime', executable)
+    executable.chmod(0o755)
+    fixture.label(executable, 'liner_notes_exec_t')
+    # Same DAC uid for both domains deliberately proves that MAC denies it.
+    secret = core / 'fixture-secret'
+    secret.write_text('synthetic data, not a real credential')
+    secret.chmod(0o644)
+    fixture.label(secret, 'liner_notes_data_t')
+    helper, vault, marker, binaries = transfer_fixture(fixture, core, secret)
+    config = prepare_door_config(fixture, games, ssh, secret)
+    accounts = fixture.text('link-accounts', '1 3\n', 'liner_notes_etc_t')
+    port = fixture.port('liner_notes_port_t')
+    display = fixture.path / 'display'
+    copy_public_code(ROOT / 'resources/default', display)
+    fixture.label(display, 'liner_notes_ro_t', True)
+    args = [
+        '--telnet',
+        '--menu',
+        '--lang',
+        'en',
+        '--doors',
+        str(config),
+        '--display-dir',
+        str(display),
+        '--ssh-port',
+        str(ssh['port']),
+        '--ssh-host-key',
+        str(ssh['host']),
+        '--ssh-member-keys',
+        str(ssh['keys']),
+        '--link-accounts',
+        str(accounts),
+        '--vault-dir',
+        str(vault),
+        '--zmodem-helper',
+        str(helper),
+        '--database-structured',
+        str(core / 'notes.sqlite'),
+        str(port),
+        str(core / 'notes'),
+        str(core / 'members'),
+    ]
+    return CoreScenario(core, executable, port, args, ssh_python, ssh, secret, marker, binaries)
+
+
+def check_connected_services(fixture, scenario):
+    """Exercise the services once the bootstrap accounts exist."""
+    port = scenario.port
+    ssh = scenario.ssh
+    door_probe(port)
+    subprocess.run(
+        [
+            str(scenario.ssh_python),
+            '-B',
+            str(ROOT / 'ci/selinux_ssh.py'),
+            '--port',
+            str(ssh['port']),
+            '--host',
+            str(ssh['host']),
+            '--client',
+            str(ssh['client']),
+            '--door',
+        ],
+        check=True,
+        timeout=120,
+    )
+    fixture.results.append(
+        {
+            'ssh': 'password/key, pinned host, articles/mail, UTF-8, exec denial, Door lifecycle and key-label MAC denial'
+        }
+    )
+    web_fixture(fixture, port, scenario.secret)
+    asyncio.run(link_probe(fixture, port))
+    transfer_probe(fixture, port, scenario.marker, scenario.binaries)
+
+
+def check_core_restarts(fixture, scenario):
+    port = scenario.port
+    for iteration in range(3):
+        # A link allowlist may only reference existing members. Bootstrap
+        # the fresh database first, then enable the fixed test account.
+        current = core_arguments(scenario.args, bootstrap=iteration == 0)
+        unit = fixture.start(
+            'core' + str(iteration), scenario.executable, current, scenario.core, 'liner_notes_t'
+        )
+        # Readiness retries are safe: only connection attempts precede writes.
+        fixture.ready(port)
+        asyncio.run(bbs_probe(port, iteration == 0))
+        if iteration == 1:
+            check_connected_services(fixture, scenario)
+        fixture.stop(unit)
+
+
+def relocated_arguments(arguments, source, target):
+    """Retarget only descendants of the given directory, keeping sibling paths intact."""
+    prefix = str(source)
+    return [
+        str(target) + value[len(prefix) :] if value.startswith(prefix + '/') else value
+        for value in arguments
+    ]
+
+
+def check_recovered_core(fixture, scenario):
+    restored = maintenance_probe(fixture, scenario.core)
+    restored_args = relocated_arguments(scenario.args, scenario.core, restored)
+    # Its parent is an administrator-only backup directory. Move the verified
+    # copy to the fixture root before admitting the BBS service to it.
+    recovered = fixture.path / 'recovered'
+    restored.rename(recovered)
+    restored_args = relocated_arguments(restored_args, restored, recovered)
+    unit = fixture.start(
+        'recovered', scenario.executable, restored_args, recovered, 'liner_notes_t'
+    )
+    fixture.ready(scenario.port)
+    asyncio.run(bbs_probe(scenario.port, False))
+    fixture.stop(unit)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--designated-ci-vm', action='store_true', required=True)
     parser.parse_args()
     fixture = Fixture()
     try:
-        from ci.selinux_ssh import key_fixture, prepare_client
-        from ci.native_ssh import build_command
-
-        # Rebuild explicitly: the helper initially builds the non-SSH baseline.
-        # This changes only this run's admitted source copy, never OS packages.
-        build = build_command('rocky')
-        subprocess.run([*build, '-B'], cwd=ROOT, check=True, timeout=300)
-        ssh_python = prepare_client()
-        ssh = key_fixture(fixture)
-        core = fixture.directory('core', 'liner_notes_data_t')
-        games = fixture.directory('games', 'liner_notes_door_data_t')
-        executable = fixture.path / 'runtime'
-        shutil.copyfile(ROOT / 'runtime', executable)
-        executable.chmod(0o755)
-        fixture.label(executable, 'liner_notes_exec_t')
-        # Same DAC uid for both domains deliberately proves that MAC denies it.
-        secret = core / 'fixture-secret'
-        secret.write_text('synthetic data, not a real credential')
-        secret.chmod(0o644)
-        fixture.label(secret, 'liner_notes_data_t')
-        helper, vault, marker, binaries = transfer_fixture(fixture, core, secret)
-        game = fixture.text(
-            'door',
-            '#!/usr/bin/python3 -B\n'
-            'import os,sys,tty\n'
-            'from pathlib import Path\n'
-            'tty.setraw(0)\n'
-            'try:\n'
-            f'    Path({str(ssh["canary"])!r}).read_text()\n'
-            'except PermissionError:\n'
-            '    pass\n'
-            'else:\n'
-            '    raise RuntimeError("Door read SSH host-key label")\n'
-            'try:\n'
-            f'    Path({str(secret)!r}).read_text()\n'
-            'except PermissionError:\n'
-            '    print("CONFINED",os.getpid(),"DENIED\\r\\nKEY> ",end="",flush=True)\n'
-            'else:\n'
-            '    raise RuntimeError("Door read BBS data")\n'
-            'key=os.read(0,1)\n'
-            'sys.exit(42 if key==b"x" else 0)\n',
-            'liner_notes_door_exec_t',
-            True,
-        )
-        config = fixture.text(
-            'doors.conf', f'1|0|30|{game}|{games}|MAC probe|dorinfo1:1\n', 'liner_notes_etc_t'
-        )
-        accounts = fixture.text('link-accounts', '1 3\n', 'liner_notes_etc_t')
-        port = fixture.port('liner_notes_port_t')
-        display = fixture.path / 'display'
-        copy_public_code(ROOT / 'resources/default', display)
-        fixture.label(display, 'liner_notes_ro_t', True)
-        args = [
-            '--telnet',
-            '--menu',
-            '--lang',
-            'en',
-            '--doors',
-            str(config),
-            '--display-dir',
-            str(display),
-            '--ssh-port',
-            str(ssh['port']),
-            '--ssh-host-key',
-            str(ssh['host']),
-            '--ssh-member-keys',
-            str(ssh['keys']),
-            '--link-accounts',
-            str(accounts),
-            '--vault-dir',
-            str(vault),
-            '--zmodem-helper',
-            str(helper),
-            '--database-structured',
-            str(core / 'notes.sqlite'),
-            str(port),
-            str(core / 'notes'),
-            str(core / 'members'),
-        ]
-        for iteration in range(3):
-            # A link allowlist may only reference existing members. Bootstrap
-            # the fresh database first, then enable the fixed test account.
-            current = core_arguments(args, bootstrap=iteration == 0)
-            unit = fixture.start(
-                'core' + str(iteration), executable, current, core, 'liner_notes_t'
-            )
-            # Readiness retries are safe: only connection attempts precede writes.
-            fixture.ready(port)
-            asyncio.run(bbs_probe(port, iteration == 0))
-            if iteration == 1:
-                door_probe(port)
-                subprocess.run(
-                    [
-                        str(ssh_python),
-                        '-B',
-                        str(ROOT / 'ci/selinux_ssh.py'),
-                        '--port',
-                        str(ssh['port']),
-                        '--host',
-                        str(ssh['host']),
-                        '--client',
-                        str(ssh['client']),
-                        '--door',
-                    ],
-                    check=True,
-                    timeout=120,
-                )
-                fixture.results.append(
-                    {
-                        'ssh': 'password/key, pinned host, articles/mail, UTF-8, exec denial, Door lifecycle and key-label MAC denial'
-                    }
-                )
-                web_fixture(fixture, port, secret)
-                asyncio.run(link_probe(fixture, port))
-                transfer_probe(fixture, port, marker, binaries)
-            fixture.stop(unit)
-        restored = maintenance_probe(fixture, core)
-        restored_args = [
-            str(restored) + value[len(str(core)) :] if value.startswith(str(core) + '/') else value
-            for value in args
-        ]
-        # Its parent is an administrator-only backup directory. Move the verified
-        # copy to the fixture root before admitting the BBS service to it.
-        recovered = fixture.path / 'recovered'
-        restored.rename(recovered)
-        restored_args = [
-            str(recovered) + value[len(str(restored)) :]
-            if value.startswith(str(restored) + '/')
-            else value
-            for value in restored_args
-        ]
-        unit = fixture.start('recovered', executable, restored_args, recovered, 'liner_notes_t')
-        fixture.ready(port)
-        asyncio.run(bbs_probe(port, False))
-        fixture.stop(unit)
+        scenario = prepare_core_scenario(fixture)
+        check_core_restarts(fixture, scenario)
+        check_recovered_core(fixture, scenario)
         fixture.results.append(
             {
                 'bbs': 'Telnet/articles/mail/SQLite restart',
