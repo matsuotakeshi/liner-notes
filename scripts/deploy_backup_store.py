@@ -17,7 +17,7 @@ from deploy_policy import HEX64, TARGETS, digest_file, machine_identity, require
 STORE = Path('/var/lib/liner-notes-release-backups')
 
 
-def receive(meta, stream, root=STORE):
+def _backup_target(meta, root):
     require(set(meta) == {'id', 'sha256', 'size'}, 'Invalid backup metadata')
     require(
         any(
@@ -40,33 +40,41 @@ def receive(meta, stream, root=STORE):
             and digest_file(target) == meta['sha256'],
             'Backup identity already has different content',
         )
-        # Consume and verify retries too; never return success for unrelated data.
-    temporary = root / (meta['id'] + '.incoming')
+    return target
+
+
+def _copy_archive(stream, output, size):
     digest, count = hashlib.sha256(), 0
+    while True:
+        data = stream.read(1024 * 1024)
+        if not data:
+            break
+        count += len(data)
+        require(count <= size, 'Backup exceeds declared size')
+        digest.update(data)
+        output.write(data)
+    output.flush()
+    os.fsync(output.fileno())
+    return count, digest
+
+
+def receive(meta, stream, root=STORE):
+    target = _backup_target(meta, root)
+    temporary = root / (meta['id'] + '.incoming')
     created = False
     try:
         with temporary.open('xb') as output:
             created = True
             os.chmod(temporary, 0o600)
-            while True:
-                data = stream.read(1024 * 1024)
-                if not data:
-                    break
-                count += len(data)
-                require(count <= meta['size'], 'Backup exceeds declared size')
-                digest.update(data)
-                output.write(data)
-            output.flush()
-            os.fsync(output.fileno())
+            # Consume and verify retries too, even if the target already matches.
+            count, digest = _copy_archive(stream, output, meta['size'])
         require(
             count == meta['size'] and digest.hexdigest() == meta['sha256'],
             'Backup transfer checksum mismatch',
         )
-        if target.exists():
-            temporary.unlink()
-        else:
+        if not target.exists():
             os.link(temporary, target)
-            temporary.unlink()
+        temporary.unlink()
         require(digest_file(target) == meta['sha256'], 'Stored backup checksum mismatch')
         return meta
     finally:
