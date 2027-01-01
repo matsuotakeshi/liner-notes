@@ -392,6 +392,91 @@ class ListenerHarnessTests(unittest.TestCase):
                 self.assertTrue(child.stdout.closed and child.stderr.closed)
 
 
+class RuntimeClientGroupTests(unittest.TestCase):
+    def setUp(self):
+        self.peers = []
+        self.closed = []
+        self.anchor = Mock()
+        self.fail_close = None
+
+    def open_peer(self, port):
+        self.assertEqual(port, 4321)
+        number = len(self.peers)
+        peer = Mock(greeting=str(number))
+        peer.sock.recv.return_value = b''
+        self.peers.append(peer)
+
+        def close():
+            self.closed.append(number)
+            if self.fail_close == number:
+                raise OSError('failed close')
+
+        peer.close.side_effect = close
+        return peer
+
+    def run_case(self, case, open_peer=None):
+        args = (4321, self.anchor) if case is test_runtime.slot_counts else (4321,)
+        with (
+            patch.object(test_runtime, 'Client', side_effect=open_peer or self.open_peer),
+            patch('sys.stdout', io.StringIO()),
+        ):
+            case(*args)
+
+    def test_all_opened_clients_close_after_first_close_error(self):
+        self.fail_close = 0
+        for case, count in (
+            (test_runtime.simultaneous_timers, 4),
+            (test_runtime.slot_counts, 4),
+            (test_runtime.slot_tail, 17),
+            (test_runtime.sparse_peers, 9),
+            (test_runtime.listener_churn, 6),
+        ):
+            with self.subTest(case=case.__name__):
+                self.peers.clear()
+                self.closed.clear()
+                with self.assertRaisesRegex(OSError, 'failed close'):
+                    self.run_case(case)
+                self.assertCountEqual(self.closed, range(count))
+                self.anchor.close.assert_not_called()
+
+    def test_churn_releases_both_groups_after_partial_accept(self):
+        def accept(port):
+            if len(self.peers) == 5:
+                raise ConnectionError('accept')
+            return self.open_peer(port)
+
+        self.fail_close = 1
+        with self.assertRaisesRegex(OSError, 'failed close') as error:
+            self.run_case(test_runtime.listener_churn, accept)
+        self.assertIsInstance(error.exception.__context__, ConnectionError)
+        self.assertEqual(self.closed, list(range(5)))
+
+    def test_mid_turn_failure_never_closes_a_retired_peer_again(self):
+        def accept(port):
+            peer = self.open_peer(port)
+            if len(self.peers) == 2:
+                peer.expect.side_effect = AssertionError('tail')
+            return peer
+
+        with self.assertRaisesRegex(AssertionError, 'tail'):
+            self.run_case(test_runtime.listener_churn, accept)
+        self.assertCountEqual(self.closed, range(6))
+
+    def test_churn_reuses_slots_only_after_checking_old_replies(self):
+        self.run_case(test_runtime.listener_churn)
+        self.assertEqual(len(self.peers), 22)
+        self.assertCountEqual(self.closed, range(22))
+        for slot in (1, 3):
+            old = self.peers[slot]
+            old.expect.assert_has_calls([call(f'{turn}-{slot}-tail'.encode()) for turn in range(9)])
+            old.quit.assert_called_once_with()
+        for new in self.peers[4:]:
+            new.send.assert_any_call(b'PING\nWHO\n')
+            new.expect.assert_has_calls([call(b'PONG'), call(b'WHO 4')])
+        for index in [0, 2, *range(4, 20)]:
+            self.peers[index].expect_goodbye.assert_called_once_with()
+
+
 class RuntimeProbeTests(unittest.TestCase):
     def setUp(self):
         self.child = process('LISTEN 127.0.0.1 5432\n', 'warning\n')
