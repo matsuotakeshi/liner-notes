@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 from audit import ROOT, reference
-from formatting import executable
+from formatting import executable, source_batches
 from scope import inventory, materialize
 
 TEST = Path("tests/test_session_boundaries.py")
@@ -100,10 +100,8 @@ def reformat_copy(root):
     paths = [p for p in sorted((root / "src").glob("*.[ch]"))]
     if not paths:
         raise ValueError("No C fixtures")
-    for start in range(0, len(paths), 40):
-        subprocess.run(
-            [executable("clang-format"), style, "-i", *paths[start : start + 40]], check=True
-        )
+    for batch in source_batches(paths, limit=40):
+        subprocess.run([executable("clang-format"), style, "-i", *batch], check=True)
     makefile = root / "Makefile"
     make = makefile.read_text(encoding="utf-8")
     make = make.replace("SESSION_SOURCES= ", "SESSION_SOURCES = \\\n    ")

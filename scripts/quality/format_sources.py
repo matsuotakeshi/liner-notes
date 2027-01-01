@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from formatting import executable
+from formatting import executable, source_batches
 from scope import C_INPUTS, inventory, materialize, source_kind
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -73,9 +73,9 @@ def apply_tools(root, groups):
         ],
     }
     for language, paths in groups.items():
-        for offset in range(0, len(paths), 50):
+        for batch in source_batches(paths, limit=50):
             subprocess.run(
-                [*tools[language], "--", *paths[offset : offset + 50]],
+                [*tools[language], "--", *batch],
                 cwd=root,
                 check=True,
                 timeout=90,

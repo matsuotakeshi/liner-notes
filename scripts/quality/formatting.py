@@ -10,9 +10,10 @@ def executable(name):
     return Path(sys.executable).parent / (name + ".exe" if sys.platform == "win32" else name)
 
 
-def source_batches(names):
-    """Keep the original order and bound each read-only tool invocation."""
-    limit = 60
+def source_batches(names, *, limit=60):
+    """Keep input order. Read-only checks use 60 paths, copy formatters use fewer."""
+    if limit < 1:
+        raise ValueError("Expected a positive source batch size")
     for start in range(0, len(names), limit):
         yield names[start : start + limit]
 
