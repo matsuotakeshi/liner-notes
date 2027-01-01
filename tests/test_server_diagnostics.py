@@ -61,6 +61,111 @@ def exited_server(stderr):
     return server
 
 
+class SshServerCleanupTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # The deterministic server tests also run on builders without Paramiko.
+        with patch.dict('sys.modules', {'paramiko': Mock()}):
+            import test_ssh_transport
+
+            cls.ssh = test_ssh_transport
+
+    def setUp(self):
+        self.server = object.__new__(test_board.Server)
+        self.child = self.server.proc = process()
+
+    def stop(self, *clients, strict=True):
+        self.ssh._close_ssh_server(clients, self.server, 'test-fingerprint', strict)
+
+    def report(self, errors, code=0):
+        def shutdown(timeout):
+            self.child.returncode = code
+            return '', errors
+
+        self.child.communicate.side_effect = shutdown
+
+    def test_authentication_log_and_transport_order(self):
+        clients = Mock()
+        self.report('SSH auth accepted slot=0\n')
+        self.stop(clients.first, clients.second)
+        self.assertEqual(clients.mock_calls, [call.first.close(), call.second.close()])
+        self.child.terminate.assert_called_once_with()
+        self.child.communicate.assert_called_once_with(timeout=10)
+        self.child.kill.assert_not_called()
+
+    def test_close_failure_still_stops_other_clients_and_server(self):
+        first, second = Mock(), Mock()
+        first.close.side_effect = OSError('transport')
+        self.report('diagnostic\n')
+        with self.assertRaisesRegex(OSError, 'transport'):
+            self.stop(first, second, strict=False)
+        second.close.assert_called_once_with()
+        self.child.communicate.assert_called_once_with(timeout=10)
+        self.assertTrue(self.child.stdout.closed and self.child.stderr.closed)
+
+    def test_stop_errors_preserve_failure_and_reap_child(self):
+        for method, error in (
+            ('terminate', OSError('terminate')),
+            ('communicate', subprocess.TimeoutExpired('runtime', 10)),
+        ):
+            with self.subTest(method=method):
+                child = self.server.proc = process()
+                getattr(child, method).side_effect = error
+                with self.assertRaises(type(error)) as caught:
+                    self.stop()
+                self.assertIs(caught.exception, error)
+                child.kill.assert_called_once_with()
+                child.wait.assert_called_once_with()
+                self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    def test_reject_bad_exit_unexpected_diagnostics_and_credentials(self):
+        for code, errors, strict in (
+            (1, '', False),
+            (0, 'unexpected', True),
+            (0, self.ssh.PASSWORD, False),
+            (0, 'test-fingerprint', False),
+        ):
+            with self.subTest(code=code, strict=strict):
+                self.child = self.server.proc = process()
+                self.report(errors, code)
+                with self.assertRaises(AssertionError):
+                    self.stop(strict=strict)
+                self.child.kill.assert_not_called()
+
+    def test_restart_releases_only_opened_clients_at_every_stage(self):
+        for phase in ('connect', 'login', 'send', 'expect', 'close', 'complete'):
+            with self.subTest(phase=phase):
+                events = Mock()
+                server = events.server
+                server.port = 1234
+                client = events.client
+                events.connect.return_value = client
+                if phase != 'complete':
+                    owner = events if phase in ('connect', 'login') else client
+                    getattr(owner, phase).side_effect = OSError(phase)
+                with (
+                    patch.object(self.ssh, 'Server', return_value=server),
+                    patch.object(self.ssh, 'Raw', events.connect),
+                    patch.object(self.ssh, 'auth', events.login),
+                ):
+                    if phase == 'complete':
+                        self.ssh.check_user_log_restart('runtime', Path('root'))
+                        events.login.assert_called_once_with(client, 'alice')
+                        client.send.assert_called_once_with(b'PING\n')
+                        client.expect.assert_called_once_with(b'PONG')
+                    else:
+                        with self.assertRaisesRegex(OSError, phase):
+                            self.ssh.check_user_log_restart('runtime', Path('root'))
+                events.connect.assert_called_once_with(1234)
+                server.close.assert_called_once_with()
+                if phase == 'connect':
+                    client.close.assert_not_called()
+                else:
+                    self.assertEqual(
+                        events.mock_calls[-2:], [call.client.close(), call.server.close()]
+                    )
+
+
 class DisplayConnectionTests(unittest.TestCase):
     def setUp(self):
         self.child = MagicMock()

@@ -336,6 +336,48 @@ class MenuRelayTests(unittest.TestCase):
         self.io.read.assert_not_called()
 
 
+class PersonalSshCleanup(unittest.TestCase):
+    def test_connection_handshake_and_transport_close_failures_stop_the_server(self):
+        for stage in ('connect', 'start_client', 'close'):
+            with self.subTest(stage=stage):
+                events = Mock()
+                events.connect.return_value = events.transport
+                if stage == 'connect':
+                    events.connect.side_effect = OSError('connect')
+                else:
+                    events.transport.start_client.side_effect = OSError('start_client')
+                    if stage == 'close':
+                        events.transport.close.side_effect = OSError('close')
+                transport_module = SimpleNamespace(port=lambda: 7)
+                with (
+                    patch.dict('sys.modules', {'test_ssh_transport': transport_module}),
+                    patch.object(menu.subprocess, 'run'),
+                    patch.object(menu, 'Server', return_value=events.server),
+                    patch('ssh_screen.loopback_transport', events.connect),
+                    self.assertRaisesRegex(OSError, stage) as caught,
+                ):
+                    menu.ssh_personal_check(
+                        'runtime',
+                        pathlib.Path('root'),
+                        'notes',
+                        'members',
+                        'helper',
+                        'spool',
+                        'sz',
+                        '.',
+                    )
+                events.connect.assert_called_once_with(7)
+                events.server.close.assert_called_once_with()
+                if stage == 'connect':
+                    events.transport.close.assert_not_called()
+                else:
+                    self.assertEqual(
+                        events.mock_calls[-2:], [call.transport.close(), call.server.close()]
+                    )
+                if stage == 'close':
+                    self.assertEqual(str(caught.exception.__context__), 'start_client')
+
+
 class MenuPeerCleanup(unittest.TestCase):
     def setUp(self):
         self.child = Mock()
