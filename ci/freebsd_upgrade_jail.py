@@ -156,9 +156,7 @@ def _link_child(pid, owner_uid):
     # On FreeBSD an equals sign consumes the rest of an -o argument as a header.
     children = command(['/bin/ps', '-ax', '-o', 'pid=', '-o', 'ppid=', '-o', 'uid=']).splitlines()
     (child,) = [
-        p
-        for p, ppid, uid in map(str.split, children)
-        if ppid == pid and int(uid) == owner_uid
+        p for p, ppid, uid in map(str.split, children) if ppid == pid and int(uid) == owner_uid
     ]
     return child
 
