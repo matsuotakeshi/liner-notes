@@ -51,8 +51,13 @@ def flow_flag(platform):
 
 
 class Telnet:
+    # Keep the parser state across socket reads, including a split IAC SE.
+    DATA, COMMAND, OPTION, SUBNEGOTIATION, SUBCOMMAND = range(5)
+    SE, SB, WILL, WONT, DO, DONT, IAC = 240, 250, 251, 252, 253, 254, 255
+    BINARY, ECHO, SUPPRESS_GO_AHEAD = 0, 1, 3
+
     def __init__(self):
-        self.mode = 0
+        self.mode = self.DATA
         self.verb = 0
         self.length = 0
         self.offered = set()
@@ -61,41 +66,53 @@ class Telnet:
         data = bytearray()
         answer = bytearray()
         for b in raw:
-            if self.mode == 0:
-                if b == 255:
-                    self.mode = 1
+            if self.mode == self.DATA:
+                if b == self.IAC:
+                    self.mode = self.COMMAND
                 else:
                     data.append(b)
-            elif self.mode == 1:
-                if b == 255:
-                    data.append(b)
-                    self.mode = 0
-                elif b in (251, 252, 253, 254):
-                    self.verb = b
-                    self.mode = 2
-                elif b == 250:
-                    self.mode = 3
-                    self.length = 0
-                else:
-                    self.mode = 0
-            elif self.mode == 2:
-                key = (self.verb, b)
-                if key not in self.offered:
-                    self.offered.add(key)
-                    if self.verb == 251:
-                        answer.extend((255, 253 if b in (0, 1, 3) else 254, b))
-                    elif self.verb == 253:
-                        answer.extend((255, 251 if b in (0, 3) else 252, b))
-                self.mode = 0
+            elif self.mode == self.COMMAND:
+                self._command(b, data)
+            elif self.mode == self.OPTION:
+                self._negotiate(b, answer)
+                self.mode = self.DATA
             else:
-                self.length += 1
-                if self.length > 4096:
-                    raise ValueError('Oversized Telnet subnegotiation')
-                if self.mode == 4:
-                    self.mode = 0 if b == 240 else 3
-                elif b == 255:
-                    self.mode = 4
+                self._consume_subnegotiation(b)
         return data, answer
+
+    def _command(self, command, data):
+        if command == self.IAC:
+            data.append(command)
+        elif command in (self.WILL, self.WONT, self.DO, self.DONT):
+            self.verb = command
+            self.mode = self.OPTION
+            return
+        elif command == self.SB:
+            self.mode = self.SUBNEGOTIATION
+            self.length = 0
+            return
+        self.mode = self.DATA
+
+    def _negotiate(self, option, answer):
+        key = (self.verb, option)
+        if key in self.offered:
+            return
+        self.offered.add(key)
+        if self.verb == self.WILL:
+            accept = option in (self.BINARY, self.ECHO, self.SUPPRESS_GO_AHEAD)
+            answer.extend((self.IAC, self.DO if accept else self.DONT, option))
+        elif self.verb == self.DO:
+            accept = option in (self.BINARY, self.SUPPRESS_GO_AHEAD)
+            answer.extend((self.IAC, self.WILL if accept else self.WONT, option))
+
+    def _consume_subnegotiation(self, byte):
+        self.length += 1
+        if self.length > 4096:
+            raise ValueError('Oversized Telnet subnegotiation')
+        if self.mode == self.SUBCOMMAND:
+            self.mode = self.DATA if byte == self.SE else self.SUBNEGOTIATION
+        elif byte == self.IAC:
+            self.mode = self.SUBCOMMAND
 
 
 def carrier_present(fd):
@@ -168,21 +185,11 @@ def write_all(fd, data, timeout=10):
         data = data[n:]
 
 
-def modem_answer(fd, initialize, timeout=60):
-    """No modem result-code parsing after CONNECT: DCD owns hangup detection."""
-    if (
-        not initialize
-        or len(initialize) > 120
-        or not initialize.startswith('AT')
-        or any(ord(c) < 32 or ord(c) > 126 for c in initialize)
-    ):
-        raise ValueError('Use one printable AT initialization command')
-    write_all(fd, initialize.encode('ascii') + b'\r')
+def _modem_response(fd, deadline):
+    # Only the idle wait for a ring has no deadline.
     line = bytearray()
-    state = 'initialize'
-    deadline = time.monotonic() + timeout
     while True:
-        if state != 'ring' and time.monotonic() >= deadline:
+        if deadline is not None and time.monotonic() >= deadline:
             raise TimeoutError('Modem response timeout')
         if not select.select([fd], [], [], 1)[0]:
             continue
@@ -196,9 +203,25 @@ def modem_answer(fd, initialize, timeout=60):
                 raise ValueError('Oversized modem response')
             continue
         text = bytes(line).strip()
+        if text:
+            return text
         line.clear()
-        if not text:
-            continue
+
+
+def modem_answer(fd, initialize, timeout=60):
+    """No modem result-code parsing after CONNECT: DCD owns hangup detection."""
+    if (
+        not initialize
+        or len(initialize) > 120
+        or not initialize.startswith('AT')
+        or any(ord(c) < 32 or ord(c) > 126 for c in initialize)
+    ):
+        raise ValueError('Use one printable AT initialization command')
+    write_all(fd, initialize.encode('ascii') + b'\r')
+    state = 'initialize'
+    deadline = time.monotonic() + timeout
+    while True:
+        text = _modem_response(fd, None if state == 'ring' else deadline)
         if state == 'initialize' and text == b'OK':
             state = 'ring'
         elif state == 'ring' and text == b'RING':
@@ -211,6 +234,34 @@ def modem_answer(fd, initialize, timeout=60):
             if state == 'initialize':
                 raise ConnectionError('Modem initialization rejected')
             state = 'ring'
+
+
+def _relay_ready(fd, connection, terminal, network, eof):
+    readers = []
+    writers = []
+    # Both inputs can generate network traffic. Reserve two bytes per input byte.
+    if not eof and len(network) < LIMIT - 8192:
+        readers.append(fd)
+        if len(terminal) < LIMIT - 8192:
+            readers.append(connection)
+    if terminal:
+        writers.append(fd)
+    if network:
+        writers.append(connection)
+    readable, writable, _ = select.select(readers, writers, [], 0.25)
+    return readable, writable
+
+
+def _flush_relay(target, fd, connection, terminal, network):
+    """Return False on closed output. A blocked write keeps the entire queue."""
+    to_terminal = target == fd
+    pending = terminal if to_terminal else network
+    try:
+        n = os.write(fd, pending) if to_terminal else connection.send(pending)
+        del pending[:n]
+    except BlockingIOError:
+        return True
+    return n > 0
 
 
 def relay(fd, connection, *, carrier=False, timeout=300):
@@ -227,19 +278,9 @@ def relay(fd, connection, *, carrier=False, timeout=300):
             return 'carrier lost'
         if timeout and time.monotonic() - last > timeout:
             return 'inactivity timeout'
-        readers = []
-        writers = []
         if eof and not terminal:
             return 'BBS closed'
-        if not eof and len(network) < LIMIT - 8192:
-            readers.append(fd)
-        if not eof and len(terminal) < LIMIT - 8192 and len(network) < LIMIT - 8192:
-            readers.append(connection)
-        if terminal:
-            writers.append(fd)
-        if network:
-            writers.append(connection)
-        readable, writable, _ = select.select(readers, writers, [], 0.25)
+        readable, writable = _relay_ready(fd, connection, terminal, network, eof)
         for target in readable:
             try:
                 raw = os.read(fd, 4096) if target == fd else connection.recv(4096)
@@ -259,16 +300,7 @@ def relay(fd, connection, *, carrier=False, timeout=300):
                 terminal.extend(data)
                 network.extend(answer)
         for target in writable:
-            try:
-                if target == fd:
-                    n = os.write(fd, terminal)
-                    del terminal[:n]
-                else:
-                    n = connection.send(network)
-                    del network[:n]
-            except BlockingIOError:
-                continue
-            if n <= 0:
+            if not _flush_relay(target, fd, connection, terminal, network):
                 return 'write closed'
 
 
