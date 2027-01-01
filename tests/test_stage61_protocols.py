@@ -1,5 +1,6 @@
 """Real lrzsz XY/G peers and independent RTBBS M-LINK/text fixtures."""
 
+from contextlib import ExitStack, closing
 import os
 import pathlib
 import select
@@ -16,28 +17,31 @@ from test_zmodem import peer
 
 
 def fixture(action, partner):
-    a, b = socket.socketpair()
     errors = []
+    a, b = socket.socketpair()
 
     def worker():
         try:
-            partner(b)
+            with closing(b):
+                partner(b)
         except BaseException as e:
             errors.append(e)
-        finally:
-            b.close()
 
-    t = threading.Thread(target=worker)
-    t.start()
-    try:
+    # The worker takes the remote socket only after a successful start.
+    # Always close the local end before the final join to unblock peer reads.
+    with ExitStack() as cleanup, closing(a):
+        try:
+            t = threading.Thread(target=worker)
+            t.start()
+        except BaseException:
+            b.close()
+            raise
+        cleanup.callback(t.join, 2)
         result = action(a.fileno())
         t.join(5)
         assert not t.is_alive()
         assert not errors, errors
         return result
-    finally:
-        a.close()
-        t.join(2)
 
 
 def check_xy(root, source, name, path, payload, receiver, sender):
