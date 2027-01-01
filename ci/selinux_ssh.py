@@ -137,6 +137,27 @@ def check_door_disconnects(connect):
         time.sleep(1.1)
 
 
+def authenticate_client(transport, expected, *, password, public):
+    """Verify the host before submitting the selected fixture credential."""
+    transport.start_client(timeout=10)
+    assert transport.get_remote_server_key().get_base64() == expected
+    if public is not None:
+        transport.auth_publickey('alice', public)
+    else:
+        transport.auth_password('alice', password)
+    assert transport.is_authenticated()
+
+
+def start_terminal(transport, screen_type):
+    """Open the PTY and wait for the BBS prompt before returning the screen."""
+    channel = transport.open_session(timeout=10)
+    channel.get_pty(term='xterm', width=80, height=24)
+    channel.invoke_shell()
+    screen = screen_type(channel)
+    screen.until()
+    return screen
+
+
 def probe(port, host, private, *, door=False):
     import paramiko
     from ssh_screen import Screen, MAIL_PROMPT, loopback_transport
@@ -147,20 +168,8 @@ def probe(port, host, private, *, door=False):
     def connect(password=None, public=None, shell=True):
         transport = loopback_transport(port)
         try:
-            transport.start_client(timeout=10)
-            assert transport.get_remote_server_key().get_base64() == expected
-            if public is not None:
-                transport.auth_publickey('alice', public)
-            else:
-                transport.auth_password('alice', password)
-            assert transport.is_authenticated()
-            if not shell:
-                return transport, None
-            channel = transport.open_session(timeout=10)
-            channel.get_pty(term='xterm', width=80, height=24)
-            channel.invoke_shell()
-            screen = Screen(channel)
-            screen.until()
+            authenticate_client(transport, expected, password=password, public=public)
+            screen = start_terminal(transport, Screen) if shell else None
             return transport, screen
         except BaseException:
             transport.close()
