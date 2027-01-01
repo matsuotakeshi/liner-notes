@@ -174,6 +174,9 @@ class WorkflowContracts(unittest.TestCase):
             'test-stage64-zmodem',
             'test-stage65-zmodem',
             'test-stage67-mail-transfer',
+            'test-stage68-batch',
+            'test-stage69-transfer',
+            'test-stage71-receipt',
         ):
             self.assertIn(target, commands[0])
         for peer in ('lrz', 'lsz'):
