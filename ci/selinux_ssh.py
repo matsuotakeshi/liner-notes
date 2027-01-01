@@ -2,6 +2,7 @@
 """SSH Enforcing fixture. Client checks are also run in Hosted CI without MAC."""
 
 import argparse
+from contextlib import closing
 import hashlib
 import os
 import re
@@ -110,11 +111,21 @@ def check_terminal_session(transport, screen, mail_prompt, ssh_error):
             channel.close()
 
 
+def check_first_channel(transport, ssh_error):
+    """Require a first session to open. Only refusal of the command counts here."""
+    channel = transport.open_session(timeout=10)
+    try:
+        channel.exec_command('id')
+    except (ssh_error, EOFError, OSError):
+        return
+    raise AssertionError('First-channel SSH exec was accepted')
+
+
 def check_door_disconnects(connect):
     """Check each Door exit and wait for its process after the transport closes."""
     for keypress in ('q', 'x', None):
         transport, screen = connect(password='selinux-only-fixture-password')
-        try:
+        with closing(transport):
             result = screen.cmd('DOOR 1', b'KEY> ')
             assert b'DENIED' in result, 'Door must reach its MAC rejection probe'
             from test_door_resize import gone
@@ -122,8 +133,6 @@ def check_door_disconnects(connect):
             pid = int(re.search(rb'CONFINED (\d+) DENIED', result)[1])
             if keypress is not None:
                 assert b'Back to BBS' in screen.cmd(keypress)
-        finally:
-            transport.close()
         gone(pid)
         time.sleep(1.1)
 
@@ -168,22 +177,12 @@ def probe(port, host, private, *, door=False):
     time.sleep(1.1)
     for credentials in ({'password': 'selinux-only-fixture-password'}, {'public': key}):
         transport, screen = connect(**credentials)
-        try:
+        with closing(transport):
             check_terminal_session(transport, screen, MAIL_PROMPT, paramiko.SSHException)
-        finally:
-            transport.close()
         time.sleep(1.1)
     transport, _ = connect(password='selinux-only-fixture-password', shell=False)
-    try:
-        channel = transport.open_session(timeout=10)
-        try:
-            channel.exec_command('id')
-        except (paramiko.SSHException, EOFError, OSError):
-            pass
-        else:
-            raise AssertionError('First-channel SSH exec was accepted')
-    finally:
-        transport.close()
+    with closing(transport):
+        check_first_channel(transport, paramiko.SSHException)
     time.sleep(1.1)
     if door:
         check_door_disconnects(connect)
