@@ -660,12 +660,23 @@ static void boundaries(void) {
     assert(mail_core_prepare(&alice, "bob", 0, "title", NULL) == MAIL_CORE_UNAVAILABLE);
     puts("PASS typed input/null/title/attachment bounds");
 }
-static void body_limits(void) {
-    reset();
+
+/* Return a caller-owned body exactly one byte over the limit. */
+static char *oversized_body(void) {
     char *large = malloc(CONTENT_BODY + 2);
-    assert(large);
+    if (!large) {
+        fputs("mail test allocation failed\n", stderr);
+        abort();
+    }
     memset(large, 'x', CONTENT_BODY + 1);
     large[CONTENT_BODY + 1] = 0;
+    return large;
+}
+
+static void body_limits(void) {
+    reset();
+    char *large = oversized_body();
+    assert(large);
     uint32_t id;
     input.body = large;
     assert(mail_core_send(&alice, &input, &id) == MAIL_CORE_BODY_LIMIT && !id && !writes);
@@ -1059,10 +1070,8 @@ static void sysop_failures(void) {
     assert(mail_core_sysop_send(&guest, "", "body", &out) == MAIL_CORE_UNAVAILABLE);
     assert(mail_core_sysop_send(&guest, "title", NULL, &out) == MAIL_CORE_UNAVAILABLE);
     assert(mail_core_sysop_send(&guest, "title", "", &out) == MAIL_CORE_UNAVAILABLE && !writes);
-    char *large = malloc(CONTENT_BODY + 2);
+    char *large = oversized_body();
     assert(large);
-    memset(large, 'x', CONTENT_BODY + 1);
-    large[CONTENT_BODY + 1] = 0;
     assert(mail_core_sysop_send(&guest, "title", large, &out) == MAIL_CORE_BODY_LIMIT && !writes &&
            zero(&out, sizeof(out)));
     free(large);
