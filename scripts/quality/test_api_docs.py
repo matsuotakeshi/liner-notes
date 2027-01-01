@@ -267,6 +267,39 @@ class DocumentationTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 api_docs.check_function(ET.fromstring(CONTRACT.replace(text, "")))
 
+    def test_void_placeholder_and_return_type_are_independent(self):
+        function = ET.fromstring(
+            '<memberdef kind="function"><name>flush</name><type>void</type>'
+            '<param><type>void</type></param>'
+            '<briefdescription><para>Flush output.</para></briefdescription></memberdef>'
+        )
+        api_docs.check_function(function)
+        function.find("type").text = "int"
+        with self.assertRaisesRegex(ValueError, "flush: missing return value"):
+            api_docs.check_function(function)
+        function.find("type").text = "void"
+        function.find("param/type").text = "int"
+        with self.assertRaisesRegex(ValueError, "flush: expected parameters"):
+            api_docs.check_function(function)
+
+    def test_return_codes_need_individual_descriptions(self):
+        function = ET.fromstring(CONTRACT)
+        detail = function.find("detaileddescription")
+        detail.remove(detail.find("simplesect"))
+        codes = ET.SubElement(detail, "parameterlist", kind="retval")
+        for code, description in (("1", "Written."), ("0", "Failed.")):
+            item = ET.SubElement(codes, "parameteritem")
+            names = ET.SubElement(item, "parameternamelist")
+            ET.SubElement(names, "parametername").text = code
+            ET.SubElement(item, "parameterdescription").text = description
+        api_docs.check_function(function)
+        for node in codes.findall(".//parameterdescription"):
+            original = node.text
+            node.text = " "
+            with self.subTest(code=original), self.assertRaisesRegex(ValueError, "return value"):
+                api_docs.check_function(function)
+            node.text = original
+
     def test_parameter_names(self):
         for value in ("output", "", "fd</parametername><parametername>fd"):
             with self.subTest(name=value), self.assertRaisesRegex(ValueError, "parameters"):
