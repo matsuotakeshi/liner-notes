@@ -222,6 +222,132 @@ def link_service_check():
         _check_link_node(cfg, account, node)
 
 
+def _seed_station(binary, data):
+    """Create the article and mail that must survive both upgrade and rollback."""
+    (data / 'catalog.dat').write_text('1|0|all|member|Deployment acceptance\n')
+    source = Server(
+        binary,
+        data / 'notes.dat',
+        members=data / 'members.dat',
+        catalog=data / 'catalog.dat',
+        options=['--database-structured', str(data / 'liner.sqlite')],
+    )
+    client = Client(source.port)
+    try:
+        auth(client, 'deployprobe', True)
+        post(client, 'retained article', 'package update article body')
+        send(client, 'deployprobe', 'retained mail', 'package update mail body')
+    finally:
+        client.close()
+        source.close()
+
+
+def _protected_files(paths):
+    """Capture owner, mode and content for the same files at every checkpoint."""
+    result = {}
+    for path in paths:
+        info = path.lstat()
+        assert stat.S_ISREG(info.st_mode)
+        result[str(path)] = (
+            info.st_uid,
+            info.st_gid,
+            stat.S_IMODE(info.st_mode),
+            hashlib.sha256(path.read_bytes()).hexdigest(),
+        )
+    return result
+
+
+def _write_service_config(binary, data, port):
+    """Use the same loopback rc.d configuration in all three package states."""
+    asset = Path('/usr/local/share/liner-notes')
+    config = Path('/ci/service.conf')
+    values = {
+        'enable': 'YES',
+        'home': str(data),
+        'data_dir': str(data),
+        'program': binary,
+        'run_user': 'liner_notes',
+        'bind': '127.0.0.1',
+        'port': str(port),
+        'language': 'en',
+        'menu_dir': str(asset / 'menus'),
+        'help_dir': str(asset / 'help'),
+        'banner': '',
+        'sysinfo': '',
+        'goodbye': '',
+        'login_text_dir': str(asset),
+        'database': str(data / 'liner.sqlite'),
+        'database_mode': 'structured',
+        'catalog': str(data / 'catalog.dat'),
+        'pidfile': '/var/run/liner-ci.pid',
+        'child_pidfile': '/var/run/liner-ci-child.pid',
+        'log_dir': '/var/log/liner-notes',
+        'logfile': '/var/log/liner-notes/acceptance.log',
+    }
+    doors = Path('/ci/doors.conf')
+    write_door_fixture(doors)
+    values['doors'] = str(doors)
+    config.write_text(
+        ''.join('liner_notes_' + k + '=' + shlex.quote(v) + '\n' for k, v in values.items())
+    )
+    return config
+
+
+def _verified_backup(binary, data):
+    """Probe a second copy and reserve the untouched restored data for rollback."""
+    backup = Path('/ci/pre-update.tar.gz')
+    command(
+        [
+            sys.executable,
+            ROOT / 'scripts/maintenance.py',
+            'db-backup',
+            '--root',
+            data,
+            '--database',
+            data / 'liner.sqlite',
+            '--board',
+            'notes.dat',
+            '--members',
+            'members.dat',
+            backup,
+        ]
+    )
+    restored = Path('/ci/restored')
+    command(restore_command(backup, restored, '/usr/local/bin'))
+    restore_tree = Path('/ci/restore-tree')
+    restored_data = restore_tree / 'var/db/liner-notes'
+    restored_data.parent.mkdir(parents=True)
+    shutil.copytree(restored, restored_data)
+    login = [
+        {'expect': 'RTBBS-PROBE '},
+        {'send': 'LOGIN deployprobe\n', 'expect': 'PASSWORD'},
+        {'send': PASSWORD + '\n', 'expect': 'LOGGED IN deployprobe'},
+    ]
+    restore_profile = {
+        'run_user': 'liner_notes',
+        'executable': binary,
+        'data_root': str(data),
+        'structured': True,
+        'database': str(data / 'liner.sqlite'),
+        'board': str(data / 'notes.dat'),
+        'members': str(data / 'members.dat'),
+        'catalog': str(data / 'catalog.dat'),
+        'probes': {
+            'login': {'exchanges': login},
+            'article': {
+                'exchanges': login
+                + [{'send': 'READ 1\n', 'expect': 'package update article body'}]
+            },
+            'mail': {
+                'exchanges': login
+                + [{'send': 'MAIL READ 1\n', 'expect': 'package update mail body'}]
+            },
+        },
+    }
+    verify_application(restore_tree, restore_profile, trusted)
+    return restored
+
+
 def main():
     global PHASE
     assert os.geteuid() == 0 and sys.platform.startswith('freebsd')
@@ -276,22 +402,7 @@ def main():
 
     PHASE = 'seed-data'
     registration_stage('seed')
-    (data / 'catalog.dat').write_text('1|0|all|member|Deployment acceptance\n')
-    source = Server(
-        binary,
-        data / 'notes.dat',
-        members=data / 'members.dat',
-        catalog=data / 'catalog.dat',
-        options=['--database-structured', str(data / 'liner.sqlite')],
-    )
-    client = Client(source.port)
-    try:
-        auth(client, 'deployprobe', True)
-        post(client, 'retained article', 'package update article body')
-        send(client, 'deployprobe', 'retained mail', 'package update mail body')
-    finally:
-        client.close()
-        source.close()
+    _seed_station(binary, data)
     for item in [data, *data.rglob('*')]:
         os.chown(item, account.pw_uid, account.pw_gid)
     marker = data / 'private-key-fixture'
@@ -311,60 +422,18 @@ def main():
     display_local = custom.parent / 'display-local'
     prompt, menu = display_fixture(display_local)
 
-    def protected_files():
-        result = {}
-        for path in (marker, web_marker, custom, banner, prompt, menu):
-            info = path.lstat()
-            assert stat.S_ISREG(info.st_mode)
-            result[str(path)] = (
-                info.st_uid,
-                info.st_gid,
-                stat.S_IMODE(info.st_mode),
-                hashlib.sha256(path.read_bytes()).hexdigest(),
-            )
-        return result
-
-    before_files = protected_files()
+    protected = (marker, web_marker, custom, banner, prompt, menu)
+    before_files = _protected_files(protected)
 
     def verify_retained_state():
-        assert protected_files() == before_files
+        assert _protected_files(protected) == before_files
         for name, fields in old_account_fields.items():
             current = pwd.getpwnam(name)
             assert (current.pw_uid, current.pw_gid, current.pw_dir) == fields
         return private_state(command, HOMES)
 
     port = free_port()
-    asset = Path('/usr/local/share/liner-notes')
-    config = Path('/ci/service.conf')
-    values = {
-        'enable': 'YES',
-        'home': str(data),
-        'data_dir': str(data),
-        'program': binary,
-        'run_user': 'liner_notes',
-        'bind': '127.0.0.1',
-        'port': str(port),
-        'language': 'en',
-        'menu_dir': str(asset / 'menus'),
-        'help_dir': str(asset / 'help'),
-        'banner': '',
-        'sysinfo': '',
-        'goodbye': '',
-        'login_text_dir': str(asset),
-        'database': str(data / 'liner.sqlite'),
-        'database_mode': 'structured',
-        'catalog': str(data / 'catalog.dat'),
-        'pidfile': '/var/run/liner-ci.pid',
-        'child_pidfile': '/var/run/liner-ci-child.pid',
-        'log_dir': '/var/log/liner-notes',
-        'logfile': '/var/log/liner-notes/acceptance.log',
-    }
-    doors = Path('/ci/doors.conf')
-    write_door_fixture(doors)
-    values['doors'] = str(doors)
-    config.write_text(
-        ''.join('liner_notes_' + k + '=' + shlex.quote(v) + '\n' for k, v in values.items())
-    )
+    config = _write_service_config(binary, data, port)
     rc = '/usr/local/etc/rc.d/liner_notes'
     rc_env = dict(ENV, LINER_NOTES_RC_CONF=str(config))
     running = False
@@ -391,56 +460,7 @@ def main():
         PHASE = 'old-services'
         service_check()
         PHASE = 'backup-restore'
-        backup = Path('/ci/pre-update.tar.gz')
-        command(
-            [
-                sys.executable,
-                ROOT / 'scripts/maintenance.py',
-                'db-backup',
-                '--root',
-                data,
-                '--database',
-                data / 'liner.sqlite',
-                '--board',
-                'notes.dat',
-                '--members',
-                'members.dat',
-                backup,
-            ]
-        )
-        restored = Path('/ci/restored')
-        command(restore_command(backup, restored, '/usr/local/bin'))
-        restore_tree = Path('/ci/restore-tree')
-        restored_data = restore_tree / 'var/db/liner-notes'
-        restored_data.parent.mkdir(parents=True)
-        shutil.copytree(restored, restored_data)
-        login = [
-            {'expect': 'RTBBS-PROBE '},
-            {'send': 'LOGIN deployprobe\n', 'expect': 'PASSWORD'},
-            {'send': PASSWORD + '\n', 'expect': 'LOGGED IN deployprobe'},
-        ]
-        restore_profile = {
-            'run_user': 'liner_notes',
-            'executable': binary,
-            'data_root': str(data),
-            'structured': True,
-            'database': str(data / 'liner.sqlite'),
-            'board': str(data / 'notes.dat'),
-            'members': str(data / 'members.dat'),
-            'catalog': str(data / 'catalog.dat'),
-            'probes': {
-                'login': {'exchanges': login},
-                'article': {
-                    'exchanges': login
-                    + [{'send': 'READ 1\n', 'expect': 'package update article body'}]
-                },
-                'mail': {
-                    'exchanges': login
-                    + [{'send': 'MAIL READ 1\n', 'expect': 'package update mail body'}]
-                },
-            },
-        }
-        verify_application(restore_tree, restore_profile, trusted)
+        restored = _verified_backup(binary, data)
         PHASE = 'package-update'
         candidate = Path('/ci/packages') / manifest['packages']['liner-notes']['filename']
         metadata = json.loads(command(['/usr/bin/tar', '-xOf', candidate, '+MANIFEST']))
