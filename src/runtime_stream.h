@@ -13,26 +13,54 @@ typedef enum {
     RUNTIME_STREAM_DISCONNECT
 } RuntimeStreamResult;
 
-/** Apply SSH or Telnet dimensions through the session policy. Resize only
- * the supplied live Door, with the dimensions actually accepted by the session.
+/**
+ * @brief Apply session policy before resizing a Door from SSH or Telnet.
+ * @param[in,out] session Session that normalizes and records the dimensions.
+ * @param[in,out] door Live Door to resize, or NULL. A missing PTY is left to the pump.
+ * @param[in] columns Reported terminal width in cells.
+ * @param[in] rows Reported terminal height in lines.
  */
 void runtime_stream_dimensions(Session *session, Door *door, unsigned columns, unsigned rows);
 
-/** Forward a changed Telnet window. Pass NULL for door on return to the BBS. */
+/**
+ * @brief Apply a changed Telnet window, preserving preferences when unchanged.
+ * @param[in,out] connection Connection after input decoding.
+ * @param[in,out] door Live Door to resize, or NULL when returning to the BBS.
+ * @param[in] before Raw terminal dimensions captured before processing input.
+ */
 void runtime_stream_naws(Connection *connection, Door *door, TerminalWindow before);
 
-/** Discard queued keys and any partial line, preserving output and negotiation. */
+/**
+ * @brief Drop queued input and any partial line without altering output or negotiation.
+ * @param[in,out] connection Connection whose input and decoder state are cleared.
+ */
 void runtime_stream_discard_typeahead(Connection *connection);
 
-/** Enter binary mode only for a live session. Does not check destination readiness. */
+/**
+ * @brief Enter binary mode only for a live session.
+ * @param[in,out] connection Connection with an initialized terminal.
+ * @return Zero for a session that is not live. Success does not imply destination space.
+ */
 int runtime_stream_prepare(Connection *connection);
 
-/** Binary sink for both pumps. Context borrows the Connection for this call. */
+/**
+ * @brief Pass binary pump output to the terminal without character conversion.
+ * @param[in,out] context Connection borrowed for this callback.
+ * @param[in] bytes Borrowed output from the Door or transfer helper.
+ * @param[in] size Number of bytes to write.
+ * @return Nonzero on success, zero if the terminal is not ready or the write fails.
+ */
 int runtime_stream_write(void *context, const unsigned char *bytes, size_t size);
 
-/** Forward input only while permitted and the selected destination has space.
+/**
+ * @brief Decode input only while permitted and the selected destination has space.
+ * @param[in,out] connection Binary connection with a live destination.
+ * @param[in] target Select the Door or transfer helper for this pass.
+ * @param[in] now Monotonic milliseconds for activity on decoded Door input.
+ * @param[in] allow_input Zero leaves queued bytes untouched.
  * @return CONTINUE retains the unconsumed suffix. RETURN_TO_BBS asks the caller
- * to finish the Door. On DISCONNECT teardown owns the entire buffer.
+ *     to finish the Door after Ctrl-] or a rejected byte. On DISCONNECT teardown
+ *     owns the entire buffer and the caller must not replay it.
  */
 RuntimeStreamResult runtime_stream_forward(Connection *connection, RuntimeStreamTarget target,
                                            uint64_t now, int allow_input);
