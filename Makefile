@@ -393,11 +393,17 @@ test-stage67: all
 	$(PYTHON) tests/test_stage67_ui.py ./runtime ./vaultctl
 	$(PYTHON) tests/test_stage67_limits_checks.py ./runtime ./vaultctl
 
-.PHONY: test-stage68
+.PHONY: test-stage68 test-stage68-batch
+test-stage68-batch: runtime vaultctl
+	$(PYTHON) tests/test_stage68_batch.py ./runtime ./vaultctl $(LRZ) $(LSZ)
+
 test-stage68: all
 	$(PYTHON) tests/test_stage68.py ./runtime
 
-.PHONY: test-stage69
+.PHONY: test-stage69 test-stage69-transfer
+test-stage69-transfer: runtime vaultctl
+	$(PYTHON) tests/test_stage69_transfer.py ./runtime ./vaultctl $(LRZ) $(LSZ)
+
 test-stage69: all
 	$(PYTHON) tests/test_stage69.py ./runtime ./vaultctl
 	$(PYTHON) tests/test_stage69_ui.py ./runtime ./vaultctl
@@ -413,7 +419,10 @@ generate-structured: tests/generate_structured.c src/storage_sqlite.c src/storag
 test-stage70-scale: all generate-structured
 	$(PYTHON) tests/test_stage70_scale.py ./runtime ./generate-structured
 
-.PHONY: test-stage71
+.PHONY: test-stage71 test-stage71-receipt
+test-stage71-receipt:
+	$(PYTHON) tests/test_stage71_receipt.py $(LRZ) $(LSZ)
+
 test-stage71: all
 	$(PYTHON) tests/test_resume_receipt.py
 	$(PYTHON) tests/test_stage71.py ./runtime
