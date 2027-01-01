@@ -16,34 +16,38 @@
  * supplied outputs, except for the explicit transfer status described below.
  */
 
+/** @brief Trusted identity for one request, supplied by the session. */
 typedef struct {
-    uint32_t user;
-    uint32_t epoch;
+    uint32_t user;  /**< Member ID, or zero for guest mail to the SYSOP. */
+    uint32_t epoch; /**< Session epoch checked for revocation. Guests use zero. */
 } MailActor;
 
+/** @brief Core result. A transfer also returns its own VaultResult. */
 typedef enum {
-    MAIL_CORE_OK,
-    MAIL_CORE_LOGIN_REQUIRED,
-    MAIL_CORE_REVOKED,
-    MAIL_CORE_MEMBER_STORAGE,
-    MAIL_CORE_MODERATION_STORAGE,
-    MAIL_CORE_DISABLED,
-    MAIL_CORE_STORAGE,
-    MAIL_CORE_UNAVAILABLE,
-    MAIL_CORE_BODY_LIMIT,
-    MAIL_CORE_BODY_STORAGE,
-    MAIL_CORE_BUFFER_STORAGE,
-    MAIL_CORE_SYSOP_UNAVAILABLE
+    MAIL_CORE_OK,                 /**< Request evaluated. Check the transfer status if present. */
+    MAIL_CORE_LOGIN_REQUIRED,     /**< No actor or a guest outside the SYSOP path. */
+    MAIL_CORE_REVOKED,            /**< Invalid identity or revoked session. */
+    MAIL_CORE_MEMBER_STORAGE,     /**< Member records are unavailable or inconsistent. */
+    MAIL_CORE_MODERATION_STORAGE, /**< Moderation records are unavailable. */
+    MAIL_CORE_DISABLED,           /**< Mail is disabled for this station. */
+    MAIL_CORE_STORAGE,            /**< Mailbox or metadata operation failed. */
+    MAIL_CORE_UNAVAILABLE,        /**< Invalid request, missing resource or denied access. */
+    MAIL_CORE_BODY_LIMIT,         /**< Body exceeds the configured byte limit. */
+    MAIL_CORE_BODY_STORAGE,       /**< Stored message text could not be retrieved or used. */
+    MAIL_CORE_BUFFER_STORAGE,     /**< Could not save the imported text in the common buffer. */
+    MAIL_CORE_SYSOP_UNAVAILABLE   /**< No eligible administrator found. */
 } MailOutcome;
 
+/** @brief Identifiers returned after the SYSOP message is committed. */
 typedef struct {
-    uint32_t id;
-    uint32_t recipient;
+    uint32_t id;        /**< Stored message ID. */
+    uint32_t recipient; /**< Selected administrator ID. */
 } MailDelivery;
 
+/** @brief Login metadata obtained without marking incoming mail. */
 typedef struct {
-    unsigned unread;
-    uint32_t draft_revision;
+    unsigned unread;         /**< Total unread incoming messages. */
+    uint32_t draft_revision; /**< Current draft revision, or zero if absent. */
 } MailNotice;
 
 /**
@@ -77,28 +81,35 @@ MailOutcome mail_core_notice(const MailActor *actor, MailNotice *out);
 MailOutcome mail_core_transfer(const MailActor *actor, const TransferRequest *request,
                                TransferReply *out, VaultResult *status);
 
+/** @brief Recipient and subject resolved for a new message or reply. */
 typedef struct {
-    uint32_t to;
-    uint32_t parent;
-    char title[81];
+    uint32_t to;     /**< Eligible recipient ID at the time of preparation. */
+    uint32_t parent; /**< Incoming message ID for replies, otherwise zero. */
+    char title[81];  /**< Copied subject, possibly inherited from the incoming message. */
 } MailCompose;
 
+/** @brief Owned metadata snapshot. The optional body uses a separate caller buffer. */
 typedef struct {
-    uint32_t revision;
-    uint32_t to;
-    uint32_t parent;
-    char recipient[33];
-    char title[81];
-    MailAttachments attachments;
+    uint32_t revision;           /**< Revision required to replace, consume or delete this draft. */
+    uint32_t to;                 /**< Stored recipient ID. */
+    uint32_t parent;             /**< Reply source ID, or zero for a new message. */
+    char recipient[33];          /**< Recipient name copied at lookup. */
+    char title[81];              /**< Stored subject. */
+    MailAttachments attachments; /**< Stored selection, checked again before saving or sending. */
 } MailDraft;
 
+/**
+ * @brief Borrowed write request. A nonzero revision must match the stored draft.
+ * Saving with revision zero requires that no draft exists. Sending with zero
+ * leaves any existing draft intact. A successful send with a revision consumes it.
+ */
 typedef struct {
-    uint32_t to;
-    uint32_t parent;
-    uint32_t revision;
-    const char *title;
-    const char *body;
-    MailAttachments attachments;
+    uint32_t to;                 /**< Recipient ID. Delivery also checks eligibility. */
+    uint32_t parent;             /**< Reply source ID, or zero for a new message. */
+    uint32_t revision;           /**< Expected draft revision, or zero as described above. */
+    const char *title;           /**< NUL-terminated subject of at most 80 bytes. */
+    const char *body;            /**< NUL-terminated text within the configured body limit. */
+    MailAttachments attachments; /**< Files whose ownership must be checked before writing. */
 } MailWrite;
 
 /**
@@ -229,31 +240,34 @@ MailOutcome mail_core_import(const MailActor *actor, uint32_t id);
 /* Owned read models. Names are copied, sender=0 renders as guest. Read/list
  * authorization is participant-only, including for administrators. */
 
+/** @brief Copied metadata for a message visible to the sender or recipient. */
 typedef struct {
-    uint32_t id;
-    uint32_t sender;
-    uint32_t recipient;
-    uint32_t parent;
-    uint64_t time;
-    int read;
-    char from[33];
-    char to[33];
-    char title[81];
+    uint32_t id;        /**< Message ID. */
+    uint32_t sender;    /**< Sender ID, or zero for guest mail. */
+    uint32_t recipient; /**< Recipient ID. */
+    uint32_t parent;    /**< Reply source ID, or zero for an original message. */
+    uint64_t time;      /**< Stored message timestamp. */
+    int read;           /**< Nonzero when marked read by the recipient. */
+    char from[33];      /**< Sender name or the guest label. */
+    char to[33];        /**< Recipient name. */
+    char title[81];     /**< Message subject. */
 } MailSummary;
 
+/** @brief Filters for ascending message IDs. Listing never marks messages read. */
 typedef struct {
-    MailListMode mode;
-    uint32_t cursor;   /* exclusive; next is the last ID before the next match */
-    const char *query; /* nonempty <=80 bytes for SEARCH; ignored otherwise */
-    uint64_t since;
-    uint64_t until; /* NEWS: inclusive bounds; until=0 means no upper bound */
+    MailListMode mode; /**< Requested view of participant-visible messages. */
+    uint32_t cursor;   /**< Exclusive lower bound. Use zero for the first page. */
+    const char *query; /**< Borrowed nonempty SEARCH term of at most 80 bytes, otherwise ignored. */
+    uint64_t since;    /**< Inclusive lower timestamp for NEWS. */
+    uint64_t until;    /**< Inclusive upper timestamp for NEWS, or zero for no upper bound. */
 } MailQuery;
 
+/** @brief One complete page. A failed lookahead invalidates all rows. */
 typedef struct {
-    unsigned count;
-    unsigned unread;
-    uint32_t next;
-    MailSummary rows[8];
+    unsigned count;      /**< Number of populated rows. */
+    unsigned unread;     /**< Total unread incoming messages independent of the filter. */
+    uint32_t next;       /**< ID before the next match, or zero if there is no next page. */
+    MailSummary rows[8]; /**< Copied summaries in ascending ID order. */
 } MailPage;
 
 /**
@@ -265,13 +279,15 @@ typedef struct {
  */
 MailOutcome mail_core_list(const MailActor *actor, const MailQuery *query, MailPage *out);
 
+/** @brief Select an explicit ID, first unread incoming, latest visible or sequence. */
 typedef enum { MAIL_READ_ID, MAIL_READ_UNREAD, MAIL_READ_LATEST, MAIL_READ_SEQUENCE } MailReadMode;
 
+/** @brief Owned read result. The body is copied into a separate caller buffer. */
 typedef struct {
-    MailSummary message;
-    MailAttachments attachments;
-    uint32_t next;
-    int sequence; /* success + sequence + message.id=0 means end, not denial */
+    MailSummary message;         /**< ID zero marks the end of a successful sequence. */
+    MailAttachments attachments; /**< Attachment IDs for the selected message. */
+    uint32_t next;               /**< Inclusive next position, or zero at the boundary. */
+    int sequence;                /**< Set for sequence reads, including the end marker. */
 } MailRead;
 
 /**
