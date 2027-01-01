@@ -867,6 +867,133 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(lint["jobs"]["native-source-tests"]["runs-on"], "ubuntu-24.04")
 
 
+class InstalledLinkTests(unittest.TestCase):
+    """Run the installed-package controller without a container or an actual child process."""
+
+    def prepare(self, target="debian12-i386"):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.report = root / "X86-LINK.json"
+        self.runtime = root / "runtime32"
+        self.runtime.write_bytes(b"elf32 fixture")
+        self.peer = root / "runtime64"
+        self.peer.write_bytes(b"elf64 fixture")
+        self.marker = root / "docker"
+        self.marker.touch()
+        paths = {
+            "/.dockerenv": self.marker,
+            "/run/systemd/system": root / "systemd",
+            "/fixture": root,
+            "/candidates": root,
+            "/evidence/X86-LINK.json": self.report,
+        }
+
+        def fixture_path(name):
+            if name in paths:
+                return paths[name]
+            self.assertEqual(Path(name).parent, root)
+            return Path(name)
+
+        packages = {name: {"sha256": name} for name in ("liner-notes", "liner-notes-link")}
+        if target == "debian12-i386":
+            flag, distro, version, arch = "DEBIAN", "debian", "12", "i386"
+        else:
+            flag, distro, version, arch = "SUSE", "opensuse-tumbleweed", "20270101", "i586"
+        platform = "opensuse-tumbleweed-i586" if flag == "SUSE" else target
+        manifest = dict(platform=platform, version="candidate", packages=packages)
+        (root / "RELEASE-MANIFEST.json").write_text(json.dumps(manifest))
+        (root / "X86-CANDIDATE.json").write_text('{"os_version":"native"}')
+        host = Mock(environ={"LINER_DISPOSABLE_X86_" + flag: "1"})
+        host.geteuid.return_value = 0
+        system = Mock()
+        system.freedesktop_os_release.return_value = dict(
+            ID=distro, VERSION_ID=version, PRETTY_NAME="test system"
+        )
+        self.account = Mock()
+        self.account.getpwnam.return_value = Mock(pw_uid=123, pw_gid=456)
+        self.enterContext(patch.dict(sys.modules, pwd=self.account))
+        self.launch = Mock()
+        self.inspect = Mock()
+        self.query = Mock(side_effect=[arch, "candidate", "candidate"])
+        self.enterContext(
+            patch.multiple(
+                installed_link,
+                os=host,
+                platform=system,
+                Path=fixture_path,
+                tempfile=Mock(
+                    TemporaryDirectory=lambda **kw: tempfile.TemporaryDirectory(dir=root, **kw)
+                ),
+                RUNTIME=self.runtime,
+                verify_candidate=self.inspect,
+                output=self.query,
+                verify_peer=Mock(return_value=self.peer),
+                subprocess=Mock(run=self.launch),
+            )
+        )
+
+    def test_missing_marker_prevents_package_inspection(self):
+        self.prepare()
+        self.marker.unlink()
+        with self.assertRaisesRegex(ValueError, "disposable"):
+            installed_link.exercise("debian12-i386", SHA)
+        self.query.assert_not_called()
+        self.inspect.assert_not_called()
+        self.launch.assert_not_called()
+        self.assertFalse(self.report.exists())
+
+    def test_wrong_link_package_stops_before_peer_setup(self):
+        self.prepare()
+        self.query.side_effect = ["i386", "candidate", "old"]
+        with self.assertRaisesRegex(ValueError, "liner-notes-link"):
+            installed_link.exercise("debian12-i386", SHA)
+        self.inspect.assert_called_once_with(self.peer.parent, "debian12-i386", SHA)
+        self.account.getpwnam.assert_not_called()
+        self.launch.assert_not_called()
+        self.assertFalse(self.report.exists())
+
+    def test_process_failure_removes_peer_copy_and_withholds_evidence(self):
+        def fail(argv, **options):
+            self.account.getpwnam.assert_called_once_with("nobody")
+            identity = (options["user"], options["group"], options["extra_groups"])
+            self.assertEqual(identity, (123, 456, []))
+            self.assertIs(options["check"], True)
+            local = Path(argv[argv.index("--amd64-peer") + 1])
+            self.assertNotEqual(local, self.peer)
+            self.assertEqual(local.read_bytes(), self.peer.read_bytes())
+            self.assertFalse(self.report.exists())
+            raise subprocess.CalledProcessError(1, argv)
+
+        self.prepare()
+        self.launch.side_effect = fail
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            installed_link.exercise("debian12-i386", SHA)
+        argv = raised.exception.cmd
+        self.assertFalse(Path(argv[argv.index("--amd64-peer") + 1]).parent.exists())
+        self.assertTrue(self.peer.is_file())
+        self.assertFalse(self.report.exists())
+
+    def test_suse_success_records_both_packages_and_removes_the_copy(self):
+        self.prepare("opensuse-i586")
+        installed_link.exercise("opensuse-i586", SHA)
+        arch_query = ("rpm", "-q", "--qf", "%{ARCH}", "liner-notes")
+        self.assertEqual(self.query.call_args_list[0].args, arch_query)
+        self.launch.assert_called_once()
+        argv = self.launch.call_args.args[0]
+        self.assertFalse(Path(argv[argv.index("--amd64-peer") + 1]).parent.exists())
+        record = json.loads(self.report.read_bytes())
+        self.assertEqual(record["source_sha"], SHA)
+        self.assertEqual(record["platform"], "opensuse-tumbleweed-i586")
+        self.assertEqual(record["checks"], {"cross-arch-link": "passed"})
+        self.assertEqual(
+            record["elf32_sha256"], hashlib.sha256(self.runtime.read_bytes()).hexdigest()
+        )
+        self.assertEqual(record["elf64_sha256"], hashlib.sha256(self.peer.read_bytes()).hexdigest())
+        self.assertEqual(
+            record["packages"],
+            {"liner-notes": "liner-notes", "liner-notes-link": "liner-notes-link"},
+        )
+
+
 class ArchiveTests(unittest.TestCase):
     def archive(self, folder, member_name="ci/test.py", link=False):
         path = Path(folder) / "source.tar.gz"
