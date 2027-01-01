@@ -301,6 +301,35 @@ def _write_service_config(binary, data, port):
     return config
 
 
+def _restore_profile(binary, data):
+    """Describe the original data layout and the three checks run on its restored copy."""
+    login = [
+        {'expect': 'RTBBS-PROBE '},
+        {'send': 'LOGIN deployprobe\n', 'expect': 'PASSWORD'},
+        {'send': PASSWORD + '\n', 'expect': 'LOGGED IN deployprobe'},
+    ]
+    return {
+        'run_user': 'liner_notes',
+        'executable': binary,
+        'data_root': str(data),
+        'structured': True,
+        'database': str(data / 'liner.sqlite'),
+        'board': str(data / 'notes.dat'),
+        'members': str(data / 'members.dat'),
+        'catalog': str(data / 'catalog.dat'),
+        'probes': {
+            'login': {'exchanges': login},
+            'article': {
+                'exchanges': login + [{'send': 'READ 1\n', 'expect': 'package update article body'}]
+            },
+            'mail': {
+                'exchanges': login
+                + [{'send': 'MAIL READ 1\n', 'expect': 'package update mail body'}]
+            },
+        },
+    }
+
+
 def _verified_backup(binary, data):
     """Probe a second copy and reserve the untouched restored data for rollback."""
     backup = Path('/ci/pre-update.tar.gz')
@@ -326,31 +355,7 @@ def _verified_backup(binary, data):
     restored_data = restore_tree / 'var/db/liner-notes'
     restored_data.parent.mkdir(parents=True)
     shutil.copytree(restored, restored_data)
-    login = [
-        {'expect': 'RTBBS-PROBE '},
-        {'send': 'LOGIN deployprobe\n', 'expect': 'PASSWORD'},
-        {'send': PASSWORD + '\n', 'expect': 'LOGGED IN deployprobe'},
-    ]
-    restore_profile = {
-        'run_user': 'liner_notes',
-        'executable': binary,
-        'data_root': str(data),
-        'structured': True,
-        'database': str(data / 'liner.sqlite'),
-        'board': str(data / 'notes.dat'),
-        'members': str(data / 'members.dat'),
-        'catalog': str(data / 'catalog.dat'),
-        'probes': {
-            'login': {'exchanges': login},
-            'article': {
-                'exchanges': login + [{'send': 'READ 1\n', 'expect': 'package update article body'}]
-            },
-            'mail': {
-                'exchanges': login
-                + [{'send': 'MAIL READ 1\n', 'expect': 'package update mail body'}]
-            },
-        },
-    }
+    restore_profile = _restore_profile(binary, data)
     verify_application(restore_tree, restore_profile, trusted)
     return restored
 
