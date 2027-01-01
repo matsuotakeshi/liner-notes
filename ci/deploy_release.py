@@ -683,10 +683,9 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
     return evidence, released
 
 
-def transport(target, release_envelope, authorization_envelope, folder, key):
-    release = release_envelope['document']
-    identity = transaction_id(release)
-    options = [
+def _transport_options(key):
+    """Apply the same identity and pinned hosts to setup, upload, execution and cleanup."""
+    return [
         '-F',
         str(ROOT / '.github/ssh/production_config'),
         '-i',
@@ -704,18 +703,19 @@ def transport(target, release_envelope, authorization_envelope, folder, key):
         '-o',
         'UserKnownHostsFile=' + str(ROOT / '.github/ssh/production_known_hosts'),
     ]
-    host = 'ln-deploy@' + target
+
+
+def _staging_commands(identity, packages):
+    """Build both staging commands from the same admitted package list."""
     # Staging is unprivileged; the root helper ignores all unlisted files and
     # copies verified packages into a private root-owned transaction directory.
-    staging = '/var/tmp/liner-notes-deploy/' + identity
-    packages = release['platforms'][PLATFORMS[target]]
     staging_parent = '/var/tmp/liner-notes-deploy'
+    staging = staging_parent + '/' + identity
     upload_kib = (sum(item['size'] for item in packages.values()) + 1023) // 1024
     setup = (
         f'free=$(df -Pk {staging_parent} | awk \'END {{print $4}}\') && '
         f'test "$free" -ge {upload_kib} && test ! -L {staging} && umask 077 && mkdir -p {staging}'
     )
-    ssh = ['ssh', '-T', *options, host]
     filenames = ' '.join(
         shlex.quote(staging + '/' + item['filename']) for item in packages.values()
     )
@@ -723,6 +723,31 @@ def transport(target, release_envelope, authorization_envelope, folder, key):
         f'test ! -L {staging} && '
         f'{{ test ! -d {staging} || {{ rm -f {filenames} && rmdir {staging}; }}; }}'
     )
+    return staging, setup, cleanup
+
+
+def _transport_report(result, target, release):
+    """Reject an unrelated or inconsistent report before deciding whether to clean up."""
+    report = json.loads(result.stdout)
+    require(
+        report.get('target') == target and report.get('source_sha') == release['source_sha'],
+        'Host returned no matching deployment audit',
+    )
+    require(
+        result.returncode == 0 or report.get('result') != 'healthy',
+        'Host reported inconsistent success',
+    )
+    return report
+
+
+def transport(target, release_envelope, authorization_envelope, folder, key):
+    release = release_envelope['document']
+    identity = transaction_id(release)
+    options = _transport_options(key)
+    host = 'ln-deploy@' + target
+    packages = release['platforms'][PLATFORMS[target]]
+    staging, setup, cleanup = _staging_commands(identity, packages)
+    ssh = ['ssh', '-T', *options, host]
 
     def cleanup_upload():
         try:
@@ -756,15 +781,7 @@ def transport(target, release_envelope, authorization_envelope, folder, key):
         stderr=subprocess.PIPE,
         timeout=7200,
     )
-    report = json.loads(result.stdout)
-    require(
-        report.get('target') == target and report.get('source_sha') == release['source_sha'],
-        'Host returned no matching deployment audit',
-    )
-    require(
-        result.returncode == 0 or report.get('result') != 'healthy',
-        'Host reported inconsistent success',
-    )
+    report = _transport_report(result, target, release)
     # A matching terminal report proves the helper no longer needs the upload.
     # If transport is interrupted or ambiguous, leave the files for recovery.
     if report.get('result') in (
