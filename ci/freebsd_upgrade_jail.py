@@ -477,17 +477,18 @@ def _check_services(config, port, account, web_account):
             command(['/bin/sh', rc, 'stop'], env=rc_env)
 
 
-def main():
-    global PHASE
-    assert os.geteuid() == 0 and sys.platform.startswith('freebsd')
-    assert command(['/sbin/sysctl', '-n', 'security.jail.jailed']) == '1'
-    assert command(['/bin/hostname']) == 'liner-ci.invalid'
-    assert Path(__file__).resolve() == ROOT / 'ci/freebsd_upgrade_jail.py'
-    sha = sys.argv[1]
-    manifest = json.loads(Path('/ci/packages/RELEASE-MANIFEST.json').read_text())
-    assert manifest['source_sha'] == sha
-    profile = json.loads(Path('/ci/template.json').read_text())
-    pkg = '/usr/local/sbin/pkg'
+class _Template(NamedTuple):
+    """State of the admitted template before seeding operator data."""
+
+    inventory: list[str]
+    repairs: list[str]
+    account: pwd.struct_passwd
+    web_account: pwd.struct_passwd
+    accounts: dict[str, tuple[int, int, str]]
+    modes: dict[str, str]
+
+
+def _check_template(pkg, profile):
     before = command([pkg, 'query', '%n %v %o']).splitlines()
     assert (
         command([pkg, 'query', '%v %o', 'liner-notes'])
@@ -505,33 +506,52 @@ def main():
             assert all(stat.S_ISDIR(item.lstat().st_mode) for item in path.rglob('*')), name
     old_account_fields = {a.pw_name: (a.pw_uid, a.pw_gid, a.pw_dir) for a in (account, web_account)}
     original_modes = private_state(command, HOMES, seed_operator=True)
-    binary = '/usr/local/sbin/liner-notes'
-    data = Path('/var/db/liner-notes')
-    # Keep the separate approval stations outside the service home. Old pkg
-    # templates still perform their existing checks without claiming this one.
-    stages = []
+    return _Template(
+        before, public_directory_repairs, account, web_account, old_account_fields, original_modes
+    )
 
-    def registration_stage(action):
-        if profile['old_version'] != '0.77':
-            return
-        directory = Path('/ci/registration')
-        if action == 'seed':
-            verify_package(Path('/ci/old.pkg'), profile)
-            directory.mkdir(mode=0o700)
-            os.chown(directory, account.pw_uid, account.pw_gid)
-        env = dict(ENV, HOME=str(directory), PYTHONUTF8='1', LINER_TEST_AUTH_TIMEOUT='30')
-        stages.append(
-            command(
-                [sys.executable, '-I', '-B', ROOT / 'tests/test_installed_upgrade.py', action],
-                env=env,
-                user=account,
-                timeout=240,
-            )
+
+def _registration_stage(action, profile, account, stages):
+    if profile['old_version'] != '0.77':
+        return
+    directory = Path('/ci/registration')
+    if action == 'seed':
+        verify_package(Path('/ci/old.pkg'), profile)
+        directory.mkdir(mode=0o700)
+        os.chown(directory, account.pw_uid, account.pw_gid)
+    env = dict(ENV, HOME=str(directory), PYTHONUTF8='1', LINER_TEST_AUTH_TIMEOUT='30')
+    stages.append(
+        command(
+            [sys.executable, '-I', '-B', ROOT / 'tests/test_installed_upgrade.py', action],
+            env=env,
+            user=account,
+            timeout=240,
         )
+    )
 
-    PHASE = 'seed-data'
-    registration_stage('seed')
-    _seed_station(binary, data)
+
+class _OperatorState(NamedTuple):
+    """Capture the file and account checks shared by upgrade, retry and recovery."""
+
+    protected: tuple[Path, ...]
+    files: dict[str, tuple[int, int, int, str]]
+    edits: tuple[Path, ...]
+    display_overrides: tuple[Path, Path]
+    display_local: Path
+    display: Path
+    accounts: dict[str, tuple[int, int, str]]
+
+    def verify(self):
+        assert _protected_files(self.protected) == self.files
+        for name, fields in self.accounts.items():
+            current = pwd.getpwnam(name)
+            assert (current.pw_uid, current.pw_gid, current.pw_dir) == fields
+        return private_state(command, HOMES)
+
+
+def _seed_operator_state(data, template):
+    account = template.account
+    web_account = template.web_account
     for item in [data, *data.rglob('*')]:
         os.chown(item, account.pw_uid, account.pw_gid)
     marker = data / 'private-key-fixture'
@@ -551,31 +571,59 @@ def main():
     display_local = custom.parent / 'display-local'
     prompt, menu = display_fixture(display_local)
 
-    protected = (marker, web_marker, custom, banner, prompt, menu)
-    before_files = _protected_files(protected)
+    overrides = (prompt, menu)
+    edits = (custom, banner, *overrides)
+    protected = (marker, web_marker, *edits)
+    return _OperatorState(
+        protected,
+        _protected_files(protected),
+        edits,
+        overrides,
+        display_local,
+        banner.parent / 'display',
+        template.accounts,
+    )
 
-    def verify_retained_state():
-        assert _protected_files(protected) == before_files
-        for name, fields in old_account_fields.items():
-            current = pwd.getpwnam(name)
-            assert (current.pw_uid, current.pw_gid, current.pw_dir) == fields
-        return private_state(command, HOMES)
 
+def main():
+    global PHASE
+    assert os.geteuid() == 0 and sys.platform.startswith('freebsd')
+    assert command(['/sbin/sysctl', '-n', 'security.jail.jailed']) == '1'
+    assert command(['/bin/hostname']) == 'liner-ci.invalid'
+    assert Path(__file__).resolve() == ROOT / 'ci/freebsd_upgrade_jail.py'
+    sha = sys.argv[1]
+    manifest = json.loads(Path('/ci/packages/RELEASE-MANIFEST.json').read_text())
+    assert manifest['source_sha'] == sha
+    profile = json.loads(Path('/ci/template.json').read_text())
+    pkg = '/usr/local/sbin/pkg'
+    template = _check_template(pkg, profile)
+    account = template.account
+    binary = '/usr/local/sbin/liner-notes'
+    data = Path('/var/db/liner-notes')
+    # Keep the separate approval stations outside the service home. Old pkg
+    # templates still perform their existing checks without claiming this one.
+    stages = []
+
+    PHASE = 'seed-data'
+    _registration_stage('seed', profile, account, stages)
+    _seed_station(binary, data)
+    operator = _seed_operator_state(data, template)
+    display_local = operator.display_local
     port = free_port()
     config = _write_service_config(binary, data, port)
 
     PHASE = 'old-services'
-    _check_services(config, port, account, web_account)
+    _check_services(config, port, account, template.web_account)
     PHASE = 'backup-restore'
     restored = _verified_backup(binary, data)
     PHASE = 'package-update'
     candidate = _prepare_candidate(pkg, manifest, profile['old_version'])
-    _exercise_package_retry(candidate.package, verify_retained_state)
-    display = banner.parent / 'display'
+    _exercise_package_retry(candidate.package, operator.verify)
+    display = operator.display
     check_payload(display)
     PHASE = 'forced-reinstall'
     command(package_install_argv([pkg, 'add', '-f', candidate.package]))
-    retained_modes = verify_retained_state()
+    retained_modes = operator.verify()
     assert (
         command([pkg, 'query', '%v %o', 'liner-notes'])
         == candidate.metadata['version'] + ' comms/liner-notes'
@@ -583,9 +631,9 @@ def main():
     check_payload(display)
     _check_display_config(binary, display, display_local, account)
     PHASE = 'new-services'
-    registration_stage('upgrade')
+    _registration_stage('upgrade', profile, account, stages)
     _check_installed_display(binary, display, display_local, data, account)
-    _check_services(config, port, account, web_account)
+    _check_services(config, port, account, template.web_account)
     PHASE = 'link'
     link_service_check()
     link_checks = _exercise_installed_link(account)
@@ -603,18 +651,18 @@ def main():
     shutil.copytree(restored, data)
     # Logical backup carries file contents. Preserve the administrator's
     # secret owner separately; never hand the root-owned fixture to the BBS.
-    restore_fixture_ownership(data, (account.pw_uid, account.pw_gid), before_files)
+    restore_fixture_ownership(data, (account.pw_uid, account.pw_gid), operator.files)
     restore_old_package(pkg, candidate.metadata['version'], profile['old_version'])
     assert command([pkg, 'query', '%v', 'liner-notes']) == profile['old_version']
-    _check_services(config, port, account, web_account)
-    verify_retained_state()
-    registration_stage('rollback')
+    _check_services(config, port, account, template.web_account)
+    operator.verify()
+    _registration_stage('rollback', profile, account, stages)
     registration = (
         registration_evidence('\n'.join(stages)) if profile['old_version'] == '0.77' else None
     )
     PHASE = 'final-inventory'
     after = command([pkg, 'query', '%n %v %o']).splitlines()
-    assert sorted(x for x in before if not x.startswith('liner-notes ')) == sorted(
+    assert sorted(x for x in template.inventory if not x.startswith('liner-notes ')) == sorted(
         x for x in after if not x.startswith('liner-notes ')
     )
     # The original rollback and inventory checks precede a separate clean
@@ -628,13 +676,13 @@ def main():
             ['/usr/bin/tar', '-xOf', str(candidate.original), member], env=ENV, timeout=60
         ),
     )
-    edits = {str(path): before_files[str(path)] for path in (custom, banner, prompt, menu)}
+    edits = {str(path): operator.files[str(path)] for path in operator.edits}
     directories = package_directories(old_metadata, candidate.metadata)
     # Admit only the fixed fixture's parents. validate_retained_tree
     # still checks every entry, owner, mode, content and link count.
     directories.update(
         parent
-        for path in (prompt, menu)
+        for path in operator.display_overrides
         for parent in path.parents
         if parent == display_local or display_local in parent.parents
     )
@@ -650,7 +698,7 @@ def main():
     )
     check_payload(display)
     assert sorted(command([pkg, 'query', '%n %v %o']).splitlines()) == sorted(
-        [x for x in before if not x.startswith('liner-notes ')]
+        [x for x in template.inventory if not x.startswith('liner-notes ')]
         + ['liner-notes ' + candidate.version + ' comms/liner-notes']
     )
     Path('/ci/result.json').write_text(
@@ -679,8 +727,8 @@ def main():
                 'link_installed_daemon_verified': True,
                 'link_rc_verified': True,
                 'door_pty_verified': True,
-                'fixture_public_directory_repairs': public_directory_repairs,
-                'old_fixture_home_modes_before_operator_setup': original_modes,
+                'fixture_public_directory_repairs': template.repairs,
+                'old_fixture_home_modes_before_operator_setup': template.modes,
                 'update_and_forced_reinstall_private_homes': retained_modes,
                 'fresh_private_directory_modes': fresh_modes,
                 'fresh_foreign_uid_traversal_denied': True,
