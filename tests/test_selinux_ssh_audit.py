@@ -3,9 +3,10 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'ci'))
-from selinux_ssh import check_bootstrap_ssh_audit
+from selinux_ssh import check_bootstrap_ssh_audit, check_terminal_session
 
 
 class SSHAuditTests(unittest.TestCase):
@@ -50,7 +51,7 @@ class SSHAuditTests(unittest.TestCase):
             'slot=0 password=SYNTHETIC_SECRET',
             'slot=0\rsecret',
             'slot=0\x00',
-            'slot=١',
+            'slot=ﾙ｡',
         ):
             with (
                 self.subTest(replacement=replacement),
@@ -62,6 +63,44 @@ class SSHAuditTests(unittest.TestCase):
             check_bootstrap_ssh_audit(
                 good.replace('SSH auth rejected', 'unexpected runtime error', 1)
             )
+
+
+class SSHRefusal(Exception):
+    pass
+
+
+class TerminalSessionTests(unittest.TestCase):
+    def setUp(self):
+        self.transport = Mock()
+        self.screen = Mock()
+        self.screen.cmd.side_effect = [
+            b'PONG',
+            '日本語'.encode(),
+            b'Persisted under Enforcing',
+            b'Private mail under Enforcing',
+            b'',
+        ]
+
+    def exercise(self):
+        check_terminal_session(self.transport, self.screen, b'MAIL', SSHRefusal)
+
+    def test_refusal_before_open_has_no_channel_to_close(self):
+        self.transport.open_session.side_effect = SSHRefusal()
+        self.exercise()
+        self.transport.open_session.return_value.close.assert_not_called()
+
+    def test_refusal_after_open_closes_extra_channel(self):
+        channel = self.transport.open_session.return_value
+        channel.exec_command.side_effect = EOFError()
+        self.exercise()
+        channel.close.assert_called_once_with()
+        self.transport.close.assert_not_called()
+
+    def test_unexpected_command_success_fails_and_closes_channel(self):
+        channel = self.transport.open_session.return_value
+        with self.assertRaisesRegex(AssertionError, 'Extra SSH channel'):
+            self.exercise()
+        channel.close.assert_called_once_with()
 
 
 if __name__ == '__main__':
