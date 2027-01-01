@@ -2,7 +2,6 @@
 
 from contextlib import ExitStack
 import errno
-import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -16,6 +15,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 from liner_test_paths import ROOT
+import solaris_auth_door_bundle as bundle
 
 sys.path.insert(0, str(ROOT / 'ci'))
 import solaris_door_jail as fixture
@@ -236,17 +236,7 @@ class JailFixture(unittest.TestCase):
                 fixture.contract_rows('/usr/bin/ps', (102, 103))
 
     def test_prepare_hashes_all_sources_and_refuses_overwrite(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            out = fixture.prepare(Path(temporary) / 'new', 'a' * 40)
-            manifest = json.loads((out / 'manifest.json').read_text())
-            for name in fixture.SOURCES:
-                self.assertEqual(
-                    manifest['sha256'][name], hashlib.sha256((out / name).read_bytes()).hexdigest()
-                )
-            with self.assertRaises(FileExistsError):
-                fixture.prepare(out, 'a' * 40)
-            with self.assertRaises(ValueError):
-                fixture.prepare(Path(temporary) / 'bad', 'main')
+        bundle.check_preparation(self, fixture, fixture.SOURCES)
 
     def test_bundle_verified_before_import_or_root_side_effect(self):
         with self.assertRaises(ValueError):
@@ -270,17 +260,11 @@ class JailFixture(unittest.TestCase):
                 verify.assert_not_called()
 
     def test_tampered_bundle_refused(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            out = fixture.prepare(Path(temporary) / 'new', 'a' * 40).resolve()
-            with (
-                patch.object(fixture, 'INSTALL', out),
-                patch.object(fixture, '__file__', str(out / 'solaris_door_jail.py')),
-                patch.object(fixture, 'trusted'),
-            ):
-                self.assertEqual(fixture.verify_bundle()['source_sha'], 'a' * 40)
-                (out / 'solaris_door_boundary.py').write_text('untrusted')
-                with self.assertRaises(ValueError):
-                    fixture.verify_bundle()
+        with bundle.simulated_install(fixture, 'solaris_door_jail.py') as out:
+            self.assertEqual(fixture.verify_bundle()['source_sha'], bundle.SOURCE_SHA)
+            (out / 'solaris_door_boundary.py').write_text('untrusted')
+            with self.assertRaises(ValueError):
+                fixture.verify_bundle()
 
     def test_mount_options_and_nested_mounts_fail_closed(self):
         root = '/var/tmp/liner-door-jail-12345678/root'

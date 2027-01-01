@@ -6,7 +6,6 @@ only a non-root reporter; the root matrix requires a separately installed bundle
 
 import copy
 import errno
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -17,6 +16,7 @@ import tempfile
 import unittest
 from unittest.mock import patch, Mock
 from liner_test_paths import ROOT
+import solaris_auth_door_bundle as bundle
 
 sys.path.insert(0, str(ROOT / 'ci'))
 import solaris_door_boundary as fixture
@@ -60,19 +60,7 @@ class Boundary(unittest.TestCase):
         self.assertEqual(len(set(plan['uids_and_gids'].values())), 5)
 
     def test_prepare_is_new_directory_only_and_hashes_exact_sources(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            out = Path(temporary) / 'bundle'
-            fixture.prepare(out, 'a' * 40)
-            manifest = json.loads((out / 'manifest.json').read_text())
-            self.assertEqual(manifest['source_sha'], 'a' * 40)
-            self.assertEqual(set(manifest['sha256']), set(fixture.FILES))
-            for name, digest in manifest['sha256'].items():
-                self.assertEqual(hashlib.sha256((out / name).read_bytes()).hexdigest(), digest)
-            with self.assertRaises(FileExistsError):
-                fixture.prepare(out, 'a' * 40)
-            with self.assertRaises(ValueError):
-                fixture.prepare(Path(temporary) / 'bad', 'main')
-            self.assertFalse((Path(temporary) / 'bad').exists())
+        bundle.check_preparation(self, fixture, fixture.FILES)
 
     def test_safe_identity_observation_never_enables_backend(self):
         result = fixture.evaluate(cases())
@@ -156,25 +144,19 @@ class Boundary(unittest.TestCase):
             fixture.verify_bundle()
 
     def test_manifest_tampering_and_unlisted_payload_refused(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            out = fixture.prepare(Path(temporary) / 'bundle', 'a' * 40)
-            with (
-                patch.object(fixture, 'INSTALL', out.resolve()),
-                patch.object(fixture, '__file__', str(out / 'solaris_door_boundary.py')),
-                patch.object(fixture, 'trusted'),
-            ):
-                self.assertEqual(fixture.verify_bundle(), 'a' * 40)
-                source = out / 'solaris_door_identity_probe.c'
-                original = source.read_bytes()
-                source.write_bytes(original + b'/* changed */')
-                with self.assertRaises(ValueError):
-                    fixture.verify_bundle()
-                source.write_bytes(original)
-                manifest = json.loads((out / 'manifest.json').read_text())
-                manifest['sha256']['unexpected.py'] = 'a' * 64
-                (out / 'manifest.json').write_text(json.dumps(manifest))
-                with self.assertRaises(ValueError):
-                    fixture.verify_bundle()
+        with bundle.simulated_install(fixture, 'solaris_door_boundary.py') as out:
+            self.assertEqual(fixture.verify_bundle(), bundle.SOURCE_SHA)
+            source = out / 'solaris_door_identity_probe.c'
+            original = source.read_bytes()
+            source.write_bytes(original + b'/* changed */')
+            with self.assertRaises(ValueError):
+                fixture.verify_bundle()
+            source.write_bytes(original)
+            manifest = json.loads((out / 'manifest.json').read_text())
+            manifest['sha256']['unexpected.py'] = 'a' * 64
+            (out / 'manifest.json').write_text(json.dumps(manifest))
+            with self.assertRaises(ValueError):
+                fixture.verify_bundle()
 
     def test_untrusted_ownership_writes_links_and_hardlinks_rejected(self):
         for mode, uid, links in (
