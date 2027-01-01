@@ -93,6 +93,7 @@ EXTRA_HEADERS = (
     "terminal.h",
     "terminal_charset.h",
     "telnet.h",
+    "connector_protocol.h",
 )
 COMPACTION = {
     "members_compact",
