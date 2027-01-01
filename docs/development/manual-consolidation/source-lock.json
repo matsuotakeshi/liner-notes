@@ -167,7 +167,7 @@
   "src/chat_preferences.h": "8ffc946ffc0b321e13583408fbc7f2ff620ea9fb5c6a350125fd0b9d6282eb81",
   "src/application_repository.h": "8b698c7a38330a33f0bff2a88bccf917904450309d8b5ce47c349d48faf62794",
   "src/mail_core.c": "541fa824155edde0f7e31bfb7ec40a2a6986a1a1b27118c7cdeb7971e0ece294",
-  "src/mail_core.h": "1e0a82ecf19b879857e6a962d09c801ff63e52d4a09d45ed50770d86802808bc",
+  "src/mail_core.h": "de6a73492dc107632033dc6473148f8648ba97d80754c6fc1babec6974100b51",
   "src/mail_repository.h": "4f6f76fedd433bf251d25efb7e1af578f4b03bb5b0e777cdf7380dd5112073c5",
   "help/en/mail.txt": "631f413c03bce57e4689a255f5dbfc96e6f4f6194eade38329e439d8dc7f5471",
   "src/mail_files.c": "151339321914a736776e4e812545684468928f9affc9260784a533bca85ada15",
