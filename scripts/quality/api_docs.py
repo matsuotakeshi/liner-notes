@@ -63,6 +63,8 @@ EXTRA_HEADERS = (
     "door_core.h",
     "door_config.h",
     "door_protocol.h",
+    "catalog_core.h",
+    "catalog_policy_core.h",
 )
 COMPACTION = {
     "members_compact",
