@@ -107,29 +107,39 @@ def check_restart_and_delete(start, vault):
         assert not (vault / '00000001.bin').exists()
 
 
-def run(binary, ctl):
+def exercise(binary, ctl, root, *, database=None, userlog_keep=None):
+    """Run the same ACL and restart checks with one backend for the whole station."""
     binary, ctl = [str(Path(v).resolve()) for v in (binary, ctl)]
+    board = root / 'notes'
+    users = root / 'members'
+    admins = root / 'admins'
+    vault = root / 'vault'
+    seed_vault(ctl, vault, root)
+
+    start = member_server_factory(
+        binary,
+        board,
+        members=users,
+        admins=admins,
+        database=database,
+        vault=vault,
+        userlog_keep=userlog_keep,
+    )
+
+    seed_admin_station(start(), admins, VAULT_ROLES)
+    with vault_session(start) as (port, admin, sigop, reader):
+        check_inherited_roles(admin, sigop, reader)
+        with closing(LineConnector('127.0.0.1', port, 'reader', PASSWORD)) as api:
+            check_receipt_retention(admin, api)
+            check_menu_upload_refused(admin, api)
+            check_parent_password_rotation(admin, sigop, reader, api)
+
+    check_restart_and_delete(start, vault)
+
+
+def run(binary, ctl):
     with tempfile.TemporaryDirectory(prefix='stage64-vault-') as d:
-        root = Path(d)
-        board = root / 'notes'
-        users = root / 'members'
-        admins = root / 'admins'
-        vault = root / 'vault'
-        seed_vault(ctl, vault, root)
-
-        start = member_server_factory(
-            binary, board, members=users, admins=admins, database=None, vault=vault
-        )
-
-        seed_admin_station(start(), admins, VAULT_ROLES)
-        with vault_session(start) as (port, admin, sigop, reader):
-            check_inherited_roles(admin, sigop, reader)
-            with closing(LineConnector('127.0.0.1', port, 'reader', PASSWORD)) as api:
-                check_receipt_retention(admin, api)
-                check_menu_upload_refused(admin, api)
-                check_parent_password_rotation(admin, sigop, reader, api)
-
-        check_restart_and_delete(start, vault)
+        exercise(binary, ctl, Path(d))
     print(
         'PASS stage64 inherited vault management, rename, retained receipts and totals, menu nodes, parent password revision/logout/restart, physical deletion'
     )

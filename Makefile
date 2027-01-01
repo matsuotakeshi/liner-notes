@@ -389,6 +389,7 @@ test-stage67-mail-transfer: runtime
 
 test-stage67: all
 	$(PYTHON) tests/test_stage67.py ./runtime ./vaultctl
+	$(PYTHON) tests/test_stage67_db_vault.py ./runtime ./vaultctl
 	$(PYTHON) tests/test_stage67_database.py ./runtime
 	$(PYTHON) tests/test_stage67_ui.py ./runtime ./vaultctl
 	$(PYTHON) tests/test_stage67_limits_checks.py ./runtime ./vaultctl
