@@ -166,6 +166,54 @@ class SourceInventoryTests(unittest.TestCase):
                 with self.subTest(label=label), self.assertRaisesRegex(ValueError, label):
                     api_docs.verify_pages(root, ("example.h",))
 
+    def test_compaction_definition_may_share_only_its_own_header_entry(self):
+        sources = ("members.h", "member_snapshot.c")
+        compact, other = "members_compact", "write_row"
+        with self.documentation_root() as root:
+            (root / "src/members.h").write_text(
+                "int members_compact(int fd);\nint write_row(int fd);\n", encoding="utf-8"
+            )
+            (root / "src/member_snapshot.c").write_text(
+                "int members_compact(int fd) { return fd; }\n"
+                "int write_row(int fd) { return fd; }\n",
+                encoding="utf-8",
+            )
+            for definitions in ([other], [other, compact]):
+                pages = {"members.h": [compact, other], "member_snapshot.c": definitions}
+                self.write_function_pages(root, pages)
+                self.assertEqual(api_docs.verify_pages(root, sources), 2)
+            for header, definitions, missing in (
+                ([other], [compact, other], compact),
+                ([other], [other], compact),
+                ([compact, other], [compact], other),
+            ):
+                pages = {"members.h": header, "member_snapshot.c": definitions}
+                self.write_function_pages(root, pages)
+                with (
+                    self.subTest(pages=pages),
+                    self.assertRaisesRegex(ValueError, f"missing functions.*{missing}"),
+                ):
+                    api_docs.verify_pages(root, sources)
+
+    def test_coalesced_definition_still_needs_its_index_entry_and_html_page(self):
+        pages = {"members.h": ["members_compact"], "member_snapshot.c": []}
+        sources = tuple(pages)
+        with self.documentation_root() as root:
+            (root / "src/members.h").write_text("int members_compact(int fd);\n", encoding="utf-8")
+            (root / "src/member_snapshot.c").write_text(
+                "int members_compact(int fd) { return fd; }\n", encoding="utf-8"
+            )
+            self.write_function_pages(root, pages)
+            self.assertEqual(api_docs.verify_pages(root, sources), 1)
+            del self.index[1]
+            ET.ElementTree(self.index).write(root / "xml/index.xml")
+            with self.assertRaisesRegex(ValueError, "missing from documentation.*member_snapshot"):
+                api_docs.verify_pages(root, sources)
+            self.write_function_pages(root, pages)
+            (root / "html/page_1.html").rename(root / "html/stale.html")
+            with self.assertRaisesRegex(ValueError, "page_1: missing HTML page"):
+                api_docs.verify_pages(root, sources)
+
     def test_index_requires_unique_local_page_identifiers(self):
         for refid in ("", "../outside", self.index[0].get("refid")):
             with self.subTest(refid=refid), self.assertRaisesRegex(ValueError, "page identifier"):
