@@ -38,6 +38,47 @@ class BrokerRecoveryEvidence(unittest.TestCase):
                 acceptance.verify_completion(dict(receipt, **change))
 
 
+class FixtureIdentities(unittest.TestCase):
+    def setUp(self):
+        import solaris_door_bbs_acceptance as acceptance
+
+        self.check = acceptance.require_unused_identities
+        self.slots = Mock()
+        self.slots._active.return_value = False
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.user = stack.enter_context(patch.object(acceptance, "pwd")).getpwuid
+        self.group = stack.enter_context(patch.object(acceptance, "grp")).getgrgid
+        self.user.side_effect = self.group.side_effect = KeyError
+
+    def test_checks_all_four_users_groups_and_processes(self):
+        self.check(self.slots)
+        for lookup in (self.user, self.group, self.slots._active):
+            self.assertEqual(
+                [item.args[0] for item in lookup.call_args_list], [61001, 61002, 61003, 61004]
+            )
+
+    def test_registered_user_or_group_stops_before_process_check(self):
+        for lookup in (self.user, self.group):
+            with self.subTest(lookup=lookup):
+                lookup.side_effect = None
+                with self.assertRaisesRegex(ValueError, "is registered"):
+                    self.check(self.slots)
+                self.slots._active.assert_not_called()
+                lookup.side_effect = KeyError
+
+    def test_lookup_error_is_not_a_free_identity(self):
+        self.group.side_effect = OSError("lookup failed")
+        with self.assertRaisesRegex(OSError, "lookup failed"):
+            self.check(self.slots)
+        self.slots._active.assert_not_called()
+
+    def test_running_consumer_prevents_initialization(self):
+        self.slots._active.side_effect = lambda uid: uid == 61004
+        with self.assertRaisesRegex(ValueError, "already in use"):
+            self.check(self.slots)
+
+
 class AuthenticatedDoorFixture(unittest.TestCase):
     """Exercise the receipt and cleanup order without mounting or launching services."""
 
@@ -134,6 +175,14 @@ class AuthenticatedDoorFixture(unittest.TestCase):
         self.assertFalse(self.report["supervisor_stopped"])
         self.assertTrue(self.report["mount_removed"])
         self.assertEqual(self.events[-1], "/usr/sbin/umount")
+
+    def test_active_consumer_preserves_mount_after_supervisor_shutdown(self):
+        self.slots._active.side_effect = lambda uid: uid == 61004
+        with self.assertRaisesRegex(RuntimeError, "Fixture identity still active"):
+            self.exercise()
+        self.assertTrue(self.report["supervisor_stopped"])
+        self.assertNotIn("/usr/sbin/umount", self.events)
+        self.assertFalse(self.report["mount_removed"])
 
     def test_active_identity_preserves_mount_after_failure(self):
         self.missing_result = 1
