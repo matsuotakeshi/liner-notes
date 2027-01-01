@@ -18,6 +18,63 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 
 
+class UpgradeStages(unittest.TestCase):
+    """Check the actions at package boundaries without starting a service or running pkg."""
+
+    def setUp(self):
+        self.entry = runpy.run_path('/ci/source/ci/freebsd_upgrade_jail.py')
+
+    def test_stop_only_after_start_and_retry_failed_stop(self):
+        check = self.entry['_check_services']
+        for failure, expected in (
+            ('start', ['start']),
+            ('status', ['start', 'status', 'stop']),
+            ('stop', ['start', 'status', 'uid=', 'stop', 'stop']),
+            (None, ['start', 'status', 'uid=', 'stop']),
+        ):
+            calls = []
+
+            def run(argv, **kwargs):
+                action = argv[2]
+                calls.append(action)
+                if action == failure and calls.count(action) == 1:
+                    raise RuntimeError(action)
+                return '22'
+
+            with (
+                self.subTest(failure=failure),
+                patch.dict(check.__globals__, command=run, Path=Mock(), readback=Mock()),
+            ):
+                account = Mock(pw_uid=22)
+                if failure:
+                    with self.assertRaisesRegex(RuntimeError, failure):
+                        check('cfg', 2222, account, Mock())
+                else:
+                    check('cfg', 2222, account, Mock())
+                self.assertEqual(calls, expected)
+
+    def test_fresh_install_uses_original_package_after_revision_only_upgrade(self):
+        check = self.entry['_check_fresh_install']
+        candidate = self.entry['_Candidate'](
+            Path('original.pkg'), '0.77', {'version': '0.77_1'}, True, Path('revision.pkg')
+        )
+        operator = Mock(edits=(), display_overrides=())
+        inventory = ['base 1 base/base', 'liner-notes 0.77 comms/liner-notes']
+        command = Mock(side_effect=['{}', '\n'.join(inventory)])
+        install = Mock(return_value={'fixture': '0700'})
+        with patch.dict(
+            check.__globals__,
+            command=command,
+            package_directories=Mock(return_value=set()),
+            rollback_samples=Mock(return_value={}),
+            fresh_install=install,
+            check_payload=Mock(),
+        ):
+            result = check('pkg', candidate, operator, inventory)
+        self.assertEqual(install.call_args.args[:3], ('pkg', Path('original.pkg'), '0.77'))
+        self.assertEqual(result, {'fixture': '0700'})
+
+
 class StationCleanup(unittest.TestCase):
     def test_stop_temporary_bbs_when_client_setup_or_close_fails(self):
         seed = runpy.run_path('/ci/source/ci/freebsd_upgrade_jail.py')['_seed_station']
