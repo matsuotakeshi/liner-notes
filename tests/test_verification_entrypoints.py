@@ -11,6 +11,8 @@ import sys
 import unittest
 from unittest.mock import Mock, call, patch
 
+import test_door_lock as door
+
 HERE = Path(__file__).resolve().parent
 
 
@@ -246,6 +248,67 @@ class InstalledServiceTests(unittest.TestCase):
             with self.subTest(status=status), self.assertRaises(AssertionError):
                 self.invoke(database=database)
         self.assertEqual(self.output.getvalue(), '')
+
+
+class DoorOwnerReadiness(unittest.TestCase):
+    def setUp(self):
+        self.owner = Mock(pid=47)
+        self.owner.stdin = io.StringIO()
+        self.owner.stdout = io.StringIO('READY\n')
+        self.owner.poll.return_value = None
+        self.owner.wait.return_value = 0
+        self.installed = Mock()
+
+    def check(self):
+        directory = Path('fixture')
+        helper = directory / 'helper'
+        with (
+            patch.object(door, 'build_helper', return_value=helper),
+            patch.object(door, 'build_owner', return_value=directory / 'owner'),
+            patch.object(subprocess, 'Popen', return_value=self.owner),
+            patch.object(door, 'check_installed', self.installed),
+            patch.object(door, 'Path') as proc,
+            patch.object(door, 'vmsize', side_effect=[1024 * 1024, 128 * 1024 - 1]) as size,
+            redirect_stdout(io.StringIO()),
+        ):
+            proc.return_value.read_text.return_value = '48\n'
+            proc.return_value.resolve.return_value = helper.resolve()
+            proc.return_value.exists.return_value = False
+            door.check_large_owner(directory)
+        self.assertEqual(size.call_args_list, [call(47), call(48)])
+
+    def test_ready_owner_releases_holder_before_installed_checks(self):
+        self.owner.poll.return_value = 0
+        self.check()
+        self.owner.wait.assert_called_once_with(timeout=5)
+        self.assertTrue(self.owner.stdout.closed and self.owner.stdin.closed)
+        self.installed.assert_called_once()
+
+    def test_partial_readiness_is_not_enough(self):
+        self.owner.stdout = io.StringIO('READY')
+        with self.assertRaises(AssertionError):
+            self.check()
+        self.owner.wait.assert_called_once_with(timeout=5)
+        self.installed.assert_not_called()
+
+    def test_readiness_timeout_still_sends_eof_before_pipe_close(self):
+        def wait(timeout):
+            self.assertTrue(self.owner.stdin.closed)
+            self.assertFalse(self.owner.stdout.closed)
+            return 0
+
+        self.owner.wait.side_effect = wait
+        with (
+            patch.object(
+                door, 'read_peer_line', side_effect=TimeoutError('startup'), create=True
+            ) as read,
+            self.assertRaisesRegex(TimeoutError, 'startup'),
+        ):
+            self.check()
+        read.assert_called_once_with(self.owner.stdout, timeout=30)
+        self.owner.wait.assert_called_once_with(timeout=5)
+        self.assertTrue(self.owner.stdout.closed)
+        self.installed.assert_not_called()
 
 
 class DoorOwnerDriver(unittest.TestCase):
