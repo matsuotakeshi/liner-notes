@@ -77,7 +77,23 @@ def save_response(stream, directory, sha, status):
         destination.write("\n")
 
 
+def _check_installed_helpers(ssh, expected, directory):
+    """Compare both installed helpers in order before running the acceptance command."""
+    with (directory / "rocky.txt").open("xb") as log:
+        checksum = subprocess.run(
+            [*ssh, "sha256sum " + " ".join(HELPERS)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=log,
+            check=True,
+            timeout=60,
+        )
+        if checksum.stdout.decode("ascii").splitlines() != expected:
+            raise ValueError("Rocky CI SELinux helper differs from the reviewed source")
+
+
 def run_rocky(sha, directory):
+    """Read local digests before leasing the guest and keep both SSH calls in one lease."""
     host, key = TARGETS["rocky"]
     ssh = ["ssh", *ssh_options(key), host]
     expected = [
@@ -86,17 +102,7 @@ def run_rocky(sha, directory):
     ]
     directory.mkdir(mode=0o700)
     with vm_scope("rocky"), tempfile.TemporaryFile() as response:
-        with (directory / "rocky.txt").open("xb") as log:
-            checksum = subprocess.run(
-                [*ssh, "sha256sum " + " ".join(HELPERS)],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=log,
-                check=True,
-                timeout=60,
-            )
-            if checksum.stdout.decode("ascii").splitlines() != expected:
-                raise ValueError("Rocky CI SELinux helper differs from the reviewed source")
+        _check_installed_helpers(ssh, expected, directory)
         status = subprocess.run(
             [*ssh, f"sudo -n /usr/local/libexec/liner-notes-ci-selinux {sha}"],
             stdin=subprocess.DEVNULL,
