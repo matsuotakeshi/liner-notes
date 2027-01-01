@@ -323,7 +323,7 @@ generate-members: tests/generate_members.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror tests/generate_members.c src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o generate-members
 
 test-stage64-scale: runtime generate-scale generate-members
-	env LINER_TEST_START_TIMEOUT=180 python3 tests/test_stage63_memory.py ./runtime ./generate-scale
+	env LINER_TEST_START_TIMEOUT=180 $(PYTHON) tests/test_stage63_memory.py ./runtime ./generate-scale
 	$(PYTHON) tests/test_stage64_members.py ./runtime ./generate-members
 
 test-stage64-zmodem: runtime vaultctl test-zhost
