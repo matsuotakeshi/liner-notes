@@ -107,6 +107,39 @@ class FormatTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Second formatting pass"):
                 formatted(self.sample)
 
+    def test_stable_output_still_requires_equivalence_for_each_language(self):
+        original = self.sample.copy()
+        for name, data, diagnostic in (
+            ("src/header.h", b"int run(void);\n", "C tokens changed"),
+            ("tests/test.py", b"x = 2\n", "Python syntax tree changed"),
+        ):
+            roots = []
+
+            def change_copy(root, groups):
+                roots.append(root)
+                (root / "src/code.c").write_bytes(b"int f(void) { return 1; }\n")
+                (root / name).write_bytes(data)
+
+            with (
+                self.subTest(path=name),
+                patch("format_sources.apply_tools", side_effect=change_copy),
+            ):
+                with self.assertRaisesRegex(ValueError, f"{diagnostic}: {name}"):
+                    formatted(self.sample)
+                self.assertEqual(self.sample, original)
+                self.assertEqual(len(roots), 2)
+                self.assertEqual(roots[0], roots[1])
+                self.assertFalse(roots[0].exists())
+
+    def test_second_pass_also_checks_files_unchanged_by_first_pass(self):
+        def edit_last(root, groups):
+            if apply.call_count == 2:
+                (root / "tool").write_bytes(b"#!/usr/bin/env python3\nx = 2\n")
+
+        with patch("format_sources.apply_tools", side_effect=edit_last) as apply:
+            with self.assertRaisesRegex(ValueError, "Second formatting pass changed tool"):
+                formatted(self.sample)
+
     def test_refuse_stale_input_before_first_write(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
