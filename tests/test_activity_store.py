@@ -7,8 +7,6 @@ import sys
 import tempfile
 from journal_fixture import journal_checksum
 
-binary = str(Path(sys.argv[1]).resolve())
-
 
 def record(sequence, text, reserved=0, padding=0):
     """Build the disk format independently, checksumming even invalid fields."""
@@ -27,7 +25,7 @@ def record(sequence, text, reserved=0, padding=0):
     return data + struct.pack("<I", checksum)
 
 
-def check_replay(base):
+def check_replay(binary, base):
     journal = base.with_suffix(".activity")
     first = b"LNACTV01" + record(1, b"first\r\n")
 
@@ -53,7 +51,13 @@ def check_replay(base):
     probe(record(2, text, padding=1) + third)
 
 
-with tempfile.TemporaryDirectory(prefix="activity-store-") as directory:
-    subprocess.run([binary, str(Path(directory) / "notes")], check=True)
-    check_replay(Path(directory) / "probe")
-    print("PASS: durable replay, record validation and rejected action boundaries")
+def run(binary):
+    binary = str(Path(binary).resolve())
+    with tempfile.TemporaryDirectory(prefix="activity-store-") as directory:
+        subprocess.run([binary, str(Path(directory) / "notes")], check=True)
+        check_replay(binary, Path(directory) / "probe")
+        print("PASS: durable replay, record validation and rejected action boundaries")
+
+
+if __name__ == '__main__':
+    run(sys.argv[1])
