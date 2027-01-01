@@ -6,6 +6,8 @@ import unittest
 from unittest.mock import Mock, call, patch
 
 import test_stage63_memory as memory
+import test_stage64_members as members
+import test_stage70_scale as structured
 import test_stage71_load as mixed
 
 
@@ -38,6 +40,83 @@ class MemoryClients(unittest.TestCase):
         self.assertEqual(
             trace.mock_calls, [call.alice.close(), call.bob.close()][:count] + [call.server.close()]
         )
+
+
+class ScaleClients(unittest.TestCase):
+    def test_first_connection_failure_closes_server(self):
+        station = Path('.')
+        for suite, action, args in (
+            (members, members.prepare_maximum_accounts, ('runtime', 'generator', station)),
+            (members, members.check_last_member, ('runtime', station, 0)),
+            (members, members.check_preserved_post, ('runtime', station)),
+            (structured, structured.measure_baseline, ('runtime', station, [])),
+            (structured, structured.check_loaded_data, ('runtime', station, [], 0)),
+            (structured, structured.check_restart, ('runtime', station, [])),
+        ):
+            with (
+                self.subTest(action=action.__name__),
+                patch.object(suite, 'Server') as server,
+                patch.object(suite, 'Client', side_effect=ConnectionError('connect')),
+            ):
+                with self.assertRaisesRegex(ConnectionError, 'connect'):
+                    action(*args)
+                server.return_value.close.assert_called_once_with()
+
+    def test_second_member_and_replacement_connections(self):
+        for stage in ('second', 'replace', 'admin close'):
+            with self.subTest(stage=stage):
+                trace = Mock()
+                failing = ConnectionError(stage)
+                clients = [trace.admin, failing]
+                expected = [call.admin.close(), call.server.close()]
+                if stage != 'second':
+                    clients = [trace.admin, trace.member, failing]
+                    expected.insert(0, call.member.close())
+                if stage == 'admin close':
+                    clients[-1] = trace.replacement
+                    trace.admin.close.side_effect = failing
+                    expected.insert(2, call.replacement.close())
+                with (
+                    patch.object(members, 'Server', return_value=trace.server),
+                    patch.object(members, 'Client', side_effect=clients),
+                    patch.object(members, 'auth'),
+                    patch.object(members, 'rss', return_value=1),
+                    patch.object(members, 'check_board_and_retirement'),
+                    patch.object(members, 'cmd', side_effect=[b'PASSWORD', b'ERR authentication']),
+                    self.assertRaises(ConnectionError) as error,
+                ):
+                    members.check_last_member('runtime', Path('.'), 0)
+                self.assertIs(error.exception, failing)
+                self.assertEqual(trace.mock_calls, expected)
+
+    def test_structured_handoff_closes_each_client_once(self):
+        for loaded in (False, True):
+            for stage in ('first close', 'replacement', 'second login'):
+                with self.subTest(loaded=loaded, stage=stage):
+                    self.check_handoff(loaded, stage)
+
+    def check_handoff(self, loaded, stage):
+        trace = Mock()
+        failing = ConnectionError(stage)
+        if stage == 'first close':
+            trace.alice.close.side_effect = failing
+        second = failing if stage == 'replacement' else trace.bob
+        with (
+            patch.object(structured, 'Server', return_value=trace.server),
+            patch.object(structured, 'Client', side_effect=[trace.alice, second]),
+            patch.object(structured, 'auth', side_effect=[failing] if loaded else [None, failing]),
+            patch.object(structured, 'check_loaded_articles', return_value=1),
+            self.assertRaises(ConnectionError) as error,
+        ):
+            if loaded:
+                structured.check_loaded_data('runtime', Path('.'), [], 0)
+            else:
+                structured.measure_baseline('runtime', Path('.'), [])
+        self.assertIs(error.exception, failing)
+        expected = [call.alice.close(), call.server.close()]
+        if stage == 'second login':
+            expected.insert(1, call.bob.close())
+        self.assertEqual(trace.mock_calls, expected)
 
 
 class MixedLoad(unittest.TestCase):
