@@ -773,6 +773,21 @@ def main():
     )
 
 
+def _wait_for_web(port):
+    """Retry I/O errors while the installed service starts. Reject wrong content immediately."""
+    url = f'http://127.0.0.1:{port}/notes/api/messages?lang=en'
+    attempts = 50
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(url, timeout=1) as response:
+                assert json.load(response)['name'] == 'Liner notes'
+            return
+        except OSError:
+            if attempt + 1 == attempts:
+                raise
+            time.sleep(0.1)
+
+
 def web_check(bbs_port, account):
     with tempfile.TemporaryDirectory(prefix='jail-web-') as temporary:
         base = Path(temporary)
@@ -806,17 +821,7 @@ telnet=true
         try:
             command(['/bin/sh', rc, 'start'], env=rc_env)
             command(['/bin/sh', rc, 'status'], env=rc_env)
-            for attempt in range(50):
-                try:
-                    with urllib.request.urlopen(
-                        f'http://127.0.0.1:{port}/notes/api/messages?lang=en', timeout=1
-                    ) as response:
-                        assert json.load(response)['name'] == 'Liner notes'
-                    break
-                except OSError:
-                    if attempt == 49:
-                        raise
-                    time.sleep(0.1)
+            _wait_for_web(port)
         finally:
             command(['/bin/sh', rc, 'stop'], env=rc_env)
 
