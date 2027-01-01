@@ -568,7 +568,8 @@ async def link_probe(fixture, core_port, *, password_name='password', script_dir
         fixture.results.append({'link': 'signed TLS import/export, dedicated domain, TLS rotation'})
 
 
-def transfer_fixture(fixture, core, secret):
+def stage_transfer_binaries(fixture):
+    """Resolve both lrzsz tools before staging either under its fixed probe name."""
     receiver = shutil.which('lrz') or shutil.which('rz')
     sender = shutil.which('lsz') or shutil.which('sz')
     if not receiver or not sender:
@@ -580,6 +581,11 @@ def transfer_fixture(fixture, core, secret):
         target.chmod(0o755)
         fixture.label(target, 'bin_t')
         copies.append(target)
+    return copies
+
+
+def transfer_fixture(fixture, core, secret):
+    copies = stage_transfer_binaries(fixture)
     spool = fixture.directory('spool', 'liner_notes_spool_t')
     marker = spool / 'mac-probe'
     scripts = fixture.path / 'transfer-scripts'
