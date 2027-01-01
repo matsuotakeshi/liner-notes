@@ -1,5 +1,6 @@
 """Real lrzsz XY/G peers and independent RTBBS M-LINK/text fixtures."""
 
+import binascii
 from contextlib import ExitStack, closing
 import os
 import pathlib
@@ -72,6 +73,26 @@ def check_xy(root, source, name, path, payload, receiver, sender):
         assert got[: len(payload)] == payload and all(x == 26 for x in got[len(payload) :])
 
 
+def wire_block_size(kind):
+    """Decode only SOH and STX, independently of the sender under test."""
+    assert kind in (b'\x01', b'\x02')
+    return 128 if kind == b'\x01' else 1024
+
+
+def wire_check_matches(block, trailer, *, checksum=False):
+    expected = sum(block) % 256 if checksum else binascii.crc_hqx(block, 0)
+    return int.from_bytes(trailer, 'big') == expected
+
+
+def _read_g_packet(stream):
+    size = wire_block_size(exact(stream, 1))
+    sequence, inverse = exact(stream, 2)
+    data = exact(stream, size)
+    crc = exact(stream, 2)
+    assert sequence ^ inverse == 255 and wire_check_matches(data, crc)
+    return sequence, data
+
+
 def check_ymodem_g(root, source, name, path, payload, sender):
     # lsz is an independent YMODEM-g sender. Receive verifies CRC and sequence.
     target = root / 'receive-g'
@@ -84,35 +105,23 @@ def check_ymodem_g(root, source, name, path, payload, sender):
         lambda fd: engine.receive(target, fd, fd, lambda: None),
     )
     assert received.read_bytes() == payload
-    # Independent strict streaming receiver validates every block of the sender.
-    import binascii
 
     def g_receiver(stream):
-        def packet():
-            start = exact(stream, 1)
-            size = 128 if start == b'\x01' else 1024 if start == b'\x02' else 0
-            assert size
-            sequence, inverse = exact(stream, 2)
-            data = exact(stream, size)
-            crc = int.from_bytes(exact(stream, 2), 'big')
-            assert sequence ^ inverse == 255 and binascii.crc_hqx(data, 0) == crc
-            return sequence, data
-
         stream.sendall(b'G')
-        sequence, header = packet()
+        sequence, header = _read_g_packet(stream)
         assert sequence == 0 and header.startswith(name.encode() + b'\0')
         stream.sendall(b'G')
         got = b''
         sequence = 1
         while len(got) < len(payload):
-            number, data = packet()
+            number, data = _read_g_packet(stream)
             assert number == sequence
             got += data
             sequence = (sequence + 1) & 255
         assert got[: len(payload)] == payload
         assert exact(stream, 1) == b'\x04'
         stream.sendall(b'\x06G')
-        number, data = packet()
+        number, data = _read_g_packet(stream)
         assert number == 0 and not any(data)
 
     fixture(lambda fd: engine.send(path, fd, fd, lambda: None), g_receiver)

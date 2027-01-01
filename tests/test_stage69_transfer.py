@@ -6,7 +6,6 @@ import tempfile
 from contextlib import closing
 import subprocess
 import hashlib
-import binascii
 from connection_fixture import station_client, tracked_connections
 from test_board import Server
 from test_runtime import Client
@@ -16,7 +15,7 @@ from test_members import auth, PASSWORD
 from test_zmodem_menu import transfer
 from zmodem_fixture import register_uploader
 from zmodem_host_fixture import write_transfer_helper
-from test_stage61_protocols import fixture, exact
+from test_stage61_protocols import fixture, exact, wire_block_size, wire_check_matches
 
 from liner_test_paths import ROOT
 
@@ -64,6 +63,19 @@ def _check_download_padding(c, receiver, p, ident, protocol, variant, payload):
     assert got[: len(payload)] == payload and all(x == 26 for x in got[len(payload) :])
 
 
+def _read_x_block(sock, kind, sequence, variant):
+    size = wire_block_size(kind)
+    if sequence == 1:
+        assert size == (1024 if variant == 'k' else 128), (variant, size)
+    number, inverse = exact(sock, 2)
+    assert number == sequence and number ^ inverse == 255
+    block = exact(sock, size)
+    checksum = variant == 's'
+    trailer = exact(sock, 1 if checksum else 2)
+    assert wire_check_matches(block, trailer, checksum=checksum)
+    return block
+
+
 def _check_wire_blocks(receiver, sender, variant, path, payload):
     # Independent receiver verifies actual wire block size and checksum/CRC.
     engine = ZmodemProcess(receiver, sender, 15, protocol='x', x_variant=variant)
@@ -78,18 +90,7 @@ def _check_wire_blocks(receiver, sender, variant, path, payload):
             if kind == b'\x04':
                 sock.sendall(b'\x06')
                 break
-            size = 128 if kind == b'\x01' else 1024 if kind == b'\x02' else 0
-            assert size
-            if seq == 1:
-                assert size == (1024 if variant == 'k' else 128), (variant, size)
-            number, inverse = exact(sock, 2)
-            assert number == seq and number ^ inverse == 255
-            block = exact(sock, size)
-            check = exact(sock, 1 if variant == 's' else 2)
-            assert int.from_bytes(check, 'big') == (
-                sum(block) % 256 if variant == 's' else binascii.crc_hqx(block, 0)
-            )
-            data += block
+            data += _read_x_block(sock, kind, seq, variant)
             seq = (seq + 1) % 256
             sock.sendall(b'\x06')
         assert data[: len(payload)] == payload
