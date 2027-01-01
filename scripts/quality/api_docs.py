@@ -84,6 +84,7 @@ EXTRA_HEADERS = (
     "message_flow_core.h",
     "activity_core.h",
     "activity_repository.h",
+    "member_core.h",
 )
 COMPACTION = {
     "members_compact",
