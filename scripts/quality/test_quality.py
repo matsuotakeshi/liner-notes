@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -114,6 +115,77 @@ class RegistryProbeTests(unittest.TestCase):
                 check_boundaries.check_registries(self.root, self.ssh.name)
         run.assert_called_once_with(self.inventory, cwd=self.root, check=True, timeout=60)
         self.assertEqual(self.snapshot(), self.original)
+
+
+class NumericProbeTests(unittest.TestCase):
+    """Only the expected assertion on a rejected value may satisfy this probe."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.source = self.root / "src/mmm_input.c"
+        self.source.parent.mkdir()
+        self.source.write_bytes(b"/* input */\r\nreturn end && !*end;\r\n")
+
+    def test_compile_only_the_changed_copy_and_confirm_the_assertion(self):
+        original = self.source.read_bytes()
+        result = subprocess.CompletedProcess([], -signal.SIGABRT, stderr=b"value == cases[i].value")
+        with (
+            patch.object(check_behavior, "run") as compile_probe,
+            patch.object(subprocess, "run", return_value=result) as execute,
+            patch("sys.stdout", new_callable=io.StringIO) as output,
+        ):
+            check_behavior.reject_numeric_mutation(self.root)
+        self.assertEqual(self.source.read_bytes(), original)
+        self.assertEqual(
+            (self.root / "changed.c").read_bytes(),
+            b"/* input */\r\nif(end && *end){ *out=99; } return end && !*end;\r\n",
+        )
+        compile_probe.assert_called_once()
+        directory, args = compile_probe.call_args.args
+        self.assertEqual(directory, self.root)
+        self.assertEqual(args.count("changed.c"), 1)
+        self.assertIn("tests/test_mmm_numbers.c", args)
+        self.assertNotIn("src/mmm_input.c", args)
+        execute.assert_called_once_with(
+            ["./numbers"], cwd=self.root, capture_output=True, timeout=10
+        )
+        self.assertEqual(output.getvalue(), "PASS altered numeric output rejected\n")
+
+    def test_missing_or_ambiguous_result_stops_before_build(self):
+        for copies in (0, 2):
+            self.source.write_bytes(b"return end && !*end;\n" * copies)
+            with self.subTest(copies=copies), patch.object(subprocess, "run") as run:
+                with self.assertRaisesRegex(ValueError, "exactly one numeric result"):
+                    check_behavior.reject_numeric_mutation(self.root)
+                run.assert_not_called()
+                self.assertFalse((self.root / "changed.c").exists())
+
+    def test_unrelated_failures_cannot_prove_detection(self):
+        expected = b"value == cases[i].value"
+        cases = ((0, expected), (1, expected), (-signal.SIGABRT, b"other assertion"))
+        for status, message in cases:
+            result = subprocess.CompletedProcess([], status, stderr=message)
+            with (
+                self.subTest(status=status),
+                patch.object(check_behavior, "run"),
+                patch.object(subprocess, "run", return_value=result),
+                patch("sys.stdout", new_callable=io.StringIO) as output,
+            ):
+                with self.assertRaisesRegex(AssertionError, "Missing rejection"):
+                    check_behavior.reject_numeric_mutation(self.root)
+                self.assertEqual(output.getvalue(), "")
+
+    def test_build_failure_does_not_run_a_previous_binary(self):
+        failure = subprocess.CalledProcessError(1, "clang")
+        with (
+            patch.object(check_behavior, "run", side_effect=failure),
+            patch.object(subprocess, "run") as execute,
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            check_behavior.reject_numeric_mutation(self.root)
+        execute.assert_not_called()
 
 
 class BaselineTests(unittest.TestCase):
