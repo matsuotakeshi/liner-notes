@@ -731,6 +731,51 @@ class FreeBSDDelivery(unittest.TestCase):
             with self.subTest(issue=issue), self.assertRaises(ValueError):
                 self.evidence_fixture(connectivity=False, matrix_solaris=issue)
 
+    def test_tagged_solaris_replay_cannot_override_regular_ci(self):
+        original = self._workflow_runs
+
+        def mixed_runs(path, runs, *args):
+            document = original(path, runs, *args)
+            if 'solaris-build-test.yml' in path:
+                (regular,) = document['workflow_runs']
+                regular['display_title'] = None
+                replay = dict(
+                    regular,
+                    id=1000,
+                    run_number=1000,
+                    event='workflow_dispatch',
+                    display_title='Solaris Native CI (v0.74)',
+                    conclusion='success' if regular['conclusion'] == 'failure' else 'failure',
+                )
+                runs[replay['id']] = runs[regular['id']]
+                document['workflow_runs'].append(replay)
+            return document
+
+        with patch.object(self, '_workflow_runs', mixed_runs):
+            (evidence, _), paths = self.evidence_fixture(connectivity=False)
+            self.assertNotEqual(evidence['solaris'], 1000)
+            self.assertEqual(sum('solaris-build-test.yml' in path for path in paths), 1)
+            with self.assertRaisesRegex(ValueError, 'most recent exact-main run'):
+                self.evidence_fixture(connectivity=False, bad_gate='solaris')
+
+    def test_tagged_solaris_run_alone_requires_reviewed_controller(self):
+        original = self._workflow_runs
+
+        def replay_only(path, runs, historical, published, bad_gate):
+            if 'solaris-build-test.yml' in path and self.doc['source_sha'] in path:
+                document = original(path, runs, historical, None, bad_gate)
+                (run,) = document['workflow_runs']
+                run.update(display_title='Solaris Native CI (v0.75)', event='workflow_dispatch')
+                return document
+            return original(path, runs, historical, published, bad_gate)
+
+        with patch.object(self, '_workflow_runs', replay_only):
+            _, paths = self.evidence_fixture(connectivity=False, published_solaris='passed')
+        requests = [path for path in paths if 'solaris-build-test.yml' in path]
+        self.assertEqual(len(requests), 2)
+        self.assertIn(self.doc['source_sha'], requests[0])
+        self.assertIn(self.env['GITHUB_SHA'], requests[1])
+
     def test_published_solaris_receipt_binds_tag_source_controller_and_suite(self):
         (evidence, _), _ = self.evidence_fixture(connectivity=False, published_solaris='passed')
         self.assertNotEqual(evidence['solaris'], evidence['native'])
