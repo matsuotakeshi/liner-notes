@@ -84,14 +84,8 @@ def require_stopped(command, uids):
     ), 'A fixture service still has a live process'
 
 
-def fresh_install(pkg, candidate, version, command, install_argv, edits, samples, directories):
-    """Only after old-package recovery: remove the isolated fixture and test fresh defaults."""
-    import grp
-
-    assert os.geteuid() == 0 and sys.platform.startswith('freebsd')
-    assert command(['/sbin/sysctl', '-n', 'security.jail.jailed']) == '1'
-    assert command(['/bin/hostname']) == 'liner-ci.invalid'
-    assert Path(__file__).resolve() == Path('/ci/source/ci/freebsd_jail_state.py')
+def _fixture_accounts(grp):
+    """Verify the fixed account mapping and exclude foreign group members before removal."""
     accounts = {}
     for name, (uid, group) in ACCOUNTS.items():
         account = pwd.getpwnam(name)
@@ -102,8 +96,11 @@ def fresh_install(pkg, candidate, version, command, install_argv, edits, samples
     assert all(
         user.pw_gid not in accounts.values() or user.pw_name in accounts for user in pwd.getpwall()
     )
-    uids = set(accounts.values())
-    require_stopped(command, uids)
+    return accounts
+
+
+def _fixture_paths():
+    """Check every parent and any existing tree before starting pkg delete."""
     paths = (
         *HOMES,
         '/var/db/liner-notes-link',
@@ -116,13 +113,11 @@ def fresh_install(pkg, candidate, version, command, install_argv, edits, samples
         directory_info(path.parent)
         if os.path.lexists(path):
             directory_info(path)
-    saved = Path('/ci/fresh-install-retained')
-    assert directory_info(saved.parent).st_uid == 0
-    saved.mkdir(mode=0o700)
-    command([pkg, 'delete', '-y', 'liner-notes'])
-    inventory = command([pkg, 'query', '%n']).splitlines()
-    assert 'liner-notes' not in inventory
-    # Keep all trees in place unless every retained entry passes preflight.
+    return paths
+
+
+def _check_retained_paths(pkg, command, paths, edits, samples, directories):
+    """Finish all ownership and content checks before moving even the first tree."""
     for field in ('%Fp', '%D'):
         check_other_owners(paths, command([pkg, 'query', '-a', field]).splitlines())
     if not all(os.path.lexists(name) for name in edits):
@@ -133,6 +128,37 @@ def fresh_install(pkg, candidate, version, command, install_argv, edits, samples
             directory_info(path)
             if name.startswith('/usr/local/'):
                 validate_retained_tree(path, edits, samples, directories)
+
+
+def _check_reinstallation(pkg, command, version, inventory, grp):
+    """Require the intended package and fresh service accounts before checking DAC."""
+    assert command([pkg, 'query', '%v %o', 'liner-notes']) == version + ' comms/liner-notes'
+    assert sorted(command([pkg, 'query', '%n']).splitlines()) == sorted([*inventory, 'liner-notes'])
+    for name, (uid, group) in ACCOUNTS.items():
+        account = pwd.getpwnam(name)
+        assert (account.pw_uid, account.pw_gid, account.pw_dir) == (uid, uid, '/nonexistent')
+        assert grp.getgrgid(uid).gr_name == group
+
+
+def fresh_install(pkg, candidate, version, command, install_argv, edits, samples, directories):
+    """Only after old-package recovery: remove the isolated fixture and test fresh defaults."""
+    import grp
+
+    assert os.geteuid() == 0 and sys.platform.startswith('freebsd')
+    assert command(['/sbin/sysctl', '-n', 'security.jail.jailed']) == '1'
+    assert command(['/bin/hostname']) == 'liner-ci.invalid'
+    assert Path(__file__).resolve() == Path('/ci/source/ci/freebsd_jail_state.py')
+    accounts = _fixture_accounts(grp)
+    uids = set(accounts.values())
+    require_stopped(command, uids)
+    paths = _fixture_paths()
+    saved = Path('/ci/fresh-install-retained')
+    assert directory_info(saved.parent).st_uid == 0
+    saved.mkdir(mode=0o700)
+    command([pkg, 'delete', '-y', 'liner-notes'])
+    inventory = command([pkg, 'query', '%n']).splitlines()
+    assert 'liner-notes' not in inventory
+    _check_retained_paths(pkg, command, paths, edits, samples, directories)
     for name in paths:
         path = Path(name)
         if os.path.lexists(path):
@@ -158,12 +184,7 @@ def fresh_install(pkg, candidate, version, command, install_argv, edits, samples
     assert uids.isdisjoint(user.pw_uid for user in pwd.getpwall())
     assert uids.isdisjoint(group.gr_gid for group in grp.getgrall())
     command(install_argv([pkg, 'add', candidate]))
-    assert command([pkg, 'query', '%v %o', 'liner-notes']) == version + ' comms/liner-notes'
-    assert sorted(command([pkg, 'query', '%n']).splitlines()) == sorted([*inventory, 'liner-notes'])
-    for name, (uid, group) in ACCOUNTS.items():
-        account = pwd.getpwnam(name)
-        assert (account.pw_uid, account.pw_gid, account.pw_dir) == (uid, uid, '/nonexistent')
-        assert grp.getgrgid(uid).gr_name == group
+    _check_reinstallation(pkg, command, version, inventory, grp)
     # No rc service or administrator setup has run since installing this candidate.
     require_stopped(command, uids)
     return private_state(command, PRIVATE)
