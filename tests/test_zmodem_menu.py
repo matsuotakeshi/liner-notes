@@ -384,9 +384,7 @@ def ssh_personal_check(binary, root, data, members, helper, spool, sender, sourc
         language='en',
         options=options,
     )
-    transport = None
-    try:
-        transport = loopback_transport(ssh_port)
+    with closing(server), closing(loopback_transport(ssh_port)) as transport:
         transport.start_client(timeout=10)
         assert (
             transport.get_remote_server_key().get_base64()
@@ -410,10 +408,6 @@ def ssh_personal_check(binary, root, data, members, helper, spool, sender, sourc
         assert code == 0 and b'Personal file received.' in output, (code, output, error)
         assert 'SSHで受信\r\n'.encode() in session.cmd('pfile -t', main)
         assert_spool_empty(spool)
-    finally:
-        if transport is not None:
-            transport.close()
-        server.close()
 
 
 def register_users(binary, data, members, vault):

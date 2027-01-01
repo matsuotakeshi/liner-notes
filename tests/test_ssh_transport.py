@@ -14,7 +14,7 @@ import sys
 import tempfile
 import time
 import paramiko
-from connection_fixture import close_in_order
+from connection_fixture import close_in_order, station_client
 from door_fixture import assert_door_exited, write_python_door
 from member_fixture import register_in_order
 from test_board import Server
@@ -487,12 +487,10 @@ def check_erika_k(connect, screen):
 def check_user_log_restart(binary, root):
     # New connection records keep the existing durable USERLOG format readable.
     again = Server(binary, root / 'notes', members=root / 'members')
-    c = Raw(again.port)
-    auth(c, 'alice')
-    c.send(b'PING\n')
-    c.expect(b'PONG')
-    c.close()
-    again.close()
+    with station_client(again, Raw) as client:
+        auth(client, 'alice')
+        client.send(b'PING\n')
+        client.expect(b'PONG')
 
 
 def check_shared_slots(survivors, connect, telnet, ssh_port):
@@ -534,9 +532,10 @@ def _close_ssh_server(transports, server, forbidden, auth_log_only):
     try:
         close_in_order(transports)
     finally:
-        server.proc.terminate()
-        _, errors = server.proc.communicate(timeout=10)
-        assert server.proc.returncode == 0, errors
+        with server.observe_exit() as proc:
+            proc.terminate()
+            _, errors = proc.communicate(timeout=10)
+        assert proc.returncode == 0, errors
         assert PASSWORD not in errors and forbidden not in errors, 'credential leaked'
         if auth_log_only:
             assert all(line.startswith('SSH auth ') for line in errors.splitlines()), errors
