@@ -16,7 +16,7 @@ import check_behavior
 import check_boundaries
 from c_metrics import measure, new_parser
 from formatting import measure_format
-from scope import classify, inventory, source_kind
+from scope import build_inputs, classify, inventory, source_kind
 
 
 @contextmanager
@@ -310,6 +310,54 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(classify(Path("rc.d/example"), b"#!/bin/sh"), "shell")
         with self.assertRaises(ValueError):
             classify(Path("src/unknown.rs"), b"")
+
+    def test_include_lookup_prefers_the_referring_directory(self):
+        files = {
+            "Makefile": b"tool: src/entry.c tests/example.c solaris/helper.h\n",
+            "tests/example.c": b'#include "near.h"\n  # include "common.h"\n#include <external.h>\n',
+            "tests/near.h": b'#include "parts.inc"\n',
+            "tests/parts.inc": b'#include "items.def"\n',
+            "tests/items.def": b'#include "gen.h"\n',
+            "src/near.h": b"",
+            "src/common.h": b"",
+            "src/external.h": b"",
+            "src/gen.h": b"",
+            "notes.txt": b'#include "external.h"\n',
+        }
+        direct, included, probes = build_inputs(files)
+        self.assertEqual(direct, {"src/entry.c", "tests/example.c", "solaris/helper.h"})
+        self.assertEqual(
+            included,
+            {"tests/near.h", "tests/parts.inc", "tests/items.def", "src/common.h", "src/gen.h"},
+        )
+        self.assertEqual(probes, set())
+
+    def test_reference_labels_do_not_imply_execution(self):
+        files = {
+            "Makefile": b"runner: tests/direct.c",
+            "tests/direct.c": b'#include "local.c"\n',
+            "tests/local.c": b"",
+            "tests/runner.py": b"tests/direct.c local.c probe.c",
+            ".github/workflows/build.yml": b"cc tests/abi.c",
+            "scripts/probe.sh": b"cc tests/ci-a.c",
+            "README.md": b"tests/unlisted.c",
+        }
+        direct, included, probes = build_inputs(files)
+        self.assertEqual(
+            probes,
+            {"tests/direct.c", "tests/local.c", "tests/probe.c", "tests/abi.c", "tests/ci-a.c"},
+        )
+        for name, usage in (
+            ("direct.c", "Makefile"),
+            ("local.c", "include"),
+            ("probe.c", "test/CI reference"),
+            ("unlisted.c", "check manually"),
+        ):
+            with self.subTest(name=name):
+                row = audit.scope_row(
+                    "tests/" + name, b"", "c", direct=direct, included=included, probes=probes
+                )
+                self.assertEqual(row[4], usage)
 
     def test_missing_inputs(self):
         with patch("scope.subprocess.check_output", return_value=b""):
