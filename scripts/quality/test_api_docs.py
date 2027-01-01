@@ -1,6 +1,6 @@
 """Boundary fixtures for generated member API documentation."""
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 import tempfile
 import unittest
@@ -121,36 +121,48 @@ class SourceInventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid"):
             api_docs.check_function_index("page_0", [function], expected)
 
-    def write_function_page(self, root, names):
-        """Generate consistent XML, anchors and index from an independent list of names."""
-        self.populate(("example.h",))
+    @staticmethod
+    def write_function_page(root, entry, names):
+        """Keep the file XML and HTML anchors in sync with this file's index entry."""
+        prefix = entry.attrib["refid"]
         page = ET.Element("doxygen")
         anchors = []
         for pos, name in enumerate(names):
-            refid = f"page_0_1item{pos}"
-            entry = ET.SubElement(self.index[0], "member", kind="function", refid=refid)
-            ET.SubElement(entry, "name").text = name
+            refid = f"{prefix}_1item{pos}"
+            member = ET.SubElement(entry, "member", kind="function", refid=refid)
+            ET.SubElement(member, "name").text = name
             function = ET.fromstring(CONTRACT)
             function.set("id", refid)
             function.find("name").text = name
             page.append(function)
             anchors.append(f'<a id="item{pos}"></a>')
-        (root / "html/page_0.html").write_text("".join(anchors), encoding="utf-8")
+        (root / "html" / f"{prefix}.html").write_text("".join(anchors), encoding="utf-8")
+        ET.ElementTree(page).write(root / "xml" / f"{prefix}.xml")
+
+    def write_function_pages(self, root, pages):
+        """Generate pages independently of the C declarations under test."""
+        self.populate(pages)
+        for entry in self.index:
+            self.write_function_page(root, entry, pages[entry.findtext("name")])
         ET.ElementTree(self.config).write(root / "xml/Doxyfile.xml")
         ET.ElementTree(self.index).write(root / "xml/index.xml")
-        ET.ElementTree(page).write(root / "xml/page_0.xml")
 
-    def test_matching_generated_files_cannot_invent_declarations(self):
+    @contextmanager
+    def documentation_root(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(api_docs, "ROOT", Path(tmp)):
             root = Path(tmp)
             for folder in ("src", "html", "xml"):
                 (root / folder).mkdir()
+            yield root
+
+    def test_matching_generated_files_cannot_invent_declarations(self):
+        with self.documentation_root() as root:
             header = root / "src/example.h"
             header.write_text("int write_row(int fd);\n", encoding="utf-8")
-            self.write_function_page(root, ["write_row"])
+            self.write_function_pages(root, {"example.h": ["write_row"]})
             self.assertEqual(api_docs.verify_pages(root, ("example.h",)), 1)
             for label in ("write_row", "stale"):
-                self.write_function_page(root, ["write_row", label])
+                self.write_function_pages(root, {"example.h": ["write_row", label]})
                 with self.subTest(label=label), self.assertRaisesRegex(ValueError, label):
                     api_docs.verify_pages(root, ("example.h",))
 
