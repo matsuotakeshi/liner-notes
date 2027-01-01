@@ -402,6 +402,57 @@ class Host:
                     'Known service owner missing from quiescence inventory',
                 )
 
+    def _check_rc_service(self, service, included):
+        rc = Path('/usr/local/etc/rc.d') / service
+        if included:
+            trusted(rc)
+            require(rc.is_file(), 'Managed FreeBSD service has no installed rc script')
+        if rc.exists() and not included:
+            trusted(rc)
+            status, output = command(
+                service_command(self.platform, service, 'status'),
+                accepted=(0, 1),
+                with_status=True,
+            )
+            require(
+                status == 1 and ('is not running' in output or 'is not ready' in output),
+                'Omitted BBS service is active or its state is unknown',
+            )
+
+    def _check_systemd_service(self, service, included):
+        import pwd
+
+        if included:
+            owner = command(['/usr/bin/systemctl', 'show', '-p', 'User', '--value', service])
+            require(
+                owner in self.profile['quiescence_users'] and pwd.getpwnam(owner).pw_uid != 0,
+                'Configured systemd service owner is absent from quiescence inventory',
+            )
+        else:
+            status, output = command(
+                service_command(self.platform, service, 'status'),
+                accepted=(0, 3, 4),
+                with_status=True,
+            )
+            require(
+                status != 0 and output in ('inactive', 'failed', 'unknown'),
+                'Omitted BBS service is active or its state is unknown',
+            )
+
+    def _check_omitted_workers(self, users):
+        import pwd
+
+        for user_name in users:
+            try:
+                user = pwd.getpwnam(user_name)
+            except KeyError:
+                continue
+            pgrep = '/bin/pgrep' if self.platform == 'freebsd15' else '/usr/bin/pgrep'
+            require(
+                not command([pgrep, '-u', str(user.pw_uid)], accepted=(0, 1)),
+                'Omitted BBS service account still has running workers',
+            )
+
     def check_service_inventory(self):
         """Only the three known BBS services; never operate unrelated services."""
         import pwd
@@ -415,48 +466,11 @@ class Host:
         for service, users in zip(SERVICES[self.platform], SERVICE_USERS):
             included = service in self.profile['services']
             if self.platform == 'freebsd15':
-                rc = Path('/usr/local/etc/rc.d') / service
-                if included:
-                    trusted(rc)
-                    require(rc.is_file(), 'Managed FreeBSD service has no installed rc script')
-                if rc.exists() and not included:
-                    trusted(rc)
-                    status, output = command(
-                        service_command(self.platform, service, 'status'),
-                        accepted=(0, 1),
-                        with_status=True,
-                    )
-                    require(
-                        status == 1 and ('is not running' in output or 'is not ready' in output),
-                        'Omitted BBS service is active or its state is unknown',
-                    )
-            elif included:
-                owner = command(['/usr/bin/systemctl', 'show', '-p', 'User', '--value', service])
-                require(
-                    owner in self.profile['quiescence_users'] and pwd.getpwnam(owner).pw_uid != 0,
-                    'Configured systemd service owner is absent from quiescence inventory',
-                )
+                self._check_rc_service(service, included)
             else:
-                status, output = command(
-                    service_command(self.platform, service, 'status'),
-                    accepted=(0, 3, 4),
-                    with_status=True,
-                )
-                require(
-                    status != 0 and output in ('inactive', 'failed', 'unknown'),
-                    'Omitted BBS service is active or its state is unknown',
-                )
+                self._check_systemd_service(service, included)
             if not included:
-                for user_name in users:
-                    try:
-                        user = pwd.getpwnam(user_name)
-                    except KeyError:
-                        continue
-                    pgrep = '/bin/pgrep' if self.platform == 'freebsd15' else '/usr/bin/pgrep'
-                    require(
-                        not command([pgrep, '-u', str(user.pw_uid)], accepted=(0, 1)),
-                        'Omitted BBS service account still has running workers',
-                    )
+                self._check_omitted_workers(users)
 
     @contextlib.contextmanager
     def lock(self):
