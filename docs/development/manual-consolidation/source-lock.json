@@ -135,7 +135,7 @@
   ".github/workflows/freebsd-package-lint.yml": "476bd19d0f20fd674c2b2e98fa3711c2b54a99ee3275b9a0fc909bb46ad89870",
   "src/door_lock.h": "6e9e85076288e0478e0b07ec107cac96995bb12909a9fb34ef53b45355b0873c",
   "src/door_lock_helper.c": "de4b94b9d66748ad502fa6956e4a9e6d49400538c14744d44bf6baa97d1d8ff2",
-  "tests/test_door_lock.py": "4b79734c67fb0082f4c3ef15b56b43531177462866d1aba659465f75c6637a44",
+  "tests/test_door_lock.py": "7e18d4af94b1485af7f21ff353e2319b1b01a1b5f31dc860e65b39b508fc1de1",
   "ci/freebsd_fixture_config.py": "43304d3f9b9814d8d0f98bc04205cf2dab69de14cf2c53c6996d4e16750820d4",
   "ci/freebsd_fixture_service.py": "e69c88ae87894981010923a33b2b7efc61cb2194ea5e9bff0011b71f81fef06d",
   "tests/test_freebsd_fixture_service.py": "63d7c5d1e0ffffaa3a30f8914109ae8405238351e0f7d238b6ef4c45feecac75",
