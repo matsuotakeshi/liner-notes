@@ -72,6 +72,44 @@ class SessionTest(unittest.TestCase):
             if not entry[0].startswith(('signal.', 'logging.'))
         ]
 
+    def test_loopback_and_range_checks_precede_device_and_signal_setup(self):
+        for flag, value, reason in (
+            ('--host', '192.0.2.1', 'BBS listener must be loopback'),
+            ('--host', '::', 'BBS listener must be loopback'),
+            ('--port', '0', 'Invalid port or timeout'),
+            ('--port', '65536', 'Invalid port or timeout'),
+            ('--timeout', '-1', 'Invalid port or timeout'),
+        ):
+            with self.subTest(flag=flag, value=value):
+                with (
+                    contextlib.redirect_stderr(io.StringIO()) as stderr,
+                    self.assertRaises(SystemExit) as error,
+                ):
+                    self.invoke(flag, value, '--once')
+                self.assertEqual(error.exception.code, 2)
+                self.assertIn(reason, stderr.getvalue())
+        self.events.signal.signal.assert_not_called()
+        self.events.device.assert_not_called()
+        self.events.socket.create_connection.assert_not_called()
+
+    def test_platform_mismatch_stops_before_acquiring_device(self):
+        args = ['serial', '--platform', 'freebsd', '--device', 'line', '--once']
+        with (
+            patch.object(sc.sys, 'argv', args),
+            patch.object(sc.sys, 'platform', 'linux'),
+            contextlib.redirect_stderr(io.StringIO()) as stderr,
+            self.assertRaises(SystemExit) as error,
+        ):
+            sc.main()
+        self.assertEqual(error.exception.code, 2)
+        self.assertIn('does not match running OS linux', stderr.getvalue())
+        self.events.device.assert_not_called()
+
+    def test_ipv6_and_boundary_options_reach_their_owners(self):
+        self.invoke('--host', '::1', '--port', '65535', '--timeout', '0', '--once')
+        self.events.socket.create_connection.assert_called_once_with(('::1', 65535), timeout=10)
+        self.events.relay.assert_called_once_with(3, self.events.stream, carrier=True, timeout=0)
+
     def test_modem_once(self):
         self.invoke('--mode', 'modem', '--init', 'ATE0', '--once')
         self.assertEqual(
