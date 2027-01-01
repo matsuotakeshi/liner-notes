@@ -53,7 +53,9 @@ runuser -u bbstest -- bash -c '
     fi
     exit 1
   fi
-  LINER_TEST_ZMODEM_SSH=1 make CC=clang PYTHON="$PWD/.web-venv/bin/python" SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-zmodem LRZ=/home/bbstest/lrzsz-check/local/bin/lrz LSZ=/home/bbstest/lrzsz-check/local/bin/lsz
+  LINER_TEST_ZMODEM_SSH=1 make CC=clang PYTHON="$PWD/.web-venv/bin/python" SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 \
+    test-zmodem test-legacy-transfers test-stage64-zmodem test-stage65-zmodem test-stage67-mail-transfer \
+    LRZ=/home/bbstest/lrzsz-check/local/bin/lrz LSZ=/home/bbstest/lrzsz-check/local/bin/lsz
   .web-venv/bin/python tests/test_zmodem_soak.py /home/bbstest/lrzsz-check/local/bin/lrz /home/bbstest/lrzsz-check/local/bin/lsz
   # Match native Linux stack limits; Docker may inherit an unlimited stack.
   ulimit -s 8192

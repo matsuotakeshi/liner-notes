@@ -380,7 +380,10 @@ runtime test-adapters test-userlog test-stage61-userlog test-download-store: src
 test-chat test-userlog test-stage61-userlog test-activity-store test-download-store: src/journal_lock.h src/journal_io.h
 runtime test-adapters vaultctl test-vault-core test-upload-core test-transfer-connector test-chat test-zhost test-userlog test-stage61-userlog memberctl generate-scale generate-members: src/storage_records.inc src/storage_sqlite.c src/storage_sqlite.h src/runtime_limits.h src/session_internal.h
 
-.PHONY: test-stage67
+.PHONY: test-stage67 test-stage67-mail-transfer
+test-stage67-mail-transfer: runtime
+	$(PYTHON) tests/test_stage67_mail_transfer.py ./runtime $(LRZ) $(LSZ)
+
 test-stage67: all
 	$(PYTHON) tests/test_stage67.py ./runtime ./vaultctl
 	$(PYTHON) tests/test_stage67_database.py ./runtime

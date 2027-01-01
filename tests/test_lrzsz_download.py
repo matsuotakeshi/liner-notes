@@ -4,6 +4,7 @@ import hashlib
 import http.client
 import importlib.util
 from pathlib import Path
+import shlex
 import ssl
 import tempfile
 import unittest
@@ -159,6 +160,25 @@ class Retrieval(unittest.TestCase):
 
 
 class WorkflowContracts(unittest.TestCase):
+    def test_linux_exercises_legacy_and_private_transfers_with_built_peers(self):
+        script = (ROOT / 'ci/linux.sh').read_text(encoding='utf-8').replace('\\\n', ' ')
+        commands = [
+            shlex.split(line)
+            for line in script.splitlines()
+            if line.strip().startswith('LINER_TEST_ZMODEM_SSH=1 make ')
+        ]
+        self.assertEqual(len(commands), 1)
+        for target in (
+            'test-zmodem',
+            'test-legacy-transfers',
+            'test-stage64-zmodem',
+            'test-stage65-zmodem',
+            'test-stage67-mail-transfer',
+        ):
+            self.assertIn(target, commands[0])
+        for peer in ('lrz', 'lsz'):
+            self.assertIn(f'{peer.upper()}=/home/bbstest/lrzsz-check/local/bin/{peer}', commands[0])
+
     def test_cache_key_and_both_consumers_use_pinned_source(self):
         for workflow in ('linux.yml', 'selinux.yml'):
             text = (ROOT / '.github/workflows' / workflow).read_text(encoding='utf-8')
