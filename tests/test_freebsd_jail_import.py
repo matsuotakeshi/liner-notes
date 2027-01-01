@@ -12,9 +12,59 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class LinkReadiness(unittest.TestCase):
+    """Load the jail's actual service checks and simulate only their I/O."""
+
+    def setUp(self):
+        entry = runpy.run_path('/ci/source/ci/freebsd_upgrade_jail.py')
+        self.wait = entry['_wait_for_link']
+        self.account = Mock(pw_uid=22)
+        self.pidfile = Mock()
+        self.pidfile.is_file.return_value = True
+        self.control = Mock()
+        self.control.is_socket.return_value = True
+        self.command = Mock()
+        self.clock = Mock()
+        overrides = patch.dict(
+            self.wait.__globals__,
+            LINK_PIDFILE=self.pidfile,
+            LINK_CONTROL=self.control,
+            command=self.command,
+            time=self.clock,
+        )
+        self.addCleanup(overrides.stop)
+        overrides.start()
+
+    def test_waits_for_replacement_supervisor_and_link_child(self):
+        self.pidfile.read_text.side_effect = ['', '101\n', '202\n']
+        self.command.side_effect = ['{"node":"fixture"}', '12 101 22\n24 202 22\n48 202 33']
+        result = self.wait('cfg', self.account, 'fixture', previous='101')
+        self.assertEqual(result, ('202', '24'))
+        self.assertEqual(self.clock.sleep.call_count, 2)
+        self.assertIs(self.command.call_args_list[0].kwargs['user'], self.account)
+
+    def test_stale_supervisor_times_out_without_status_request(self):
+        self.pidfile.read_text.return_value = '101'
+        with self.assertRaisesRegex(AssertionError, 'did not become ready'):
+            self.wait('cfg', self.account, 'fixture', previous='101')
+        self.assertEqual(self.clock.sleep.call_count, 100)
+        self.command.assert_not_called()
+
+    def test_rejects_wrong_node_and_missing_or_ambiguous_child(self):
+        self.pidfile.read_text.return_value = '101'
+        self.command.side_effect = ['{"node":"other"}']
+        with self.assertRaises(AssertionError):
+            self.wait('cfg', self.account, 'fixture')
+        for children in ('12 101 33', '12 101 22\n13 101 22'):
+            with self.subTest(children=children), self.assertRaises(ValueError):
+                self.command.side_effect = ['{"node":"fixture"}', children]
+                self.wait('cfg', self.account, 'fixture')
 
 
 class IsolatedImport(unittest.TestCase):
