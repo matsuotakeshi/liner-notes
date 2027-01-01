@@ -71,10 +71,16 @@ def crash_with_clients(server, factory, count):
             server.close(crash=True)
 
 
-def reconnect_client(clients, current, factory, port):
-    """Drop the old connection before opening its replacement in the same position."""
+def retire_client(clients, current):
+    """Remove by identity before closing, so cleanup never retries a failed close."""
     position = next(i for i, client in enumerate(clients) if client is current)
     clients.pop(position).close()
+    return position
+
+
+def reconnect_client(clients, current, factory, port):
+    """Drop the old connection before opening its replacement in the same position."""
+    position = retire_client(clients, current)
     replacement = factory(port)
     clients.insert(position, replacement)
     return replacement

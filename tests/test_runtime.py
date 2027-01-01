@@ -805,8 +805,18 @@ def early_input(binary):
     print('PASS: early commands follow the greeting on each fresh single-slot session')
 
 
+def _expect_capacity_rejection(port):
+    with socket.create_connection(('127.0.0.1', port), timeout=2) as excess:
+        try:
+            assert excess.recv(1) == b''
+        except ConnectionResetError:
+            pass
+
+
 def slot_capacity(binary):
     """Reject excess connections without disturbing a queued line or stealing a slot."""
+    from connection_fixture import retire_client
+
     env = {**os.environ, 'LINER_LIMIT_CONNECTIONS': '3'}
     with probe(binary, env) as (port, peers):
         for session_id in range(1, 4):
@@ -817,19 +827,15 @@ def slot_capacity(binary):
             tag = f'queued-{turn}'.encode()
             anchor.send(b'WHO\nECHO ' + tag)
             anchor.expect(b'WHO 3')
-            with socket.create_connection(('127.0.0.1', port), timeout=2) as excess:
-                try:
-                    assert excess.recv(1) == b''
-                except ConnectionResetError:
-                    pass
+            _expect_capacity_rejection(port)
             slot = 2 if turn % 2 else 0
             old = peers[slot]
             old.quit()
-            old.close()
+            retire_client(peers, old)
             anchor.send(b'-tail\nWHO\n')
             anchor.expect(tag + b'-tail')
             anchor.expect(b'WHO 2')
-            peers[slot] = Client(port)
+            peers.insert(slot, Client(port))
             assert peers[slot].greeting != old.greeting
             # A rejected connection must not consume the next session ID.
             assert peers[slot].greeting == f'RTBBS-PROBE {turn + 4}'.encode()
@@ -944,8 +950,7 @@ def check_echo_sequence(peer):
 def check_timer_reconnect(first, connect):
     first.send(b'WAIT 1200\n')
     first.expect(b'WAITING')
-    first.close()
-    fresh = connect()
+    fresh = connect(replacing=first)
     fresh.send(b'ECHO fresh\n')
     fresh.expect(b'fresh')
     time.sleep(1.3)
@@ -1012,10 +1017,14 @@ def check_pipelines_and_peers(port):
 
 
 def run(binary):
+    from connection_fixture import retire_client
+
     check_startup_and_limits(binary)
     with probe(binary) as (port, clients):
 
-        def connect():
+        def connect(*, replacing=None):
+            if replacing is not None:
+                retire_client(clients, replacing)
             fresh = Client(port)
             clients.append(fresh)
             return fresh
