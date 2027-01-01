@@ -366,6 +366,61 @@ class BaselineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
             audit.collect({"Makefile": b"all:\n"}, Path(tmp))
 
+    def test_source_tools_share_only_selected_copies_and_cleanup_on_failure(self):
+        files = {
+            "Makefile": b"runtime: src/a.c src/a.h\n",
+            "src/a.c": b"int f(void) { return 1; }\n",
+            "src/a.h": b"int f(void);\n",
+            "tests/z.py": b"if :\r\n",
+            "README.md": b"excluded from tool inputs\n",
+        }
+        warning = ("tests/z.py", 1, "invalid-syntax", "fixture")
+
+        def lint(root, names):
+            copies.append(root)
+            self.assertEqual(names, ["tests/z.py"])
+            snapshot = {
+                p.relative_to(root).as_posix(): p.read_bytes()
+                for p in root.rglob("*")
+                if p.is_file()
+            }
+            self.assertEqual(snapshot, {k: files[k] for k in ("src/a.c", "src/a.h", "tests/z.py")})
+            yield warning
+            if failure == "lint":
+                raise RuntimeError(failure)
+
+        def formatting(root, config, c_names, python_names, warnings):
+            self.assertEqual(config, audit.ROOT)
+            self.assertEqual(copies, [root])
+            self.assertTrue(root.is_dir())
+            self.assertEqual(c_names, ["src/a.c", "src/a.h"])
+            self.assertEqual(python_names, ["tests/z.py"])
+            self.assertEqual(warnings, [warning])
+            yield "tests/z.py", "ruff-parse-blocked"
+            if failure == "format":
+                raise RuntimeError(failure)
+
+        for failure in ("lint", "format", None):
+            copies = []
+            with (
+                self.subTest(failure=failure),
+                tempfile.TemporaryDirectory() as temp,
+                patch("audit.python_warnings", lint),
+                patch("audit.measure_format", formatting),
+            ):
+                output = Path(temp)
+                if failure:
+                    with self.assertRaisesRegex(RuntimeError, failure):
+                        audit.collect(files, output)
+                    self.assertEqual(list(output.iterdir()), [])
+                else:
+                    result = audit.collect(files, output)
+                    rules = [key[1] for key, _ in result]
+                    self.assertEqual(rules, ["invalid-syntax", "ruff-parse-blocked"])
+                    self.assertTrue((output / "counts.json").is_file())
+                self.assertEqual(len(copies), 1)
+                self.assertFalse(copies[0].exists())
+
     def test_tool_failures(self):
         for failure in (FileNotFoundError(), subprocess.CompletedProcess([], 2)):
             with self.subTest(failure=failure), patch("audit.subprocess.run") as run:
