@@ -303,6 +303,25 @@ def relay(fd, connection, *, carrier=False, timeout=300):
                 return 'write closed'
 
 
+def _session(fd, options):
+    """Reset the line after each call, even when the modem or connection fails."""
+    try:
+        if not options.ignore_carrier:
+            dtr(fd, True)
+        if options.mode == 'modem':
+            modem_answer(fd, options.init)
+        with socket.create_connection((options.host, options.port), timeout=10) as connection:
+            logging.info('Serial session connected')
+            reason = relay(
+                fd, connection, carrier=not options.ignore_carrier, timeout=options.timeout
+            )
+            logging.info('Serial session ended: %s', reason)
+    finally:
+        if not options.ignore_carrier:
+            dtr(fd, False)
+        termios.tcflush(fd, termios.TCIOFLUSH)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
@@ -345,21 +364,7 @@ def main():
         logging.info('Serial platform: %s', platform)
         with device(a.device, a.baud, a.flow, platform) as fd:
             while True:
-                try:
-                    if not a.ignore_carrier:
-                        dtr(fd, True)
-                    if a.mode == 'modem':
-                        modem_answer(fd, a.init)
-                    with socket.create_connection((a.host, a.port), timeout=10) as connection:
-                        logging.info('Serial session connected')
-                        reason = relay(
-                            fd, connection, carrier=not a.ignore_carrier, timeout=a.timeout
-                        )
-                        logging.info('Serial session ended: %s', reason)
-                finally:
-                    if not a.ignore_carrier:
-                        dtr(fd, False)
-                    termios.tcflush(fd, termios.TCIOFLUSH)
+                _session(fd, a)
                 if a.once:
                     break
                 time.sleep(1)
