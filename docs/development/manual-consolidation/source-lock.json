@@ -364,7 +364,7 @@
   "help/en/adminstorage.txt": "ced73fe9634e4e55c7750f59aa7d06c038a8ee87bcc3568154055a7779c06522",
   "ci/native_remote.py": "3892ffe5bb52dcbd5e85eef6419a6812220164768450dc660505f9909da89018",
   "ci/native_ssh.py": "6c0e7ea01144274e6ac1313b80286f20ae085ce03e0b81906c353328eff370b7",
-  "ci/selinux_ssh.py": "e3431463b0b081c326ca4bae5eea01f8a25ef63745811458a739f42f7c850eab",
+  "ci/selinux_ssh.py": "923802fdc1d4322ad1823e151f47d82781e1d5db901d158d5418cb20b85362b1",
   ".github/workflows/embedded-ssh-native.yml": "f0a74f35931fa0e7e272c13ea6cfcb9c71fcdec241468174c16e0007b532b8d0",
   "tests/solaris_door_contract_probe.c": "ad8f2e842da881821e9d14b79922eb17374f6d95b0c30e781b403ee5eee2cd2b",
   "ci/prepare-solaris-libssh.sh": "c038d86f0391fa7d02a1f729b8629d54e5896e2beb3ff8a0d41ee2df39805453",
