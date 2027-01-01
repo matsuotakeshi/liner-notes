@@ -455,6 +455,7 @@ test-stage73: all
 	$(PYTHON) tests/test_backup_snapshot.py
 	$(PYTHON) tests/test_stage73_database.py ./runtime
 	$(PYTHON) tests/test_serial_states.py
+	$(PYTHON) tests/test_serial_fixture_cleanup.py
 	$(PYTHON) tests/test_serial_connector.py ./runtime
 	$(PYTHON) tests/test_web_reports.py
 	$(PYTHON) tests/test_link_store.py

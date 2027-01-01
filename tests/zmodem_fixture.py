@@ -6,6 +6,7 @@ import select
 import subprocess
 import time
 
+from connection_fixture import stop_peer
 from member_fixture import register_in_order
 from test_board import Server
 
@@ -36,18 +37,7 @@ def start_upload_sender(right, sender, source, names):
 
 
 def stop_upload_sender(proc, *, disconnect):
-    """Reap the test peer, retaining failures from the original stop attempt."""
-    try:
-        if disconnect:
-            proc.terminate()
-        else:
-            proc.kill()
-        proc.wait(timeout=5)
-    except BaseException:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait(timeout=5)
-        raise
+    stop_peer(proc, terminate_first=disconnect)
 
 
 def relay_until_cut(c, left, pending, cut, deadline, *, poll_interval):

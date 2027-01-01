@@ -75,3 +75,28 @@ def reconnect_client(clients, current, factory, port):
     replacement = factory(port)
     clients.insert(position, replacement)
     return replacement
+
+
+def stop_peer(proc, *, terminate_first):
+    """Reap the test peer, retaining failures from the original stop attempt."""
+    try:
+        if terminate_first:
+            proc.terminate()
+        else:
+            proc.kill()
+        proc.wait(timeout=5)
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+        raise
+
+
+def receive_exact(s, n):
+    """Read one fixed-width reply, including when TCP splits it across packets."""
+    data = b''
+    while len(data) < n:
+        chunk = s.recv(n - len(data))
+        assert chunk
+        data += chunk
+    return data

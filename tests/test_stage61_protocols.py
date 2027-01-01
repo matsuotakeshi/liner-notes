@@ -11,6 +11,7 @@ import threading
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 from zmodem_connector import ZmodemProcess
 from legacy_transfer import LegacyEngine
+from connection_fixture import receive_exact as exact
 from test_zmodem import peer
 
 
@@ -37,15 +38,6 @@ def fixture(action, partner):
     finally:
         a.close()
         t.join(2)
-
-
-def exact(s, n):
-    data = b''
-    while len(data) < n:
-        chunk = s.recv(n - len(data))
-        assert chunk
-        data += chunk
-    return data
 
 
 def check_xy(root, source, name, path, payload, receiver, sender):

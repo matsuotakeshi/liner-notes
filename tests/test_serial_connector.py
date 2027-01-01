@@ -1,5 +1,6 @@
 """Real PTYs: all binary byte values, fragmented Telnet, modem answer, BBS login."""
 
+from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 import concurrent.futures
@@ -12,6 +13,7 @@ import sys
 import tempfile
 import termios
 import time
+from connection_fixture import receive_exact, stop_peer, tracked_connections
 from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -68,12 +70,17 @@ def check_modem_answer(master, fd, pool):
 
 
 def check_telnet_relay(master, fd, pool):
-    listener = socket.socket()
-    listener.bind(('127.0.0.1', 0))
-    listener.listen()
-    client = socket.create_connection(listener.getsockname())
-    peer, _ = listener.accept()
-    listener.close()
+    with tracked_connections() as track:
+        with closing(socket.socket()) as listener:
+            listener.bind(('127.0.0.1', 0))
+            listener.listen()
+            client = track(socket.create_connection(listener.getsockname()))
+            peer, _ = listener.accept()
+            track(peer)
+        check_relay_bytes(master, fd, pool, client, peer)
+
+
+def check_relay_bytes(master, fd, pool, client, peer):
     peer.settimeout(5)
     future = pool.submit(sc.relay, fd, client, timeout=5)
     codec = sc.Telnet()
@@ -81,14 +88,16 @@ def check_telnet_relay(master, fd, pool):
     # Forced single-byte control fragments must not leak onto the PTY.
     for byte in b'\xff\xfb\x01\xff\xfb\x00':
         peer.sendall(bytes([byte]))
-    assert peer.recv(3) == b'\xff\xfd\x01'
-    assert peer.recv(3) == b'\xff\xfd\x00'
+    assert receive_exact(peer, 3) == b'\xff\xfd\x01'
+    assert receive_exact(peer, 3) == b'\xff\xfd\x00'
     peer.sendall(body.replace(b'\xff', b'\xff\xff'))
     assert receive(master, body) == body
     os.write(master, body)
     decoded = bytearray()
     while len(decoded) < len(body):
-        data, reply = codec.feed(peer.recv(8192))
+        raw = peer.recv(8192)
+        assert raw, 'Serial relay EOF before the binary round trip finished'
+        data, reply = codec.feed(raw)
         assert not reply
         decoded.extend(data)
     assert decoded == body
@@ -96,23 +105,25 @@ def check_telnet_relay(master, fd, pool):
     peer.shutdown(socket.SHUT_WR)
     assert receive(master, b'final message') == b'final message'
     assert future.result(timeout=3) == 'BBS closed'
-    client.close()
-    peer.close()
+
+
+@contextmanager
+def serial_line():
+    with ExitStack() as cleanup:
+        master, slave = pty.openpty()
+        cleanup.callback(os.close, slave)
+        cleanup.callback(os.close, master)
+        yield master, slave, os.ttyname(slave)
 
 
 def check_serial_line():
-    master, slave = pty.openpty()
-    path = os.ttyname(slave)
-    saved = termios.tcgetattr(slave)
-    try:
+    with serial_line() as (master, slave, path):
+        saved = termios.tcgetattr(slave)
         check_exclusive_access(path)
         with sc.device(path, 115200, 'none') as fd, concurrent.futures.ThreadPoolExecutor() as pool:
             check_modem_answer(master, fd, pool)
             check_telnet_relay(master, fd, pool)
         assert termios.tcgetattr(slave) == saved
-    finally:
-        os.close(master)
-        os.close(slave)
 
 
 def launch_connector(path, server):
@@ -157,18 +168,14 @@ def check_bbs_session(binary):
         server = Server(
             str(Path(binary).resolve()), station / 'notes', members=station / 'members', telnet=True
         )
-        master, slave = pty.openpty()
-        path = os.ttyname(slave)
-        process = launch_connector(path, server)
-        try:
-            check_login_and_quit(master, process)
-        finally:
-            if process.poll() is None:
-                process.terminate()
-                process.wait(timeout=5)
-            os.close(master)
-            os.close(slave)
-            server.close()
+        with closing(server), serial_line() as (master, _, path):
+            process = launch_connector(path, server)
+            with closing(process.stdout), closing(process.stderr):
+                try:
+                    check_login_and_quit(master, process)
+                finally:
+                    if process.poll() is None:
+                        stop_peer(process, terminate_first=True)
 
 
 def run(binary):
