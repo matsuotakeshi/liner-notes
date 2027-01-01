@@ -55,19 +55,25 @@ def declared_name(node):
     return node.text.decode("utf-8") if node else "<unresolved>"
 
 
+def prototype_identifier(item):
+    """Unwrap pointer returns, but exclude data such as void (*hook)(int)."""
+    while item and item.type == "pointer_declarator":
+        item = item.child_by_field_name("declarator")
+    if not item or item.type != "function_declarator":
+        return None
+    symbol = item.child_by_field_name("declarator")
+    return symbol if symbol and symbol.type == "identifier" else None
+
+
 def header_symbols(nodes):
     for kind in ("typedef", "macro", "enum_value", "struct", "enum"):
         for node in nodes.get(kind, []):
             yield kind, node.start_point.row + 1, declared_name(node)
     for decl in nodes.get("declaration", []):
         for item in decl.children_by_field_name("declarator"):
-            # A pointer return type wraps the function, unlike a function pointer variable.
-            while item and item.type == "pointer_declarator":
-                item = item.child_by_field_name("declarator")
-            if item and item.type == "function_declarator":
-                symbol = item.child_by_field_name("declarator")
-                if symbol and symbol.type == "identifier":
-                    yield "prototype", symbol.start_point.row + 1, declared_name(symbol)
+            symbol = prototype_identifier(item)
+            if symbol:
+                yield "prototype", symbol.start_point.row + 1, declared_name(symbol)
 
 
 def measure(parser, source, header):
