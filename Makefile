@@ -247,6 +247,7 @@ test-stage61-userlog: tests/test_stage61_userlog.c src/userlog.c src/userlog.h s
 
 test-stage61: runtime vaultctl test-stage61-userlog
 	$(PYTHON) tests/test_legacy_send.py
+	$(PYTHON) tests/test_legacy_receive.py
 	$(PYTHON) tests/test_userlog.py ./test-stage61-userlog
 	$(PYTHON) tests/test_stage61.py ./runtime ./vaultctl
 	$(PYTHON) tests/test_stage61_ui.py ./runtime
