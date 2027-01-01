@@ -173,6 +173,41 @@ class RootBoundaryTests(unittest.TestCase):
                 self.assertEqual((target / 'ci/test').stat().st_mode & 0o777, 0o755)
 
 
+class CoreScenarioTests(unittest.TestCase):
+    def test_bootstrap_precedes_link_allowlist_and_connected_checks(self):
+        fixture = Mock()
+        fixture.start.side_effect = ['boot', 'probe', 'restart']
+        args = ['--menu', '--link-accounts', 'members', '2222']
+        scenario = SimpleNamespace(core='core', executable='runtime', port=2222, args=list(args))
+        with (
+            patch.object(native, 'bbs_probe', new=AsyncMock()) as bbs,
+            patch.object(native, 'check_connected_services') as services,
+        ):
+            native.check_core_restarts(fixture, scenario)
+        starts = [call.args for call in fixture.start.call_args_list]
+        self.assertEqual([a[0] for a in starts], ['core0', 'core1', 'core2'])
+        self.assertEqual([a[2] for a in starts], [['--menu', '2222'], args, args])
+        self.assertEqual(scenario.args, args)
+        self.assertEqual(
+            [call.args for call in bbs.await_args_list],
+            [(2222, True), (2222, False), (2222, False)],
+        )
+        services.assert_called_once_with(fixture, scenario)
+        self.assertEqual(
+            [call.args[0] for call in fixture.stop.call_args_list], ['boot', 'probe', 'restart']
+        )
+
+    def test_relocation_keeps_siblings_and_non_path_arguments(self):
+        args = ['--menu', '/ci/core/vault/x', '/ci/core-old/x', '/ci/core', '/ci/core/db']
+        backup = native.relocated_arguments(args, '/ci/core', '/private/restore')
+        recovered = native.relocated_arguments(backup, '/private/restore', '/ci/recovered')
+        self.assertEqual(
+            recovered,
+            ['--menu', '/ci/recovered/vault/x', '/ci/core-old/x', '/ci/core', '/ci/recovered/db'],
+        )
+        self.assertEqual(args[-1], '/ci/core/db')
+
+
 class MaintenanceProbeTests(unittest.TestCase):
     def test_verify_failure_prevents_restore_and_relabel(self):
         fixture = Mock(path=Path('station'), results=[])
