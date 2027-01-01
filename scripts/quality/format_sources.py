@@ -83,6 +83,20 @@ def apply_tools(root, groups):
             )
 
 
+def source_delta(root, groups, files, first):
+    """Check every second-pass result, including paths untouched by the first pass."""
+    changes = {}
+    for language, paths in groups.items():
+        for name in paths:
+            candidate = first[name]
+            if candidate != (root / name).read_bytes():
+                raise ValueError(f"Second formatting pass changed {name}")
+            if candidate != files[name]:
+                check_equivalence(name, files[name], candidate, language)
+                changes[name] = candidate
+    return changes
+
+
 def formatted(files):
     """Return only modified paths. Neither the first nor the second pass touches the checkout."""
     groups = targets(files)
@@ -93,15 +107,7 @@ def formatted(files):
         apply_tools(root, groups)
         first = {name: (root / name).read_bytes() for paths in groups.values() for name in paths}
         apply_tools(root, groups)
-        changes = {}
-        for language, paths in groups.items():
-            for name in paths:
-                if first[name] != (root / name).read_bytes():
-                    raise ValueError(f"Second formatting pass changed {name}")
-                if first[name] != files[name]:
-                    check_equivalence(name, files[name], first[name], language)
-                    changes[name] = first[name]
-    return changes
+        return source_delta(root, groups, files, first)
 
 
 def web_inputs(files):
