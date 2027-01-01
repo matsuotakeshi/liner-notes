@@ -7,8 +7,12 @@ import importlib.util
 import contextlib
 import io
 import os
+import subprocess
 import sys
 import unittest
+from unittest.mock import Mock, call, patch
+
+import ssh_openssh
 from ssh_screen import Screen, MAIL_PROMPT
 from ssh_openssh import pty_ping
 from test_session_boundaries import tokens
@@ -71,6 +75,66 @@ class SshScreenTests(unittest.TestCase):
         screen = Screen(ScriptedChannel([self.notice]))
         with self.assertRaisesRegex(AssertionError, 'missing marker'):
             screen.cmd('MAIL READ 1', MAIL_PROMPT)
+
+
+class OpenSshCleanupTests(unittest.TestCase):
+    def setUp(self):
+        self.child = Mock()
+        self.child.poll.return_value = None
+
+    def test_no_process_or_early_exit_does_not_signal_any_child(self):
+        self.assertEqual(ssh_openssh._reap_ssh_child(None), (None, 'already exited'))
+        self.child.poll.return_value = 42
+        self.assertEqual(ssh_openssh._reap_ssh_child(self.child), (42, 'already exited'))
+        self.child.wait.assert_called_once_with(timeout=5)
+        self.child.terminate.assert_not_called()
+        self.child.kill.assert_not_called()
+
+    def test_normal_shutdown_and_timeout_keep_distinct_diagnostics(self):
+        self.assertEqual(ssh_openssh._reap_ssh_child(self.child), (None, 'test SIGTERM'))
+        self.child.terminate.assert_called_once_with()
+        self.child.wait.assert_called_once_with(timeout=5)
+        self.child.kill.assert_not_called()
+
+        self.child.reset_mock()
+        self.child.wait.side_effect = [subprocess.TimeoutExpired('ssh', 5), -9]
+        self.assertEqual(ssh_openssh._reap_ssh_child(self.child), (None, 'test SIGKILL'))
+        self.child.kill.assert_called_once_with()
+        self.assertEqual(self.child.wait.call_args_list, [call(timeout=5)] * 2)
+
+    def test_failed_termination_or_interrupted_wait_rechecks_ownership(self):
+        for operation in ('terminate', 'wait'):
+            for status in (None, 42):
+                with self.subTest(operation=operation, status=status):
+                    child = Mock()
+                    child.poll.side_effect = [None, status]
+                    error = OSError(operation)
+                    getattr(child, operation).side_effect = [error, -9]
+                    with self.assertRaises(OSError) as caught:
+                        ssh_openssh._reap_ssh_child(child)
+                    self.assertIs(caught.exception, error)
+                    self.assertEqual(child.poll.call_count, 2)
+                    self.assertEqual(child.kill.call_count, int(status is None))
+                    waits = int(operation == 'wait') + int(status is None)
+                    self.assertEqual(child.wait.call_args_list, [call(timeout=5)] * waits)
+
+    def test_slave_error_still_reaps_and_attempts_master_close_once(self):
+        with patch.object(ssh_openssh, 'os') as os_mock:
+            os_mock.close.side_effect = [OSError('slave'), None]
+            with self.assertRaisesRegex(OSError, 'slave'):
+                ssh_openssh._finish_pty(10, 11, self.child)
+            self.assertEqual(os_mock.close.call_args_list, [call(11), call(10)])
+            self.child.wait.assert_called_once_with(timeout=5)
+
+    def test_second_timeout_reaches_the_caller_after_master_close(self):
+        final = subprocess.TimeoutExpired('kill', 5)
+        self.child.wait.side_effect = [subprocess.TimeoutExpired('ssh', 5), final]
+        with patch.object(ssh_openssh, 'os') as os_mock:
+            with self.assertRaises(subprocess.TimeoutExpired) as caught:
+                ssh_openssh._finish_pty(10, None, self.child)
+            self.assertIs(caught.exception, final)
+            self.child.kill.assert_called_once_with()
+            os_mock.close.assert_called_once_with(10)
 
 
 @unittest.skipUnless(os.name == 'posix', 'real PTY checks require POSIX')
