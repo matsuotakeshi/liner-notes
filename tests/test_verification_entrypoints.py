@@ -51,6 +51,135 @@ class TestDriverImports(unittest.TestCase):
                 self.assertFalse(Path(child.call_args.args[0][1]).parent.exists())
 
 
+class InstalledServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.pwd = Mock()
+        self.pwd.getpwnam.return_value = Mock(pw_uid=123, pw_gid=456)
+        self.telnet = Mock()
+        self.client = self.telnet.Client.return_value
+        self.client.cmd.return_value = b'PONG\r\n'
+        self.child = Mock(returncode=0)
+        self.child.stdout.readline.return_value = b'LISTEN 127.0.0.1 2222\n'
+        self.child.poll.return_value = None
+        self.child.stderr.read.side_effect = self.read_errors
+        self.output = io.StringIO()
+        self.options = 'OTHER=1\nLINER_NOTES_OPTIONS="--menu --bind 127.0.0.1 2222"\n'
+
+    def read_errors(self):
+        self.assertTrue(self.child.wait.called, 'stderr read before stopping child')
+        return b'startup error'
+
+    def invoke(self, *, main=True, database=True):
+        with (
+            patch.dict(sys.modules, {'pwd': self.pwd, 'test_telnet': self.telnet}),
+            patch.object(Path, 'mkdir', autospec=True) as mkdir,
+            patch.object(Path, 'read_text', autospec=True, return_value=self.options) as read,
+            patch.object(Path, 'is_file', autospec=True, return_value=database) as exists,
+            patch('os.chown', create=True) as chown,
+            patch('subprocess.Popen', return_value=self.child) as launch,
+            redirect_stdout(self.output),
+        ):
+            runpy.run_path(
+                str(HERE / 'test_linux_service.py'), run_name='__main__' if main else 'driver'
+            )
+        if not main:
+            for action in [
+                self.pwd.getpwnam,
+                mkdir,
+                chown,
+                read,
+                launch,
+                self.telnet.Client,
+                exists,
+            ]:
+                action.assert_not_called()
+            return
+        self.pwd.getpwnam.assert_called_once_with('liner_notes')
+        dirs = [Path('/var/lib/liner-notes'), Path('/var/log/liner-notes')]
+        self.assertEqual(mkdir.call_args_list, [call(p, mode=0o700, exist_ok=True) for p in dirs])
+        self.assertEqual(chown.call_args_list, [call(p, 123, 456) for p in dirs])
+        read.assert_called_once_with(Path('/etc/liner-notes/liner-notes.env'))
+        launch.assert_called_once_with(
+            ['/usr/local/sbin/liner-notes', '--menu', '--bind', '127.0.0.1', '2222'],
+            cwd='/var/lib/liner-notes',
+            user=123,
+            group=456,
+            extra_groups=[],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        exists.assert_called_once_with(Path('/var/lib/liner-notes/liner.sqlite'))
+
+    def test_import_does_not_touch_service_or_accounts(self):
+        self.invoke(main=False)
+        self.assertEqual(self.output.getvalue(), '')
+
+    def test_installed_options_and_service_identity(self):
+        self.invoke()
+        self.telnet.Client.assert_called_once_with(2222)
+        self.assertEqual(self.client.method_calls, [call.until(), call.cmd('PING'), call.close()])
+        self.child.wait.assert_called_once_with(timeout=10)
+        self.child.kill.assert_not_called()
+        self.child.stdout.close.assert_called_once_with()
+        self.child.stderr.close.assert_called_once_with()
+        self.assertIn('PASS installed Linux service', self.output.getvalue())
+
+    def test_wrong_listener_cannot_be_a_prefix_match_or_block_on_stderr(self):
+        for port in ('22220', '2223'):
+            self.telnet.reset_mock()
+            self.child.reset_mock()
+            self.child.stdout.readline.return_value = f'LISTEN 127.0.0.1 {port}\n'.encode()
+            with self.subTest(port=port), self.assertRaisesRegex(AssertionError, 'startup error'):
+                self.invoke()
+            self.telnet.Client.assert_not_called()
+            self.child.wait.assert_called_once_with(timeout=10)
+
+    def test_missing_readiness_is_bounded(self):
+        with patch('threading.Thread') as reader, self.assertRaises(TimeoutError):
+            self.invoke()
+        reader.return_value.join.assert_called_once_with(60)
+        self.child.wait.assert_called_once_with(timeout=10)
+        self.telnet.Client.assert_not_called()
+
+    def test_failed_read_propagates_after_shutdown(self):
+        self.child.stdout.readline.side_effect = OSError('read')
+        with self.assertRaisesRegex(OSError, 'read'):
+            self.invoke()
+        self.child.wait.assert_called_once_with(timeout=10)
+        self.telnet.Client.assert_not_called()
+
+    def test_bad_ping_still_closes_telnet_and_service(self):
+        self.client.cmd.return_value = b'failed'
+        with self.assertRaises(AssertionError):
+            self.invoke()
+        self.client.close.assert_called_once_with()
+        self.child.terminate.assert_called_once_with()
+        self.child.wait.assert_called_once_with(timeout=10)
+        self.child.stdout.close.assert_called_once_with()
+
+    def test_failed_stop_is_reaped_without_reporting_success(self):
+        for failure in (OSError('stop'), subprocess.TimeoutExpired('service', 10)):
+            self.child.reset_mock()
+            if isinstance(failure, OSError):
+                self.child.terminate.side_effect = failure
+            else:
+                self.child.terminate.side_effect = None
+                self.child.wait.side_effect = [failure, -9]
+            with self.subTest(failure=failure), self.assertRaises(type(failure)):
+                self.invoke()
+            self.child.kill.assert_called_once_with()
+            self.child.wait.assert_called_with(timeout=5)
+            self.child.stderr.close.assert_called_once_with()
+        self.assertEqual(self.output.getvalue(), '')
+
+    def test_exit_code_and_created_database_remain_mandatory(self):
+        for status, database in ((1, True), (0, False)):
+            self.child.returncode = status
+            with self.subTest(status=status), self.assertRaises(AssertionError):
+                self.invoke(database=database)
+        self.assertEqual(self.output.getvalue(), '')
+
+
 class DoorOwnerDriver(unittest.TestCase):
     def setUp(self):
         self.process = Mock()
