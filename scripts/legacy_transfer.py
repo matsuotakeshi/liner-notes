@@ -252,62 +252,76 @@ class LegacyEngine:
         wire = Wire(readfd, writefd, self.timeout, authorize)
         with raw_terminal(readfd):
             if self.protocol == 'g':
-
-                def packet(seq, data, size):
-                    data = data.ljust(size, b'\x1a')
-                    wire.write(
-                        (b'\x01' if size == 128 else b'\x02')
-                        + bytes((seq, 255 - seq))
-                        + data
-                        + binascii.crc_hqx(data, 0).to_bytes(2, 'big')
-                    )
-
-                for path in paths:
-                    wire.expect(b'G')
-                    header = path.name.encode() + b'\0' + str(path.stat().st_size).encode() + b'\0'
-                    if len(header) > 128:
-                        raise TransferFailure('YMODEM header too long')
-                    packet(0, header.ljust(128, b'\0'), 128)
-                    wire.expect(b'G')
-                    sequence = 1
-                    with path.open('rb') as f:
-                        while block := f.read(1024):
-                            packet(sequence, block, 1024)
-                            sequence = (sequence + 1) & 255
-                    wire.write(b'\x04')
-                    wire.expect(b'\x06')
-                    if completed:
-                        completed(path)
-                wire.expect(b'G')
-                packet(0, b'\0' * 128, 128)
+                self._yg_send(paths, wire, completed)
             elif self.protocol == 't':
-                if len(paths) != 1:
-                    raise TransferFailure('Text batch unsupported')
-                # Validate before exposing any content or falsely delimiting a file.
-                with paths[0].open('rb') as f:
-                    while block := f.read(65536):
-                        if any(x < 32 and x not in (9, 10, 13) or x == 127 for x in block):
-                            raise TransferFailure('Not a text file')
-                with paths[0].open('rb') as f:
-                    while block := f.read(65536):
-                        wire.write(block)
-                wire.write(b'\x1a')
+                self._text_send(paths, wire)
             elif self.protocol == 'm':
-                for path in paths:
-                    if ' ' in path.name:
-                        raise TransferFailure('M-LINK filename cannot contain spaces')
-                    wire.expect(b'M')
-                    wire.write(
-                        f'{path.name} {path.stat().st_size} {datetime.datetime.now(datetime.timezone.utc):%Y%m%d%H%M}\r'.encode()
-                    )
-                    wire.expect(b'M')
-                    with path.open('rb') as f:
-                        while block := f.read(65536):
-                            wire.write(block)
-                    wire.expect(b'E')
-                    if completed:
-                        completed(path)
-                wire.write(b'\r')
+                self._m_send(paths, wire, completed)
             else:
                 raise TransferFailure('Unsupported protocol')
         authorize()
+
+    @staticmethod
+    def _yg_send(paths, wire, completed):
+        for path in paths:
+            wire.expect(b'G')
+            header = path.name.encode() + b'\0' + str(path.stat().st_size).encode() + b'\0'
+            if len(header) > 128:
+                raise TransferFailure('YMODEM header too long')
+            _write_yg_packet(wire, 0, header.ljust(128, b'\0'), 128)
+            wire.expect(b'G')
+            sequence = 1
+            with path.open('rb') as f:
+                while block := f.read(1024):
+                    _write_yg_packet(wire, sequence, block, 1024)
+                    sequence = (sequence + 1) & 255
+            wire.write(b'\x04')
+            wire.expect(b'\x06')
+            if completed:
+                completed(path)
+        wire.expect(b'G')
+        _write_yg_packet(wire, 0, b'\0' * 128, 128)
+
+    @staticmethod
+    def _text_send(paths, wire):
+        if len(paths) != 1:
+            raise TransferFailure('Text batch unsupported')
+        # Validate before exposing any content or falsely delimiting a file.
+        with paths[0].open('rb') as f:
+            while block := f.read(65536):
+                if any(x < 32 and x not in (9, 10, 13) or x == 127 for x in block):
+                    raise TransferFailure('Not a text file')
+        _write_file(wire, paths[0])
+        wire.write(b'\x1a')
+
+    @staticmethod
+    def _m_send(paths, wire, completed):
+        for path in paths:
+            if ' ' in path.name:
+                raise TransferFailure('M-LINK filename cannot contain spaces')
+            wire.expect(b'M')
+            size = path.stat().st_size
+            timestamp = datetime.datetime.now(datetime.timezone.utc)
+            wire.write(f'{path.name} {size} {timestamp:%Y%m%d%H%M}\r'.encode())
+            wire.expect(b'M')
+            _write_file(wire, path)
+            wire.expect(b'E')
+            if completed:
+                completed(path)
+        wire.write(b'\r')
+
+
+def _write_file(wire, path):
+    with path.open('rb') as f:
+        while block := f.read(65536):
+            wire.write(block)
+
+
+def _write_yg_packet(wire, sequence, data, size):
+    data = data.ljust(size, b'\x1a')
+    wire.write(
+        (b'\x01' if size == 128 else b'\x02')
+        + bytes((sequence, 255 - sequence))
+        + data
+        + binascii.crc_hqx(data, 0).to_bytes(2, 'big')
+    )
