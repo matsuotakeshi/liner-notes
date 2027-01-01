@@ -333,7 +333,7 @@
   "tests/test_session_operations_harness.py": "b51979c6689281961e195293cb3133f0754e65b560d5056313a29ef7b658e3cb",
   "src/operation.h": "44157be6a19fa036d03da51890a3fab86d7775b914a60b153b37d8e38db83e00",
   "src/operation_pages.h": "c7a4780696cd6b6107ef63092c5bd4ffef87a0b46d4f248632be6eca3dcc114f",
-  "src/session_ui.h": "38d2a57eb2b6ed3b5898d5d69512c396cd37c1c78c26614ab8d83a344a5fa4bd",
+  "src/session_ui.h": "0eab9ed05fc3e0cb2249e7347bc2dff5e18282dd38d7cfa2b5d3c73928f3089b",
   "src/session_ui.c": "a01a1e666143bdddd3d1a4e6f350bb5832b13c0cc7ac693aee5c4a0bcfd1140b",
   "src/session_rtbbs.c": "e337e763d8cc771c7b3e85584eca7d5db3ff375e82f53b5dc83bba782dbd0f22",
   "tests/test_session_ui.c": "1b6f4470625498c1e3ddb682e26cd84ecc5faa08f040e711171a3036e9fc4f68",
