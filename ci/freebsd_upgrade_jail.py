@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Actual pkg/account/service acceptance; refuses to execute outside its jail."""
 
-import asyncio
 import hashlib
 import json
 import os
