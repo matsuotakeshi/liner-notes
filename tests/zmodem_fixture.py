@@ -12,6 +12,17 @@ from test_board import Server
 
 
 @contextmanager
+def signal_failure(failed, barrier):
+    """Cancel transfers and release waiting peers before the pool joins."""
+    try:
+        yield
+    except BaseException:
+        failed.set()
+        barrier.abort()
+        raise
+
+
+@contextmanager
 def count_sent_bytes(terminal):
     """Measure resume traffic, restoring the original sender even on peer failure."""
     sent = [0]

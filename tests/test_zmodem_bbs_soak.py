@@ -22,6 +22,7 @@ from test_zmodem_menu import (
     spool_contents,
     transfer,
 )
+from zmodem_fixture import signal_failure
 from zmodem_host_fixture import write_transfer_helper
 
 SLOTS = 24
@@ -135,17 +136,6 @@ def report_slots(binary, overlap, intervals, expected):
             )
         )
     )
-
-
-@contextmanager
-def signal_failure(failed, barrier):
-    """Wake paced sends and both receiver barriers before waiting for peers."""
-    try:
-        yield
-    except BaseException:
-        failed.set()
-        barrier.abort()
-        raise
 
 
 @contextmanager

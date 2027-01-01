@@ -13,6 +13,7 @@ import tempfile
 import time
 
 from test_zmodem import peer
+from zmodem_fixture import signal_failure
 from zmodem_connector import MAX_BATCH_BYTES, MAX_BATCH_FILES, MAX_BYTES, ZmodemProcess
 
 
@@ -120,12 +121,8 @@ def summarize(results, args):
 
 
 def worker(slot, root, args):
-    try:
+    with signal_failure(failed, ready):
         return exercise(slot, root, args)
-    except BaseException:
-        failed.set()
-        ready.abort()
-        raise
 
 
 def parse_options():
@@ -163,12 +160,16 @@ def run_workers(parser, args, batch_size):
     with tempfile.TemporaryDirectory(prefix="ln-zmodem-soak-") as scratch:
         if shutil.disk_usage(scratch).free < 2 * args.parallel * batch_size + 64 * 1024**2:
             parser.error("insufficient scratch space for concurrent senders and receivers")
-        with ProcessPoolExecutor(
-            args.parallel,
-            mp_context=ctx,
-            initializer=setup,
-            initargs=(ctx.Barrier(args.parallel), ctx.Event()),
-        ) as pool:
+        barrier, stop = ctx.Barrier(args.parallel), ctx.Event()
+        with (
+            ProcessPoolExecutor(
+                args.parallel,
+                mp_context=ctx,
+                initializer=setup,
+                initargs=(barrier, stop),
+            ) as pool,
+            signal_failure(stop, barrier),
+        ):
             tasks = [
                 pool.submit(worker, slot, Path(scratch), args) for slot in range(args.parallel)
             ]
