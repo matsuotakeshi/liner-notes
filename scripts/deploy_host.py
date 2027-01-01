@@ -796,11 +796,8 @@ class Host:
             'Installed version mismatch',
         )
 
-    def health(self, release):
-        from deploy_restore import health_probes
-
-        for service in self.profile['services']:
-            command(service_command(self.platform, service, 'status'))
+    def _check_runtime(self):
+        """Check that the live process and restore probe use the packaged executable."""
         if self.platform == 'freebsd15':
             expected_binary = '/usr/local/sbin/liner-notes'
             pid = int(Path(self.profile['runtime_pidfile']).read_text().strip())
@@ -840,6 +837,13 @@ class Host:
             self.profile['restore_application']['executable'] == expected_binary,
             'Restore probe must use the same packaged executable',
         )
+
+    def health(self, release):
+        from deploy_restore import health_probes
+
+        for service in self.profile['services']:
+            command(service_command(self.platform, service, 'status'))
+        self._check_runtime()
         health_probes(self.profile['probes'])
         inventory = self.inventory()
         if release:

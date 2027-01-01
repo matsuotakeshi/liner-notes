@@ -220,6 +220,44 @@ def link_status_probe(probe, readiness_seconds):
         )
 
 
+def _connect_probe(probe, readiness_seconds):
+    deadline = time.monotonic() + readiness_seconds
+    while True:
+        try:
+            return socket.create_connection((probe['host'], probe['port']), timeout=2)
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise ValueError('Local service did not become ready') from None
+            time.sleep(0.2)
+
+
+def _send_probe(stream, protocol, payload):
+    if protocol:
+        # The BBS closes password mode unless the client
+        # accepts server echo. Do not send credentials if
+        # that negotiation did not happen or was revoked.
+        require(protocol.remote_echo, 'Telnet health probe has not accepted server echo')
+        protocol.send_bytes(payload)
+    else:
+        stream.sendall(payload)
+
+
+def _expect_probe(stream, protocol, received, expected):
+    require(expected, 'Health check expectation must not be empty')
+    deadline = time.monotonic() + 10
+    while expected not in received and len(received) < 1024 * 1024 and time.monotonic() < deadline:
+        if protocol:
+            protocol.receive()
+        else:
+            block = stream.recv(8192)
+            require(block, 'Health probe ended early')
+            received.extend(block)
+    require(expected in received, 'Health probe did not match its expected response')
+    # Preserve later prompts coalesced into the same TCP read.
+    end = received.index(expected) + len(expected)
+    del received[:end]
+
+
 def health_probes(probes, readiness_seconds=30):
     """Local raw TCP or Telnet exchanges, without shell or external hosts.
 
@@ -239,16 +277,7 @@ def health_probes(probes, readiness_seconds=30):
         )
         transport = probe.get('transport', 'raw')
         require(transport in ('raw', 'telnet'), 'Invalid health probe transport')
-        deadline = time.monotonic() + readiness_seconds
-        while True:
-            try:
-                connection = socket.create_connection((probe['host'], probe['port']), timeout=2)
-                break
-            except OSError:
-                if time.monotonic() >= deadline:
-                    raise ValueError('Local service did not become ready') from None
-                time.sleep(0.2)
-        with connection as stream:
+        with _connect_probe(probe, readiness_seconds) as stream:
             stream.settimeout(10)
             protocol = None
             if transport == 'telnet':
@@ -258,35 +287,8 @@ def health_probes(probes, readiness_seconds=30):
             received = protocol.buf if protocol else bytearray()
             for exchange in probe['exchanges']:
                 if exchange.get('send'):
-                    payload = exchange['send'].encode('utf-8')
-                    if protocol:
-                        # The BBS closes password mode unless the client
-                        # accepts server echo. Do not send credentials if
-                        # that negotiation did not happen or was revoked.
-                        require(
-                            protocol.remote_echo, 'Telnet health probe has not accepted server echo'
-                        )
-                        protocol.send_bytes(payload)
-                    else:
-                        stream.sendall(payload)
-                expected = exchange['expect'].encode('utf-8')
-                require(expected, 'Health check expectation must not be empty')
-                deadline = time.monotonic() + 10
-                while (
-                    expected not in received
-                    and len(received) < 1024 * 1024
-                    and time.monotonic() < deadline
-                ):
-                    if protocol:
-                        protocol.receive()
-                    else:
-                        block = stream.recv(8192)
-                        require(block, 'Health probe ended early')
-                        received.extend(block)
-                require(expected in received, 'Health probe did not match its expected response')
-                # Preserve later prompts coalesced into the same TCP read.
-                end = received.index(expected) + len(expected)
-                del received[:end]
+                    _send_probe(stream, protocol, exchange['send'].encode('utf-8'))
+                _expect_probe(stream, protocol, received, exchange['expect'].encode('utf-8'))
 
 
 def _prepare_application_copy(temporary, source, source_root, restored, profile, user):
