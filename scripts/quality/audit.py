@@ -222,14 +222,34 @@ def comparison_reference(prepared, changes, after):
     return prepared | {name: data for name, data in changes.items() if name not in pending}
 
 
-def main():
-    dependencies()
+def validated_baseline():
+    """Stop before measuring the candidate if the fixed tree no longer matches its inventory."""
     fixed = reference()
     collect(fixed, OUTPUT / "baseline")
     expected = json.loads((HERE / "baseline.json").read_text(encoding="utf-8"))
     observed = json.loads((OUTPUT / "baseline/counts.json").read_text(encoding="utf-8"))
     if observed != expected:
         raise ValueError("Baseline changed: inspect scope, versions and diagnostics")
+    return fixed
+
+
+def report_additions(before, after):
+    """Keep every new diagnostic in the artifact and limit only the console preview."""
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    (OUTPUT / "revisions.txt").write_text(f"{BASE}\n{revision}\n", encoding="ascii", newline="\n")
+    new = list(additions(before, after))
+    write_table(OUTPUT, "new.csv", "path line rule", new)
+    print(
+        f"Comparison from {BASE}: {len(before)} diagnostics; current {len(after)}, new {len(new)}"
+    )
+    for path, line, code in new[:40]:
+        print(f"{path}:{line}: {code}")
+    return int(bool(new))
+
+
+def main():
+    dependencies()
+    fixed = validated_baseline()
     after = collect(inventory(ROOT), OUTPUT / "candidate")
     prepared = prepare_reference(fixed)
     changes = formatted(prepared)
@@ -244,16 +264,7 @@ def main():
             for name, data in sorted(changes.items())
         ],
     )
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    (OUTPUT / "revisions.txt").write_text(f"{BASE}\n{revision}\n", encoding="ascii", newline="\n")
-    new = list(additions(before, after))
-    write_table(OUTPUT, "new.csv", "path line rule", new)
-    print(
-        f"Comparison from {BASE}: {len(before)} diagnostics; current {len(after)}, new {len(new)}"
-    )
-    for path, line, code in new[:40]:
-        print(f"{path}:{line}: {code}")
-    return int(bool(new))
+    return report_additions(before, after)
 
 
 if __name__ == "__main__":
