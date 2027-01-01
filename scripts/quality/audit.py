@@ -14,7 +14,7 @@ import tempfile
 import zipfile
 
 from c_metrics import measure, new_parser
-from formatting import executable, measure_format
+from formatting import executable, measure_format, source_batches
 from format_sources import check_equivalence, formatted
 from scope import C_INPUTS, EXCLUSIONS, build_inputs, inventory, materialize, source_kind
 
@@ -43,8 +43,7 @@ def reference():
 def python_warnings(directory, names):
     """Use explicit files and the pinned rules in both trees. Exit 2 is a tool failure."""
     tool = executable("ruff")
-    for start in range(0, len(names), 60):
-        batch = names[start : start + 60]
+    for batch in source_batches(names):
         result = subprocess.run(
             [
                 tool,
@@ -61,16 +60,21 @@ def python_warnings(directory, names):
             stdout=subprocess.PIPE,
             check=False,
         )
-        if result.returncode not in {0, 1}:
-            raise RuntimeError(f"Ruff failed with status {result.returncode}")
-        reports = json.loads(result.stdout)
-        if not isinstance(reports, list) or bool(reports) != bool(result.returncode):
-            raise ValueError("Inconsistent Ruff output")
-        for item in reports:
-            path = Path(item["filename"]).relative_to(directory).as_posix()
-            if path not in batch or item["code"] == "E902":
-                raise ValueError(f"Bad Ruff input: {path}")
-            yield path, item["location"]["row"], item["code"], item["message"]
+        yield from ruff_diagnostics(directory, batch, result)
+
+
+def ruff_diagnostics(directory, batch, result):
+    """Accept only reports consistent with this invocation's status and inputs."""
+    if result.returncode not in {0, 1}:
+        raise RuntimeError(f"Ruff failed with status {result.returncode}")
+    reports = json.loads(result.stdout)
+    if not isinstance(reports, list) or bool(reports) != bool(result.returncode):
+        raise ValueError("Inconsistent Ruff output")
+    for item in reports:
+        path = Path(item["filename"]).relative_to(directory).as_posix()
+        if path not in batch or item["code"] == "E902":
+            raise ValueError(f"Bad Ruff input: {path}")
+        yield path, item["location"]["row"], item["code"], item["message"]
 
 
 def write_table(directory, name, fields, rows):

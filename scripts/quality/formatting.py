@@ -10,9 +10,15 @@ def executable(name):
     return Path(sys.executable).parent / (name + ".exe" if sys.platform == "win32" else name)
 
 
+def source_batches(names):
+    """Keep the original order and bound each read-only tool invocation."""
+    limit = 60
+    for start in range(0, len(names), limit):
+        yield names[start : start + limit]
+
+
 def changed_files(root, names, command, pattern):
-    for start in range(0, len(names), 60):
-        batch = names[start : start + 60]
+    for batch in source_batches(names):
         result = subprocess.run(
             [*command, "--", *batch],
             cwd=root,
