@@ -35,6 +35,66 @@ def baseline_reports(tracked):
         yield root
 
 
+class RegistryProbeTests(unittest.TestCase):
+    def setUp(self):
+        tree = tempfile.TemporaryDirectory()
+        self.addCleanup(tree.cleanup)
+        self.root = Path(tree.name)
+        src = self.root / "src"
+        src.mkdir()
+        self.ui = src / "session_ui.c"
+        self.ssh = src / "session.c"
+        self.messages = src / "display_resources.c"
+        self.ui.write_bytes(b"session_ui_rtbbs()\r\n")
+        self.ssh.write_bytes(b"OPENSSL_cleanse(q);\nOPENSSL_cleanse(line);\n")
+        self.messages.write_bytes(b'"LANGUAGE_CHANGED",\r\n   "LANGUAGE_ERROR", "LANGUAGE_LIST"')
+        self.original = self.snapshot()
+        self.inventory = [sys.executable, "-B", "tests/display_menu_inventory.py", "--check"]
+        self.sources = [sys.executable, "-B", "tests/test_ssh_sources.py", "SshSources"]
+
+    def snapshot(self):
+        return {path: path.read_bytes() for path in (self.ui, self.ssh, self.messages)}
+
+    def test_registry_probes_change_one_file_at_a_time_and_restore_bytes(self):
+        seen = []
+
+        def run(command, *, cwd, check, timeout, capture_output=False):
+            self.assertEqual((cwd, timeout), (self.root, 60))
+            changes = self.snapshot().items() - self.original.items()
+            seen.append((command, changes))
+            self.assertEqual((check, capture_output), (not changes, bool(changes)))
+            diagnostics = {
+                self.ui: b"registered UI and packaged UI directories disagree",
+                self.ssh: b"FAIL: test_authentication_uses_worker",
+                self.messages: b"display message order differs",
+            }
+            stderr = b"".join(diagnostics[path] for path, _ in changes)
+            return subprocess.CompletedProcess(command, int(bool(changes)), stderr=stderr)
+
+        with patch("check_boundaries.subprocess.run", side_effect=run), patch("builtins.print"):
+            check_boundaries.check_registries(self.root, self.ssh.name)
+        swapped = b'"LANGUAGE_ERROR",\r\n   "LANGUAGE_CHANGED", "LANGUAGE_LIST"'
+        self.assertEqual(
+            seen,
+            [
+                (self.inventory, set()),
+                (self.inventory, {(self.ui, b"session_ui_missing()\r\n")}),
+                (self.sources, set()),
+                (self.sources, {(self.ssh, b"missing_cleanse(q);\nmissing_cleanse(line);\n")}),
+                (self.inventory, {(self.messages, swapped)}),
+            ],
+        )
+        self.assertEqual(self.snapshot(), self.original)
+
+    def test_failed_initial_inventory_stops_before_changes(self):
+        failure = subprocess.CalledProcessError(1, self.inventory)
+        with patch("check_boundaries.subprocess.run", side_effect=failure) as run:
+            with self.assertRaises(subprocess.CalledProcessError):
+                check_boundaries.check_registries(self.root, self.ssh.name)
+        run.assert_called_once_with(self.inventory, cwd=self.root, check=True, timeout=60)
+        self.assertEqual(self.snapshot(), self.original)
+
+
 class BaselineTests(unittest.TestCase):
     def test_negative_probe_requires_a_real_change(self):
         with tempfile.TemporaryDirectory() as tmp, patch("check_boundaries.subprocess.run") as run:
