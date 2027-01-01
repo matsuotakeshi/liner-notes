@@ -422,6 +422,83 @@ class ProbeExchange(unittest.TestCase):
         self.connect.assert_not_called()
 
 
+class ServiceInventory(PrivateFiles):
+    def setUp(self):
+        super().setUp()
+        self.host.platform = 'rocky10'
+        self.host.profile = {
+            'services': ['liner-notes.service'],
+            'quiescence_users': ['liner_notes'],
+        }
+        self.ids = {'liner_notes': 10, 'liner_notes_web': 11, 'liner_link': 12}
+
+        def account(name):
+            return SimpleNamespace(pw_uid=self.ids[name])
+
+        self.enterContext(patch.dict(sys.modules, {'pwd': SimpleNamespace(getpwnam=account)}))
+
+    def test_check_both_omitted_accounts_including_alternative_link_name(self):
+        self.command.side_effect = ['', 'liner_notes', (3, 'inactive'), '', (4, 'unknown'), '123']
+        with self.assertRaisesRegex(ValueError, 'still has running workers'):
+            self.host.check_service_inventory()
+        self.assertEqual(
+            self.command.call_args_list,
+            [
+                call(['/usr/bin/ps', '-ax', '-o', 'uid=', '-o', 'command=']),
+                call(
+                    ['/usr/bin/systemctl', 'show', '-p', 'User', '--value', 'liner-notes.service']
+                ),
+                call(
+                    ['/usr/bin/systemctl', 'is-active', 'liner-notes-web.service'],
+                    accepted=(0, 3, 4),
+                    with_status=True,
+                ),
+                call(['/usr/bin/pgrep', '-u', '11'], accepted=(0, 1)),
+                call(
+                    ['/usr/bin/systemctl', 'is-active', 'liner-notes-link.service'],
+                    accepted=(0, 3, 4),
+                    with_status=True,
+                ),
+                call(['/usr/bin/pgrep', '-u', '12'], accepted=(0, 1)),
+            ],
+        )
+
+    def test_configured_systemd_user_must_be_nonroot(self):
+        self.ids['liner_notes'] = 0
+        self.command.side_effect = ['', 'liner_notes']
+        with self.assertRaisesRegex(ValueError, 'Configured systemd service owner'):
+            self.host.check_service_inventory()
+        self.assertEqual(self.command.call_count, 2)
+
+    def freebsd(self):
+        self.host.platform = 'freebsd15'
+        self.host.profile['services'] = ['liner_notes']
+        self.enterContext(patch.object(Path, 'is_file', return_value=True))
+        self.enterContext(patch.object(Path, 'exists', side_effect=[True, True, False]))
+
+    def test_freebsd_omitted_workers_checked_even_without_rc_file(self):
+        self.freebsd()
+        self.command.side_effect = ['', (1, 'web is not ready'), '', '123']
+        with self.assertRaisesRegex(ValueError, 'still has running workers'):
+            self.host.check_service_inventory()
+        self.assertEqual(
+            self.command.call_args_list[1],
+            call(
+                ['/usr/sbin/service', 'liner_notes_web', 'onestatus'],
+                accepted=(0, 1),
+                with_status=True,
+            ),
+        )
+        self.assertEqual(self.command.call_args, call(['/bin/pgrep', '-u', '12'], accepted=(0, 1)))
+
+    def test_freebsd_unknown_status_is_not_inactive(self):
+        self.freebsd()
+        self.command.side_effect = ['', (1, 'unavailable')]
+        with self.assertRaisesRegex(ValueError, 'active or its state is unknown'):
+            self.host.check_service_inventory()
+        self.assertEqual(self.command.call_count, 2)
+
+
 class HostHealth(PrivateFiles):
     def setUp(self):
         super().setUp()
