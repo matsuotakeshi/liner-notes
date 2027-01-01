@@ -309,6 +309,31 @@ class DocumentationTests(unittest.TestCase):
                     )
                 )
 
+    def test_header_inventory_distinguishes_callbacks_and_inline_functions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            header = Path(directory) / "notifications.h"
+            header.write_bytes(
+                b"typedef int (*Resolver)(int);\n"
+                b"void (*sink)(int), update(void);\n"
+                b"const char **names(void), *label(void);\n"
+                b"static inline int ready(int n) { return n > 0; }\n"
+            )
+            parser = api_docs.c_metrics.new_parser()
+            self.assertEqual(
+                api_docs.expected_functions(parser, header),
+                {"update", "names", "label", "ready"},
+            )
+
+    def test_broken_header_must_not_publish_a_partial_inventory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            header = Path(directory) / "broken.h"
+            parser = api_docs.c_metrics.new_parser()
+            for suffix in (b"int partial(", b"int partial(void)"):
+                with self.subTest(suffix=suffix):
+                    header.write_bytes(b"int saved(void);\n" + suffix)
+                    with self.assertRaisesRegex(ValueError, "cannot establish"):
+                        api_docs.expected_functions(parser, header)
+
     def test_disappearing_prototype(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
