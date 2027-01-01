@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "33591710b7bf593e75f88141d9076a29e6040d44765ddd95352c6c23f5bfe1c3",
+  "Makefile": "31c6842037fd192576c595d8df62d31ed51bd8dcb0175b05e021662ec229cf7b",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "207b3de274b765753b7572ac0cbff59325628442674c8c37ebce919544145542",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -50,7 +50,7 @@
   "scripts/liner-notes-ssh": "f73b5ebd8e24bff366c93fdf3f518a87feefb226e0b809df67eed04f190a8969",
   "scripts/link_service.py": "c7d38cff1dce83094aa0f6f268b1ed25ecad34c85d38401c789b6da78a40fb3b",
   "scripts/maintenance.py": "b4862d9d631841a8454526608abc4eb6b510dedd322713e5072bf928387d5df1",
-  "scripts/serial_connector.py": "d9de724cf590f628eb9947c8bf85ef7c3120ea0385b13ae573c963bceb813749",
+  "scripts/serial_connector.py": "dd9310913dcb45addd9f4b293d905d0a15524fd4b3fa44b7ee1c01eea13ac924",
   "scripts/transfer_spool.py": "723555668d216bb9c66884ac4908ce7745d5e990c0c2dabcbd4145e71da6165b",
   "scripts/vault_zmodem.py": "b72c135fbefd0a15957fe2e32e43c67e9178edf31be2ca563863d4fd671c7c91",
   "src/board.c": "196bde526cb02770e4e61ce52ed2c65b7e9db39018b061d97c8324ab83b1eb62",
