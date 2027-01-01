@@ -1,5 +1,7 @@
 """Deterministic serial connector state transitions alongside the real PTY tests."""
 
+import contextlib
+import io
 import pathlib
 import sys
 import unittest
@@ -28,6 +30,120 @@ class TelnetTest(unittest.TestCase):
         codec.feed(b'\xff\xfa' + bytes(4095) + b'\xff')
         with self.assertRaisesRegex(ValueError, 'Oversized Telnet subnegotiation'):
             codec.feed(b'\xf0')
+
+
+class SessionTest(unittest.TestCase):
+    def setUp(self):
+        self.events = Mock()
+        for name in (
+            'device',
+            'signal',
+            'logging',
+            'time',
+            'dtr',
+            'modem_answer',
+            'relay',
+            'termios',
+            'socket',
+        ):
+            replacement = patch.object(sc, name, getattr(self.events, name))
+            replacement.start()
+            self.addCleanup(replacement.stop)
+        self.events.termios.TCIOFLUSH = 7
+        self.events.device.side_effect = lambda *_: contextlib.nullcontext(3)
+        self.events.socket.create_connection.side_effect = lambda *a, **kw: contextlib.closing(
+            self.events.stream
+        )
+        self.events.relay.return_value = 'network closed'
+        self.events.time.sleep.side_effect = [None, AssertionError('unexpected reconnect')]
+
+    def invoke(self, *options):
+        args = ['serial', '--device', 'line', '--port', '2323', '--timeout', '12', *options]
+        with (
+            patch.object(sc.sys, 'argv', args),
+            patch.object(sc, 'platform_profile', return_value='linux'),
+        ):
+            sc.main()
+
+    def session_calls(self):
+        return [
+            entry
+            for entry in self.events.mock_calls
+            if not entry[0].startswith(('signal.', 'logging.'))
+        ]
+
+    def test_modem_once(self):
+        self.invoke('--mode', 'modem', '--init', 'ATE0', '--once')
+        self.assertEqual(
+            self.session_calls(),
+            [
+                call.device('line', 115200, 'rtscts', 'linux'),
+                call.dtr(3, True),
+                call.modem_answer(3, 'ATE0'),
+                call.socket.create_connection(('127.0.0.1', 2323), timeout=10),
+                call.relay(3, self.events.stream, carrier=True, timeout=12),
+                call.stream.close(),
+                call.dtr(3, False),
+                call.termios.tcflush(3, 7),
+            ],
+        )
+
+    def test_direct_repeat_without_carrier(self):
+        self.events.relay.side_effect = ['network closed', KeyboardInterrupt()]
+        self.invoke('--ignore-carrier')
+        session = [
+            call.socket.create_connection(('127.0.0.1', 2323), timeout=10),
+            call.relay(3, self.events.stream, carrier=False, timeout=12),
+            call.stream.close(),
+            call.termios.tcflush(3, 7),
+        ]
+        self.assertEqual(
+            self.session_calls(),
+            [
+                call.device('line', 115200, 'rtscts', 'linux'),
+                *session,
+                call.time.sleep(1),
+                *session,
+            ],
+        )
+
+    def check_failure(self, message, *options):
+        with (
+            contextlib.redirect_stderr(io.StringIO()) as stderr,
+            self.assertRaises(SystemExit) as error,
+        ):
+            self.invoke(*options)
+        self.assertEqual(error.exception.code, 1)
+        self.assertEqual(stderr.getvalue(), message + '\n')
+        self.events.time.sleep.assert_not_called()
+
+    def test_modem_error_stops_before_connect(self):
+        self.events.modem_answer.side_effect = OSError('modem error')
+        self.check_failure('modem error', '--mode', 'modem')
+        self.events.socket.create_connection.assert_not_called()
+        self.assertEqual(
+            self.session_calls()[-2:], [call.dtr(3, False), call.termios.tcflush(3, 7)]
+        )
+
+    def test_connect_error_still_resets_line(self):
+        self.events.socket.create_connection.side_effect = OSError('connect error')
+        self.check_failure('connect error')
+        self.events.relay.assert_not_called()
+        self.assertEqual(
+            self.session_calls()[-2:], [call.dtr(3, False), call.termios.tcflush(3, 7)]
+        )
+
+    def test_relay_error_closes_stream_before_reset(self):
+        self.events.relay.side_effect = ValueError('relay error')
+        self.check_failure('relay error')
+        self.assertEqual(
+            self.session_calls()[-3:],
+            [
+                call.stream.close(),
+                call.dtr(3, False),
+                call.termios.tcflush(3, 7),
+            ],
+        )
 
 
 class DeviceTest(unittest.TestCase):
