@@ -4,6 +4,7 @@ Hosted CI supplies /ci/source as a link to this checkout. No mock modules or
 PYTHONPATH entries may make a missing dependency appear to pass this test.
 """
 
+import io
 import json
 import os
 import runpy
@@ -12,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,6 +53,60 @@ class UpgradeStages(unittest.TestCase):
                 else:
                     check('cfg', 2222, account, Mock())
                 self.assertEqual(calls, expected)
+
+    def test_web_readiness_retries_only_io_and_stops_after_failure(self):
+        check = self.entry['web_check']
+        ready = b'{"name":"Liner notes"}'
+        for failures, body, error in (
+            (0, ready, None),
+            (49, ready, None),
+            (50, None, OSError),
+            (0, b'not json', json.JSONDecodeError),
+            (0, b'{"name":"another service"}', AssertionError),
+        ):
+            events = Mock()
+            replies = [OSError('not ready') for _ in range(failures)]
+            response = io.BytesIO(body) if body is not None else None
+            if response is not None:
+                replies.append(response)
+            events.http.request.urlopen.side_effect = replies
+            with (
+                self.subTest(failures=failures, body=body),
+                patch.dict(
+                    check.__globals__,
+                    command=events.command,
+                    free_port=Mock(return_value=8888),
+                    os=Mock(),
+                    Path=MagicMock(),
+                    tempfile=MagicMock(),
+                    urllib=events.http,
+                    time=events.clock,
+                ),
+            ):
+                if error:
+                    with self.assertRaises(error):
+                        check(2222, Mock())
+                else:
+                    check(2222, Mock())
+                if response is not None:
+                    self.assertTrue(response.closed)
+                self.assertEqual(
+                    events.http.request.urlopen.call_args_list,
+                    [call('http://127.0.0.1:8888/notes/api/messages?lang=en', timeout=1)]
+                    * len(replies),
+                )
+                retries = len(replies) - 1
+                self.assertEqual(events.clock.sleep.call_args_list, [call(0.1)] * retries)
+                self.assertEqual(
+                    [entry.args[0][-1] for entry in events.command.call_args_list],
+                    ['start', 'status', 'stop'],
+                )
+                self.assertEqual(
+                    [event[0] for event in events.mock_calls],
+                    ['command', 'command', 'http.request.urlopen']
+                    + ['clock.sleep', 'http.request.urlopen'] * retries
+                    + ['command'],
+                )
 
     def test_fresh_install_uses_original_package_after_revision_only_upgrade(self):
         check = self.entry['_check_fresh_install']
