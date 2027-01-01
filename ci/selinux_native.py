@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tests'), str(ROOT / 'scripts')]
@@ -378,12 +379,23 @@ telnet = true
     fixture.results.append({'web': 'HTTP login/article and original-data MAC denial'})
 
 
-async def link_probe(fixture, core_port, *, password_name='password', script_directory=None):
-    from cryptography.hazmat.primitives.serialization import load_pem_private_key
-    from webui.bridge import Bridge
-    import link_transport
-    from link_store import Store
+class LinkSites(NamedTuple):
+    own: Path
+    peer: Path
+    own_id: str
+    peer_id: str
+    certificate: Path
+    password: Path
+    port: int
+    peer_port: int
+    board: str
 
+    @property
+    def private(self):
+        return self.own / 'identity'
+
+
+def prepare_link_sites(fixture, password_name, link_transport):
     own = fixture.directory('link', 'liner_notes_link_data_t')
     private = own / 'identity'
     own_id = link_transport.generate(private, 'Confined fixture')
@@ -405,37 +417,132 @@ async def link_probe(fixture, core_port, *, password_name='password', script_dir
         fixture.port('liner_notes_link_port_t'),
     )
     board = 'a' * 64
-    _, own_public = link_transport.certificate_node(private / 'identity.crt')
-    _, peer_public = link_transport.certificate_node(certificate)
+    return LinkSites(own, peer, own_id, peer_id, certificate, password, port, peer_port, board)
+
+
+def open_peer_store(fixture, password_name, link_transport):
+    """Return both sites and their open peer store. The caller owns the store."""
+    from cryptography.hazmat.primitives.serialization import load_pem_private_key
+    from link_store import Store
+
+    sites = prepare_link_sites(fixture, password_name, link_transport)
+    _, own_public = link_transport.certificate_node(sites.private / 'identity.crt')
+    _, peer_public = link_transport.certificate_node(sites.certificate)
     origins = {
-        own_id: {'public': own_public, 'boards': {board}},
-        peer_id: {'public': peer_public, 'boards': {board}},
+        sites.own_id: {'public': own_public, 'boards': {sites.board}},
+        sites.peer_id: {'public': peer_public, 'boards': {sites.board}},
     }
-    key = load_pem_private_key((peer / 'identity/identity.key').read_bytes(), None)
-    async with AsyncExitStack() as cleanup:
-        store = Store(peer / 'peer.sqlite', key, origins, {own_id: origins[own_id]})
-        cleanup.callback(store.close)
-        store.accept(
-            store.sign(
-                dict(
-                    version=1,
-                    origin=peer_id,
-                    board=board,
-                    article='b' * 64,
-                    parent=None,
-                    revision=1,
-                    kind='post',
-                    author='remote',
-                    title='Confined link import',
-                    body='Signed incoming body',
-                    created=1,
-                )
+    key = load_pem_private_key((sites.peer / 'identity/identity.key').read_bytes(), None)
+    store = Store(sites.peer / 'peer.sqlite', key, origins, {sites.own_id: origins[sites.own_id]})
+    return sites, store
+
+
+def seed_peer(store, sites):
+    store.accept(
+        store.sign(
+            dict(
+                version=1,
+                origin=sites.peer_id,
+                board=sites.board,
+                article='b' * 64,
+                parent=None,
+                revision=1,
+                kind='post',
+                author='remote',
+                title='Confined link import',
+                body='Signed incoming body',
+                created=1,
             )
         )
-        context = link_transport.context(peer / 'identity', [private / 'identity.crt'], server=True)
-        peer_client = link_transport.context(peer / 'identity', [private / 'identity.crt'])
+    )
+
+
+def link_config(fixture, core_port, sites):
+    return fixture.text(
+        'link.toml',
+        f'''[node]
+identity = "{sites.private}"
+database = "{sites.own / 'link.sqlite'}"
+listen = "127.0.0.1"
+port = {sites.port}
+interval = 1
+rotate_tls = true
+[bbs]
+host = "127.0.0.1"
+port = {core_port}
+login = "link"
+password_file = "{sites.password}"
+[[boards]]
+id = "{sites.board}"
+local = 1
+[[origins]]
+certificate = "{sites.certificate}"
+boards = ["{sites.board}"]
+[[peers]]
+certificate = "{sites.certificate}"
+boards = ["{sites.board}"]
+host = "127.0.0.1"
+port = {sites.peer_port}
+''',
+        'liner_notes_link_etc_t',
+    )
+
+
+def start_link_service(fixture, scripts, config, own):
+    if scripts is None:
+        scripts = fixture.path / 'source/scripts'
+        copy_public_code(ROOT / 'scripts', scripts)
+        fixture.label(scripts, 'liner_notes_ro_t', True)
+    entry = fixture.text(
+        'link-entry',
+        '#!/usr/bin/python3 -B\nimport sys,runpy\n'
+        f'sys.path.insert(0,{str(scripts)!r})\n'
+        f'runpy.run_path({str(scripts / "link_service.py")!r},run_name="__main__")\n',
+        'liner_notes_link_exec_t',
+        True,
+    )
+    return fixture.start(
+        'link', entry, ['serve', '--config', str(config)], own, 'liner_notes_link_t'
+    )
+
+
+async def verify_link_exchange(link_transport, store, sites, peer_client, bridge):
+    for _ in range(150):
+        # Exchanges are pull-based in both directions. The peer server
+        # supplies incoming events; it cannot receive the daemon's exports
+        # until this peer explicitly pulls from the confined listener.
+        try:
+            await link_transport.pull(store, sites.own_id, '127.0.0.1', sites.port, peer_client)
+        except ConnectionRefusedError:
+            await asyncio.sleep(0.2)
+            continue
+        result = await bridge.command('READ 2')
+        exports = store.db.execute(
+            'SELECT envelope FROM events WHERE origin=?', (sites.own_id,)
+        ).fetchall()
+        if 'Signed incoming body' in result['text'] and any(
+            'Persisted under Enforcing' in json.loads(row[0])['event'].get('body', '')
+            for row in exports
+        ):
+            break
+        await asyncio.sleep(0.2)
+    else:
+        raise AssertionError('Confined signed import/export did not converge')
+
+
+async def link_probe(fixture, core_port, *, password_name='password', script_directory=None):
+    """Run the two-way link check in both SELinux and AppArmor fixtures."""
+    from webui.bridge import Bridge
+    import link_transport
+
+    async with AsyncExitStack() as cleanup:
+        sites, store = open_peer_store(fixture, password_name, link_transport)
+        cleanup.callback(store.close)
+        seed_peer(store, sites)
+        context = link_transport.context(sites.peer / 'identity', [sites.private / 'identity.crt'], server=True)
+        peer_client = link_transport.context(sites.peer / 'identity', [sites.private / 'identity.crt'])
         server = await asyncio.start_server(
-            lambda r, w: link_transport.serve(store, r, w), '127.0.0.1', peer_port, ssl=context
+            lambda r, w: link_transport.serve(store, r, w), '127.0.0.1', sites.peer_port, ssl=context
         )
         cleanup.push_async_callback(server.wait_closed)
         cleanup.callback(server.close)
@@ -444,75 +551,13 @@ async def link_probe(fixture, core_port, *, password_name='password', script_dir
         await bridge.command('LOGIN link')
         await bridge.command('selinux-only-fixture-password')
         assert bridge.state['user'] == 3
-        config = fixture.text(
-            'link.toml',
-            f'''[node]
-identity = "{private}"
-database = "{own / 'link.sqlite'}"
-listen = "127.0.0.1"
-port = {port}
-interval = 1
-rotate_tls = true
-[bbs]
-host = "127.0.0.1"
-port = {core_port}
-login = "link"
-password_file = "{password}"
-[[boards]]
-id = "{board}"
-local = 1
-[[origins]]
-certificate = "{certificate}"
-boards = ["{board}"]
-[[peers]]
-certificate = "{certificate}"
-boards = ["{board}"]
-host = "127.0.0.1"
-port = {peer_port}
-''',
-            'liner_notes_link_etc_t',
-        )
-        scripts = script_directory
-        if scripts is None:
-            scripts = fixture.path / 'source/scripts'
-            copy_public_code(ROOT / 'scripts', scripts)
-            fixture.label(scripts, 'liner_notes_ro_t', True)
-        entry = fixture.text(
-            'link-entry',
-            '#!/usr/bin/python3 -B\nimport sys,runpy\n'
-            f'sys.path.insert(0,{str(scripts)!r})\n'
-            f'runpy.run_path({str(scripts / "link_service.py")!r},run_name="__main__")\n',
-            'liner_notes_link_exec_t',
-            True,
-        )
-        unit = fixture.start(
-            'link', entry, ['serve', '--config', str(config)], own, 'liner_notes_link_t'
-        )
+        config = link_config(fixture, core_port, sites)
+        unit = start_link_service(fixture, script_directory, config, sites.own)
         if unit:
             # Stop before closing the peer, without blocking its in-flight pull.
             cleanup.push_async_callback(asyncio.to_thread, fixture.stop, unit)
-        for _ in range(150):
-            # Exchanges are pull-based in both directions. The peer server
-            # supplies incoming events; it cannot receive the daemon's exports
-            # until this peer explicitly pulls from the confined listener.
-            try:
-                await link_transport.pull(store, own_id, '127.0.0.1', port, peer_client)
-            except ConnectionRefusedError:
-                await asyncio.sleep(0.2)
-                continue
-            result = await bridge.command('READ 2')
-            exports = store.db.execute(
-                'SELECT envelope FROM events WHERE origin=?', (own_id,)
-            ).fetchall()
-            if 'Signed incoming body' in result['text'] and any(
-                'Persisted under Enforcing' in json.loads(row[0])['event'].get('body', '')
-                for row in exports
-            ):
-                break
-            await asyncio.sleep(0.2)
-        else:
-            raise AssertionError('Confined signed import/export did not converge')
-        assert (private / 'tls-current.json').is_file()
+        await verify_link_exchange(link_transport, store, sites, peer_client, bridge)
+        assert (sites.private / 'tls-current.json').is_file()
         fixture.results.append({'link': 'signed TLS import/export, dedicated domain, TLS rotation'})
 
 
