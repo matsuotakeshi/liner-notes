@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, call, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 from connection_fixture import (
     connected_clients,
@@ -15,6 +15,7 @@ from connection_fixture import (
     station_client,
     tracked_connections,
 )
+import display_resource_fixture as display
 import test_board
 import test_listener_restart
 import test_members
@@ -57,6 +58,101 @@ def exited_server(stderr):
     server.proc = process(stderr=stderr, code=0)
     server.expected_errors = []
     return server
+
+
+class DisplayConnectionTests(unittest.TestCase):
+    def setUp(self):
+        self.child = MagicMock()
+        self.child.__enter__.return_value = self.child
+        self.child.__exit__.side_effect = self.close_pipes
+        self.child.stdout = io.BytesIO(b'LISTEN 127.0.0.1 4321\n')
+        self.child.stderr = io.BytesIO(b'fixture failure')
+        self.child.poll.return_value = None
+        self.peer = MagicMock()
+        self.peer.__enter__.return_value = self.peer
+        self.launch = patch.object(subprocess, 'Popen', return_value=self.child)
+        self.dial = patch.object(display.socket, 'create_connection', return_value=self.peer)
+
+    def close_pipes(self, *exc):
+        self.child.stdout.close()
+        self.child.stderr.close()
+
+    def probe(self, interactive=True):
+        with self.launch as launch, self.dial as dial:
+            try:
+                return display.connect('runtime', ['--menu'], interactive)
+            finally:
+                launch.assert_called_once_with(
+                    ['runtime', '--menu', '0'], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+                )
+                self.dial_calls = dial.call_args_list
+
+    def assert_reaped(self):
+        self.child.terminate.assert_called_once_with()
+        self.child.wait.assert_called_with(timeout=5)
+        self.assertTrue(self.child.stdout.closed and self.child.stderr.closed)
+
+    def test_menu_reads_both_prompts_and_returns_only_greeting(self):
+        self.peer.recv.side_effect = [b'Welcome >', b' ', b'PON', b'G\r\n> ']
+        self.assertEqual(self.probe(), b'Welcome > ')
+        self.assertEqual(self.dial_calls, [call(('127.0.0.1', 4321), timeout=5)])
+        self.peer.sendall.assert_called_once_with(b'PING\r\n')
+        self.child.kill.assert_not_called()
+        self.assert_reaped()
+
+    def test_noninteractive_ping_needs_no_prompt(self):
+        self.peer.recv.side_effect = [b'PO', b'NG\r\n']
+        self.assertEqual(self.probe(False), b'PONG\r\n')
+        self.peer.sendall.assert_called_once_with(b'PING\r\n')
+        self.assert_reaped()
+
+    def test_failed_start_preserves_exit_diagnostics(self):
+        self.child.stdout = io.BytesIO(b'invalid\n')
+        self.child.poll.return_value = 1
+        with self.assertRaisesRegex(AssertionError, 'fixture failure'):
+            self.probe()
+        self.assertEqual(self.dial_calls, [])
+        self.assert_reaped()
+
+    def test_missing_startup_line_stops_writer_before_pipe_close(self):
+        def wait(timeout):
+            self.assertFalse(self.child.stdout.closed)
+            return 0
+
+        self.child.wait.side_effect = wait
+        with (
+            patch.object(display, 'read_peer_line', side_effect=TimeoutError('startup')) as read,
+            self.assertRaisesRegex(TimeoutError, 'startup'),
+        ):
+            self.probe()
+        read.assert_called_once_with(self.child.stdout, timeout=30)
+        self.assertEqual(self.dial_calls, [])
+        self.assert_reaped()
+
+    def test_missing_pong_is_not_accepted(self):
+        self.peer.recv.side_effect = [b'> ', b'ERROR\r\n> ']
+        with self.assertRaises(AssertionError):
+            self.probe()
+        self.peer.__exit__.assert_called_once()
+        self.assert_reaped()
+
+    def test_failed_stop_is_reported_after_forced_reap(self):
+        self.peer.recv.return_value = b'PONG\r\n'
+        self.child.terminate.side_effect = OSError('stop')
+        with self.assertRaisesRegex(OSError, 'stop'):
+            self.probe(False)
+        self.child.kill.assert_called_once_with()
+        self.assert_reaped()
+
+    def test_stop_timeout_has_no_unbounded_second_wait(self):
+        self.peer.recv.return_value = b'PONG\r\n'
+        self.child.wait.side_effect = [subprocess.TimeoutExpired('runtime', 5), -9]
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.probe(False)
+        self.child.kill.assert_called_once_with()
+        self.assertEqual(self.child.wait.call_args_list, [call(timeout=5), call(timeout=5)])
+        self.child.__exit__.assert_not_called()
+        self.assert_reaped()
 
 
 class ConnectionFixtureTests(unittest.TestCase):
