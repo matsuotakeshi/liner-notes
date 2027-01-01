@@ -624,6 +624,17 @@ def confined_transfer_process(pid):
     assert Path(f'/proc/{pid}/attr/current').read_text().split(':')[2] == 'liner_notes_transfer_t'
 
 
+def wait_for_transfer_marker(marker, previous):
+    """Wait for a denial marker with a PID different from the previous transfer."""
+    for _ in range(100):
+        if marker.exists():
+            value = marker.read_text()
+            if value.isdigit() and int(value) != previous:
+                return int(value)
+        time.sleep(0.02)
+    raise AssertionError('Confined transfer helper never reached its denial probe')
+
+
 def transfer_probe(fixture, port, marker, binaries, *, observe=confined_transfer_process):
     from test_telnet import Client
     from test_zmodem_menu import transfer
@@ -647,15 +658,7 @@ def transfer_probe(fixture, port, marker, binaries, *, observe=confined_transfer
             ('ZDOWNLOAD 1', binaries[0], ['--restricted'], output, b'sent ('),
         ):
             c.cmd(command, b'1 GiB.\r\n')
-            for _ in range(100):
-                if marker.exists():
-                    value = marker.read_text()
-                    if value.isdigit() and int(value) != last:
-                        last = int(value)
-                        break
-                time.sleep(0.02)
-            else:
-                raise AssertionError('Confined transfer helper never reached its denial probe')
+            last = wait_for_transfer_marker(marker, last)
             observe(last)
             try:
                 code, text, error = transfer(c, str(program), arguments, directory)
