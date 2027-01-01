@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import audit
 from check_boundaries import reformat_copy
+from formatting import source_batches
 from format_sources import apply_tools, check_equivalence, formatted, publish, targets
 
 
@@ -46,6 +47,11 @@ class FormatTests(unittest.TestCase):
             command = call.args[0]
             batches.append(command[command.index(separator) + 1 :])
         self.assertEqual(batches, expected)
+
+    def test_invalid_batch_size_cannot_skip_inputs(self):
+        for limit in (0, -1):
+            with self.subTest(limit=limit), self.assertRaises(ValueError):
+                list(source_batches(["file.c"], limit=limit))
 
     def test_format_batches_keep_languages_separate_and_stop_on_error(self):
         c = [f"src/file {i}.c" for i in range(51)]
