@@ -1,5 +1,7 @@
 """Small positive and negative fixtures for the v0.79 baseline gate."""
 
+from contextlib import contextmanager
+import io
 import json
 import os
 from pathlib import Path
@@ -15,6 +17,22 @@ import check_boundaries
 from c_metrics import measure, new_parser
 from formatting import measure_format
 from scope import classify, inventory, source_kind
+
+
+@contextmanager
+def baseline_reports(tracked):
+    """Isolate the gate from package versions, Git and previous quality artifacts."""
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        patch.multiple(audit, HERE=Path(tmp), OUTPUT=Path(tmp)),
+        patch("audit.dependencies"),
+        patch("audit.reference", return_value={"fixed": b"source"}),
+    ):
+        root = Path(tmp)
+        (root / "baseline").mkdir()
+        audit.write_json_report(root / "baseline.json", {"tracked": 1})
+        audit.write_json_report(root / "baseline/counts.json", {"tracked": tracked})
+        yield root
 
 
 class BaselineTests(unittest.TestCase):
@@ -42,6 +60,48 @@ class BaselineTests(unittest.TestCase):
             with self.assertRaises(subprocess.TimeoutExpired):
                 check_boundaries.reject_change(root, path, b"changed", ["test"], "FAIL: guard")
             self.assertEqual(path.read_bytes(), original)
+
+    def test_changed_baseline_stops_before_candidate(self):
+        with (
+            baseline_reports(tracked=2) as root,
+            patch("audit.collect") as collect,
+            patch("audit.inventory") as inventory,
+        ):
+            with self.assertRaisesRegex(ValueError, "Baseline changed"):
+                audit.main()
+            collect.assert_called_once_with({"fixed": b"source"}, root / "baseline")
+            inventory.assert_not_called()
+            self.assertFalse((root / "new.csv").exists())
+
+    def test_report_limits_console_only(self):
+        known = (("x.c", "C-block", "", "known"), 1)
+        with (
+            baseline_reports(tracked=1) as root,
+            patch("audit.inventory", return_value={}),
+            patch("audit.prepare_reference", return_value={}),
+            patch("audit.formatted", return_value={}),
+            patch("audit.subprocess.check_output", return_value="candidate\n"),
+        ):
+            for count in (0, 1, 40, 41):
+                rows = [(("y.c", "C-block", "", str(i)), i) for i in range(1, count + 1)]
+                with (
+                    self.subTest(count=count),
+                    patch("audit.collect", side_effect=[[], [known, *rows], [known]]),
+                    patch("sys.stdout", new_callable=io.StringIO) as log,
+                ):
+                    self.assertEqual(audit.main(), int(count > 0))
+                    summary = f"Comparison from {audit.BASE}: 1 diagnostics; current {count + 1}, new {count}"
+                    self.assertEqual(
+                        log.getvalue().splitlines(),
+                        [summary] + [f"y.c:{i}: C-block" for i in range(1, min(count, 40) + 1)],
+                    )
+                    report = "path,line,rule\n" + "".join(
+                        f"y.c,{i},C-block\n" for i in range(1, count + 1)
+                    )
+                    self.assertEqual((root / "new.csv").read_bytes(), report.encode())
+                    self.assertEqual(
+                        (root / "revisions.txt").read_bytes(), f"{audit.BASE}\ncandidate\n".encode()
+                    )
 
     def test_summary_report_uses_utf8_and_lf(self):
         with tempfile.TemporaryDirectory() as tmp:
