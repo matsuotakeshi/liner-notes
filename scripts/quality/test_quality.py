@@ -264,6 +264,46 @@ class BaselineTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, reason):
                     list(audit.python_warnings(root, names))
 
+    def test_format_report_is_scoped_to_one_invocation(self):
+        root = Path.cwd()
+        names = [f"source {i}.py" for i in range(61)]
+        clean = subprocess.CompletedProcess([], 0, "")
+        message = f"Would reformat: {names[0]}\n"
+        for code, output, reason in (
+            (1, "no filenames", "output"),
+            (2, message, "output"),
+            (1, message + f"Would reformat: {names[-1]}\n", "output"),
+            (1, message + "error: failed to load configuration", "formatter error"),
+        ):
+            with self.subTest(code=code, output=output), patch("formatting.subprocess.run") as run:
+                run.side_effect = [clean, subprocess.CompletedProcess([], code, output)]
+                with self.assertRaisesRegex(RuntimeError, reason):
+                    list(measure_format(root, audit.ROOT, ["one.c"], names, []))
+                self.assertEqual(run.call_count, 2)
+
+    def test_format_inventory_separates_parse_errors_and_deduplicates_paths(self):
+        files = ["test.py", "a.py", "b.py", "other.py"]
+        warnings = [(name, 1, "invalid-syntax", "") for name in ("test.py", "other.py")]
+        reported = ":1:2: error: code should be clang-formatted [-Wclang-format-violations]\n"
+        clang = "".join(path + reported for path in ("b.c", "a.c", "b.c"))
+        ruff = "Would reformat: b.py\nWould reformat: a.py\nWould reformat: a.py\n"
+        with patch("formatting.subprocess.run") as run:
+            run.side_effect = [subprocess.CompletedProcess([], 1, text) for text in (clang, ruff)]
+            results = list(measure_format(Path.cwd(), audit.ROOT, ["b.c", "a.c"], files, warnings))
+            command = run.call_args.args[0]
+            self.assertEqual(command[command.index("--") + 1 :], ["a.py", "b.py"])
+        self.assertEqual(
+            results,
+            [
+                ("a.c", "clang-format"),
+                ("b.c", "clang-format"),
+                ("a.py", "ruff-format"),
+                ("b.py", "ruff-format"),
+                ("other.py", "ruff-parse-blocked"),
+                ("test.py", "ruff-parse-blocked"),
+            ],
+        )
+
     def test_read_only_format_comparison(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
