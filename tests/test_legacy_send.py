@@ -100,10 +100,56 @@ class LegacySendTest(unittest.TestCase):
                 call.expect(b'E'),
                 call.completed(self.empty),
                 call.write(b'\r'),
+                call.read_mlink_trailer(),
                 call.leave(3),
                 call.authorize(),
             ],
         )
+
+    def test_mlink_optional_trailer_consumed_before_terminal_release(self):
+        # Some receivers send E for the closing CR. A batch receiver can first
+        # request another header with M. Old single-file peers may stop at CR.
+        for trailer in (b'', b'E', b'ME', b'M'):
+            with self.subTest(trailer=trailer):
+                incoming = bytearray(b'MME' + trailer)
+                writes = []
+
+                def ready(readers, writers, errors, timeout):
+                    if readers and len(writes) == 3:
+                        self.assertGreater(timeout, 0)
+                        self.assertLessEqual(timeout, 1)
+                    return (readers if incoming else [], writers, [])
+
+                def read(fd, size):
+                    self.assertEqual(size, 1)
+                    return bytes([incoming.pop(0)])
+
+                def write(fd, block):
+                    writes.append(bytes(block))
+                    return len(block)
+
+                with (
+                    patch.object(legacy, 'raw_terminal', self.terminal),
+                    patch.object(legacy, 'select') as poll,
+                    patch.object(legacy, 'os') as io,
+                ):
+                    poll.select.side_effect = ready
+                    io.read.side_effect = read
+                    io.write.side_effect = write
+                    legacy.LegacyEngine('m').send(self.path, 3, 4, lambda: None)
+                self.assertEqual(writes[1:], [b'abc', b'\r'])
+                self.assertEqual(incoming, b'')
+
+    def test_mlink_rejects_invalid_or_repeated_trailer(self):
+        for responses in ([b'?'], [b'M', b'M']):
+            wire = legacy.Wire(3, 4, 8, lambda: None)
+            with (
+                self.subTest(responses=responses),
+                patch.object(legacy.select, 'select', return_value=([3], [], [])),
+                patch.object(legacy.os, 'read', side_effect=responses),
+                self.assertRaisesRegex(legacy.TransferFailure, 'Unexpected protocol response'),
+            ):
+                wire.read_mlink_trailer()
 
     def test_missing_second_ack_preserves_first_completion_only(self):
         for protocol in ('m', 'g'):

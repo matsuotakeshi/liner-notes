@@ -83,6 +83,22 @@ class Wire:
         if self.read(1) != c:
             raise TransferFailure('Unexpected protocol response')
 
+    def read_mlink_trailer(self):
+        """Consume the optional end-of-batch reply before closing the duplex wire."""
+        # Each file already required E. A receiver may also acknowledge the
+        # final CR, optionally after requesting another header. An unread
+        # reply can reset the runtime's socket when the helper exits.
+        end = min(self.deadline, time.monotonic() + 1)
+        for request_allowed in (True, False):
+            remaining = end - time.monotonic()
+            if remaining <= 0 or not select.select([self.readfd], [], [], remaining)[0]:
+                return
+            reply = os.read(self.readfd, 1)
+            if reply in (b'', b'E'):
+                return
+            if not request_allowed or reply != b'M':
+                raise TransferFailure('Unexpected protocol response')
+
 
 class LegacyEngine:
     def __init__(
@@ -309,6 +325,7 @@ class LegacyEngine:
             if completed:
                 completed(path)
         wire.write(b'\r')
+        wire.read_mlink_trailer()
 
 
 def _write_file(wire, path):

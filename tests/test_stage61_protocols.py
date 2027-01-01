@@ -1,6 +1,8 @@
 """Real lrzsz XY/G peers and independent RTBBS M-LINK/text fixtures."""
 
+import os
 import pathlib
+import select
 import sys
 import tempfile
 import socket
@@ -152,6 +154,26 @@ def check_m_link(root, name, path, payload):
     fixture(lambda fd: engine.send(path, fd, fd, lambda: None), m_receiver)
 
 
+def check_m_link_close(root, path, payload, *, batch):
+    # Exercise both final E and the extra M before E in batch mode. An
+    # unread reply on the helper socket can turn a clean close into a reset.
+    dest = root / ('batch-m' if batch else 'single-m')
+    dest.mkdir()
+
+    def receiver(stream):
+        engine = LegacyEngine('m', 5)
+        receive = engine.receive_many if batch else engine.receive
+        receive(dest, stream.fileno(), stream.fileno(), lambda: None)
+        assert (dest / path.name).read_bytes() == payload
+
+    def sender(fd):
+        LegacyEngine('m', 5).send(path, fd, fd, lambda: None)
+        assert select.select([fd], [], [], 5)[0]
+        assert os.read(fd, 1) == b''
+
+    fixture(sender, receiver)
+
+
 def check_text(root, source, name, path):
     text = b'Mixed text\r\nsecond line\r\n'
     (source / name).write_bytes(text)
@@ -184,6 +206,8 @@ def run(receiver, sender):
         check_xy(root, source, name, path, payload, receiver, sender)
         check_ymodem_g(root, source, name, path, payload, sender)
         check_m_link(root, name, path, payload)
+        check_m_link_close(root, path, payload, batch=False)
+        check_m_link_close(root, path, payload, batch=True)
         check_text(root, source, name, path)
     print(
         'PASS real lrzsz X/Y send/receive, YMODEM-g sender, independent G/M-LINK/text byte fixtures'
