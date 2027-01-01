@@ -209,29 +209,30 @@ class CoreScenarioTests(unittest.TestCase):
 
 
 class MaintenanceProbeTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = Mock(path=Path('station'), results=[])
+        self.backup = self.fixture.path / 'private'
+        self.fixture.directory.return_value = self.backup
+        self.core = self.fixture.path / 'stopped'
+        self.working = self.backup / 'source'
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(patch.object(native, 'prepare_maintenance_entry', return_value='entry'))
+        self.admin = stack.enter_context(patch.object(native, 'admin_command'))
+        self.inspect_export = stack.enter_context(patch.object(native, 'admin_probe'))
+
     def test_verify_failure_prevents_restore_and_relabel(self):
-        fixture = Mock(path=Path('station'), results=[])
-        backup = fixture.path / 'private'
-        fixture.directory.return_value = backup
-        core = fixture.path / 'stopped'
-        working = backup / 'source'
-        with (
-            patch.object(native, 'prepare_maintenance_entry', return_value='entry'),
-            patch.object(
-                native, 'admin_command', side_effect=[None, None, ValueError('verification failed')]
-            ) as admin,
-            patch.object(native, 'admin_probe') as inspect_export,
-        ):
-            with self.assertRaisesRegex(ValueError, 'verification failed'):
-                native.maintenance_probe(fixture, core)
-        commands = [call.args[1] for call in admin.call_args_list]
+        self.admin.side_effect = [None, None, ValueError('verification failed')]
+        with self.assertRaisesRegex(ValueError, 'verification failed'):
+            native.maintenance_probe(self.fixture, self.core)
+        commands = [call.args[1] for call in self.admin.call_args_list]
         self.assertEqual([args[1] for args in commands], ['fixture-copy', 'db-backup', 'verify'])
-        self.assertEqual(commands[0][2:], [core, working])
-        self.assertIn(working / 'notes.sqlite', commands[1])
+        self.assertEqual(commands[0][2:], [self.core, self.working])
+        self.assertIn(self.working / 'notes.sqlite', commands[1])
         self.assertEqual(commands[1][-1], commands[2][-1])
-        inspect_export.assert_not_called()
-        fixture.label.assert_not_called()
-        self.assertFalse(fixture.results)
+        self.inspect_export.assert_not_called()
+        self.fixture.label.assert_not_called()
+        self.assertFalse(self.fixture.results)
 
 
 class LinkLifetimeTests(unittest.IsolatedAsyncioTestCase):
