@@ -76,6 +76,10 @@ EXTRA_HEADERS = (
     "vault_management_core.h",
     "preference_core.h",
     "session_policy_core.h",
+    "board_topology_core.h",
+    "catalog_group_core.h",
+    "board_topology_repository.h",
+    "catalog_group_repository.h",
 )
 COMPACTION = {
     "members_compact",
