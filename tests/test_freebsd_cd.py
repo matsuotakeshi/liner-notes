@@ -714,6 +714,49 @@ class FreeBSDDelivery(unittest.TestCase):
             self.assertIsNone(entry['link'])
             self.assertEqual(entry['package_run'], runs[name])
 
+    def test_link_rehearsal_belongs_only_to_a_verified_freebsd_restore(self):
+        evidence = dict(self.evidence, freebsd=10, freebsd_upgrade=11, rocky=12, debian=13)
+        checks = ['bidirectional', 'reply', 'withdrawal', 'restart']
+        link = dict.fromkeys(checks, True)
+        link['protocol'] = 2
+        full = dict(
+            previous_version='0.74.1',
+            link_installed_daemon_verified=True,
+            link_rc_verified=True,
+            link_checks=link,
+        )
+        (host,) = policy.SCOPES['freebsd']
+        rows = controller.rehearsal_coverage(self.doc, 'all', evidence, full)
+        self.assertEqual(list(rows), list(policy.SCOPES['all']))
+        self.assertEqual(
+            rows[host]['link'],
+            dict(protocol=2, run_id=11, tests=checks, scope='two-isolated-stations-same-package'),
+        )
+        for target, row in rows.items():
+            if target != host:
+                self.assertIsNone(row['link'])
+                self.assertEqual(row['restore'], 'unverified')
+        for change in (
+            dict(link_installed_daemon_verified=1),
+            dict(link_rc_verified=1),
+            dict(link_checks=dict(link, protocol=2.0)),
+            dict(link_checks=dict(link, bidirectional=1)),
+            dict(link_checks=['restart']),
+        ):
+            with self.subTest(change=change):
+                altered = dict(full, **change)
+                row = controller.rehearsal_coverage(self.doc, 'freebsd', evidence, altered)[host]
+                self.assertIsNone(row['link'])
+                self.assertEqual(row['restore'], 'isolated-old-package-and-data')
+        for verified, previous in ((False, '0.74.1'), (True, None), (True, '  ')):
+            with self.subTest(verified=verified, previous=previous):
+                runs = dict(evidence, freebsd_service_upgrade_verified=verified)
+                altered = dict(full, previous_version=previous)
+                row = controller.rehearsal_coverage(self.doc, 'freebsd', runs, altered)[host]
+                self.assertIsNone(row['link'])
+                self.assertIsNone(row['previous_version'])
+                self.assertEqual(row['restore'], 'unverified')
+
     def test_solaris_receipt_comes_from_the_same_matrix_run(self):
         (evidence, _), paths = self.evidence_fixture(connectivity=False, matrix_solaris='passed')
         self.assertEqual(evidence['solaris'], evidence['native'])
