@@ -3,6 +3,9 @@
 #include <stdio.h>
 #include <string.h>
 
+/* The four-bit journal field reserves bit zero for line numbers. */
+enum { STORED_PROTOCOLS = 8 };
+
 static void same_values(const PreferenceValues *a, const PreferenceValues *b) {
     assert(a->language == b->language && a->pager == b->pager && a->editor == b->editor);
     assert(a->columns == b->columns && a->rows == b->rows);
@@ -42,8 +45,10 @@ static void check_preference_encoding(unsigned bits, unsigned protocol, unsigned
     altered.line_numbers ^= 1;
     assert(preference_disconnect_needed(&state, 2, &altered));
     altered = v;
-    altered.transfer_protocol = (protocol + 1) % 7;
-    assert(preference_disconnect_needed(&state, 2, &altered));
+    for (unsigned next = 0; next < STORED_PROTOCOLS; next++) {
+        altered.transfer_protocol = next;
+        assert(preference_disconnect_needed(&state, 2, &altered) == (next != protocol));
+    }
     altered = v;
     altered.columns++;
     assert(preference_disconnect_needed(&state, 2, &altered));
@@ -99,12 +104,12 @@ static void exit_lifecycle(void) {
 int main(void) {
     const unsigned widths[] = {20, 80, 240}, heights[] = {5, 24, 100};
     for (unsigned bits = 0; bits < 16; bits++) {
-        for (unsigned protocol = 0; protocol < 7; protocol++) {
+        for (unsigned protocol = 0; protocol < STORED_PROTOCOLS; protocol++) {
             check_preference_sizes(bits, protocol, widths, heights);
         }
     }
     exit_lifecycle();
     puts(
-        "PASS: 1008 preference encodings, legacy dimensions, per-field dirty checks, exit queue/save failures, recursion guard and session isolation");
+        "PASS: 1152 preference encodings, legacy dimensions, per-field dirty checks, exit queue/save failures, recursion guard and session isolation");
     return 0;
 }
