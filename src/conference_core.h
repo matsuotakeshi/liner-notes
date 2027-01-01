@@ -1,6 +1,15 @@
 #ifndef LINER_CONFERENCE_CORE_H
 #define LINER_CONFERENCE_CORE_H
 #include <stdint.h>
+
+/**
+ * @file
+ * @brief Worker-owned SQLite operations for line conferences and TOPIC.
+ * The two streams have independent markers. Each request resolves the
+ * current session identity before accessing the database.
+ */
+
+/** @brief Opaque SQLite handle borrowed from the worker. */
 typedef struct sqlite3 sqlite3;
 
 /** @brief Persistent room range and fixed capacities of a reply and a UTF-8 message. */
