@@ -396,6 +396,27 @@ def package_evidence(release, receipt, manifests, policy_manifest=None):
         )
 
 
+def _link_rehearsal(full, upgrade_run):
+    """Report the tested operations of the two isolated stations, if all were verified."""
+    checks = ('bidirectional', 'reply', 'withdrawal', 'restart')
+    link = full.get('link_checks')
+    if (
+        full.get('link_installed_daemon_verified') is True
+        and full.get('link_rc_verified') is True
+        and isinstance(link, dict)
+        and type(link.get('protocol')) is int
+        and link['protocol'] == 2
+        and all(link.get(key) is True for key in checks)
+    ):
+        return dict(
+            protocol=link['protocol'],
+            run_id=upgrade_run,
+            tests=list(checks),
+            scope='two-isolated-stations-same-package',
+        )
+    return None
+
+
 def rehearsal_coverage(release, scope, evidence, full):
     """Report only proven fixture coverage. This never authorizes a deployment."""
     rows = {}
@@ -424,23 +445,7 @@ def rehearsal_coverage(release, scope, evidence, full):
         if not isinstance(previous, str) or not previous.strip():
             continue
         row.update(previous_version=previous, restore='isolated-old-package-and-data')
-        link = full.get('link_checks')
-        if (
-            full.get('link_installed_daemon_verified') is True
-            and full.get('link_rc_verified') is True
-            and isinstance(link, dict)
-            and type(link.get('protocol')) is int
-            and link['protocol'] == 2
-            and all(
-                link.get(key) is True for key in ('bidirectional', 'reply', 'withdrawal', 'restart')
-            )
-        ):
-            row['link'] = dict(
-                protocol=link['protocol'],
-                run_id=row['upgrade_run'],
-                tests=['bidirectional', 'reply', 'withdrawal', 'restart'],
-                scope='two-isolated-stations-same-package',
-            )
+        row['link'] = _link_rehearsal(full, row['upgrade_run'])
     return rows
 
 
