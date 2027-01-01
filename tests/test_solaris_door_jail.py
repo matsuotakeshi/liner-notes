@@ -1,5 +1,6 @@
 """Portable guard/evidence tests; never substitutes for approved Solaris root run."""
 
+from contextlib import ExitStack
 import errno
 import hashlib
 import json
@@ -35,6 +36,112 @@ class BrokerRecoveryEvidence(unittest.TestCase):
         ):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 acceptance.verify_completion(dict(receipt, **change))
+
+
+class AuthenticatedDoorFixture(unittest.TestCase):
+    """Exercise the receipt and cleanup order without mounting or launching services."""
+
+    def setUp(self):
+        import solaris_door_bbs_acceptance as acceptance
+
+        self.acceptance = acceptance
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.stage = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.report = dict(cases=[], supervisor_stopped=False, mount_removed=False)
+        self.fixture = Mock()
+        self.fixture.library_paths.return_value = []
+        self.fixture.read_mount.side_effect = [None, "nosuid", None]
+        self.slots = Mock()
+        self.slots._active.return_value = False
+        self.events = []
+        self.stopped = []
+        self.menu_modes = []
+        self.missing_result = None
+        stack.enter_context(patch.object(acceptance.os, "chown", create=True))
+        stack.enter_context(patch.object(acceptance, "run", side_effect=self.command))
+        stack.enter_context(patch.object(acceptance.subprocess, "Popen", side_effect=self.start))
+        stack.enter_context(patch.object(acceptance, "stop", side_effect=self.record_stop))
+
+    def record_stop(self, process):
+        self.stopped.append(process.label)
+
+    def command(self, program, *args, **options):
+        if program == "/usr/bin/gcc":
+            args[-1].write_bytes(b"game")
+        elif program == self.acceptance.PYTHON:
+            self.assertEqual(options, dict(user=61002, group=61002, extra_groups=()))
+            self.menu_modes.append(args[-1])
+            if len(self.menu_modes) == self.missing_result:
+                return b""
+            return ("BBS_DOOR_ACCEPTANCE " + args[-1]).encode()
+        else:
+            self.events.append(program)
+        return b""
+
+    def start(self, argv, *, stdout, **options):
+        label = Path(stdout.name).stem
+        self.events.append(label)
+        process = Mock(returncode=0, label=label)
+        process.poll.return_value = 0
+        process.wait.return_value = 0
+        if label.endswith("-consumer"):
+            self.assertEqual(options["user"], 61004)
+            self.assertEqual(options["group"], 61003)
+            self.assertEqual(options["extra_groups"], ())
+            evidence = b"TICKET WITHHELD" if argv[-1] == "--withhold" else b"LEASE REVOKED"
+            stdout.write(b"CONSUMER READY\n" + evidence)
+            stdout.flush()
+            (self.stage / "root/channel/sock").touch()
+        elif label == "supervisor":
+            (self.stage / "state/slot-61001").touch()
+        return process
+
+    def exercise(self):
+        self.acceptance.run_fixture(
+            self.stage, self.report, Mock(), self.fixture, self.slots, Mock()
+        )
+
+    def test_broker_recovery_and_unmount(self):
+        self.exercise()
+        self.acceptance.verify_completion(self.report)
+        self.assertEqual(self.menu_modes, ["quit", "disconnect", "denied", "denied", "quit"])
+        self.assertEqual(
+            self.events,
+            [
+                "/usr/bin/ldd",
+                "/usr/sbin/mount",
+                "broker",
+                "supervisor",
+                "quit-consumer",
+                "disconnect-consumer",
+                "withheld-consumer",
+                "broker-recovered",
+                "broker-recovered-consumer",
+                "/usr/sbin/umount",
+            ],
+        )
+
+    def test_partial_result_does_not_certify_the_failed_case(self):
+        self.missing_result = 3
+        with self.assertRaisesRegex(ValueError, "Missing acceptance result"):
+            self.exercise()
+        self.assertEqual(self.report["cases"], ["quit", "disconnect"])
+        self.assertEqual(
+            self.stopped,
+            ["withheld-consumer", "disconnect-consumer", "quit-consumer", "supervisor", "broker"],
+        )
+        self.assertFalse(self.report["supervisor_stopped"])
+        self.assertTrue(self.report["mount_removed"])
+        self.assertEqual(self.events[-1], "/usr/sbin/umount")
+
+    def test_active_identity_preserves_mount_after_failure(self):
+        self.missing_result = 1
+        self.slots._active.return_value = True
+        with self.assertRaisesRegex(RuntimeError, "Fixture identity still active"):
+            self.exercise()
+        self.assertNotIn("/usr/sbin/umount", self.events)
+        self.assertFalse(self.report["mount_removed"])
 
 
 def elf_image(path='/usr/lib/amd64/ld.so.1', count=1):
