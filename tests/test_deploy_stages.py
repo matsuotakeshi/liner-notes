@@ -121,6 +121,15 @@ class Preflight(PrivateFiles):
         self.accepted(2048)
         self.assertIn('--simulate', self.command.call_args.args[0])
 
+    def test_installed_origin_mismatch_blocks_repository_creation(self):
+        self.package('freebsd15')
+        self.host.inventory.return_value['liner-notes'][1] = 'other/liner-notes'
+        self.command.return_value = 'liner-notes\t0.75-1\tcomms/liner-notes\t789'
+        with self.assertRaisesRegex(ValueError, 'Installed FreeBSD Origin differs'):
+            self.host.preflight(self.doc)
+        self.assertEqual(self.command.call_count, 1)
+        self.host.check_service_inventory.assert_not_called()
+
     def test_bad_copy_fails_before_package_query(self):
         source = self.package('rocky10')
         source.write_bytes(b'changed')
@@ -221,6 +230,37 @@ class Backup(PrivateFiles):
             self.host.backup(self.identity)
         self.checks.send.assert_not_called()
 
+    def test_local_archive_is_checked_after_restore_without_sending(self):
+        self.host.backup_storage = 'local'
+        del self.host.profile['backup_sink']
+
+        def compress(argv, *, file_size_limit):
+            self.assertEqual(file_size_limit, 4096)
+            self.assertEqual(argv[:4], ['/usr/bin/tar', '--acls', '--xattrs', '-czpf'])
+            with tarfile.open(argv[4], 'w:gz') as tar:
+                tar.add(self.db, arcname='fixture')
+
+        self.command.side_effect = compress
+        with patch('deploy_host.verify_local_archive', self.checks.local):
+            receipt = self.host.backup(self.identity)
+        archive = self.root / (self.identity + '.tar.gz')
+        self.assertEqual(
+            [c[0] for c in self.checks.mock_calls], ['restored', 'application', 'local']
+        )
+        self.checks.local.assert_called_once_with(archive, policy.digest_file(archive))
+        self.assertEqual(receipt['storage'], 'local')
+        self.assertIs(receipt['local_verified'], True)
+        self.assertEqual(receipt['archive'], archive.name)
+        self.assertNotIn('off_host_verified', receipt)
+        self.checks.send.assert_not_called()
+
+    def test_sink_machine_must_differ_before_opening_ssh(self):
+        self.host.profile['backup_sink']['machine_id'] = 'b' * 64
+        with self.assertRaisesRegex(ValueError, 'different pinned OS machine identity'):
+            self.host.backup(self.identity)
+        self.checks.application.assert_called_once()
+        self.checks.send.assert_not_called()
+
     def test_empty_restore_never_reaches_application(self):
         self.db.write_bytes(b'not a database')
         with self.assertRaisesRegex(ValueError, 'No SQLite database'):
@@ -284,6 +324,23 @@ class Transaction(unittest.TestCase):
                 'finish_storage',
             ],
         )
+
+    def test_wrong_storage_or_non_boolean_receipt_blocks_install(self):
+        receipt = self.host.backup.return_value
+        for change in (
+            {'storage': 'local'},
+            {'storage': 'other'},
+            {'off_host_verified': 1},
+            {'restored': 1},
+        ):
+            with self.subTest(change=change):
+                self.host.backup.return_value = dict(receipt, **change)
+                with self.assertRaisesRegex(ValueError, 'verified backup'):
+                    self.apply()
+                self.assertEqual(self.states[-1]['result'], 'planned-restore-required')
+                self.assertIsNone(self.states[-1]['backup_id'])
+                self.host.install.assert_not_called()
+                self.host.start.assert_not_called()
 
     def test_quota_before_stop_and_failed_housekeeping(self):
         self.host.preflight.side_effect = StorageError('private')
@@ -394,6 +451,22 @@ class RestoredRuntime(unittest.TestCase):
             ],
         )
         self.assertEqual(self.process.wait.call_args_list, [call(timeout=10), call(timeout=10)])
+        self.assertFalse(self.scratch.exists())
+
+    def test_missing_catalog_blocks_launch_and_cleans_up(self):
+        self.profile['catalog'] = str(self.root / 'external.conf')
+        with self.assertRaisesRegex(ValueError, 'Catalog was not included'):
+            self.verify()
+        self.launch.assert_not_called()
+        self.kill.assert_not_called()
+        self.assertFalse(self.scratch.exists())
+
+    def test_unexpected_process_exit_skips_group_signals(self):
+        self.process.poll.return_value = 2
+        with self.assertRaisesRegex(ValueError, 'terminated unexpectedly'):
+            self.verify()
+        self.kill.assert_not_called()
+        self.process.wait.assert_not_called()
         self.assertFalse(self.scratch.exists())
 
     def test_external_database_rejected_before_start(self):
