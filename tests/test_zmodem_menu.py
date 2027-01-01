@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from connection_fixture import close_in_order, connected_clients, tracked_connections
+from connection_fixture import close_in_order, connected_clients, stop_peer, tracked_connections
 from zmodem_host_fixture import write_transfer_helper
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
@@ -120,8 +120,7 @@ def _transfer_peer(executable, args, directory, base_options):
     finally:
         try:
             if proc.poll() is None:
-                proc.kill()
-                proc.wait()
+                stop_peer(proc, terminate_first=False)
         finally:
             close_in_order((proc.stdin, proc.stdout, proc.stderr))
 
