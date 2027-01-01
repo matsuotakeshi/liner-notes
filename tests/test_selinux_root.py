@@ -10,6 +10,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
+from unittest.mock import call as expected_call
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('selinux_root', ROOT / 'ci/selinux_root.py')
@@ -206,6 +207,61 @@ class CoreScenarioTests(unittest.TestCase):
             ['--menu', '/ci/recovered/vault/x', '/ci/core-old/x', '/ci/core', '/ci/recovered/db'],
         )
         self.assertEqual(args[-1], '/ci/core/db')
+
+
+class TransferBinaryTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = Mock(path=Path('fixture'))
+        self.fixture.directory.side_effect = AssertionError('unexpected spool setup')
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.which = stack.enter_context(patch.object(native.shutil, 'which'))
+        self.copy = stack.enter_context(patch.object(native.shutil, 'copyfile'))
+        self.chmod = stack.enter_context(patch.object(Path, 'chmod', autospec=True))
+
+    def test_missing_sender_or_receiver_stops_before_staging(self):
+        for available in ({}, {'lrz': 'rx'}, {'lsz': 'tx'}):
+            with self.subTest(available=available):
+                self.which.side_effect = available.get
+                with self.assertRaisesRegex(ValueError, 'Real lrzsz is required'):
+                    native.transfer_fixture(self.fixture, Path('core'), Path('secret'))
+                self.copy.assert_not_called()
+                self.chmod.assert_not_called()
+                self.fixture.label.assert_not_called()
+                self.fixture.directory.assert_not_called()
+
+    def test_preferred_and_short_names_use_fixed_destinations(self):
+        receiver = self.fixture.path / 'lrz'
+        sender = self.fixture.path / 'lsz'
+        for rx, tx in (('lrz', 'lsz'), ('lrz', 'sz'), ('rz', 'lsz'), ('rz', 'sz')):
+            with self.subTest(rx=rx, tx=tx):
+                tools = {name: 'bin/' + name for name in (rx, 'rz', tx, 'sz')}
+                self.which.side_effect = tools.get
+                self.copy.reset_mock()
+                self.chmod.reset_mock()
+                self.fixture.label.reset_mock()
+                copies = native.stage_transfer_binaries(self.fixture)
+                self.assertEqual(copies, [receiver, sender])
+                self.assertEqual(
+                    self.copy.call_args_list,
+                    [expected_call(tools[rx], receiver), expected_call(tools[tx], sender)],
+                )
+                self.assertEqual(
+                    self.chmod.call_args_list, [expected_call(path, 0o755) for path in copies]
+                )
+                self.assertEqual(
+                    self.fixture.label.call_args_list,
+                    [expected_call(path, 'bin_t') for path in copies],
+                )
+
+    def test_copy_failure_does_not_label_sender_or_start_spooling(self):
+        self.which.side_effect = {'lrz': 'rx', 'lsz': 'tx'}.get
+        self.copy.side_effect = [None, OSError('copy failed')]
+        with self.assertRaisesRegex(OSError, 'copy failed'):
+            native.transfer_fixture(self.fixture, Path('core'), Path('secret'))
+        self.chmod.assert_called_once_with(self.fixture.path / 'lrz', 0o755)
+        self.fixture.label.assert_called_once_with(self.fixture.path / 'lrz', 'bin_t')
+        self.fixture.directory.assert_not_called()
 
 
 class TransferMarkerTests(unittest.TestCase):
