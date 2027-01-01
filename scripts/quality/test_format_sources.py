@@ -1,12 +1,14 @@
 """Contract checks for the format-only migration and the diagnostic baseline."""
 
+import subprocess
 import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
 
 import audit
-from format_sources import check_equivalence, formatted, publish, targets
+from check_boundaries import reformat_copy
+from format_sources import apply_tools, check_equivalence, formatted, publish, targets
 
 
 class FormatTests(unittest.TestCase):
@@ -35,6 +37,46 @@ class FormatTests(unittest.TestCase):
             set(changes), {"src/code.c", "src/part.inc", "src/header.h", "tests/test.py", "tool"}
         )
         self.assertEqual(formatted(original | changes), {})
+
+    def assert_batches(self, run, separator, expected, *, cwd=None):
+        batches = []
+        for call in run.call_args_list:
+            self.assertTrue(call.kwargs["check"])
+            self.assertEqual(call.kwargs.get("cwd"), cwd)
+            command = call.args[0]
+            batches.append(command[command.index(separator) + 1 :])
+        self.assertEqual(batches, expected)
+
+    def test_format_batches_keep_languages_separate_and_stop_on_error(self):
+        c = [f"src/file {i}.c" for i in range(51)]
+        python = [f"-file{i}.py" for i in range(50)]
+        groups = {"c": c, "python": python}
+        with tempfile.TemporaryDirectory() as tmp, patch("format_sources.subprocess.run") as run:
+            root = Path(tmp)
+            apply_tools(root, groups)
+            self.assert_batches(run, "--", [c[:50], c[50:], python], cwd=root)
+
+            run.reset_mock()
+            run.side_effect = [None, subprocess.CalledProcessError(1, "clang-format")]
+            with self.assertRaises(subprocess.CalledProcessError):
+                apply_tools(root, groups)
+            self.assertEqual(run.call_count, 2)
+
+    def test_boundary_copy_formats_sorted_groups_before_editing_makefile(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("check_boundaries.subprocess.run") as run:
+            root = Path(tmp)
+            (root / "src").mkdir()
+            paths = [root / "src" / f"{i:02d}.h" for i in range(41)]
+            for path in reversed(paths):
+                path.touch()
+            makefile = root / "Makefile"
+            original = b"SESSION_SOURCES= example.c\n"
+            makefile.write_bytes(original)
+            run.side_effect = [None, subprocess.CalledProcessError(1, "clang-format")]
+            with self.assertRaises(subprocess.CalledProcessError):
+                reformat_copy(root)
+            self.assertEqual(makefile.read_bytes(), original)
+            self.assert_batches(run, "-i", [paths[:40], paths[40:]])
 
     def test_equivalence(self):
         check_equivalence("ok.py", b"x=1;y=2\n", b"x = 1\ny = 2\n", "python")
