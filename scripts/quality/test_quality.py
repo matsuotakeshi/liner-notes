@@ -555,6 +555,43 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(measure(new_parser(), damaged, False)[2], [("C-block", 3)])
         self.assertTrue(measure(new_parser(), b"int bad( {", False)[2])
 
+    def test_else_if_depth_ignores_comments_but_counts_nested_statements(self):
+        source = b"""void visit(int n) {
+    if (n) {}
+    else /* first */ if (n + 1) {}
+    else /* second */ if (n - 1) {}
+    else { if (n) {} }
+}
+"""
+        parser = new_parser()
+        functions, _, warnings = measure(parser, source, False)
+        self.assertEqual(functions, [("visit", 1, 6, 2)])
+        self.assertEqual(warnings, [])
+
+        unbraced = source.replace(b" { if (n) {} }", b"\n        while (n)\n            --n;")
+        functions, _, warnings = measure(parser, unbraced, False)
+        self.assertEqual(functions, [("visit", 1, 8, 2)])
+        self.assertEqual(warnings, [("C-block", 5), ("C-block", 6)])
+
+    def test_control_depth_includes_switch_and_loop_bodies(self):
+        source = b"""void nested(int n) {
+    for (;;) {
+        switch (n) {
+        case 1:
+            if (n) {
+                do { --n; } while (n);
+            }
+        }
+    }
+}
+"""
+        parser = new_parser()
+        functions, _, warnings = measure(parser, source, False)
+        self.assertEqual(functions, [("nested", 1, 10, 4)])
+        self.assertEqual(warnings, [])
+        unbraced = source.replace(b"{ --n; }", b"--n;")
+        self.assertEqual(measure(parser, unbraced, False)[2], [("C-block", 6)])
+
     def test_pointer_returns_and_function_pointer_data(self):
         source = b"const char *title(void);\nvoid (*hook)(int);\ntypedef int Count;\n"
         _, docs, _ = measure(new_parser(), source, True)
