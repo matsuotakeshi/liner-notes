@@ -1,5 +1,6 @@
 """Boundary fixtures for generated member API documentation."""
 
+from contextlib import ExitStack
 from pathlib import Path
 import tempfile
 import unittest
@@ -127,41 +128,52 @@ class SourceInventoryTests(unittest.TestCase):
                 api_docs.documentation_files(self.config, self.index)
 
 
-class DocumentationTests(unittest.TestCase):
+class ArchiveTests(unittest.TestCase):
+    @staticmethod
+    def write_page(config, output):
+        output.mkdir()
+        (output / "index.html").write_text(config, encoding="utf-8")
+
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.config = self.root / "Doxyfile"
+        self.config.write_text("member configuration", encoding="utf-8")
+        self.target = self.root / "build/quality/member-api.zip"
+        stack.enter_context(patch("builtins.print"))
+        stack.enter_context(patch.object(api_docs, "ROOT", self.root))
+        self.build = stack.enter_context(
+            patch.object(api_docs, "build", side_effect=self.write_page)
+        )
+        self.members = stack.enter_context(patch.object(api_docs, "verify"))
+        self.additional = stack.enter_context(
+            patch.object(api_docs, "verify_pages", return_value=63)
+        )
+
     def test_archive_lifecycle(self):
-        def write_page(config, output):
-            output.mkdir()
-            (output / "index.html").write_text(config, encoding="utf-8")
+        api_docs.main()
+        self.members.assert_called_once()
+        self.additional.assert_not_called()
+        api_docs.main(extra_headers=True)
+        self.assertEqual(self.members.call_count, 2)
+        self.additional.assert_called_once()
+        self.assertEqual(self.additional.call_args.args[1], api_docs.EXTRA_HEADERS)
+        with zipfile.ZipFile(self.target) as archive:
+            self.assertEqual(archive.namelist(), ["index.html"])
+            self.assertEqual(archive.read("index.html"), b"member configuration")
 
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "Doxyfile").write_text("member configuration", encoding="utf-8")
-            target = root / "build/quality/member-api.zip"
-            with (
-                patch("builtins.print"),
-                patch.object(api_docs, "ROOT", root),
-                patch.object(api_docs, "build", side_effect=write_page),
-                patch.object(api_docs, "verify") as members,
-                patch.object(api_docs, "verify_pages", return_value=63) as additional,
-            ):
-                api_docs.main()
-                members.assert_called_once()
-                additional.assert_not_called()
-                api_docs.main(extra_headers=True)
-                self.assertEqual(members.call_count, 2)
-                additional.assert_called_once()
-                self.assertEqual(additional.call_args.args[1], api_docs.EXTRA_HEADERS)
-                with zipfile.ZipFile(target) as archive:
-                    self.assertEqual(archive.namelist(), ["index.html"])
-                    self.assertEqual(archive.read("index.html"), b"member configuration")
+    def test_extra_verification_failure_preserves_archive(self):
+        api_docs.main(extra_headers=True)
+        before = self.target.read_bytes()
+        self.config.write_text("changed configuration", encoding="utf-8")
+        self.additional.side_effect = ValueError("missing page")
+        with self.assertRaisesRegex(ValueError, "missing page"):
+            api_docs.main(extra_headers=True)
+        self.assertEqual(self.target.read_bytes(), before)
 
-                before = target.read_bytes()
-                (root / "Doxyfile").write_text("changed configuration", encoding="utf-8")
-                additional.side_effect = ValueError("missing page")
-                with self.assertRaisesRegex(ValueError, "missing page"):
-                    api_docs.main(extra_headers=True)
-                self.assertEqual(target.read_bytes(), before)
 
+class DocumentationTests(unittest.TestCase):
     def test_exact_configuration_path(self):
         self.assertEqual(classify(Path("Doxyfile"), b""), "data")
         with self.assertRaises(ValueError):
