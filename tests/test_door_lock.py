@@ -6,6 +6,8 @@ import shlex
 import subprocess
 import tempfile
 
+from connection_fixture import read_peer_line
+
 ROOT = Path(__file__).resolve().parents[1]
 
 RECORD = "-DLINER_TEST_POSIX_DOOR_LOCK=1"
@@ -75,7 +77,7 @@ def vmsize(pid):
 
 
 def check_holder(process, helper):
-    assert process.stdout.readline() == "READY\n"
+    assert read_peer_line(process.stdout, timeout=30) == "READY\n"
     children = Path(f"/proc/{process.pid}/task/{process.pid}/children").read_text().split()
     assert len(children) == 1, children
     child = int(children[0])
