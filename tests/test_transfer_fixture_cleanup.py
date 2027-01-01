@@ -14,6 +14,7 @@ import test_stage65_zmodem as private
 import test_zmodem as transfer
 import test_zmodem_batch_resume as vault
 import test_zmodem_mail as single
+import test_zmodem_menu as menu
 import test_zupload_retry as retry
 import zmodem_mail_fixture as mail
 
@@ -199,6 +200,66 @@ class LegacyPartnerCleanup(unittest.TestCase):
             protocols.fixture(self.trace.action, self.trace.partner)
         self.assertEqual(caught.exception.args, ([error],))
         self.trace.local.close.assert_called_once_with()
+
+
+class MenuPeerCleanup(unittest.TestCase):
+    def setUp(self):
+        self.child = Mock()
+        self.spawn = patch('subprocess.Popen', return_value=self.child)
+        self.spawn.start()
+        self.addCleanup(self.spawn.stop)
+
+    def check_pipes(self):
+        self.assertEqual(
+            self.child.mock_calls[-3:],
+            [call.stdin.close(), call.stdout.close(), call.stderr.close()],
+        )
+
+    def test_peer_already_finished(self):
+        self.child.poll.return_value = 0
+        with menu._transfer_peer('lsz', [], '.', None) as child:
+            self.assertIs(child, self.child)
+        self.child.kill.assert_not_called()
+        self.child.wait.assert_not_called()
+        self.check_pipes()
+
+    def test_setup_interruption_bounds_wait(self):
+        self.child.poll.return_value = None
+        error = ConnectionError('relay setup')
+        with (
+            self.assertRaises(ConnectionError) as caught,
+            menu._transfer_peer('lsz', [], '.', None),
+        ):
+            raise error
+        self.assertIs(caught.exception, error)
+        self.child.kill.assert_called_once_with()
+        self.child.wait.assert_called_once_with(timeout=5)
+        self.check_pipes()
+
+    def test_timeout_retries_only_a_running_child(self):
+        for status in (None, -9):
+            with self.subTest(status=status):
+                self.child.reset_mock()
+                self.child.poll.side_effect = [None, status]
+                error = subprocess.TimeoutExpired('lsz', 5)
+                self.child.wait.side_effect = [error, -9]
+                with (
+                    self.assertRaises(subprocess.TimeoutExpired) as caught,
+                    menu._transfer_peer('lsz', [], '.', None),
+                ):
+                    pass
+                self.assertIs(caught.exception, error)
+                attempts = 2 if status is None else 1
+                self.assertEqual(self.child.kill.call_count, attempts)
+                self.assertEqual(self.child.wait.call_args_list, [call(timeout=5)] * attempts)
+                self.check_pipes()
+
+    def test_input_close_failure_does_not_skip_output_pipes(self):
+        self.child.poll.return_value = 1
+        self.child.stdin.close.side_effect = OSError('close')
+        with self.assertRaisesRegex(OSError, 'close'), menu._transfer_peer('lrz', [], '.', []):
+            pass
+        self.check_pipes()
 
 
 class BinaryPeerCleanup(unittest.TestCase):
