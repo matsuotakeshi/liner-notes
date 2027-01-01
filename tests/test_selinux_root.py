@@ -208,6 +208,34 @@ class CoreScenarioTests(unittest.TestCase):
         self.assertEqual(args[-1], '/ci/core/db')
 
 
+class TransferMarkerTests(unittest.TestCase):
+    def test_waits_for_new_helper_after_absent_incomplete_and_old_markers(self):
+        marker = Mock()
+        marker.exists.side_effect = [False, True, True, True, True]
+        marker.read_text.side_effect = ['', 'partial', '101', '202']
+        with patch.object(native, 'time') as clock:
+            self.assertEqual(native.wait_for_transfer_marker(marker, 101), 202)
+        self.assertEqual([item.args for item in clock.sleep.call_args_list], [(0.02,)] * 4)
+
+    def test_last_poll_can_succeed(self):
+        marker = Mock()
+        marker.exists.return_value = True
+        marker.read_text.side_effect = ['0'] * 99 + ['101']
+        with patch.object(native, 'time') as clock:
+            self.assertEqual(native.wait_for_transfer_marker(marker, 0), 101)
+        self.assertEqual(clock.sleep.call_count, 99)
+
+    def test_stale_marker_times_out(self):
+        marker = Mock()
+        marker.exists.return_value = True
+        marker.read_text.return_value = '101'
+        with patch.object(native, 'time') as clock:
+            with self.assertRaisesRegex(AssertionError, 'never reached its denial probe'):
+                native.wait_for_transfer_marker(marker, 101)
+        self.assertEqual(marker.read_text.call_count, 100)
+        self.assertEqual(clock.sleep.call_count, 100)
+
+
 class MaintenanceProbeTests(unittest.TestCase):
     def setUp(self):
         self.fixture = Mock(path=Path('station'), results=[])
