@@ -82,6 +82,8 @@ EXTRA_HEADERS = (
     "catalog_group_repository.h",
     "form_flow_core.h",
     "message_flow_core.h",
+    "activity_core.h",
+    "activity_repository.h",
 )
 COMPACTION = {
     "members_compact",
