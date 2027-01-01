@@ -10,7 +10,7 @@ import sys
 import tempfile
 import threading
 import time
-from connection_fixture import close_in_order
+from connection_fixture import close_in_order, connected_clients
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -42,12 +42,9 @@ def prepare_vault(directory, ctl, mode):
     return vault, options
 
 
-def check_admission(clients, server):
-    for _ in range(128):
-        clients.append(Client(server.port))
-    assert b'PONG' == cmd(clients[-1], 'PING')
-    for client in clients:
-        client.close()
+def check_admission(server):
+    with connected_clients(Client, server.port, 128) as clients:
+        assert b'PONG' == cmd(clients[-1], 'PING')
 
 
 def open_mixed_clients(server, clients, idle):
@@ -91,7 +88,9 @@ def verify_download(client, ident, digest, count):
     size, expected = download_begin(client, ident)
     data = bytearray()
     while len(data) < size:
-        data.extend(download_read(client, ident, len(data)))
+        chunk = download_read(client, ident, len(data))
+        assert 0 < len(chunk) <= size - len(data), 'invalid download chunk length'
+        data.extend(chunk)
     assert hashlib.sha256(data).hexdigest() == expected == digest
     download_done(client, ident)
     count('downloads')
@@ -118,18 +117,22 @@ def report_load(failures, counts, peak, baseline, mode, elapsed):
     )
 
 
-def measure_mixed_load(server, writer, transfer, baseline):
+def measure_mixed_load(server, writer, transfer, baseline, stop):
     peak = baseline
     start = time.monotonic()
     with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
-        jobs = [pool.submit(writer, i) for i in range(24)] + [
-            pool.submit(transfer, i) for i in range(24, 32)
-        ]
-        while any(not j.done() for j in jobs):
-            peak = max(peak, rss(server.proc))
-            time.sleep(1)
-        for j in jobs:
-            j.result()
+        try:
+            jobs = [pool.submit(writer, i) for i in range(24)] + [
+                pool.submit(transfer, i) for i in range(24, 32)
+            ]
+            while any(not j.done() for j in jobs):
+                peak = max(peak, rss(server.proc))
+                time.sleep(1)
+            for j in jobs:
+                j.result()
+        finally:
+            # Signal before executor shutdown waits for a full load interval.
+            stop.set()
     elapsed = time.monotonic() - start
     return peak, elapsed
 
@@ -182,27 +185,29 @@ class _MixedWorkers:
             self._fail(error)
 
     def _transfer(self, i):
-        # Release the registration socket before opening this owner's transfer socket.
-        self.clients[i].close()
-        client = None
         try:
-            client = LineConnector('127.0.0.1', self.server.port, 'load' + str(i), PASSWORD)
-            payload = bytes(range(256)) * 256
-            digest = hashlib.sha256(payload).hexdigest()
-            while self._running():
-                ident = upload_payload(client, i, payload, digest, self._count)
-                verify_download(client, ident, digest, self._count)
-                time.sleep(0.5)
+            # Release the registration socket before opening this owner's transfer socket.
+            self.clients[i].close()
+            peer = LineConnector('127.0.0.1', self.server.port, 'load' + str(i), PASSWORD)
+            with closing(peer):
+                self._exchange_files(peer, i)
         except BaseException as error:
             self._fail(error)
-        finally:
-            if client:
-                client.close()
+
+    def _exchange_files(self, client, i):
+        payload = bytes(range(256)) * 256
+        digest = hashlib.sha256(payload).hexdigest()
+        while self._running():
+            ident = upload_payload(client, i, payload, digest, self._count)
+            verify_download(client, ident, digest, self._count)
+            time.sleep(0.5)
 
     def measure(self, seconds, mode):
         baseline = rss(self.server.proc)
         self.deadline = time.monotonic() + seconds
-        peak, elapsed = measure_mixed_load(self.server, self._writer, self._transfer, baseline)
+        peak, elapsed = measure_mixed_load(
+            self.server, self._writer, self._transfer, baseline, self.stop
+        )
         report_load(self.failures, self.counts, peak, baseline, mode, elapsed)
 
 
@@ -216,8 +221,7 @@ def run(binary, ctl, seconds, mode):
             idle = []
             workers = _MixedWorkers(server, clients)
             try:
-                check_admission(clients, server)
-                clients.clear()
+                check_admission(server)
                 open_mixed_clients(server, clients, idle)
                 workers.measure(seconds, mode)
             finally:

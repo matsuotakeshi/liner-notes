@@ -1,11 +1,13 @@
 """12,000 articles plus 12,000 mails: body loading and bounded RSS growth."""
 
+from contextlib import closing, contextmanager
 from pathlib import Path
 import json
 import os
 import subprocess
 import sys
 import tempfile
+from connection_fixture import connected_clients
 from test_board import Server, post, read
 from test_runtime import Client
 from test_members import auth
@@ -42,33 +44,25 @@ def rss(process):
     return int(subprocess.check_output(['ps', '-o', 'rss=', '-p', str(process.pid)]).strip()) * 1024
 
 
-def open_clients(binary, station):
-    server = Server(binary, station / 'notes', members=station / 'members')
-    alice = Client(server.port)
-    bob = Client(server.port)
-    return server, alice, bob
-
-
-def close_clients(server, alice, bob):
-    alice.close()
-    bob.close()
-    server.close()
+@contextmanager
+def memory_clients(binary, station):
+    with (
+        closing(Server(binary, station / 'notes', members=station / 'members')) as server,
+        connected_clients(Client, server.port, 2) as (alice, bob),
+    ):
+        yield server, alice, bob
 
 
 def measure_baseline(binary, station):
-    server, alice, bob = open_clients(binary, station)
-    try:
+    with memory_clients(binary, station) as (server, alice, bob):
         auth(alice, 'alice', True)
         auth(bob, 'bob', True)
         baseline = rss(server.proc)
-    finally:
-        close_clients(server, alice, bob)
     return baseline
 
 
 def check_loaded_store(binary, station, baseline):
-    server, alice, bob = open_clients(binary, station)
-    try:
+    with memory_clients(binary, station) as (server, alice, bob):
         auth(alice, 'alice')
         auth(bob, 'bob')
         loaded = rss(server.proc)
@@ -79,8 +73,6 @@ def check_loaded_store(binary, station, baseline):
         assert post(alice, 'after', 'body', 12000) == 12001
         assert send(alice, 'bob', 'after', 'body') == 12001
         assert cmd(alice, 'SEEN 12000') == b'SEEN 12000'
-    finally:
-        close_clients(server, alice, bob)
     return loaded
 
 
