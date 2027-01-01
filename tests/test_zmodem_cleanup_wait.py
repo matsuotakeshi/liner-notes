@@ -205,6 +205,7 @@ class InheritedReceiverTests(unittest.TestCase):
 
     def test_failed_announcement_still_signals_receiver_and_reaps_owner(self):
         self.owner.poll.return_value = None
+        self.owner.stdout.close.side_effect = lambda: self.assertTrue(self.owner.wait.called)
         with self.assertRaises(TimeoutError):
             self.check(TimeoutError('startup'))
         self.owner.kill.assert_called_once_with()
