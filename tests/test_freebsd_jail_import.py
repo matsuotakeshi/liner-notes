@@ -267,6 +267,88 @@ class LinkReadiness(unittest.TestCase):
                 self.wait('cfg', self.account, 'fixture')
 
 
+class LinkRestart(unittest.TestCase):
+    def setUp(self):
+        entry = runpy.run_path('/ci/source/ci/freebsd_upgrade_jail.py')
+        self.restart = entry['_exercise_link_restart']
+        self.command = Mock(return_value='supervisor 101')
+        self.wait = Mock(side_effect=[('101', '12'), ('101', '12'), ('202', '24')])
+        self.status = Mock()
+        self.process = Mock()
+        self.process.run.return_value = Mock(returncode=1, stderr='already running: 101')
+        self.pidfile = Mock()
+        self.control = Mock()
+        self.pidfile.exists.return_value = self.control.exists.return_value = False
+        overrides = patch.dict(
+            self.restart.__globals__,
+            LINK_PIDFILE=self.pidfile,
+            LINK_CONTROL=self.control,
+            command=self.command,
+            subprocess=self.process,
+            _wait_for_link=self.wait,
+            _check_link_node=self.status,
+        )
+        self.addCleanup(overrides.stop)
+        overrides.start()
+
+    def test_restart_checks_both_replacement_processes_after_stop(self):
+        self.restart('rc', 'cfg', 'user', 'node')
+        self.assertEqual(
+            self.command.call_args_list,
+            [
+                call(['rc', 'onestart'], timeout=15),
+                call(['rc', 'onestatus']),
+                call(['rc', 'onerestart'], timeout=90),
+                call(['rc', 'onestop'], timeout=70),
+            ],
+        )
+        self.wait.assert_called_with('cfg', 'user', 'node', previous='101')
+        self.assertEqual(
+            [item.args[0] for item in self.process.run.call_args_list],
+            [['rc', 'onestart'], ['/bin/ps', '-p', '202'], ['/bin/ps', '-p', '24']],
+        )
+        self.status.assert_called_once_with('cfg', 'user', 'node')
+
+    def test_duplicate_start_cannot_replace_the_child(self):
+        self.wait.side_effect = [('101', '12'), ('101', '13')]
+        with self.assertRaises(AssertionError):
+            self.restart('rc', 'cfg', 'user', 'node')
+        self.command.assert_called_with(['rc', 'onestop'], timeout=70)
+        self.assertNotIn(call(['rc', 'onerestart'], timeout=90), self.command.call_args_list)
+        self.status.assert_not_called()
+
+    def test_duplicate_must_report_existing_supervisor(self):
+        self.process.run.return_value.stderr = 'unrelated start error'
+        with self.assertRaises(AssertionError):
+            self.restart('rc', 'cfg', 'user', 'node')
+        self.command.assert_called_with(['rc', 'onestop'], timeout=70)
+        self.assertEqual(self.wait.call_count, 1)
+        self.status.assert_not_called()
+
+    def test_surviving_child_prevents_offline_probe(self):
+        self.process.run.side_effect = [
+            Mock(returncode=1, stderr='101'),
+            Mock(returncode=1),
+            Mock(returncode=0),
+        ]
+        with self.assertRaises(AssertionError):
+            self.restart('rc', 'cfg', 'user', 'node')
+        self.status.assert_not_called()
+
+    def test_interrupted_restart_still_stops_the_service(self):
+        self.wait.side_effect = [('101', '12'), ('101', '12'), KeyboardInterrupt()]
+        with self.assertRaises(KeyboardInterrupt):
+            self.restart('rc', 'cfg', 'user', 'node')
+        self.command.assert_called_with(['rc', 'onestop'], timeout=70)
+        self.status.assert_not_called()
+
+    def test_leftover_control_socket_prevents_offline_probe(self):
+        self.control.exists.return_value = True
+        with self.assertRaises(AssertionError):
+            self.restart('rc', 'cfg', 'user', 'node')
+        self.status.assert_not_called()
+
+
 class IsolatedImport(unittest.TestCase):
     def test_rollback_requires_one_pinned_downgrade(self):
         check = runpy.run_path('/ci/source/ci/freebsd_upgrade_jail.py')['check_downgrade_plan']
