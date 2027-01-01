@@ -1,6 +1,8 @@
 """Cleanup for test connections whose shutdown order matters."""
 
+from concurrent.futures import Future
 from contextlib import ExitStack, closing, contextmanager
+import threading
 
 
 def close_in_order(connections):
@@ -76,6 +78,24 @@ def reconnect_client(clients, current, factory, port):
     replacement = factory(port)
     clients.insert(position, replacement)
     return replacement
+
+
+def read_peer_line(stream, *, timeout):
+    '''Wait for one startup line. The caller owns shutdown and the pipe on failure.'''
+    result = Future()
+
+    def read():
+        try:
+            result.set_result(stream.readline())
+        except BaseException as error:
+            result.set_exception(error)
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    reader.join(timeout)
+    if not result.done():
+        raise TimeoutError('test peer did not announce readiness')
+    return result.result()
 
 
 def stop_peer(proc, *, terminate_first, initial_timeout=5):
