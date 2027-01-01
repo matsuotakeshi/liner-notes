@@ -545,6 +545,92 @@ class RuntimeProbeTests(unittest.TestCase):
             hook.start()
             self.addCleanup(hook.stop)
 
+    def session(self, number):
+        peer = Mock(greeting=f'RTBBS-PROBE {number}'.encode())
+        peer.close.side_effect = lambda: self.events.append(number)
+        return peer
+
+    def run_capacity(self, clients, *, reset=False):
+        with (
+            patch.object(test_runtime, 'Client', side_effect=clients),
+            patch('socket.create_connection') as refused,
+            patch('sys.stdout', io.StringIO()),
+        ):
+            reply = refused.return_value.__enter__.return_value.recv
+            if reset:
+                reply.side_effect = ConnectionResetError
+            else:
+                reply.return_value = b''
+            test_runtime.slot_capacity('server')
+            self.assertEqual(reply.call_args_list, [call(1)] * 6)
+
+    def test_capacity_keeps_anchor_and_alternates_replaced_slots(self):
+        clients = [self.session(number) for number in range(1, 10)]
+        self.run_capacity(clients, reset=True)
+        self.assertEqual(self.events, [1, 3, 4, 5, 6, 7, 8, 2, 9, 'terminate'])
+        for peer in clients:
+            peer.quit.assert_called_once_with()
+        for turn in range(6):
+            clients[1].expect.assert_any_call(f'queued-{turn}-tail'.encode())
+
+    def test_capacity_releases_live_clients_if_queued_reply_is_lost(self):
+        clients = [self.session(number) for number in range(1, 4)]
+        failure = AssertionError('queued tail')
+        clients[1].expect.side_effect = [None, failure]
+        with self.assertRaises(AssertionError) as error:
+            self.run_capacity(clients)
+        self.assertIs(error.exception, failure)
+        self.assertEqual(self.events, [1, 2, 3, 'terminate'])
+
+    def test_capacity_tracks_retiring_slot_until_quit_succeeds(self):
+        clients = [self.session(number) for number in range(1, 4)]
+        clients[0].quit.side_effect = OSError('quit')
+        with self.assertRaisesRegex(OSError, 'quit'):
+            self.run_capacity(clients)
+        self.assertEqual(self.events, [1, 2, 3, 'terminate'])
+
+    def test_capacity_releases_remaining_clients_if_second_replacement_fails(self):
+        clients = [self.session(number) for number in range(1, 5)]
+        with self.assertRaisesRegex(ConnectionError, 'accept'):
+            self.run_capacity([*clients, ConnectionError('accept')])
+        self.assertEqual(self.events, [1, 3, 4, 2, 'terminate'])
+
+    def run_timer_session(self, clients):
+        unrelated = (
+            'check_startup_and_limits',
+            'slot_tail',
+            'listener_churn',
+            'slot_counts',
+            'check_raw_defaults',
+            'check_partial_input',
+            'check_timer_isolation',
+            'check_echo_sequence',
+            'check_overlong_input',
+            'check_slow_reader',
+            'check_pipelines_and_peers',
+        )
+        with (
+            patch.multiple(test_runtime, **{name: Mock() for name in unrelated}),
+            patch.object(test_runtime, 'Client', side_effect=clients),
+            patch('time.sleep') as pause,
+            patch('sys.stdout', io.StringIO()),
+        ):
+            test_runtime.run('server')
+            pause.assert_called_once_with(1.3)
+
+    def test_timer_retirement_preserves_order_of_live_sessions(self):
+        first, peer, fresh = [self.session(number) for number in range(1, 4)]
+        self.run_timer_session([first, peer, fresh])
+        first.expect.assert_called_once_with(b'WAITING')
+        self.assertEqual(fresh.expect.call_args_list, [call(b'fresh'), call(b'PONG')])
+        self.assertEqual(self.events, [1, 2, 3, 'terminate'])
+
+    def test_timer_failure_does_not_close_retired_client_again(self):
+        first, peer = self.session(1), self.session(2)
+        with self.assertRaisesRegex(ConnectionError, 'fresh'):
+            self.run_timer_session([first, peer, ConnectionError('fresh')])
+        self.assertEqual(self.events, [1, 2, 'terminate'])
+
     def test_probe_timeout_keeps_empty_startup_and_stops_server(self):
         with (
             patch('threading.Thread', WaitingThread),
