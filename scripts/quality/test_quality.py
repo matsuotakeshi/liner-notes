@@ -1,5 +1,6 @@
 """Small positive and negative fixtures for the v0.79 baseline gate."""
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -159,6 +160,49 @@ class BaselineTests(unittest.TestCase):
                     run.return_value = failure
                 with self.assertRaises((FileNotFoundError, RuntimeError)):
                     list(audit.python_warnings(Path.cwd(), ["example.py"]))
+
+    def test_tool_batches_preserve_order(self):
+        root = Path.cwd()
+        names = [f"src/item{i}.py" for i in range(121)]
+        with patch("audit.subprocess.run") as run:
+            self.assertEqual(list(audit.python_warnings(root, [])), [])
+            with self.assertRaisesRegex(ValueError, "Invalid formatting inventory"):
+                list(measure_format(root, audit.ROOT, ["a.c"], [], []))
+            run.assert_not_called()
+
+        for count, sizes in ((60, [60]), (61, [60, 1]), (120, [60, 60]), (121, [60, 60, 1])):
+            inputs = names[:count]
+            with self.subTest(count=count), patch("audit.subprocess.run") as run:
+                run.return_value = subprocess.CompletedProcess([], 0, b"[]")
+                self.assertEqual(list(audit.python_warnings(root, inputs)), [])
+                self.assertEqual(list(measure_format(root, audit.ROOT, ["a.c"], inputs, [])), [])
+                paths = []
+                for call in run.call_args_list:
+                    command = call.args[0]
+                    paths.append(command[command.index("--") + 1 :])
+                self.assertEqual([len(batch) for batch in paths], sizes + [1] + sizes)
+                self.assertEqual([p for batch in paths for p in batch], inputs + ["a.c"] + inputs)
+
+    def test_ruff_report_must_match_the_current_batch(self):
+        root = Path.cwd()
+        names = [f"item{i}.py" for i in range(61)]
+        item = {
+            "filename": str(root / names[0]),
+            "code": "F821",
+            "location": {"row": 1},
+            "message": "sample",
+        }
+        for status, reports, reason in (
+            (0, [item], "Inconsistent Ruff output"),
+            (1, [], "Inconsistent Ruff output"),
+            (1, {"warning": item}, "Inconsistent Ruff output"),
+            (1, [dict(item, code="E902")], "Bad Ruff input"),
+            (1, [dict(item, filename=str(root / names[-1]))], "Bad Ruff input"),
+        ):
+            result = subprocess.CompletedProcess([], status, json.dumps(reports).encode("utf-8"))
+            with self.subTest(reports=reports), patch("audit.subprocess.run", return_value=result):
+                with self.assertRaisesRegex(ValueError, reason):
+                    list(audit.python_warnings(root, names))
 
     def test_read_only_format_comparison(self):
         with tempfile.TemporaryDirectory() as tmp:
