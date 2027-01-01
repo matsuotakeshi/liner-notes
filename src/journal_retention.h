@@ -13,9 +13,9 @@
 #include <io.h>
 #endif
 
-/** Build a snapshot name without opening the file. Keep the marker recognized by storage.
+/** @brief Build a snapshot name without opening the file. Keep the marker recognized by storage.
  * @param path Borrowed path of the live journal.
- * @param temporary Separate output buffer, valid only on success.
+ * @param[out] temporary Separate output buffer, valid only on success.
  * @param capacity Output bytes including the terminator.
  * @return Nonzero if randomness was available and the complete path fits.
  */
@@ -30,7 +30,7 @@ static inline int journal_retention_path(const char *path, char *temporary, size
     return size > 0 && (size_t)size < capacity;
 }
 
-/** Create a new private file at the caller's chosen path. Use native files
+/** @brief Create a new private file at the caller's chosen path. Use native files
  * for offline compaction and retention, never a virtual SQLite stream.
  * @param path Borrowed output path.
  * @return Owned descriptor or -1. Never replace or truncate an existing file.
@@ -43,9 +43,9 @@ static inline int journal_snapshot_create(const char *path) {
 #endif
 }
 
-/** Create a private snapshot for stores that write directly to a descriptor.
+/** @brief Create a private snapshot for stores that write directly to a descriptor.
  * @param path Borrowed path of the live journal.
- * @param temporary Separate buffer for the new path, valid only on success.
+ * @param[out] temporary Separate buffer for the new path, valid only on success.
  * @param capacity Output bytes including the terminator.
  * @return Descriptor owned by the caller, or -1 without replacing an existing file.
  */

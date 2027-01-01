@@ -7,18 +7,30 @@
 #include "durable.h"
 #include "utf8_scalar.h"
 
+/** @brief Scratch state for one change being replayed by the owning store. */
 typedef struct {
-    uint32_t target;
-    uint32_t actor;
-    size_t expected;
-    size_t used;
-    char *text;
+    uint32_t target; /**< Store key. Zero means there is no pending change. */
+    uint32_t actor;  /**< Actor required on each subsequent row. */
+    size_t expected; /**< Declared body size in bytes, excluding NUL. */
+    size_t used;     /**< Bytes assembled so far. */
+    char *text;      /**< Borrowed, NUL-terminated scratch buffer. */
 } JournalText;
 
-typedef enum { JOURNAL_TEXT_INVALID, JOURNAL_TEXT_MORE, JOURNAL_TEXT_COMPLETE } JournalTextStatus;
+/** @brief Result of consuming a row after a text header. */
+typedef enum {
+    JOURNAL_TEXT_INVALID, /**< Reject the row without appending any bytes. */
+    JOURNAL_TEXT_MORE,    /**< A fragment was accepted. A terminator is still required. */
+    JOURNAL_TEXT_COMPLETE /**< The store can now validate and apply the assembled text. */
+} JournalTextStatus;
 
-/** Start an already identified I record. The store owns the scratch buffer
- * (including space for NUL) and keeps it alive until completion or close. */
+/** @brief Start a change from an I record already validated by the store.
+ * @param[out] pending Receives new scratch state only on success.
+ * @param[in] row Borrowed header with the actor and a nonzero target.
+ * @param expected Declared byte count without the terminator.
+ * @param[out] buffer Store-owned scratch space kept alive through completion or close.
+ * @param capacity Writable buffer size including the final NUL.
+ * @return Zero if the complete text and terminator would not fit.
+ */
 static inline int journal_text_begin(JournalText *pending, const DurableRow *row, size_t expected,
                                      char *buffer, size_t capacity) {
     if (expected >= capacity) {
@@ -29,9 +41,14 @@ static inline int journal_text_begin(JournalText *pending, const DurableRow *row
     return 1;
 }
 
-/** Consume a J fragment or check the terminal E without publishing anything.
- * The store validates the complete text and clears target only after applying it.
- * A nonzero target at EOF identifies an incomplete change. */
+/** @brief Consume a J fragment or check an E marker without publishing anything.
+ * @param[in,out] pending State initialized by journal_text_begin. The store clears
+ *        the target only after applying a complete change.
+ * @param[in] row Borrowed decoded row with NUL-terminated text.
+ * @return JOURNAL_TEXT_MORE for a fragment, JOURNAL_TEXT_COMPLETE for a matching
+ *         end marker at the declared length, otherwise JOURNAL_TEXT_INVALID.
+ * A nonzero target at EOF identifies an incomplete change.
+ */
 static inline JournalTextStatus journal_text_next(JournalText *pending, const DurableRow *row) {
     if (!pending->target || row->target != pending->target || row->actor != pending->actor) {
         return JOURNAL_TEXT_INVALID;
@@ -48,7 +65,7 @@ static inline JournalTextStatus journal_text_next(JournalText *pending, const Du
     return JOURNAL_TEXT_MORE;
 }
 
-/** Append a complete change using the store's own per-row write and replay rules.
+/** @brief Append a complete change using the store's own per-row write and replay rules.
  * @param row Reusable record with actor, target and store-specific header text.
  * @param body Borrowed, validated text, available through the last append.
  * @param bytes Body size in bytes excluding the terminator.
