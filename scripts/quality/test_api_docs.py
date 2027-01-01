@@ -418,6 +418,33 @@ class DocumentationTests(unittest.TestCase):
                 api_docs.check_function(function)
             node.text = original
 
+    def test_one_return_code_cannot_hide_an_incomplete_neighbor(self):
+        function = ET.fromstring(CONTRACT)
+        detail = function.find("detaileddescription")
+        codes = ET.SubElement(detail, "parameterlist", kind="retval")
+        for code, description in (("1", "Written."), ("0", "Failed.")):
+            item = ET.SubElement(codes, "parameteritem")
+            names = ET.SubElement(item, "parameternamelist")
+            label = ET.SubElement(names, "parametername")
+            ET.SubElement(label, "ref").text = code
+            ET.SubElement(item, "parameterdescription").text = description
+        api_docs.check_function(function)
+        for tag in ("parameternamelist", "parameterdescription"):
+            child = item.find(tag)
+            item.remove(child)
+            with self.subTest(tag=tag), self.assertRaisesRegex(ValueError, "return value"):
+                api_docs.check_function(function)
+            item.append(child)
+        label.clear()
+        with self.assertRaisesRegex(ValueError, "return value"):
+            api_docs.check_function(function)
+
+    def test_empty_return_code_list_cannot_borrow_a_general_description(self):
+        function = ET.fromstring(CONTRACT)
+        ET.SubElement(function.find("detaileddescription"), "parameterlist", kind="retval")
+        with self.assertRaisesRegex(ValueError, "return value"):
+            api_docs.check_function(function)
+
     def test_parameter_names(self):
         for value in ("output", "", "fd</parametername><parametername>fd"):
             with self.subTest(name=value), self.assertRaisesRegex(ValueError, "parameters"):
