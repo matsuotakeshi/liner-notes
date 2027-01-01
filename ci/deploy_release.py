@@ -606,6 +606,24 @@ def _policy_artifact(artifacts, sha, runs, event, run_id, document):
     return select_artifact(document, 'liner-notes-selinux-policy', policy_run, sha)
 
 
+def _gate_runs(label, workflow, source_sha, scope):
+    """Select the source revision and run list before evaluating success or failure."""
+    if label == 'connectivity':
+        # Preflight belongs to the reviewed controller and the requested hosts.
+        controller_sha = os.environ['GITHUB_SHA']
+        return controller_sha, connectivity_runs(_workflow_runs(workflow, controller_sha), scope)
+
+    runs = _workflow_runs(workflow, source_sha)
+    if label == 'solaris':
+        # A tagged replay may share this SHA. Only the separate replay path checks its tag.
+        runs['workflow_runs'] = [
+            run
+            for run in runs['workflow_runs']
+            if not (run.get('display_title') or '').startswith('Solaris Native CI (')
+        ]
+    return source_sha, runs
+
+
 def fresh_evidence(release, *, scope='all', connectivity=True):
     require(scope in SCOPES, 'Unknown deployment scope')
     released = _published_release(release)
@@ -628,24 +646,13 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
                 continue
             if scope != 'all':
                 step = f'Verify production SSH access ({scope})'
-        # Package/application evidence belongs to the immutable release. The
-        # environmental preflight belongs to this newly reviewed controller.
-        gate_sha = os.environ['GITHUB_SHA'] if label == 'connectivity' else sha
-        runs = _workflow_runs(workflow, gate_sha)
-        if label == 'solaris':
-            runs['workflow_runs'] = [
-                run
-                for run in runs['workflow_runs']
-                if not (run.get('display_title') or '').startswith('Solaris Native CI (')
-            ]
+        gate_sha, runs = _gate_runs(label, workflow, sha, scope)
         if label == 'solaris' and not runs['workflow_runs']:
             gate_sha = os.environ['GITHUB_SHA']
             historical_solaris = _tagged_run(
                 workflow, gate_sha, f'Solaris Native CI ({release["tag"]})', label
             )
             step = 'Build and test exact published Solaris source'
-        if label == 'connectivity':
-            runs = connectivity_runs(runs, scope)
         if label == 'solaris' and historical_solaris is not None:
             run_id = historical_solaris
         elif label == 'freebsd_upgrade' and historical_upgrade is not None:
