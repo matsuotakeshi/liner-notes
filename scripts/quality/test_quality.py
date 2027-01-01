@@ -383,6 +383,39 @@ class BaselineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             classify(Path("src/unknown.rs"), b"")
 
+    def test_scope_precedence_for_scripts_and_protected_paths(self):
+        cases = (
+            ("third_party/build.py", b"#!/bin/sh", "vendor"),
+            ("src/storage_normalized_fields.inc", b"#!/bin/sh", "generated"),
+            ("resources/common/en/tool.py", b"#!/bin/sh", "resource"),
+            ("evidence/log.sh", b"#!/usr/bin/python", "record"),
+            ("debian/rules", b"#!/bin/sh", "make"),
+            ("ports/example/Makefile", b"#!/bin/sh", "make"),
+            ("tools/example.mk", b"#!/bin/sh", "make"),
+            ("tools/example.py", b"#!/bin/sh", "python"),
+            ("tools/example.sh", b"#!/usr/bin/env python3", "shell"),
+            ("linux/apparmor/helper", b"#!/bin/dash", "shell"),
+            ("solaris/method.xml", b"#!/bin/ksh", "shell"),
+            ("debian/postinst", b"#!/usr/bin/env bash", "shell"),
+            ("ports/tool.conf", b"#!/usr/bin/python3", "python"),
+            ("linux/apparmor/local", b"", "apparmor"),
+            ("solaris/service.xml", b"", "smf"),
+            ("ports/example/files/options.conf", b"", "data"),
+            ("debian/control", b"", "package"),
+            ("ports/example/pkg-plist", b"", "package"),
+            ("docs/manual/LICENSE", b"", "data"),
+        )
+        for path, first_line, expected in cases:
+            with self.subTest(path=path):
+                self.assertEqual(source_kind(path, first_line), expected)
+
+    def test_unrecognized_interpreter_prevents_package_fallback(self):
+        for path in ("debian/postinst", "ports/helper.conf", "linux/apparmor/helper"):
+            with self.subTest(path=path):
+                with self.assertRaises(ValueError) as error:
+                    source_kind(path, b"#!/bin/fish\n#!/bin/sh")
+                self.assertEqual(str(error.exception), f"Unclassified interpreter: {path}")
+
     def test_include_lookup_prefers_the_referring_directory(self):
         files = {
             "Makefile": b"tool: src/entry.c tests/example.c solaris/helper.h\n",
