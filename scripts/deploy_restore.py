@@ -278,6 +278,69 @@ def health_probes(probes, readiness_seconds=30):
                 del received[:end]
 
 
+def _prepare_application_copy(temporary, source, source_root, restored, profile, user):
+    data = temporary / 'data'
+    shutil.copytree(source, data, symlinks=True)
+    catalog = None
+    if profile.get('catalog'):
+        original = Path(profile['catalog'])
+        require(original.is_absolute(), 'Restore catalog must have an absolute source path')
+        if original.is_relative_to(source_root):
+            catalog = data / original.relative_to(source_root)
+        else:
+            copied_config = restored / str(original).lstrip('/')
+            require(
+                copied_config.is_file() and not copied_config.is_symlink(),
+                'Catalog was not included in the verified backup',
+            )
+            catalog = temporary / 'catalog.conf'
+            shutil.copyfile(copied_config, catalog)
+    for path in [temporary, *temporary.rglob('*')]:
+        require(
+            not path.is_symlink() or path.resolve().is_relative_to(temporary),
+            'Restored application has an escaping symlink',
+        )
+        os.chown(path, user.pw_uid, user.pw_gid, follow_symlinks=False)
+    return data, catalog
+
+
+def _application_argv(executable, profile, source_root, data, catalog):
+    def mapped(value):
+        original = Path(value)
+        require(
+            original.is_relative_to(source_root),
+            'Application restore field references a live/external path',
+        )
+        return str(data / original.relative_to(source_root))
+
+    with socket.socket() as reservation:
+        reservation.bind(('127.0.0.1', 0))
+        port = reservation.getsockname()[1]
+    argv = [
+        str(executable),
+        '--bind',
+        '127.0.0.1',
+        '--database-structured' if profile['structured'] else '--database',
+        mapped(profile['database']),
+        str(port),
+        mapped(profile['board']),
+        mapped(profile['members']),
+    ]
+    if catalog is not None:
+        argv.append(str(catalog))
+    return argv, port
+
+
+def _stop_restore_process(process):
+    if process is not None and process.poll() is None:
+        os.killpg(process.pid, signal.SIGTERM)
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait(timeout=10)
+
+
 def verify_application(restored, profile, trusted):
     """Boot the old installed BBS against a disposable restored data copy.
 
@@ -296,52 +359,10 @@ def verify_application(restored, profile, trusted):
     temporary = Path(tempfile.mkdtemp(prefix='liner-restore-check-', dir='/var/tmp'))
     process = None
     try:
-        data = temporary / 'data'
-        shutil.copytree(source, data, symlinks=True)
-        catalog = None
-        if profile.get('catalog'):
-            original = Path(profile['catalog'])
-            require(original.is_absolute(), 'Restore catalog must have an absolute source path')
-            if original.is_relative_to(source_root):
-                catalog = data / original.relative_to(source_root)
-            else:
-                copied_config = restored / str(original).lstrip('/')
-                require(
-                    copied_config.is_file() and not copied_config.is_symlink(),
-                    'Catalog was not included in the verified backup',
-                )
-                catalog = temporary / 'catalog.conf'
-                shutil.copyfile(copied_config, catalog)
-        for path in [temporary, *temporary.rglob('*')]:
-            require(
-                not path.is_symlink() or path.resolve().is_relative_to(temporary),
-                'Restored application has an escaping symlink',
-            )
-            os.chown(path, user.pw_uid, user.pw_gid, follow_symlinks=False)
-
-        def mapped(value):
-            original = Path(value)
-            require(
-                original.is_relative_to(source_root),
-                'Application restore field references a live/external path',
-            )
-            return str(data / original.relative_to(source_root))
-
-        with socket.socket() as reservation:
-            reservation.bind(('127.0.0.1', 0))
-            port = reservation.getsockname()[1]
-        argv = [
-            str(executable),
-            '--bind',
-            '127.0.0.1',
-            '--database-structured' if profile['structured'] else '--database',
-            mapped(profile['database']),
-            str(port),
-            mapped(profile['board']),
-            mapped(profile['members']),
-        ]
-        if catalog is not None:
-            argv.append(str(catalog))
+        data, catalog = _prepare_application_copy(
+            temporary, source, source_root, restored, profile, user
+        )
+        argv, port = _application_argv(executable, profile, source_root, data, catalog)
         process = subprocess.Popen(
             argv,
             cwd=data,
@@ -365,11 +386,5 @@ def verify_application(restored, profile, trusted):
         health_probes(probes)
         require(process.poll() is None, 'Restored application terminated unexpectedly')
     finally:
-        if process is not None and process.poll() is None:
-            os.killpg(process.pid, signal.SIGTERM)
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait(timeout=10)
+        _stop_restore_process(process)
         shutil.rmtree(temporary)
