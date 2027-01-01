@@ -197,22 +197,28 @@ def check_file(output, refid, expected, targets):
     return functions
 
 
+def direct_callees(graph, caller):
+    """Resolve Graphviz node IDs within this SVG, joining labels split across lines."""
+    labels = {
+        group.findtext("{*}title"): "".join(
+            node.text or "" for node in group.findall(".//{*}text")
+        )
+        for group in graph.findall(".//{*}g[@class='node']")
+    }
+    children = set()
+    for edge in graph.findall(".//{*}g[@class='edge']"):
+        source, _, target = edge.findtext("{*}title", "").partition("->")
+        if labels.get(source) == caller and target in labels:
+            children.add(labels[target])
+    return children
+
+
 def check_graph(html):
-    """Accept different Doxygen anchor hashes and Graphviz line breaks."""
+    """Require all direct compaction calls in the same generated diagram."""
+    caller = "members_compact"
+    required = COMPACTION - {caller}
     for path in html.glob("*_cgraph.svg"):
-        graph = ET.parse(path)
-        labels = {
-            group.findtext("{*}title"): "".join(
-                node.text or "" for node in group.findall(".//{*}text")
-            )
-            for group in graph.findall(".//{*}g[@class='node']")
-        }
-        children = set()
-        for edge in graph.findall(".//{*}g[@class='edge']"):
-            source, _, target = edge.findtext("{*}title", "").partition("->")
-            if labels.get(source) == "members_compact":
-                children.add(labels.get(target))
-        if COMPACTION - {"members_compact"} <= children:
+        if required <= direct_callees(ET.parse(path), caller):
             return
     raise ValueError("missing compaction SVG call graph")
 
