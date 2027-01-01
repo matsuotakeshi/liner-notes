@@ -75,6 +75,39 @@ static void prompt_negotiation(void) {
     }
 }
 
+/* Output framing follows the local option. Transfer mode requires both directions. */
+static void one_way_binary(void) {
+    const unsigned char payload[] = {'\n', 255};
+    const unsigned char binary[] = {'\n', 255, 255};
+    const unsigned char text[] = {'\r', '\n', 255, 255};
+    for (int local = 0; local <= 1; local++) {
+        /* The peer sends DO for our output, WILL for its output. */
+        const unsigned char request[] = {255, local ? 253 : 251, 0};
+        Terminal t;
+        Capture out = {0};
+        assert(terminal_init(&t, TERMINAL_TELNET, capture, &out));
+        for (size_t j = 0; j < sizeof(request); j++) {
+            assert(terminal_receive(&t, request[j], 0) == 0);
+            assert(!terminal_binary_ready(&t));
+        }
+
+        out.size = 0;
+        assert(terminal_write(&t, payload, sizeof(payload)));
+        if (local) {
+            assert(out.size == sizeof(binary) && !memcmp(out.data, binary, sizeof(binary)));
+        } else {
+            assert(out.size == sizeof(text) && !memcmp(out.data, text, sizeof(text)));
+        }
+
+        terminal_set_binary(&t, 1);
+        out.size = 0;
+        assert(!terminal_write(&t, payload, sizeof(payload)) && !out.size);
+        unsigned char byte = 42;
+        assert(terminal_binary_receive(&t, '~', &byte) == -1 && byte == 42);
+        terminal_dispose(&t);
+    }
+}
+
 /* A command, its line ending and the first frame may share one input buffer. */
 static void binary_handoff(void) {
     Terminal t;
@@ -387,6 +420,7 @@ int main(void) {
     input_boundaries();
     interrupt_input();
     prompt_negotiation();
+    one_way_binary();
     binary_handoff();
     encoding_names();
 
