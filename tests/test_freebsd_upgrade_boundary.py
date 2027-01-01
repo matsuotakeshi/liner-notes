@@ -5,12 +5,12 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import sys
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import zipfile
 from liner_test_paths import ROOT
 
@@ -25,6 +25,64 @@ from freebsd_upgrade_root import (
     published_freebsd_candidate,
 )
 import install_freebsd_upgrade_helper as installer
+
+
+class FreshInstallChecks(unittest.TestCase):
+    """Simulate the disposable jail without invoking pkg, pw or any filesystem mutation."""
+
+    def setUp(self):
+        modules = patch.dict(sys.modules, pwd=Mock(), grp=Mock())
+        self.addCleanup(modules.stop)
+        modules.start()
+        import freebsd_jail_state as state
+
+        self.state = state
+
+    def test_busy_service_rejected_by_real_or_saved_identity(self):
+        for identity in ('64964 0 0', '0 64964 0', '0 0 64964'):
+            with self.subTest(identity=identity), self.assertRaises(AssertionError):
+                self.state.require_stopped(Mock(return_value=identity), {64964})
+        self.state.require_stopped(Mock(return_value='0 0 0'), {64964})
+
+    def test_foreign_package_claim_on_retained_tree_rejected(self):
+        root = '/usr/local/etc/liner-notes'
+        for claims in ([root + '/operator.conf', ''], ['', root]):
+            with self.subTest(claims=claims):
+                query = Mock(side_effect=claims)
+                with self.assertRaisesRegex(ValueError, 'Another installed package'):
+                    self.state._check_retained_paths('pkg', query, [root], {}, {}, set())
+
+    def test_last_tree_failure_stops_before_first_move_or_account_removal(self):
+        class FakePath(PurePosixPath):
+            mkdir = Mock()
+            rename = Mock()
+
+            def resolve(self):
+                return self
+
+        command = Mock(side_effect=['1', 'liner-ci.invalid', '0 0 0', '', 'base', '', ''])
+        context = Mock()
+        context.geteuid.return_value = 0
+        context.path.lexists.return_value = True
+        retained = Mock(side_effect=[None, ValueError('last tree refused')])
+        with patch.multiple(
+            self.state,
+            Path=FakePath,
+            __file__='/ci/source/ci/freebsd_jail_state.py',
+            os=context,
+            sys=Mock(platform='freebsd'),
+            _fixture_accounts=Mock(return_value={'liner_notes': 64964}),
+            directory_info=Mock(return_value=Mock(st_uid=0)),
+            validate_retained_tree=retained,
+        ):
+            with self.assertRaisesRegex(ValueError, 'last tree refused'):
+                self.state.fresh_install('pkg', 'candidate', '1', command, Mock(), {}, {}, set())
+        self.assertEqual(
+            [call.args[0].as_posix() for call in retained.call_args_list],
+            ['/usr/local/etc/liner-notes', '/usr/local/share/liner-notes'],
+        )
+        FakePath.rename.assert_not_called()
+        self.assertEqual(command.call_args.args[0], ['pkg', 'query', '-a', '%D'])
 
 
 class Boundary(unittest.TestCase):
