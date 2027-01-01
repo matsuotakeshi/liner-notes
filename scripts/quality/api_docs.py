@@ -78,11 +78,9 @@ def has_text(element):
     return element is not None and bool("".join(element.itertext()).strip())
 
 
-def check_function(function):
-    """Check documented parameter names, descriptions and return contracts in the XML."""
-    name = function.findtext("name")
-    if not has_text(function.find("briefdescription")):
-        raise ValueError(f"{name}: missing brief")
+def check_parameters(function, name):
+    """Match the declared names to documented inputs and outputs, preserving duplicates."""
+    # A lone unnamed void marks an empty C parameter list.
     parameters = [
         param.findtext("declname")
         for param in function.findall("param")
@@ -95,10 +93,25 @@ def check_function(function):
         documented.extend(node.text for node in item.findall("parameternamelist/parametername"))
     if not all(parameters) or not all(documented) or sorted(parameters) != sorted(documented):
         raise ValueError(f"{name}: expected parameters {parameters}, documented {documented}")
+
+
+def check_returns(function, name):
+    """Accept a return section or individual return codes for a non-void function."""
+    if function.findtext("type") == "void":
+        return
     returns = function.findall(".//simplesect[@kind='return']")
     returns.extend(function.findall(".//parameterlist[@kind='retval']//parameterdescription"))
-    if function.findtext("type") != "void" and (not returns or not all(map(has_text, returns))):
+    if not returns or not all(map(has_text, returns)):
         raise ValueError(f"{name}: missing return value")
+
+
+def check_function(function):
+    """Check documented parameter names, descriptions and return contracts in the XML."""
+    name = function.findtext("name")
+    if not has_text(function.find("briefdescription")):
+        raise ValueError(f"{name}: missing brief")
+    check_parameters(function, name)
+    check_returns(function, name)
 
 
 def expected_functions(parser, path):
