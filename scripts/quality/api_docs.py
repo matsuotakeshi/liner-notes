@@ -98,6 +98,9 @@ EXTRA_HEADERS = (
     "chat_preference_protocol.h",
     "download_repository.h",
     "mail_repository.h",
+    "runtime_queue.h",
+    "runtime_completion.h",
+    "runtime_effects.h",
 )
 COMPACTION = {
     "members_compact",
