@@ -114,6 +114,9 @@ EXTRA_HEADERS = (
     "runtime_zmodem.h",
     "runtime_io.h",
     "runtime_stream.h",
+    "runtime_channel.h",
+    "runtime_interactive.h",
+    "runtime_door.h",
     "vault_policy.h",
     "vault_record.h",
 )
