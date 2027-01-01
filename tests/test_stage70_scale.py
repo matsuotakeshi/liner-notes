@@ -6,6 +6,7 @@ import subprocess
 import time
 import sqlite3
 import os
+from connection_fixture import station_client
 from test_board import Server, read, post
 from test_runtime import Client
 from test_members import auth
@@ -18,17 +19,12 @@ def start_server(binary, directory, options):
 
 
 def measure_baseline(binary, directory, options):
-    server = start_server(binary, directory, options)
-    client = Client(server.port)
-    try:
-        auth(client, 'alice', True)
-        client.close()
-        client = Client(server.port)
-        auth(client, 'bob', True)
-        baseline = rss(server.proc)
-    finally:
-        client.close()
-        server.close()
+    with closing(start_server(binary, directory, options)) as server:
+        with closing(Client(server.port)) as client:
+            auth(client, 'alice', True)
+        with closing(Client(server.port)) as client:
+            auth(client, 'bob', True)
+            baseline = rss(server.proc)
     return baseline
 
 
@@ -45,23 +41,18 @@ def check_loaded_articles(client, server, baseline):
 
 def check_loaded_data(binary, directory, options, baseline):
     start = time.monotonic()
-    server = start_server(binary, directory, options)
-    client = Client(server.port)
-    try:
-        loaded = check_loaded_articles(client, server, baseline)
-        client.close()
-        client = Client(server.port)
-        auth(client, 'bob')
-        assert cmd(client, 'MAIL GET 12000') == b'MAIL IMPORTED TO BUFFER'
-        print(
-            'SCALE70 records=12000 articles+12000 mail RSS_DELTA_BYTES=',
-            loaded - baseline,
-            'START_AND_READ_SECONDS=',
-            round(time.monotonic() - start, 2),
-        )
-    finally:
-        client.close()
-        server.close()
+    with closing(start_server(binary, directory, options)) as server:
+        with closing(Client(server.port)) as client:
+            loaded = check_loaded_articles(client, server, baseline)
+        with closing(Client(server.port)) as client:
+            auth(client, 'bob')
+            assert cmd(client, 'MAIL GET 12000') == b'MAIL IMPORTED TO BUFFER'
+            print(
+                'SCALE70 records=12000 articles+12000 mail RSS_DELTA_BYTES=',
+                loaded - baseline,
+                'START_AND_READ_SECONDS=',
+                round(time.monotonic() - start, 2),
+            )
 
 
 def check_integrity(database):
@@ -72,14 +63,10 @@ def check_integrity(database):
 
 def check_restart(binary, directory, options):
     server = start_server(binary, directory, options)
-    client = Client(server.port)
-    try:
+    with station_client(server, Client) as client:
         auth(client, 'alice')
         assert read(client, 12001)[2] == 'body\r\n'
         assert post(client, 'after restart', 'body', 12001) == 12002
-    finally:
-        client.close()
-        server.close()
 
 
 def check_unread_index(directory):
