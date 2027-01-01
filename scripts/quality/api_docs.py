@@ -94,6 +94,8 @@ EXTRA_HEADERS = (
     "terminal_charset.h",
     "telnet.h",
     "connector_protocol.h",
+    "preference_protocol.h",
+    "chat_preference_protocol.h",
 )
 COMPACTION = {
     "members_compact",
