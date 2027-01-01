@@ -1,6 +1,7 @@
 """Exercise host deployment boundaries with temporary files and no real package manager."""
 
 import contextlib
+import gzip
 import hashlib
 import json
 import os
@@ -16,6 +17,7 @@ from unittest.mock import Mock, call, patch
 
 from test_deployment import Host, StorageError, apply_host, policy, release
 import deploy_restore
+from deploy_storage import DeploymentStorage
 
 
 class PrivateFiles(unittest.TestCase):
@@ -364,6 +366,59 @@ class Transaction(unittest.TestCase):
         self.assertEqual(self.states[-1]['reason'], 'host-operation-and-stop-failed')
         self.assertEqual(self.states[-1]['result'], 'planned-restore-required')
         self.assertNotIn('private', str(self.states))
+
+
+@unittest.skipUnless(os.name == 'posix', 'Requires POSIX ownership and directory sync')
+class CommandLogRotation(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.storage = DeploymentStorage(self.root, {'target': policy.TARGETS[0]})
+        self.log = self.root / 'commands.log'
+        self.original = b'fixture command result\n'
+        self.log.write_bytes(self.original)
+        self.log.chmod(0o600)
+        self.history = self.root / 'archived'
+        checksum = hashlib.sha256(self.original).hexdigest()
+        self.archive = self.history / f'commands-{checksum}.jsonl.gz'
+
+    def test_wrong_existing_content_keeps_both_files(self):
+        self.history.mkdir(mode=0o700)
+        wrong = gzip.compress(b'other evidence')
+        self.archive.write_bytes(wrong)
+        self.archive.chmod(0o600)
+        with self.assertRaisesRegex(ValueError, 'did not verify'):
+            self.storage.compress_evidence()
+        self.assertEqual(self.log.read_bytes(), self.original)
+        self.assertEqual(self.archive.read_bytes(), wrong)
+        self.assertEqual(list(self.history.iterdir()), [self.archive])
+
+    def test_sync_failure_preserves_the_source_and_allows_verified_retry(self):
+        with patch('deploy_storage.os.fsync', side_effect=[None, OSError('directory sync')]):
+            with self.assertRaisesRegex(OSError, 'directory sync'):
+                self.storage.compress_evidence()
+        self.assertEqual(self.log.read_bytes(), self.original)
+        self.assertEqual(gzip.decompress(self.archive.read_bytes()), self.original)
+        self.assertEqual(list(self.history.iterdir()), [self.archive])
+        inode = self.archive.stat().st_ino
+        self.storage.compress_evidence()
+        self.assertFalse(self.log.exists())
+        self.assertEqual(self.archive.stat().st_ino, inode)
+
+    def test_late_append_never_discards_new_log_entries(self):
+        link = os.link
+
+        def append_after_link(source, destination):
+            link(source, destination)
+            with self.log.open('ab') as stream:
+                stream.write(b'later')
+
+        with patch('deploy_storage.os.link', side_effect=append_after_link):
+            with self.assertRaisesRegex(ValueError, 'log changed'):
+                self.storage.compress_evidence()
+        self.assertEqual(self.log.read_bytes(), self.original + b'later')
+        self.assertEqual(gzip.decompress(self.archive.read_bytes()), self.original)
 
 
 class ProbeExchange(unittest.TestCase):
