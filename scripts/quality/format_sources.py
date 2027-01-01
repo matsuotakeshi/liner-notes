@@ -104,8 +104,8 @@ def formatted(files):
     return changes
 
 
-def web_changes(files):
-    """Only publish validated output for the same tracked Web inventory."""
+def web_inputs(files):
+    """Select UTF-8 sources and require all three Web languages before running Node."""
     languages = {"javascript", "html", "css"}
     selected = {name: source_kind(name, data) for name, data in files.items()}
     inputs = {
@@ -113,14 +113,12 @@ def web_changes(files):
     }
     if not languages.issubset(selected.values()):
         raise ValueError("Missing Web inputs")
-    result = subprocess.run(
-        ["node", str(ROOT / "scripts/quality/web/format.cjs")],
-        input=json.dumps(inputs).encode("utf-8"),
-        stdout=subprocess.PIPE,
-        check=True,
-        timeout=90,
-    )
-    outputs = json.loads(result.stdout.decode("utf-8"))
+    return inputs
+
+
+def web_delta(inputs, output):
+    """Validate every path and value before returning any changed bytes."""
+    outputs = json.loads(output.decode("utf-8"))
     if not isinstance(outputs, dict) or outputs.keys() != inputs.keys():
         raise ValueError("Incomplete Web formatter result")
     changes = {}
@@ -130,6 +128,19 @@ def web_changes(files):
         if value != inputs[name]:
             changes[name] = value.encode("utf-8")
     return changes
+
+
+def web_changes(files):
+    """Only publish validated output for the same tracked Web inventory."""
+    inputs = web_inputs(files)
+    result = subprocess.run(
+        ["node", str(ROOT / "scripts/quality/web/format.cjs")],
+        input=json.dumps(inputs).encode("utf-8"),
+        stdout=subprocess.PIPE,
+        check=True,
+        timeout=90,
+    )
+    return web_delta(inputs, result.stdout)
 
 
 def publish(root, files, changes):
