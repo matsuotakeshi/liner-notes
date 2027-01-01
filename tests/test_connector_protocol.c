@@ -7,6 +7,16 @@
 #include <openssl/evp.h>
 static const char token[] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 static const char nonce[] = "0123456789abcdef0123456789abcdef";
+
+static void *test_alloc(size_t size) {
+    void *buffer = malloc(size);
+    if (!buffer) {
+        fputs("connector test allocation failed\n", stderr);
+        abort();
+    }
+    return buffer;
+}
+
 static void envelopes(void) {
     const char *names[] = {"LINKBLOCK", "TRANSFER", "BLOCK", "DATA", "VIEW",
                            "UPDATE",    "LITERAL",  "OPEN",  "SYNC"};
@@ -84,7 +94,7 @@ static void envelopes(void) {
     assert(connector_envelope("", 0, NULL).kind == CONNECTOR_NONE);
 }
 static int parse(const char *input, LinkWireRequest *q, char *body, size_t cap) {
-    char *line = malloc(strlen(input) + 1);
+    char *line = test_alloc(strlen(input) + 1);
     assert(line);
     strcpy(line, input);
     int ok = link_wire_parse(line, q, body, cap);
@@ -186,9 +196,10 @@ static void links(void) {
 }
 static void large_body(void) {
     size_t size = CONTENT_BODY;
-    unsigned char *raw = malloc(size + 2);
-    char *encoded = malloc(4 * ((size + 3) / 3) + 1), *line = malloc(4 * ((size + 3) / 3) + 256),
-         *out = malloc(size + 1);
+    unsigned char *raw = test_alloc(size + 2);
+    char *encoded = test_alloc(4 * ((size + 3) / 3) + 1);
+    char *line = test_alloc(4 * ((size + 3) / 3) + 256);
+    char *out = test_alloc(size + 1);
     assert(raw && encoded && line && out);
     memset(raw, 'x', size + 1);
     LinkWireRequest q;
