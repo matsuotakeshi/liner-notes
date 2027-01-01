@@ -41,6 +41,10 @@ from freebsd_fixture_permissions import (
 
 PHASE = 'admission'
 
+LINK_WRAPPER = '/usr/local/bin/liner-notes-link'
+LINK_PIDFILE = Path('/var/run/liner_notes_link.pid')
+LINK_CONTROL = Path('/var/run/liner-notes-link/control.sock')
+
 ENV = {
     'PATH': '/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin',
     'LC_ALL': 'C',
@@ -105,6 +109,72 @@ def free_port():
         return sock.getsockname()[1]
 
 
+def _write_link_config(directory, link_transport):
+    """Prepare an offline peer and a throwaway identity in the jail's private directory."""
+    identity = directory / 'identity'
+    node = link_transport.generate(identity, 'FreeBSD CI node')
+    peer = directory / 'peer'
+    link_transport.generate(peer, 'FreeBSD CI offline peer')
+    secret = directory / 'password'
+    secret.write_text('disposable-unregistered-link-member\n')
+    secret.chmod(0o600)
+    cfg = directory / 'link.toml'
+    use_port = free_port()
+    bbs_port = free_port()
+    peer_port = free_port()
+    cfg.write_text(f"""[node]
+identity = "{identity}"
+database = "{directory / 'events.sqlite'}"
+port = {use_port}
+control_socket = "{LINK_CONTROL}"
+[bbs]
+port = {bbs_port}
+login = "fixturelink"
+password_file = "{secret}"
+[[boards]]
+id = "{'1' * 64}"
+local = 1
+[[origins]]
+certificate = "{peer / 'identity.crt'}"
+boards = ["{'1' * 64}"]
+[[peers]]
+certificate = "{peer / 'identity.crt'}"
+boards = ["{'1' * 64}"]
+host = "127.0.0.1"
+port = {peer_port}
+""")
+    return cfg, node
+
+
+def _check_link_node(cfg, account, node):
+    result = json.loads(command([LINK_WRAPPER, 'status', '--config', cfg], user=account))
+    assert result['node'] == node
+
+
+def _link_child(pid, owner_uid):
+    """Require exactly one child running under the link account."""
+    # On FreeBSD an equals sign consumes the rest of an -o argument as a header.
+    children = command(['/bin/ps', '-ax', '-o', 'pid=', '-o', 'ppid=', '-o', 'uid=']).splitlines()
+    (child,) = [
+        p
+        for p, ppid, uid in map(str.split, children)
+        if ppid == pid and int(uid) == owner_uid
+    ]
+    return child
+
+
+def _wait_for_link(cfg, account, node, *, previous=None):
+    """The old supervisor's pid file may survive briefly while rc.d restarts."""
+    for _ in range(100):
+        if LINK_PIDFILE.is_file() and LINK_CONTROL.is_socket():
+            pid = LINK_PIDFILE.read_text().strip()
+            if pid and pid != previous:
+                _check_link_node(cfg, account, node)
+                return pid, _link_child(pid, account.pw_uid)
+        time.sleep(0.1)
+    raise AssertionError('Packaged link rc.d did not become ready')
+
+
 def link_service_check():
     """Run the packaged rc.d in the disposable jail with synthetic keys."""
     import grp
@@ -127,91 +197,32 @@ def link_service_check():
     assert 'liner_notes_link_enable="NO"' in command([rc, 'rcvar']).splitlines()
     with tempfile.TemporaryDirectory(prefix='link-rc-', dir=state) as temp:
         directory = Path(temp)
-        identity = directory / 'identity'
-        node = link_transport.generate(identity, 'FreeBSD CI node')
-        peer = directory / 'peer'
-        link_transport.generate(peer, 'FreeBSD CI offline peer')
-        secret = directory / 'password'
-        secret.write_text('disposable-unregistered-link-member\n')
-        secret.chmod(0o600)
-        cfg = directory / 'link.toml'
-        use_port = free_port()
-        bbs_port = free_port()
-        peer_port = free_port()
-        cfg.write_text(f"""[node]
-identity = "{identity}"
-database = "{directory / 'events.sqlite'}"
-port = {use_port}
-control_socket = "/var/run/liner-notes-link/control.sock"
-[bbs]
-port = {bbs_port}
-login = "fixturelink"
-password_file = "{secret}"
-[[boards]]
-id = "{'1' * 64}"
-local = 1
-[[origins]]
-certificate = "{peer / 'identity.crt'}"
-boards = ["{'1' * 64}"]
-[[peers]]
-certificate = "{peer / 'identity.crt'}"
-boards = ["{'1' * 64}"]
-host = "127.0.0.1"
-port = {peer_port}
-""")
+        cfg, node = _write_link_config(directory, link_transport)
         for item in [directory, *directory.rglob('*')]:
             os.chown(item, account.pw_uid, group.gr_gid)
         command(['/usr/sbin/sysrc', f'liner_notes_link_config={cfg}'])
-        wrapper = '/usr/local/bin/liner-notes-link'
-        pidfile = Path('/var/run/liner_notes_link.pid')
-        control_path = Path('/var/run/liner-notes-link/control.sock')
-
-        def ready(previous=None):
-            for _ in range(100):
-                if pidfile.is_file() and control_path.is_socket():
-                    pid = pidfile.read_text().strip()
-                    if not pid or pid == previous:
-                        time.sleep(0.1)
-                        continue
-                    result = json.loads(command([wrapper, 'status', '--config', cfg], user=account))
-                    assert result['node'] == node
-                    # On FreeBSD an equals sign consumes the rest of an -o argument as a header.
-                    children = command(
-                        ['/bin/ps', '-ax', '-o', 'pid=', '-o', 'ppid=', '-o', 'uid=']
-                    ).splitlines()
-                    (child,) = [
-                        p
-                        for p, ppid, uid in map(str.split, children)
-                        if ppid == pid and int(uid) == account.pw_uid
-                    ]
-                    return pid, child
-                time.sleep(0.1)
-            raise AssertionError('Packaged link rc.d did not become ready')
-
-        command([wrapper, 'check', '--config', cfg], user=account)
+        command([LINK_WRAPPER, 'check', '--config', cfg], user=account)
         try:
             command([rc, 'onestart'], timeout=15)
-            pid, child = ready()
+            pid, child = _wait_for_link(cfg, account, node)
             assert pid in command([rc, 'onestatus'])
             duplicate = subprocess.run(
                 [rc, 'onestart'], env=ENV, capture_output=True, text=True, timeout=15
             )
             assert duplicate.returncode == 1 and pid in duplicate.stderr
-            assert ready() == (pid, child)
+            assert _wait_for_link(cfg, account, node) == (pid, child)
             command([rc, 'onerestart'], timeout=90)
-            restarted, new_child = ready(pid)
+            restarted, new_child = _wait_for_link(cfg, account, node, previous=pid)
             assert (restarted, new_child) != (pid, child)
         finally:
             command([rc, 'onestop'], timeout=70)
-        assert not pidfile.exists() and not control_path.exists()
+        assert not LINK_PIDFILE.exists() and not LINK_CONTROL.exists()
         for dead_pid in (restarted, new_child):
             assert (
                 subprocess.run(['/bin/ps', '-p', dead_pid], env=ENV, capture_output=True).returncode
                 != 0
             )
-        assert (
-            json.loads(command([wrapper, 'status', '--config', cfg], user=account))['node'] == node
-        )
+        _check_link_node(cfg, account, node)
 
 
 def main():
