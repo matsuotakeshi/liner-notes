@@ -89,6 +89,7 @@ EXTRA_HEADERS = (
     "article_repository.h",
     "board_policy.h",
     "board_policy_repository.h",
+    "ssh_transport.h",
 )
 COMPACTION = {
     "members_compact",
