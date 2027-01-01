@@ -347,6 +347,28 @@ static void transfer_completions(void) {
     assert(!peers.occupied);
 }
 
+/* Successful control delivery leaves the transfer attached. Ordinary mail
+ * and account effects must not run, even with a matching requester. */
+static void accepted_control_reply(void) {
+    Connection *owner = attach(2, 5, 105);
+    const uint32_t before = epochs.latest[5];
+    memset(&result, 0, sizeof(result));
+    result.slot = 2;
+    result.session = 105;
+    result.zcontrol = 1;
+    result.mail_delivery = 5;
+    result.account_user = 5;
+    result.account_epoch = 11;
+    transport_ok = 1;
+
+    runtime_complete_result(&services, &epochs, &result);
+    expect_events("S0T2");
+    assert(peers.occupied == 1 && runtime_peer_transport_matches(owner, 105));
+    assert(owner->app.core.user == 5 && owner->app.core.user_epoch == 10);
+    assert(epochs.latest[5] == before);
+    runtime_peers_release(owner);
+}
+
 int main(void) {
     assert(runtime_peers_init(&peers, 5));
     single_account_changes();
@@ -356,6 +378,7 @@ int main(void) {
     detached_requester();
     ssh_completions();
     transfer_completions();
+    accepted_control_reply();
     puts("PASS runtime completion: service order, stale login, SSH and transfer ownership");
     runtime_peers_dispose(&peers);
     puts("PASS runtime effects: mail order, chat removal, password owner and late epochs");
