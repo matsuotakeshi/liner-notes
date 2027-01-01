@@ -73,25 +73,28 @@ def interrupt(c, sender, source, name, *, spool, cut=1400000):
                 stop_upload_sender(proc, disconnect=True)
 
 
+def _partial_mismatch(spool, files, expected):
+    """Return a retry reason, or None if the receiver released this exact batch."""
+    if sorted(p.name for p in files) != expected or len({p.parent for p in files}) != 1:
+        return 'file set mismatch'
+    with file_lock(files[0].parents[1] / 'lock', create=False):
+        if sorted(spool.glob('pending-*/data/*')) != files:
+            return 'file set changed'
+    return None
+
+
 def wait_for_partials(spool, names, timeout=30):
     # The receiver may still be draining buffered data after the TCP interruption.
-    # Keep exact file expectations and wait for its existing lease to be released.
     deadline = time.monotonic() + timeout
     expected = sorted(names)
-    state = 'not ready'
     while True:
         files = sorted(spool.glob('pending-*/data/*'))
         sizes = []
         try:
             sizes = [(str(p.relative_to(spool)), p.stat().st_size) for p in files]
-            if sorted(p.name for p in files) == expected and len({p.parent for p in files}) == 1:
-                with file_lock(files[0].parents[1] / 'lock', create=False):
-                    current = sorted(spool.glob('pending-*/data/*'))
-                    if current == files:
-                        return files
-                    state = 'file set changed'
-            else:
-                state = 'file set mismatch'
+            state = _partial_mismatch(spool, files, expected)
+            if state is None:
+                return files
         except OSError as error:
             if error.errno not in (errno.EACCES, errno.EAGAIN, errno.ENOENT):
                 raise
