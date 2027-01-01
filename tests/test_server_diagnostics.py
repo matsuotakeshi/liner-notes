@@ -477,6 +477,60 @@ class RuntimeClientGroupTests(unittest.TestCase):
             self.peers[index].expect_goodbye.assert_called_once_with()
 
 
+class SlowReaderTests(unittest.TestCase):
+    def setUp(self):
+        self.slow = Mock()
+        self.peer = Mock()
+        self.writer = Mock()
+        self.writer.is_alive.return_value = False
+        self.events = []
+        self.slow.close.side_effect = lambda: self.events.append('close')
+        self.writer.join.side_effect = lambda seconds: self.events.append(('join', seconds))
+
+    def run_check(self, elapsed=0.5):
+        with (
+            patch.object(test_runtime, 'time') as clock,
+            patch('threading.Thread', return_value=self.writer),
+            patch('sys.stdout', io.StringIO()),
+        ):
+            clock.monotonic.side_effect = [0, elapsed]
+            test_runtime.check_slow_reader(lambda: self.slow, self.peer)
+            clock.sleep.assert_called_once_with(0.2)
+
+    def test_ping_latency_and_writer_deadlines_are_retained(self):
+        self.run_check()
+        self.writer.start.assert_called_once_with()
+        self.assertEqual(self.peer.send.call_args_list, [call(b'PING\n')] * 10)
+        self.assertEqual(self.peer.expect.call_args_list, [call(b'PONG')] * 10)
+        self.assertEqual(self.events, ['close', ('join', 3)])
+
+    def test_failed_start_closes_without_joining(self):
+        self.writer.start.side_effect = RuntimeError('start')
+        with self.assertRaisesRegex(RuntimeError, 'start'):
+            self.run_check()
+        self.assertEqual(self.events, ['close'])
+        self.writer.join.assert_not_called()
+
+    def test_stalled_peer_still_closes_and_joins(self):
+        with self.assertRaisesRegex(AssertionError, 'starved'):
+            self.run_check(1)
+        self.assertEqual(self.events, ['close', ('join', 3)])
+
+    def test_ping_and_close_errors_are_preserved_after_join(self):
+        self.peer.expect.side_effect = ValueError('reply')
+        self.slow.close.side_effect = OSError('close')
+        with self.assertRaisesRegex(OSError, 'close') as error:
+            self.run_check()
+        self.assertIsInstance(error.exception.__context__, ValueError)
+        self.writer.join.assert_called_once_with(3)
+
+    def test_running_writer_cannot_pass(self):
+        self.writer.is_alive.return_value = True
+        with self.assertRaisesRegex(AssertionError, 'writer'):
+            self.run_check()
+        self.assertEqual(self.events, ['close', ('join', 3)])
+
+
 class RuntimeProbeTests(unittest.TestCase):
     def setUp(self):
         self.child = process('LISTEN 127.0.0.1 5432\n', 'warning\n')
