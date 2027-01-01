@@ -294,6 +294,11 @@ memberctl: src/db_index.h src/memberctl.c src/members.c src/member_startup.c src
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror src/memberctl.c src/members.c src/member_startup.c src/member_index.c src/member_record.c src/member_snapshot.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o memberctl
 
 .PHONY: test-stage63
+.PHONY: test-verification-entrypoints
+test-verification-entrypoints:
+	$(PYTHON) tests/test_verification_entrypoints.py
+check: test-verification-entrypoints
+
 .PHONY: test-server-diagnostics
 test-server-diagnostics:
 	$(PYTHON) tests/test_server_diagnostics.py
