@@ -160,6 +160,80 @@ class UpgradeStages(unittest.TestCase):
                     + ['command'],
                 )
 
+    def test_restore_verification_uses_a_second_copy_before_returning_rollback_data(self):
+        check = self.entry['_verified_backup']
+        binary = '/usr/local/bin/runtime'
+        data = Path('/var/db/liner-notes')
+        restored = Path('/ci/restored')
+        tree = Path('/ci/restore-tree')
+        copied = tree / 'var/db/liner-notes'
+        events = Mock()
+        events.restore_command.return_value = ['restore']
+        with (
+            patch.dict(
+                check.__globals__,
+                Path=Path,
+                PASSWORD='fixture',
+                trusted=events.trusted,
+                command=events.command,
+                restore_command=events.restore_command,
+                shutil=events,
+                verify_application=events.verify,
+            ),
+            patch.object(Path, 'mkdir', autospec=True) as mkdir,
+        ):
+            self.assertEqual(check(binary, data), restored)
+        mkdir.assert_called_once_with(copied.parent, parents=True)
+        backup, restore, load, copy, verify = events.mock_calls
+        self.assertEqual(backup.args[0][2], 'db-backup')
+        archive = Path('/ci/pre-update.tar.gz')
+        self.assertEqual(backup.args[0][-1], archive)
+        self.assertEqual(restore, call.restore_command(archive, restored, '/usr/local/bin'))
+        self.assertEqual(load, call.command(['restore']))
+        self.assertEqual(copy, call.copytree(restored, copied))
+        profile = verify.args[1]
+        self.assertEqual(verify, call.verify(tree, profile, events.trusted))
+        self.assertEqual(profile['run_user'], 'liner_notes')
+        self.assertEqual(profile['executable'], binary)
+        self.assertEqual(profile['data_root'], str(data))
+        self.assertIs(profile['structured'], True)
+        for field, filename in (
+            ('database', 'liner.sqlite'),
+            ('board', 'notes.dat'),
+            ('members', 'members.dat'),
+            ('catalog', 'catalog.dat'),
+        ):
+            self.assertEqual(profile[field], str(data / filename))
+        login = profile['probes']['login']['exchanges']
+        self.assertEqual(login[1], {'send': 'LOGIN deployprobe\n', 'expect': 'PASSWORD'})
+        self.assertEqual(login[-1], {'send': 'fixture\n', 'expect': 'LOGGED IN deployprobe'})
+        for name, command, expected in (
+            ('article', 'READ 1\n', 'package update article body'),
+            ('mail', 'MAIL READ 1\n', 'package update mail body'),
+        ):
+            exchanges = profile['probes'][name]['exchanges']
+            self.assertEqual(exchanges, login + [{'send': command, 'expect': expected}])
+
+    def test_restore_copy_failure_prevents_application_probe(self):
+        check = self.entry['_verified_backup']
+        verify = Mock()
+        files = Mock()
+        files.copytree.side_effect = OSError('copy failed')
+        with (
+            patch.dict(
+                check.__globals__,
+                Path=Path,
+                command=Mock(),
+                restore_command=Mock(),
+                shutil=files,
+                verify_application=verify,
+            ),
+            patch.object(Path, 'mkdir'),
+            self.assertRaisesRegex(OSError, 'copy failed'),
+        ):
+            check('runtime', Path('/var/db/liner-notes'))
+        verify.assert_not_called()
+
     def test_fresh_install_uses_original_package_after_revision_only_upgrade(self):
         check = self.entry['_check_fresh_install']
         candidate = self.entry['_Candidate'](
