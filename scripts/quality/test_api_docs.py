@@ -163,14 +163,96 @@ class ArchiveTests(unittest.TestCase):
             self.assertEqual(archive.namelist(), ["index.html"])
             self.assertEqual(archive.read("index.html"), b"member configuration")
 
-    def test_extra_verification_failure_preserves_archive(self):
+    def assert_only_archive(self):
+        self.assertEqual(list((self.root / "build").iterdir()), [self.target.parent])
+        self.assertEqual(list(self.target.parent.iterdir()), [self.target])
+
+    def prepare_update(self):
         api_docs.main(extra_headers=True)
-        before = self.target.read_bytes()
+        self.assert_only_archive()
         self.config.write_text("changed configuration", encoding="utf-8")
+        return self.target.read_bytes()
+
+    def test_extra_verification_failure_preserves_archive(self):
+        before = self.prepare_update()
         self.additional.side_effect = ValueError("missing page")
         with self.assertRaisesRegex(ValueError, "missing page"):
             api_docs.main(extra_headers=True)
         self.assertEqual(self.target.read_bytes(), before)
+        self.assert_only_archive()
+
+    def test_first_build_failure_leaves_no_archive(self):
+        def fail_build(config, output):
+            self.write_page(config, output)
+            raise OSError("generator stopped")
+
+        self.build.side_effect = fail_build
+        with self.assertRaisesRegex(OSError, "generator stopped"):
+            api_docs.main(extra_headers=True)
+        self.members.assert_not_called()
+        self.additional.assert_not_called()
+        self.assertEqual(list((self.root / "build").rglob("*")), [self.target.parent])
+
+    def test_member_verification_failure_stops_before_extra_build(self):
+        before = self.prepare_update()
+        self.build.reset_mock()
+        self.additional.reset_mock()
+        self.members.side_effect = ValueError("missing graph")
+        with self.assertRaisesRegex(ValueError, "missing graph"):
+            api_docs.main(extra_headers=True)
+        self.build.assert_called_once()
+        self.additional.assert_not_called()
+        self.assertEqual(self.target.read_bytes(), before)
+        self.assert_only_archive()
+
+    def test_extra_build_failure_preserves_archive(self):
+        before = self.prepare_update()
+
+        def fail_extra(config, output):
+            self.write_page(config, output)
+            if self.build.call_count == 2:
+                raise OSError("extra generator stopped")
+
+        self.build.reset_mock()
+        self.build.side_effect = fail_extra
+        self.additional.reset_mock()
+        with self.assertRaisesRegex(OSError, "extra generator stopped"):
+            api_docs.main(extra_headers=True)
+        self.additional.assert_not_called()
+        self.assertEqual(self.target.read_bytes(), before)
+        self.assert_only_archive()
+
+    def test_partial_zip_is_discarded(self):
+        def fail_archive(base, kind, output):
+            self.assertEqual(kind, "zip")
+            self.assertIn(self.root, Path(base).parents)
+            Path(base + ".zip").write_bytes(b"incomplete")
+            raise OSError("archive interrupted")
+
+        before = self.prepare_update()
+        with (
+            patch.object(api_docs.shutil, "make_archive", side_effect=fail_archive),
+            self.assertRaisesRegex(OSError, "archive interrupted"),
+        ):
+            api_docs.main()
+        self.assertEqual(self.target.read_bytes(), before)
+        self.assert_only_archive()
+
+    def test_replacement_failure_and_retry(self):
+        before = self.prepare_update()
+        with (
+            patch.object(Path, "replace", side_effect=OSError("target busy")),
+            self.assertRaisesRegex(OSError, "target busy"),
+        ):
+            api_docs.main(extra_headers=True)
+        self.assertEqual(self.target.read_bytes(), before)
+        self.assert_only_archive()
+
+        api_docs.main(extra_headers=True)
+        self.assert_only_archive()
+        with zipfile.ZipFile(self.target) as archive:
+            self.assertEqual(archive.namelist(), ["index.html"])
+            self.assertEqual(archive.read("index.html"), b"changed configuration")
 
 
 class DocumentationTests(unittest.TestCase):
