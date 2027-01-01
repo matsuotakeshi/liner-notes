@@ -171,6 +171,55 @@ class WaitingHolderCleanupTests(unittest.TestCase):
         self.child.kill.assert_called_once_with()
         self.child.wait.assert_called_once_with(timeout=5)
 
+    def test_ready_client_keeps_the_pipes_until_the_operation_finishes(self):
+        self.child.stdout.readline.return_value = b'READY\n'
+        with ready_client(self.child, owner=False):
+            self.child.stdin.close.assert_not_called()
+            self.child.stdout.close.assert_not_called()
+            self.child.poll.return_value = 0
+        self.child.kill.assert_not_called()
+        self.child.stdout.close.assert_called_once_with()
+        self.child.stderr.close.assert_called_once_with()
+
+    def test_ready_client_rejects_incomplete_or_incorrect_announcements(self):
+        for line in (b'', b'READY', b'READY\r\n', b'NOT READY\n'):
+            with self.subTest(line=line):
+                self.child.reset_mock()
+                self.child.stdout.readline.return_value = line
+                with (
+                    self.assertRaisesRegex(AssertionError, 'READY'),
+                    ready_client(self.child, owner=False),
+                ):
+                    self.fail('unexpected readiness')
+                self.child.kill.assert_called_once_with()
+                self.child.wait.assert_called_once_with(timeout=5)
+
+    def test_failed_read_does_not_skip_legacy_client_cleanup(self):
+        self.child.stdout.readline.side_effect = OSError('owner pipe')
+        with self.assertRaisesRegex(OSError, 'owner pipe'), ready_client(self.child, owner=False):
+            self.fail('unexpected readiness')
+        self.child.kill.assert_called_once_with()
+        self.child.wait.assert_called_once_with(timeout=5)
+        self.child.stdout.close.assert_called_once_with()
+
+    def test_incomplete_line_still_has_a_deadline_and_releases_the_game(self):
+        events = []
+        self.child.stdin.close.side_effect = lambda: events.append('eof')
+        self.ends.killpg.side_effect = lambda *args: events.append('killpg')
+        self.child.wait.side_effect = lambda **kwargs: events.append('wait')
+        self.child.stdout.close.side_effect = lambda: events.append('close')
+        with (
+            patch(__name__ + '.signal') as signals,
+            patch.object(threading, 'Thread') as reader,
+            self.assertRaises(TimeoutError),
+            ready_client(self.child, owner=True),
+        ):
+            self.fail('unexpected readiness')
+        reader.return_value.join.assert_called_once_with(5)
+        self.assertEqual(events, ['eof', 'killpg', 'wait', 'close'])
+        self.ends.killpg.assert_called_once_with(self.child.pid, signals.SIGKILL)
+        self.child.kill.assert_not_called()
+
     def test_legacy_client_killed_before_input_close(self):
         order = []
         self.child.stdin.close.side_effect = lambda: order.append('close')
