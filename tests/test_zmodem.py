@@ -4,6 +4,7 @@ Usage: python3 tests/test_zmodem.py ./runtime ./vaultctl /prefix/bin/lrz /prefix
 """
 
 from test_zmodem_workflows import spool_contents
+from contextlib import ExitStack, closing, contextmanager
 import hashlib
 import os
 import pathlib
@@ -12,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from connection_fixture import stop_peer, tracked_connections
 from test_board import Server
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -23,30 +25,43 @@ from zmodem_connector import ZmodemProcess
 from transfer_terminal_fixture import terminal_baseline, assert_timeout_cleanup
 
 
-def peer(executable, arguments, directory, action):
-    a, b = socket.socketpair()
-    proc = subprocess.Popen(
-        [executable, '--binary', '--quiet', '--escape', '--syslog=off'] + arguments,
-        cwd=directory,
-        stdin=b,
-        stdout=b,
-        stderr=subprocess.PIPE,
-    )
-    b.close()
+def _finish_child(child, *, graceful):
+    if child.poll() is not None:
+        return
+    if not graceful:
+        stop_peer(child, terminate_first=False)
+        return
     try:
-        result = action(a.fileno())
-        assert proc.wait(timeout=5) == 0, proc.stderr.read()
-        return result
-    finally:
-        a.close()
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
-        proc.stderr.close()
+        child.terminate()
+        child.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        stop_peer(child, terminate_first=False)
+    except BaseException:
+        if child.poll() is None:
+            stop_peer(child, terminate_first=False)
+        raise
+
+
+def _start_child(cleanup, endpoint, command, *, graceful=False, **options):
+    """Own the child and diagnostic pipe before closing any parent descriptor."""
+    child = subprocess.Popen(
+        command, stdin=endpoint, stdout=endpoint, stderr=subprocess.PIPE, **options
+    )
+    cleanup.callback(child.stderr.close)
+    cleanup.callback(_finish_child, child, graceful=graceful)
+    return child
+
+
+def peer(executable, arguments, directory, action):
+    command = [executable, '--binary', '--quiet', '--escape', '--syslog=off'] + arguments
+    with ExitStack() as cleanup:
+        local, remote = socket.socketpair()
+        with closing(local):
+            with closing(remote):
+                proc = _start_child(cleanup, remote, command, graceful=True, cwd=directory)
+            result = action(local.fileno())
+            assert proc.wait(timeout=5) == 0, proc.stderr.read()
+            return result
 
 
 def register_users(binary, data, users, vault):
@@ -124,7 +139,7 @@ def check_rejected_uploads(client, engine, bbs, spool, sender, origin, vault, wo
 
 def check_cancellation(client, engine, bbs, spool, vault, journal):
     local_sock, peer_sock = socket.socketpair()
-    try:
+    with closing(peer_sock), closing(local_sock):
         peer_sock.sendall(b'\x18' * 8 + b'\x08' * 8)
         peer_sock.shutdown(socket.SHUT_WR)
         fails(
@@ -139,20 +154,28 @@ def check_cancellation(client, engine, bbs, spool, vault, journal):
                 local_sock.fileno(),
             )
         )
-    finally:
-        local_sock.close()
-        peer_sock.close()
     assert (vault / 'index.dat').read_bytes() == journal and not spool_contents(spool)
 
 
-def check_cli_publication(bbs, receiver, sender, spool, origin):
-    # Complete CLI path, with a separate secret FD and pure protocol stdout.
-    local_sock, peer_sock = socket.socketpair()
+@contextmanager
+def _password_pipe():
+    payload = (PASSWORD + '\n').encode()
     secret_r, secret_w = os.pipe()
-    os.write(secret_w, (PASSWORD + '\n').encode())
-    os.close(secret_w)
+    try:
+        try:
+            written = os.write(secret_w, payload)
+            if written != len(payload):
+                raise OSError('Short write to test password pipe')
+        finally:
+            os.close(secret_w)
+        yield secret_r
+    finally:
+        os.close(secret_r)
+
+
+def _publication_command(bbs, receiver, sender, spool, secret_r):
     script = pathlib.Path(__file__).resolve().parents[1] / 'scripts/vault_zmodem.py'
-    command = [
+    return [
         sys.executable,
         str(script),
         'receive',
@@ -173,30 +196,27 @@ def check_cli_publication(bbs, receiver, sender, spool, origin):
         '--spool-root',
         str(spool),
     ]
-    entry = subprocess.Popen(
-        command, stdin=local_sock, stdout=local_sock, stderr=subprocess.PIPE, pass_fds=(secret_r,)
-    )
-    os.close(secret_r)
-    local_sock.close()
-    partner = subprocess.Popen(
-        [sender, '--quiet', '--binary', '--syslog=off', '--', 'payload-0.bin'],
-        cwd=origin,
-        stdin=peer_sock,
-        stdout=peer_sock,
-        stderr=subprocess.PIPE,
-    )
-    peer_sock.close()
-    try:
+
+
+def check_cli_publication(bbs, receiver, sender, spool, origin):
+    # Close the parent's copies immediately after each spawn. On interruption,
+    # stop the gateway before the sender, even if only the gateway started.
+    with ExitStack() as sender_cleanup, ExitStack() as gateway_cleanup:
+        local_sock, peer_sock = socket.socketpair()
+        with closing(peer_sock):
+            with closing(local_sock), _password_pipe() as secret_r:
+                command = _publication_command(bbs, receiver, sender, spool, secret_r)
+                entry = _start_child(gateway_cleanup, local_sock, command, pass_fds=(secret_r,))
+            partner = _start_child(
+                sender_cleanup,
+                peer_sock,
+                [sender, '--quiet', '--binary', '--syslog=off', '--', 'payload-0.bin'],
+                cwd=origin,
+            )
         assert partner.wait(timeout=20) == 0, partner.stderr.read()
         assert entry.wait(timeout=20) == 0, entry.stderr.read()
         notice = entry.stderr.read()
         assert b'Published file #' in notice and PASSWORD.encode() not in notice
-    finally:
-        for child in (entry, partner):
-            if child.poll() is None:
-                child.kill()
-                child.wait()
-            child.stderr.close()
     assert not spool_contents(spool)
 
 
@@ -204,9 +224,11 @@ def check_timeout_cleanup(client, receiver, sender, bbs, spool):
     # Timeout restores terminal flags and reaps the receiver process.
     import pty
 
-    master, slave = pty.openpty()
-    before = terminal_baseline(slave)
-    try:
+    with ExitStack() as cleanup:
+        master, slave = pty.openpty()
+        cleanup.callback(os.close, slave)
+        cleanup.callback(os.close, master)
+        before = terminal_baseline(slave)
         started = time.monotonic()
         fails(
             lambda: gateway.receive(
@@ -221,9 +243,6 @@ def check_timeout_cleanup(client, receiver, sender, bbs, spool):
             )
         )
         assert_timeout_cleanup(slave, before, time.monotonic() - started)
-    finally:
-        os.close(master)
-        os.close(slave)
     assert not spool_contents(spool)
 
 
@@ -243,7 +262,7 @@ def check_live_revocation(client, admin, receiver, sender, bbs, spool, vault, jo
             return super().receive(directory, stdin, stdout, checked)
 
     local_sock, peer_sock = socket.socketpair()
-    try:
+    with closing(peer_sock), closing(local_sock):
         fails(
             lambda: gateway.receive(
                 client,
@@ -256,9 +275,6 @@ def check_live_revocation(client, admin, receiver, sender, bbs, spool, vault, jo
                 local_sock.fileno(),
             )
         )
-    finally:
-        local_sock.close()
-        peer_sock.close()
     assert (vault / 'index.dat').read_bytes() == journal and not spool_contents(spool)
 
 
@@ -279,10 +295,10 @@ def run(binary, ctl, receiver, sender):
         register_users(binary, data, users, vault)
         admins.write_text('1\n')
         bbs = Server(binary, data, members=users, vault=vault, admins=admins)
-        client = LineConnector('127.0.0.1', bbs.port, 'bob', PASSWORD)
-        admin = LineConnector('127.0.0.1', bbs.port, 'alice', PASSWORD)
-        spool, origin, target = prepare_transfer_dirs(workdir, source_name='origin')
-        try:
+        with closing(bbs), tracked_connections() as track:
+            client = track(LineConnector('127.0.0.1', bbs.port, 'bob', PASSWORD))
+            admin = track(LineConnector('127.0.0.1', bbs.port, 'alice', PASSWORD))
+            spool, origin, target = prepare_transfer_dirs(workdir, source_name='origin')
             check_round_trips(client, engine, bbs, spool, sender, receiver, origin, target)
             journal = check_rejected_uploads(
                 client, engine, bbs, spool, sender, origin, vault, workdir
@@ -292,10 +308,6 @@ def run(binary, ctl, receiver, sender):
             journal = (vault / 'index.dat').read_bytes()
             check_timeout_cleanup(client, receiver, sender, bbs, spool)
             check_live_revocation(client, admin, receiver, sender, bbs, spool, vault, journal)
-        finally:
-            client.close()
-            admin.close()
-            bbs.close()
     print(
         'PASS: real lrzsz 0.13.1 send/receive, all-byte/empty roundtrip, SHA-256 publication, skipped files, batch/cancel/timeout rejection, PTY restoration and live member revocation'
     )
