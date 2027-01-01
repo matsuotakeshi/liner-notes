@@ -264,12 +264,43 @@ static void snapshot(void) {
     receipt.login[0] = '"';
     assert(!connector_state_format(&q, nonce, out, sizeof(out)) && !out[0]);
 }
+static void registration_states(void) {
+    static const struct {
+        RegistrationStatus status;
+        const char *wire;
+    } cases[] = {
+        {REG_NONE, ""},           {REG_ACTIVE, "active"},
+        {REG_PENDING, "pending"}, {REG_RESERVED, "reserved"},
+        {REG_CLOSED, "closed"},   {REG_INVALID, "invalid"},
+        {REG_STORAGE, "storage"}, {REG_REJECTED, "rejected"},
+    };
+    RegistrationReceipt receipt = {0};
+    ConnectorState state = {.username = "", .registration = &receipt};
+    char out[2048], expected[160];
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        receipt.status = cases[i].status;
+        state.registration_closed = receipt.status == REG_CLOSED;
+        state.detailed = 1;
+        assert(connector_state_format(&state, nonce, out, sizeof(out)));
+        snprintf(expected, sizeof(expected),
+                 "\"auto_id\":0,\"registration_closed\":%d,\"registration_detailed\":1,"
+                 "\"registration_status\":\"%s\",\"issued_id\":\"\"",
+                 state.registration_closed, cases[i].wire);
+        assert(strstr(out, expected));
+        assert(!connector_state_format(&state, nonce, out, strlen(out)) && !out[0]);
+    }
+    receipt.status = (RegistrationStatus)255;
+    strcpy(out, "previous response");
+    assert(!connector_state_format(&state, nonce, out, sizeof(out)) && !out[0]);
+}
+
 int main(void) {
     envelopes();
     link_body_controls();
     links();
     large_body();
     snapshot();
+    registration_states();
     puts(
         "PASS: connector envelopes, token/length rejection, link operations and malformed payloads, 256KiB boundary, exact state snapshot and capacity");
     return 0;
