@@ -3,9 +3,10 @@
 from pathlib import Path
 import sys
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'ci'))
+import selinux_ssh
 from selinux_ssh import check_bootstrap_ssh_audit, check_terminal_session
 
 
@@ -101,6 +102,108 @@ class TerminalSessionTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'Extra SSH channel'):
             self.exercise()
         channel.close.assert_called_once_with()
+
+
+class AuthenticationRefusal(SSHRefusal):
+    pass
+
+
+class FirstChannelTests(unittest.TestCase):
+    """The first session must open before a rejected exec can count as a pass."""
+
+    def setUp(self):
+        self.connections = [Mock() for _ in range(4)]
+        for transport in self.connections:
+            transport.get_remote_server_key.return_value.get_base64.return_value = 'host'
+        self.connections[0].auth_password.side_effect = AuthenticationRefusal()
+        self.first = self.connections[-1].open_session
+
+    def exercise(self):
+        client = Mock(AuthenticationException=AuthenticationRefusal, SSHException=SSHRefusal)
+        screen = Mock()
+        screen.loopback_transport.side_effect = self.connections
+        with (
+            patch.dict(sys.modules, {'paramiko': client, 'ssh_screen': screen}),
+            patch.object(selinux_ssh.Path, 'read_text', return_value='type host'),
+            patch.object(selinux_ssh, 'check_terminal_session'),
+            patch.object(selinux_ssh.time, 'sleep'),
+            patch.object(selinux_ssh, 'print', create=True) as report,
+        ):
+            try:
+                selinux_ssh.probe(1234, 'fixture', 'client')
+            except Exception:
+                report.assert_not_called()
+                raise
+            finally:
+                for transport in self.connections:
+                    transport.close.assert_called_once_with()
+        report.assert_called_once()
+
+    def test_open_failure_is_not_an_exec_refusal(self):
+        self.first.side_effect = SSHRefusal()
+        with self.assertRaises(SSHRefusal):
+            self.exercise()
+        self.first.return_value.exec_command.assert_not_called()
+
+    def test_refused_exec_on_open_first_channel(self):
+        self.first.return_value.exec_command.side_effect = SSHRefusal()
+        self.exercise()
+        self.first.assert_called_once_with(timeout=10)
+        self.first.return_value.exec_command.assert_called_once_with('id')
+
+    def test_unexpected_first_command_success_fails(self):
+        with self.assertRaisesRegex(AssertionError, 'First-channel SSH exec'):
+            self.exercise()
+
+
+class DoorDisconnectTests(unittest.TestCase):
+    def setUp(self):
+        self.events = Mock()
+        self.connect = Mock()
+        sessions = []
+        for pid in (11, 22, 33):
+            session = Mock()
+            self.events.attach_mock(session, f'session{pid}')
+            session.screen.cmd.side_effect = [f'CONFINED {pid} DENIED'.encode(), b'Back to BBS']
+            sessions.append((session.transport, session.screen))
+        self.connect.side_effect = sessions
+
+    def exercise(self):
+        with (
+            patch.dict(sys.modules, {'test_door_resize': self.events}),
+            patch.object(selinux_ssh.time, 'sleep', self.events.pause),
+        ):
+            selinux_ssh.check_door_disconnects(self.connect)
+
+    def test_close_before_waiting_for_each_door(self):
+        self.exercise()
+        self.assertEqual(
+            self.events.mock_calls,
+            [
+                call.session11.screen.cmd('DOOR 1', b'KEY> '),
+                call.session11.screen.cmd('q'),
+                call.session11.transport.close(),
+                call.gone(11),
+                call.pause(1.1),
+                call.session22.screen.cmd('DOOR 1', b'KEY> '),
+                call.session22.screen.cmd('x'),
+                call.session22.transport.close(),
+                call.gone(22),
+                call.pause(1.1),
+                call.session33.screen.cmd('DOOR 1', b'KEY> '),
+                call.session33.transport.close(),
+                call.gone(33),
+                call.pause(1.1),
+            ],
+        )
+
+    def test_missing_denial_closes_without_guessing_a_process(self):
+        self.events.session11.screen.cmd.side_effect = [b'CONFINED 11']
+        with self.assertRaisesRegex(AssertionError, 'MAC rejection'):
+            self.exercise()
+        self.events.session11.transport.close.assert_called_once_with()
+        self.events.gone.assert_not_called()
+        self.connect.assert_called_once()
 
 
 if __name__ == '__main__':
