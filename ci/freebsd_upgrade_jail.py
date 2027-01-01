@@ -335,8 +335,7 @@ def _verified_backup(binary, data):
         'probes': {
             'login': {'exchanges': login},
             'article': {
-                'exchanges': login
-                + [{'send': 'READ 1\n', 'expect': 'package update article body'}]
+                'exchanges': login + [{'send': 'READ 1\n', 'expect': 'package update article body'}]
             },
             'mail': {
                 'exchanges': login
