@@ -3,7 +3,6 @@
 from contextlib import ExitStack, closing, contextmanager
 import os
 from pathlib import Path
-import select
 import signal
 import subprocess
 import sys
@@ -13,6 +12,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
+from connection_fixture import read_peer_line
 from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -60,6 +60,18 @@ def finish_client(child, *, owner):
         else:
             with closing(child.stdin):
                 reap_if_running(child)
+
+
+@contextmanager
+def ready_client(child, *, owner):
+    """Wait for the complete announcement even if only a prefix was readable."""
+    try:
+        line = read_peer_line(child.stdout, timeout=5)
+        if line != b'READY\n':
+            raise AssertionError(('expected READY', line))
+        yield
+    finally:
+        finish_client(child, owner=owner)
 
 
 @contextmanager
@@ -309,9 +321,7 @@ class LockTests(unittest.TestCase):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
             )
-            try:
-                self.assertTrue(select.select([old.stdout], [], [], 5)[0])
-                self.assertEqual(old.stdout.readline(), b'READY\n')
+            with ready_client(old, owner=False):
                 with self.assertRaises(BlockingIOError):
                     locks.file_lock(path)
                 old.stdin.write(b'X')
@@ -325,8 +335,6 @@ class LockTests(unittest.TestCase):
                         timeout=5,
                     )
                     self.assertNotEqual(result.returncode, 0)
-            finally:
-                finish_client(old, owner=False)
 
     def test_waiting_holder_exits_on_lease_eof(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(locks, 'RECORD_LOCKS', True):
@@ -358,9 +366,7 @@ class LockTests(unittest.TestCase):
                     stderr=subprocess.PIPE,
                     start_new_session=True,
                 )
-                try:
-                    self.assertTrue(select.select([owner.stdout], [], [], 5)[0])
-                    self.assertEqual(owner.stdout.readline(), b'READY\n')
+                with ready_client(owner, owner=True):
                     os.killpg(owner.pid, signal.SIGKILL)
                     self.assertEqual(owner.wait(timeout=5), -signal.SIGKILL)
                     for _ in range(5):
@@ -379,8 +385,6 @@ class LockTests(unittest.TestCase):
                             if time.monotonic() >= deadline:
                                 raise
                             time.sleep(0.02)
-                finally:
-                    finish_client(owner, owner=True)
 
     def test_namespace_metadata_validation_and_stable_inode(self):
         import transfer_spool
