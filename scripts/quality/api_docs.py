@@ -110,6 +110,8 @@ EXTRA_HEADERS = (
     "runtime_effects.h",
     "runtime_services.h",
     "runtime_report.h",
+    "runtime_transfer.h",
+    "runtime_zmodem.h",
     "vault_policy.h",
     "vault_record.h",
 )
