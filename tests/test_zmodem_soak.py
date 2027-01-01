@@ -45,6 +45,38 @@ def verify(received, expected, size):
                 raise ValueError("ZMODEM payload mismatch")
 
 
+class _BatchClock:
+    """Track a single worker's duration from the first synchronized receive."""
+
+    def __init__(self, args, barrier, stop):
+        self.barrier = barrier
+        self.stop = stop
+        self.allowance_ns = (args.seconds + args.grace) * 10**9
+        self.opened_ns = None
+        self.start_ns = None
+
+    def start_once(self):
+        if self.start_ns is None:
+            # The sender is already running. Record readiness before waiting
+            # but exclude that wait from both the duration and the first batch.
+            self.opened_ns = time.monotonic_ns()
+            self.barrier.wait(timeout=30)
+            self.start_ns = time.monotonic_ns()
+
+    def check(self):
+        if self.stop.is_set():
+            raise RuntimeError("another transfer failed")
+        if self.start_ns is not None and time.monotonic_ns() > self.start_ns + self.allowance_ns:
+            raise TimeoutError("ZMODEM run exceeded completion allowance")
+
+
+def _verify_and_remove(received, expected, size):
+    # Keep every file until the entire batch passes size and digest checks.
+    verify(received, expected, size)
+    for path in received:
+        path.unlink()
+
+
 def exercise(slot, root, args):
     # Workers are separate processes because the engine sets child limits before exec.
     src, dst = root / f"source-{slot}", root / f"received-{slot}"
@@ -55,44 +87,30 @@ def exercise(slot, root, args):
     for i in range(args.files):
         name = f"data-{slot}-{i}.bin"
         expected[name] = payload(src / name, args.size)
-    batches = 0
-    start = None
-    longest_ns = 0
-
-    def check():
-        if failed.is_set():
-            raise RuntimeError("another transfer failed")
-        if start is not None and time.monotonic_ns() > start + (args.seconds + args.grace) * 10**9:
-            raise TimeoutError("ZMODEM run exceeded completion allowance")
+    clock = _BatchClock(args, ready, failed)
 
     def receive(fd):
-        nonlocal start, opened
-        if start is None:
-            # peer() already started this sender. Start duration clocks only
-            # once all pairs have recorded readiness on the same monotonic clock.
-            opened = time.monotonic_ns()
-            ready.wait(timeout=30)
-            start = time.monotonic_ns()
-        return engine.receive_many(dst, fd, fd, check)
+        clock.start_once()
+        return engine.receive_many(dst, fd, fd, clock.check)
 
-    opened = None
+    batches = 0
+    longest_ns = 0
     while True:
         began = time.monotonic_ns()
-        check()
+        clock.check()
         received = peer(args.sender, ["--", *expected], src, receive)
-        verify(received, expected, args.size)
-        for path in received:
-            path.unlink()
-        check()
+        _verify_and_remove(received, expected, args.size)
+        clock.check()
         batches += 1
         end = time.monotonic_ns()
-        longest_ns = max(longest_ns, end - max(start, began))
-        if end - start >= args.seconds * 10**9:
+        longest_ns = max(longest_ns, end - max(clock.start_ns, began))
+        elapsed_ns = end - clock.start_ns
+        if elapsed_ns >= args.seconds * 10**9:
             return {
                 "worker": slot,
                 "batches": batches,
-                "seconds": round((end - start) / 1e9, 3),
-                "opened_ns": opened,
+                "seconds": round(elapsed_ns / 1e9, 3),
+                "opened_ns": clock.opened_ns,
                 "end_ns": end,
                 "longest_batch_ns": longest_ns,
                 "verified_bytes": args.size * args.files * batches,
