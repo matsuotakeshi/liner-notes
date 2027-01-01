@@ -55,6 +55,9 @@ EXTRA_HEADERS = (
     "transfer_protocol.h",
     "download_protocol.h",
     "download_core.h",
+    "mail_core.h",
+    "chat_core.h",
+    "editor_core.h",
 )
 COMPACTION = {
     "members_compact",
