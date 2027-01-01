@@ -9,44 +9,46 @@
 /* WinSock pulls in the registry macros. Parse session types first. */
 #include "runtime_io.h"
 
+/** Table shared by all connections in one event loop. */
 typedef struct RuntimePeers RuntimePeers;
 
 /** The socket identifies occupancy even before the session has been initialized.
  * A live slot cannot move: terminal and session callbacks borrow its storage.
  */
 typedef struct {
-    RuntimeSocket fd;
+    RuntimeSocket fd; /**< Original socket owned until teardown, invalid for a vacant slot. */
     RuntimePeers *owner; /**< Borrowed from attach through release, including partial startup. */
-    char peer[64];
-    int userlog_registered;
+    char peer[64]; /**< Formatted remote address for the connection report. */
+    int userlog_registered; /**< Whether the connection log accepted the initial record. */
     TerminalEncoding initial_encoding; /**< Channel default, independent of the live converter. */
-    ConnectionClock clock;
-    LnSsh *ssh;
-    int ssh_input_held, charset_explicit;
-    Door *door;
-    RuntimeTransfer transfer;
+    ConnectionClock clock; /**< Session and idle timers for this attachment. */
+    LnSsh *ssh; /**< Optional SSH state owning a duplicate socket. */
+    /** Defer application input while SSH control messages are pending. */
+    int ssh_input_held, charset_explicit; /**< Explicit charset overrides saved settings. */
+    Door *door; /**< Active Door or NULL. Stop before releasing the slot. */
+    RuntimeTransfer transfer; /**< Transfer state owned until the helper stops. */
     /* Each of the remaining members owns its own cleanup on drop. */
-    Session app;
-    Terminal terminal;
-    RuntimeIo io;
+    Session app; /**< BBS session borrowing callbacks from this slot. */
+    Terminal terminal; /**< Terminal decoder and live encoding converter. */
+    RuntimeIo io; /**< Connection buffers used by both text and binary traffic. */
 } Connection;
 
 /** Count all attached sockets, including authentication and final output drain.
  * Keep the table at a stable address until all its slots have been released.
  */
 struct RuntimePeers {
-    Connection *slots;
-    int capacity;
+    Connection *slots; /**< Stable array allocated once per table. */
+    int capacity; /**< Maximum number of attached sockets. */
     int scan_end; /**< One past the last occupied slot or zero. */
-    unsigned occupied;
+    unsigned occupied; /**< Number of live sockets, excluding holes. */
     unsigned long next_session_id; /**< Never rolled back when a slot is released. */
 };
 
 /** Start each traversal with an independent zeroed cursor. */
 typedef struct {
-    int next;
+    int next; /**< First index still to inspect. */
     int slot; /**< Valid together with current after a successful advance. */
-    Connection *current;
+    Connection *current; /**< Borrowed slot until release, NULL upon exhaustion. */
 } ConnectionCursor;
 
 /** Initialize a zeroed table for a configured capacity in 1..CONNECTION_MAX.

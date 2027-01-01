@@ -7,6 +7,7 @@
 #include "runtime_peers.h"
 #include "runtime_poll.h"
 
+/** Action for the cursor owner after advancing one slot. */
 typedef enum {
     RUNTIME_WATCH_READY, /**< Registered. Continue with the next slot. */
     RUNTIME_WATCH_DROP,  /**< Disconnect this slot and continue. */
