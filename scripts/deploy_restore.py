@@ -1,5 +1,6 @@
 """Read-only verification of backup copies and configured local health probes."""
 
+from collections import namedtuple
 import contextlib
 import json
 import re
@@ -16,6 +17,58 @@ import time
 from deploy_policy import digest_file, require
 
 
+_SnapshotIdentity = namedtuple('_SnapshotIdentity', 'device inode size mtime_ns ctime_ns')
+
+
+def _snapshot_identity(info):
+    return _SnapshotIdentity(
+        info.st_dev,
+        info.st_ino,
+        info.st_size,
+        info.st_mtime_ns,
+        info.st_ctime_ns if os.name != 'nt' else None,
+    )
+
+
+def _snapshot_metadata(paths):
+    values = {}
+    for path in paths:
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            values[path] = None
+            continue
+        require(
+            stat.S_ISREG(info.st_mode) and info.st_nlink == 1, 'Unsafe database snapshot source'
+        )
+        values[path] = _snapshot_identity(info)
+    return values
+
+
+def _copy_snapshot_file(path, destination, expected, deadline):
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+    with os.fdopen(os.open(path, flags), 'rb') as incoming:
+        info = os.fstat(incoming.fileno())
+        require(
+            stat.S_ISREG(info.st_mode)
+            and info.st_nlink == 1
+            and _snapshot_identity(info) == expected,
+            'Database changed before private copy',
+        )
+        with destination.open('xb') as outgoing:
+            os.chmod(destination, 0o600)
+            remaining = expected.size
+            while remaining:
+                require(
+                    time.monotonic() < deadline,
+                    'Database snapshot exceeded its time budget',
+                )
+                block = incoming.read(min(remaining, 1024 * 1024))
+                require(block, 'Database changed during private copy')
+                outgoing.write(block)
+                remaining -= len(block)
+
+
 @contextlib.contextmanager
 def private_database_snapshot(source):
     """Yield a private DB/WAL copy; a SQLite read-only original can create SHM.
@@ -24,38 +77,17 @@ def private_database_snapshot(source):
     rejects the backup instead of letting SQLite recover or lock the original.
     """
     source = Path(source)
-    paths = [source, Path(str(source) + '-wal'), Path(str(source) + '-journal')]
+    wal = Path(str(source) + '-wal')
+    journal = Path(str(source) + '-journal')
+    paths = (source, wal, journal)
 
-    def identity(info):
-        return (
-            info.st_dev,
-            info.st_ino,
-            info.st_size,
-            info.st_mtime_ns,
-            info.st_ctime_ns if os.name != 'nt' else None,
-        )
-
-    def metadata():
-        values = {}
-        for path in paths:
-            try:
-                info = path.lstat()
-            except FileNotFoundError:
-                values[path] = None
-                continue
-            require(
-                stat.S_ISREG(info.st_mode) and info.st_nlink == 1, 'Unsafe database snapshot source'
-            )
-            values[path] = identity(info)
-        return values
-
-    before = metadata()
+    before = _snapshot_metadata(paths)
     require(before[source] is not None, 'Database snapshot source is missing')
     require(
-        before[paths[2]] is None or before[paths[2]][2] == 0,
+        before[journal] is None or before[journal].size == 0,
         'Stopped database has a rollback journal; recovery must be planned',
     )
-    total = sum(item[2] for item in before.values() if item)
+    total = sum(item.size for item in before.values() if item)
     deadline = time.monotonic() + 120
     with tempfile.TemporaryDirectory(prefix='liner-restore-sql-') as temporary:
         os.chmod(temporary, 0o700)
@@ -64,34 +96,14 @@ def private_database_snapshot(source):
             'Insufficient space for private database verification',
         )
         copy = Path(temporary) / 'database.sqlite'
-        for path in paths[:2]:
+        for path in (source, wal):
             if before[path] is None:
                 continue
-            flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
-            with os.fdopen(os.open(path, flags), 'rb') as incoming:
-                info = os.fstat(incoming.fileno())
-                require(
-                    stat.S_ISREG(info.st_mode)
-                    and info.st_nlink == 1
-                    and identity(info) == before[path],
-                    'Database changed before private copy',
-                )
-                destination = copy if path == source else Path(str(copy) + '-wal')
-                with destination.open('xb') as outgoing:
-                    os.chmod(destination, 0o600)
-                    remaining = before[path][2]
-                    while remaining:
-                        require(
-                            time.monotonic() < deadline,
-                            'Database snapshot exceeded its time budget',
-                        )
-                        block = incoming.read(min(remaining, 1024 * 1024))
-                        require(block, 'Database changed during private copy')
-                        outgoing.write(block)
-                        remaining -= len(block)
-        require(metadata() == before, 'Database changed during private copy')
+            destination = copy if path == source else Path(str(copy) + '-wal')
+            _copy_snapshot_file(path, destination, before[path], deadline)
+        require(_snapshot_metadata(paths) == before, 'Database changed during private copy')
         yield copy, deadline
-        require(metadata() == before, 'Database changed during verification')
+        require(_snapshot_metadata(paths) == before, 'Database changed during verification')
 
 
 def snapshot_rows(source, query):
