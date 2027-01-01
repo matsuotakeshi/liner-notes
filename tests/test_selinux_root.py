@@ -1,13 +1,15 @@
 """No root/SELinux needed: exercise the privileged source admission boundary."""
 
+from contextlib import ExitStack
 import importlib.util
 import io
 from pathlib import Path
+import sys
 import tarfile
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('selinux_root', ROOT / 'ci/selinux_root.py')
@@ -169,6 +171,97 @@ class RootBoundaryTests(unittest.TestCase):
             # POSIX chmod semantics are checked on the hosted runner.
             if helper.os.name == 'posix':
                 self.assertEqual((target / 'ci/test').stat().st_mode & 0o777, 0o755)
+
+
+class LinkLifetimeTests(unittest.IsolatedAsyncioTestCase):
+    """No sockets, service manager, system accounts or real credentials."""
+
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.events = []
+        self.store = Mock()
+        self.store.close.side_effect = lambda: self.events.append('store')
+        self.server = Mock()
+        self.server.close.side_effect = lambda: self.events.append('server')
+        self.server.wait_closed = AsyncMock(side_effect=lambda: self.events.append('wait'))
+        self.bridge = Mock(state={'user': 3})
+        self.bridge.open = AsyncMock(return_value=self.bridge)
+        self.bridge.command = AsyncMock(return_value={'text': 'Signed incoming body'})
+        self.bridge.close = AsyncMock(side_effect=lambda: self.events.append('bridge'))
+        self.fixture = Mock(results=[])
+        self.fixture.stop.side_effect = lambda unit: self.events.append('service')
+        self.fixture.text.return_value = Mock()
+        self.fixture.port.side_effect = [1234, 5678]
+        self.fixture.account = SimpleNamespace(pw_uid=1, pw_gid=1)
+        self.fixture.directory.return_value = MagicMock()
+        transport = Mock()
+        transport.generate.side_effect = ['local', 'remote']
+        transport.certificate_node.return_value = ('id', 'public')
+        transport.pull = AsyncMock()
+        self.transport = transport
+        stack.enter_context(
+            patch.dict(
+                sys.modules,
+                {
+                    'cryptography.hazmat.primitives.serialization': Mock(),
+                    'webui.bridge': SimpleNamespace(Bridge=Mock(return_value=self.bridge)),
+                    'link_transport': transport,
+                    'link_store': SimpleNamespace(Store=Mock(return_value=self.store)),
+                },
+            )
+        )
+        stack.enter_context(patch.object(native.os, 'chown', create=True))
+        self.listen = stack.enter_context(
+            patch.object(native.asyncio, 'start_server', return_value=self.server)
+        )
+        self.store.db.execute.return_value.fetchall.return_value = [
+            ('{"event":{"body":"Persisted under Enforcing"}}',)
+        ]
+
+    async def exercise(self):
+        await native.link_probe(self.fixture, 9999, script_directory=Path('scripts'))
+
+    async def test_rejected_event_closes_store_before_listening(self):
+        self.store.accept.side_effect = ValueError('event not accepted')
+        with self.assertRaisesRegex(ValueError, 'event not accepted'):
+            await self.exercise()
+        self.listen.assert_not_called()
+        self.assertEqual(self.events, ['store'])
+
+    async def test_peer_not_ready_retries_pull_without_repeating_login(self):
+        self.transport.pull.side_effect = [ConnectionRefusedError(), None]
+        with patch.object(native.asyncio, 'sleep') as delay:
+            await self.exercise()
+        delay.assert_awaited_once_with(0.2)
+        self.assertEqual(self.transport.pull.await_count, 2)
+        self.assertEqual(self.bridge.command.await_count, 3)
+        self.assertEqual(self.events, ['service', 'bridge', 'server', 'wait', 'store'])
+
+    async def test_listen_failure_closes_store(self):
+        self.listen.side_effect = OSError('listen failed')
+        with self.assertRaisesRegex(OSError, 'listen failed'):
+            await self.exercise()
+        self.assertEqual(self.events, ['store'])
+        self.assertFalse(self.fixture.results)
+
+    async def test_bridge_failure_releases_listener_and_store(self):
+        self.bridge.open.side_effect = ConnectionError('no bridge')
+        with self.assertRaisesRegex(ConnectionError, 'no bridge'):
+            await self.exercise()
+        self.assertEqual(self.events, ['server', 'wait', 'store'])
+        self.assertFalse(self.fixture.results)
+
+    async def test_stop_failure_still_closes_peer(self):
+        self.fixture.stop.side_effect = RuntimeError('stop failed')
+        with self.assertRaisesRegex(RuntimeError, 'stop failed'):
+            await self.exercise()
+        self.assertEqual(self.events, ['bridge', 'server', 'wait', 'store'])
+
+    async def test_success_stops_service_before_closing_peer(self):
+        await self.exercise()
+        self.assertEqual(self.events, ['service', 'bridge', 'server', 'wait', 'store'])
+        self.assertEqual(len(self.fixture.results), 1)
 
 
 if __name__ == '__main__':
