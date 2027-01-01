@@ -87,6 +87,8 @@ EXTRA_HEADERS = (
     "member_core.h",
     "article_core.h",
     "article_repository.h",
+    "board_policy.h",
+    "board_policy_repository.h",
 )
 COMPACTION = {
     "members_compact",
