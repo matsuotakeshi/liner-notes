@@ -126,48 +126,43 @@ def dtr(fd, enabled):
     )
 
 
+def _configure_device(fd, baud, flow, platform):
+    settings = termios.tcgetattr(fd)
+    settings[0] = 0
+    settings[1] = 0
+    settings[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+    settings[3] = 0
+    if flow == 'rtscts':
+        flag = flow_flag(platform)
+        if not flag:
+            raise ValueError('RTS/CTS is not supported by this platform')
+        settings[2] |= flag
+    speed = getattr(termios, 'B' + str(baud), None)
+    if speed is None:
+        raise ValueError('Unsupported baud rate')
+    settings[4] = settings[5] = speed
+    settings[6][termios.VMIN] = 0
+    settings[6][termios.VTIME] = 0
+    termios.tcsetattr(fd, termios.TCSANOW, settings)
+    termios.tcflush(fd, termios.TCIOFLUSH)
+
+
 @contextlib.contextmanager
 def device(path, baud, flow, platform='auto'):
+    """Own a single line. Register each release only after acquiring its resource."""
     platform = platform_profile(platform)
-    fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK | os.O_NOFOLLOW)
-    saved = None
-    exclusive = False
-    try:
+    with contextlib.ExitStack() as cleanup:
+        fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        cleanup.callback(os.close, fd)
         if not stat.S_ISCHR(os.fstat(fd).st_mode):
             raise ValueError('Serial device must be a character device')
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         fcntl.ioctl(fd, termios.TIOCEXCL)
-        exclusive = True
+        cleanup.callback(fcntl.ioctl, fd, termios.TIOCNXCL)
         saved = termios.tcgetattr(fd)
-        settings = termios.tcgetattr(fd)
-        settings[0] = 0
-        settings[1] = 0
-        settings[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
-        settings[3] = 0
-        if flow == 'rtscts':
-            flag = flow_flag(platform)
-            if not flag:
-                raise ValueError('RTS/CTS is not supported by this platform')
-            settings[2] |= flag
-        speed = getattr(termios, 'B' + str(baud), None)
-        if speed is None:
-            raise ValueError('Unsupported baud rate')
-        settings[4] = settings[5] = speed
-        settings[6][termios.VMIN] = 0
-        settings[6][termios.VTIME] = 0
-        termios.tcsetattr(fd, termios.TCSANOW, settings)
-        termios.tcflush(fd, termios.TCIOFLUSH)
+        cleanup.callback(termios.tcsetattr, fd, termios.TCSANOW, saved)
+        _configure_device(fd, baud, flow, platform)
         yield fd
-    finally:
-        try:
-            if saved is not None:
-                termios.tcsetattr(fd, termios.TCSANOW, saved)
-        finally:
-            try:
-                if exclusive:
-                    fcntl.ioctl(fd, termios.TIOCNXCL)
-            finally:
-                os.close(fd)
 
 
 def write_all(fd, data, timeout=10):
