@@ -10,10 +10,14 @@
  * The download Core checks access and ticket state. These storage operations
  * neither authorize a caller nor manage live tickets.
  */
+/** One completion with its own copy of the ticket and transfer metadata. */
 typedef struct {
-    char token[33], subject[80], protocol[12];
-    uint32_t file, size;
-    uint64_t at;
+    char token[33];    /**< NUL-terminated ticket token. */
+    char subject[80];  /**< Principal subject used to match the receipt on retry. */
+    char protocol[12]; /**< Transfer protocol name or UNKNOWN for legacy rows. */
+    uint32_t file;     /**< Vault file number. */
+    uint32_t size;     /**< Transferred size in bytes. */
+    uint64_t at;       /**< Journal timestamp preserved during retention. */
 } DownloadReceipt;
 
 /**
