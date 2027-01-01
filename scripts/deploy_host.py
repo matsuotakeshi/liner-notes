@@ -94,6 +94,43 @@ def backup_storage(profile):
     return mode
 
 
+def _create_archive(archive, roots, compressed, archive_limit):
+    # GNU tar and bsdtar preserve ACLs and extended attributes. No live DB is
+    # copied: services and workers have been stopped first.
+    tar = '/usr/bin/tar'
+    create = '-czpf' if compressed else '-cpf'
+    command(
+        [
+            tar,
+            '--acls',
+            '--xattrs',
+            create,
+            str(archive),
+            '-C',
+            '/',
+            *[p.lstrip('/') for p in roots],
+        ],
+        file_size_limit=archive_limit,
+    )
+
+
+def _check_restored_databases(restored):
+    checked = 0
+    for path in restored.rglob('*'):
+        if not path.is_file() or path.is_symlink():
+            continue
+        with path.open('rb') as stream:
+            magic = stream.read(16)
+        if magic == b'SQLite format 3\x00':
+            with contextlib.closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
+                require(
+                    db.execute('PRAGMA integrity_check').fetchall() == [('ok',)],
+                    'Restored database integrity failed',
+                )
+            checked += 1
+    require(checked > 0, 'No SQLite database was restored')
+
+
 def verify_local_archive(archive, checksum):
     with trusted(archive).open('r+b') as stream:
         info = os.fstat(stream.fileno())
@@ -651,71 +688,22 @@ class Host:
         for service in self.profile['services']:
             command(service_command(self.platform, service, 'start'))
 
-    def backup(self, identity):
-        self.require_new_backup(identity)
-        compressed = self.backup_storage == 'local'
-        archive = self.storage.artifacts(identity, '.tar.gz' if compressed else '.tar')
-        roots = self.backup_roots()
-        archive_limit = self.storage.budget(
-            self.storage.archive_budget(roots), self.package_bytes, staged=True
-        )
-        # GNU tar and bsdtar preserve ACLs and extended attributes. No live DB is
-        # copied: services and workers have been stopped first.
-        tar = '/usr/bin/tar'
-        create = '-czpf' if compressed else '-cpf'
-        command(
-            [
-                tar,
-                '--acls',
-                '--xattrs',
-                create,
-                str(archive),
-                '-C',
-                '/',
-                *[p.lstrip('/') for p in roots],
-            ],
-            file_size_limit=archive_limit,
-        )
-        checksum = digest_file(archive)
+    def _verify_backup(self, archive, identity, roots):
         restored = self.root / (identity + '-restore')
         restored.mkdir(mode=0o700)
         # This verification copy is disposable, never a live restore. Python's
         # data filter rejects escaping symlinks and special device nodes.
         with tarfile.open(archive) as stream:
             stream.extractall(restored, filter='data')
-        checked = 0
-        for path in restored.rglob('*'):
-            if not path.is_file() or path.is_symlink():
-                continue
-            with path.open('rb') as stream:
-                magic = stream.read(16)
-            if magic == b'SQLite format 3\x00':
-                with contextlib.closing(
-                    sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)
-                ) as db:
-                    require(
-                        db.execute('PRAGMA integrity_check').fetchall() == [('ok',)],
-                        'Restored database integrity failed',
-                    )
-                checked += 1
-        require(checked > 0, 'No SQLite database was restored')
+        _check_restored_databases(restored)
         # The fixed verifier validates the complete restored set; no arbitrary
         # root commands or shell scripts are accepted through the request.
         from deploy_restore import verify_restored, verify_application
 
         verify_restored(restored, roots, self.profile['database_checks'])
         verify_application(restored, self.profile['restore_application'], trusted)
-        backup_id = self.target + '-' + identity
-        if self.backup_storage == 'local':
-            verify_local_archive(archive, checksum)
-            return {
-                'id': backup_id,
-                'sha256': checksum,
-                'restored': True,
-                'storage': 'local',
-                'local_verified': True,
-                'archive': archive.name,
-            }
+
+    def _transfer_backup(self, archive, checksum, backup_id):
         sink = self.profile['backup_sink']
         require(
             re.fullmatch(r'[a-zA-Z0-9.-]+', sink['host']) and sink['host'] not in PLATFORMS,
@@ -766,6 +754,30 @@ class Host:
             'Off-host backup verification failed',
         )
         return {'id': backup_id, 'sha256': checksum, 'restored': True, 'off_host_verified': True}
+
+    def backup(self, identity):
+        self.require_new_backup(identity)
+        compressed = self.backup_storage == 'local'
+        archive = self.storage.artifacts(identity, '.tar.gz' if compressed else '.tar')
+        roots = self.backup_roots()
+        archive_limit = self.storage.budget(
+            self.storage.archive_budget(roots), self.package_bytes, staged=True
+        )
+        _create_archive(archive, roots, compressed, archive_limit)
+        checksum = digest_file(archive)
+        self._verify_backup(archive, identity, roots)
+        backup_id = self.target + '-' + identity
+        if self.backup_storage == 'local':
+            verify_local_archive(archive, checksum)
+            return {
+                'id': backup_id,
+                'sha256': checksum,
+                'restored': True,
+                'storage': 'local',
+                'local_verified': True,
+                'archive': archive.name,
+            }
+        return self._transfer_backup(archive, checksum, backup_id)
 
     def install(self, release):
         for argv in package_commands(self.platform, self.packages, self.stage):
