@@ -59,6 +59,7 @@ EXTRA_HEADERS = (
     "chat_core.h",
     "editor_core.h",
     "session_core.h",
+    "session_ui.h",
 )
 COMPACTION = {
     "members_compact",
