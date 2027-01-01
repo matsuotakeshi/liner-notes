@@ -1,0 +1,415 @@
+"""Exercise host deployment boundaries with temporary files and no real package manager."""
+
+import contextlib
+import hashlib
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tarfile
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, call, patch
+
+from test_deployment import Host, StorageError, apply_host, policy, release
+import deploy_restore
+
+
+class PrivateFiles(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.doc = release()
+        self.identity = policy.transaction_id(self.doc)
+        self.host = object.__new__(Host)
+        self.host.root = self.root
+        self.host.storage = Mock()
+        self.host.backup_roots = Mock(return_value=['/fixture'])
+        self.host.storage.archive_budget.return_value = 1234
+        self.command = self.enterContext(patch('deploy_host.command'))
+        self.enterContext(patch('deploy_host.trusted', side_effect=Path))
+
+
+class Preflight(PrivateFiles):
+    def setUp(self):
+        super().setUp()
+        self.incoming = self.root / self.identity
+        self.incoming.mkdir()
+        self.old = self.root / 'old'
+        self.old.mkdir()
+        self.archive = self.old / 'prior'
+        self.archive.write_bytes(b'previous')
+        self.manifest = self.old / 'manifest'
+        previous = {
+            'path': str(self.archive),
+            'version': 'old',
+            'sha256': policy.digest_file(self.archive),
+        }
+        self.manifest.write_text(json.dumps({'liner-notes': previous}), encoding='utf-8')
+        self.host.profile = {
+            'incoming_directory': str(self.root),
+            'old_package_manifest': self.manifest,
+            'backup_roots': {'old-packages': [str(self.old)]},
+        }
+        self.host.tested_previous_version = 'old'
+        self.host.inventory = Mock(return_value={'liner-notes': ['old', 'comms/liner-notes']})
+        self.host.storage_records = Mock(return_value=[])
+        self.host.check_service_inventory = Mock()
+        # Windows lacks these flags. Only use the fixture's regular files there.
+        for flag in ('O_NOFOLLOW', 'O_NONBLOCK'):
+            if not hasattr(os, flag):
+                self.enterContext(patch.object(os, flag, 0, create=True))
+
+    def package(self, platform):
+        self.host.platform = platform
+        item = self.doc['platforms'][platform]['liner-notes']
+        if platform == 'rocky10':
+            item['filename'] = 'liner-notes-0.75-1.el10.x86_64.rpm'
+        source = self.incoming / item['filename']
+        source.write_bytes(b'fixture')
+        item.update(size=7, sha256=policy.digest_file(source))
+        return source
+
+    def accepted(self, installed_bytes):
+        self.assertEqual(self.host.preflight(self.doc), {'liner-notes': 'old'})
+        self.host.check_service_inventory.assert_called_once_with()
+        self.assertEqual(
+            self.host.storage.budget.call_args_list,
+            [
+                call(1234, 28),
+                call(1234, 28 + installed_bytes, staged=True),
+                call(1234, 28 + installed_bytes, staged=True),
+            ],
+        )
+        self.assertTrue(self.host.stage_created)
+        self.assertEqual(list(self.host.packages), ['liner-notes'])
+
+    def test_rocky_checks_private_copy_and_only_dry_runs(self):
+        source = self.package('rocky10')
+        self.command.side_effect = ['liner-notes\t0.75-1.el10\tx86_64\t456', '']
+        self.accepted(456)
+        copy = self.host.stage / source.name
+        self.assertEqual(copy.read_bytes(), source.read_bytes())
+        query, simulation = self.command.call_args_list
+        self.assertEqual(query.args[0][-1], str(copy))
+        self.assertEqual(simulation, call(['/usr/bin/rpm', '-U', '--test', str(copy)]))
+
+    def test_freebsd_only_upgrades_the_installed_origin(self):
+        self.package('freebsd15')
+        self.command.side_effect = [
+            'liner-notes\t0.75-1\tcomms/liner-notes\t789',
+            '',
+            '',
+            'UPGRADED:\n  liner-notes: old -> 0.75-1',
+        ]
+        self.accepted(789)
+        self.assertIn('repo', self.command.call_args_list[1].args[0])
+        self.assertIn('update', self.command.call_args_list[2].args[0])
+        self.assertIn('-n', self.command.call_args.args[0])
+
+    def test_debian_converts_kib_and_simulates(self):
+        self.package('debian13')
+        self.command.side_effect = [
+            'Package: liner-notes\nVersion: 0.75-1\nArchitecture: amd64',
+            '2',
+            'Inst liner-notes [old] (0.75-1 local)',
+        ]
+        self.accepted(2048)
+        self.assertIn('--simulate', self.command.call_args.args[0])
+
+    def test_bad_copy_fails_before_package_query(self):
+        source = self.package('rocky10')
+        source.write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'Package integrity mismatch'):
+            self.host.preflight(self.doc)
+        self.command.assert_not_called()
+        self.host.check_service_inventory.assert_not_called()
+
+    def test_stale_recovery_archive_blocks_dry_run(self):
+        self.package('rocky10')
+        self.archive.write_bytes(b'changed')
+        self.command.return_value = 'liner-notes\t0.75-1.el10\tx86_64\t456'
+        with self.assertRaisesRegex(ValueError, 'escrow is missing/stale'):
+            self.host.preflight(self.doc)
+        self.assertEqual(self.command.call_count, 1)
+        self.host.check_service_inventory.assert_not_called()
+
+    def test_unrelated_freebsd_upgrade_fails(self):
+        self.package('freebsd15')
+        self.command.side_effect = [
+            'liner-notes\t0.75-1\tcomms/liner-notes\t789',
+            '',
+            '',
+            'UPGRADED:\n  liner-notes: old -> 0.75-1\n  unrelated: old -> new',
+        ]
+        with self.assertRaisesRegex(ValueError, 'unrelated or ambiguous'):
+            self.host.preflight(self.doc)
+        self.assertEqual(self.host.storage.budget.call_count, 2)
+
+
+class Backup(PrivateFiles):
+    def setUp(self):
+        super().setUp()
+        self.host.target = 'source.invalid'
+        self.host.backup_storage = 'off-host'
+        self.host.package_bytes = 45
+        self.host.profile = {
+            'database_checks': [],
+            'restore_application': {},
+            'backup_sink': {
+                'host': 'backup.invalid',
+                'machine_id': 'a' * 64,
+                'user': 'fixture',
+                'key': 'fixture-key',
+                'known_hosts': 'fixture-hosts',
+            },
+        }
+        self.host.storage.artifacts.side_effect = lambda name, ext: self.root / (name + ext)
+        self.host.storage.budget.return_value = 4096
+        self.db = self.root / 'fixture'
+        with contextlib.closing(sqlite3.connect(self.db)) as db:
+            db.execute('CREATE TABLE fixture (value TEXT)')
+        self.command.side_effect = self.create_archive
+        self.checks = Mock()
+        self.enterContext(patch('deploy_restore.verify_restored', self.checks.restored))
+        self.enterContext(patch('deploy_restore.verify_application', self.checks.application))
+        self.enterContext(patch('deploy_host.machine_identity', return_value='b' * 64))
+        self.enterContext(patch('deploy_host.subprocess.run', self.checks.send))
+        self.checks.send.side_effect = self.acknowledge
+
+    def create_archive(self, argv, *, file_size_limit):
+        self.assertEqual(file_size_limit, 4096)
+        self.assertEqual(argv[:4], ['/usr/bin/tar', '--acls', '--xattrs', '-cpf'])
+        self.assertEqual(argv[5:], ['-C', '/', 'fixture'])
+        with tarfile.open(argv[4], 'w') as tar:
+            tar.add(self.db, arcname='fixture')
+
+    def acknowledge(self, argv, *, stdin, **options):
+        self.assertIn('StrictHostKeyChecking=yes', argv)
+        self.assertIn('UserKnownHostsFile=fixture-hosts', argv)
+        content = stdin.read()
+        receipt = {
+            'id': self.host.target + '-' + self.identity,
+            'size': len(content),
+            'sha256': hashlib.sha256(content).hexdigest(),
+            'machine_id': 'a' * 64,
+        }
+        return subprocess.CompletedProcess(argv, 0, json.dumps(receipt).encode())
+
+    def test_restore_precedes_transfer_and_receipt(self):
+        result = self.host.backup(self.identity)
+        self.assertEqual(
+            [c[0] for c in self.checks.mock_calls], ['restored', 'application', 'send']
+        )
+        self.assertEqual(
+            result,
+            {
+                'id': self.host.target + '-' + self.identity,
+                'sha256': policy.digest_file(self.root / (self.identity + '.tar')),
+                'restored': True,
+                'off_host_verified': True,
+            },
+        )
+
+    def test_reject_unverified_application_before_transfer(self):
+        self.checks.application.side_effect = ValueError('probe failed')
+        with self.assertRaisesRegex(ValueError, 'probe failed'):
+            self.host.backup(self.identity)
+        self.checks.send.assert_not_called()
+
+    def test_empty_restore_never_reaches_application(self):
+        self.db.write_bytes(b'not a database')
+        with self.assertRaisesRegex(ValueError, 'No SQLite database'):
+            self.host.backup(self.identity)
+        self.assertFalse(self.checks.mock_calls)
+
+    def test_incomplete_receipt_prevents_completion(self):
+        self.checks.send.side_effect = None
+        self.checks.send.return_value = subprocess.CompletedProcess([], 0, b'{}')
+        with self.assertRaisesRegex(ValueError, 'Off-host backup verification failed'):
+            self.host.backup(self.identity)
+
+
+class Transaction(unittest.TestCase):
+    def setUp(self):
+        self.doc = release()
+        self.target = policy.TARGETS[0]
+        self.auth = policy.authorization(self.doc, 100, 2, 34602508)
+        self.states = []
+        self.host = Mock()
+        self.host.lock.return_value = contextlib.nullcontext()
+        self.host.load_state.return_value = None
+        self.host.save_state.side_effect = lambda identity, state: self.states.append(dict(state))
+        self.host.backup.return_value = {
+            'id': 'copy',
+            'sha256': 'b' * 64,
+            'restored': True,
+            'off_host_verified': True,
+        }
+
+    def apply(self):
+        return apply_host(self.doc, self.auth, self.target, self.host)
+
+    def test_checkpoint_order_and_repeat_without_install(self):
+        healthy = self.apply()
+        self.assertEqual(
+            [s['result'] for s in self.states],
+            [
+                'preflight',
+                'stopping',
+                'stopped',
+                'backed-up',
+                'installed',
+                'healthy',
+            ],
+        )
+        self.assertEqual(self.states[3]['backup_id'], 'copy')
+        self.host.reset_mock()
+        self.host.load_state.return_value = healthy
+        self.auth = policy.authorization(self.doc, 101, 3, 34602508)
+        replay = self.apply()
+        self.assertEqual(replay['original_approval'], healthy['approval'])
+        self.assertEqual(replay['approval']['run_id'], 101)
+        self.assertTrue(replay['repeated'])
+        self.assertEqual(
+            [c[0] for c in self.host.mock_calls],
+            [
+                'lock',
+                'load_state',
+                'health',
+                'finish_storage',
+            ],
+        )
+
+    def test_quota_before_stop_and_failed_housekeeping(self):
+        self.host.preflight.side_effect = StorageError('private')
+        self.host.finish_storage.side_effect = OSError('private')
+        with self.assertRaises(StorageError):
+            self.apply()
+        self.host.stop.assert_not_called()
+        self.assertEqual(self.states[-1]['result'], 'preflight-failed')
+        self.assertEqual(self.states[-1]['reason'], 'storage-budget-exceeded')
+        self.assertNotIn('storage_cleanup', self.states[-2])
+        self.assertEqual(self.states[-1]['storage_cleanup'], 'cleanup-pending')
+        self.assertNotIn('private', str(self.states))
+
+    def test_failed_emergency_stop_retains_original_failure(self):
+        self.host.install.side_effect = ValueError('installation failed')
+        self.host.stop.side_effect = [None, OSError('private')]
+        with self.assertRaisesRegex(ValueError, 'installation failed'):
+            self.apply()
+        self.assertEqual(self.host.stop.call_count, 2)
+        self.host.start.assert_not_called()
+        self.assertEqual(self.states[-1]['reason'], 'host-operation-and-stop-failed')
+        self.assertEqual(self.states[-1]['result'], 'planned-restore-required')
+        self.assertNotIn('private', str(self.states))
+
+
+class RestoredRuntime(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.scratch = self.root / 'private'
+        self.scratch.mkdir()
+        data = self.root / 'data'
+        source = self.root / str(data).lstrip('/')
+        source.mkdir(parents=True)
+        (source / 'fixture').write_bytes(b'copied')
+        self.profile = {
+            'run_user': 'fixture',
+            'executable': 'runtime',
+            'data_root': str(data),
+            'database': str(data / 'db'),
+            'members': str(data / 'members'),
+            'board': str(data / 'board'),
+            'structured': False,
+            'probes': {
+                name: {'host': 'unused.invalid', 'port': 1} for name in ('login', 'article', 'mail')
+            },
+        }
+        self.user = SimpleNamespace(pw_uid=123, pw_gid=456)
+        fake_pwd = SimpleNamespace(getpwnam=Mock(return_value=self.user))
+        self.enterContext(patch.dict(sys.modules, {'pwd': fake_pwd}))
+        self.enterContext(patch('deploy_restore.tempfile.mkdtemp', return_value=str(self.scratch)))
+        self.enterContext(patch('deploy_restore.os.chown', create=True))
+        self.kill = self.enterContext(patch('deploy_restore.os.killpg', create=True))
+        self.enterContext(patch('deploy_restore.signal.SIGKILL', 9, create=True))
+        sock = self.enterContext(patch('deploy_restore.socket.socket'))
+        sock.return_value.__enter__.return_value.getsockname.return_value = ('127.0.0.1', 12345)
+        self.launch = self.enterContext(patch('deploy_restore.subprocess.Popen'))
+        self.process = self.launch.return_value
+        self.process.poll.return_value = None
+        self.process.pid = 123
+        self.health = self.enterContext(patch('deploy_restore.health_probes'))
+
+    def verify(self):
+        deploy_restore.verify_application(self.root, self.profile, Path)
+
+    def test_local_probes_only_use_unprivileged_copy(self):
+        self.profile['catalog'] = str(Path(self.profile['data_root']) / 'fixture')
+        self.verify()
+        data = self.scratch / 'data'
+        self.assertEqual(
+            self.launch.call_args.args[0],
+            [
+                'runtime',
+                '--bind',
+                '127.0.0.1',
+                '--database',
+                str(data / 'db'),
+                '12345',
+                str(data / 'board'),
+                str(data / 'members'),
+                str(data / 'fixture'),
+            ],
+        )
+        options = self.launch.call_args.kwargs
+        self.assertEqual(
+            (options['user'], options['group'], options['extra_groups']), (123, 456, [])
+        )
+        self.assertTrue(options['start_new_session'])
+        self.assertEqual(options['cwd'], data)
+        self.health.assert_called_once_with(
+            {name: {'host': '127.0.0.1', 'port': 12345} for name in self.profile['probes']}
+        )
+        self.assertEqual(self.profile['probes']['login']['host'], 'unused.invalid')
+        self.kill.assert_called_once_with(123, deploy_restore.signal.SIGTERM)
+        self.assertFalse(self.scratch.exists())
+
+    def test_probe_failure_terminates_group_before_cleanup(self):
+        self.process.wait.side_effect = [subprocess.TimeoutExpired('runtime', 10), 0]
+        self.health.side_effect = ValueError('probe failed')
+        with self.assertRaisesRegex(ValueError, 'probe failed'):
+            self.verify()
+        self.assertEqual(
+            self.kill.call_args_list,
+            [
+                call(123, deploy_restore.signal.SIGTERM),
+                call(123, deploy_restore.signal.SIGKILL),
+            ],
+        )
+        self.assertEqual(self.process.wait.call_args_list, [call(timeout=10), call(timeout=10)])
+        self.assertFalse(self.scratch.exists())
+
+    def test_external_database_rejected_before_start(self):
+        self.profile['database'] = str(self.root / 'outside')
+        with self.assertRaisesRegex(ValueError, 'live/external path'):
+            self.verify()
+        self.launch.assert_not_called()
+        self.kill.assert_not_called()
+        self.assertFalse(self.scratch.exists())
+
+    def test_never_launch_as_root(self):
+        self.user.pw_uid = 0
+        with self.assertRaisesRegex(ValueError, 'unprivileged'):
+            self.verify()
+        self.launch.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()
