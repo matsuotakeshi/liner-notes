@@ -340,7 +340,7 @@
   "src/session_io.h": "256fed04ec0b3108e27d271b14de00d408128fb887699f90e13aab0117715acd",
   "tests/test_session_ui_lifecycle.c": "4eff5a5fdd9b33898a0aa0f34254182f6f035a44615356ae387fbbed4b8a2615",
   "src/ssh_transport.c": "43da0890f9813e19835fec2b46d8d2b5715e0a9ba9b6354a0f51620d26ced741",
-  "src/ssh_transport.h": "edbaf690384689c8c1a62769c09c414bf3c1a36bea10ffa35ce6020742402959",
+  "src/ssh_transport.h": "7b057f111b3915aa1c509ac79240589a1630c6ded6fb02df84854811afbbf107",
   "src/member_keys.h": "7c03b57b62452f1f97ba19db8c3761438a69a3ff8bde9401910ccdc2d4043f40",
   "src/storage_records.inc": "ceeaf84cb7ed5d10ec697d907d5fc9a080a011f506e56f270dc5073ee5217153",
   "scripts/door_broker.py": "9ab63871eff0d76d7668217ae9297f25c49dfdcd459c52f238e54a023805ee4a",
