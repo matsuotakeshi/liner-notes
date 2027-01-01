@@ -269,6 +269,7 @@ clean:
 	rm -f test-board-wani test-board-wani.exe
 	rm -f test-board-subscriptions test-board-subscriptions.exe
 	rm -f test-record-bytes test-record-bytes.exe
+	rm -f test-journal-text test-journal-text.exe
 	rm -f test-bounded-text test-bounded-text.exe
 	rm -f test-scanlist-core test-scanlist-core.exe
 	rm -f test-db-search test-db-search.exe
@@ -595,6 +596,12 @@ test-board-subscriptions: tests/test_board_subscriptions.c src/wani_core.h tests
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_subscriptions.c src/board_subscriptions.c $(SQLITE_LIBS) -o test-board-subscriptions
 	./test-board-subscriptions
 check: test-board-subscriptions
+
+.PHONY: test-journal-text
+test-journal-text: tests/test_journal_text.c src/journal_text.h src/utf8_scalar.h src/durable.h src/event_frame.h src/record_bytes.h src/journal_lock.h src/journal_io.h src/storage_sqlite.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_journal_text.c -o test-journal-text
+	./test-journal-text
+check: test-journal-text
 
 .PHONY: test-record-bytes
 test-record-bytes: tests/test_record_bytes.c src/decimal_input.h src/journal_number.h src/board_record.c src/member_record.c src/board_record.h src/content_limits.h

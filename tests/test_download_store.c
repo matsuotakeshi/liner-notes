@@ -3,6 +3,7 @@
 #include "download_core.h"
 #include "download_repository.h"
 #include "durable.h"
+#include "journal_retention.h"
 #include "store_limits.h"
 #include <assert.h>
 #include <stdio.h>
@@ -269,6 +270,26 @@ static void interrupted_selection(const char *directory) {
             assert(!strcmp(row.token, before[i].token));
         }
     }
+}
+
+static void check_snapshot_creation(const char *path) {
+    char temporary[4096];
+    size_t length = strlen(path) + strlen(".retaining-") + 16;
+    assert(length < sizeof(temporary));
+    assert(!journal_retention_path(path, temporary, length));
+    int fd = journal_retention_open(path, temporary, length + 1);
+    assert(fd >= 0 && strlen(temporary) == length);
+    assert(!strncmp(temporary, path, strlen(path)));
+    assert(!strncmp(temporary + strlen(path), ".retaining-", strlen(".retaining-")));
+    assert(strspn(temporary + length - 16, "0123456789abcdef") == 16);
+    assert(journal_write_exact(fd, "old", 3));
+    assert(DJ_CLOSE(fd) == 0);
+    assert(journal_snapshot_create(temporary) < 0);
+    FILE *input = fopen(temporary, "rb");
+    char data[3];
+    assert(input && fread(data, 1, sizeof(data), input) == sizeof(data));
+    assert(!memcmp(data, "old", 3));
+    assert(!fclose(input) && !remove(temporary));
 }
 
 /* Probe the common snapshot writer without publishing an artificial journal. */
@@ -586,6 +607,7 @@ int main(int argc, char **argv) {
         char probe[4096];
         int n = snprintf(probe, sizeof(probe), "%s/prepare.dat", argv[1]);
         assert(n > 0 && (size_t)n < sizeof(probe));
+        check_snapshot_creation(probe);
         check_snapshot_limits(probe);
         assert(!remove(probe));
         check_journal_prepare(probe);

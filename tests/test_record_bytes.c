@@ -91,6 +91,8 @@ static void primitive_bytes(void) {
     assert(record_get64(row + 1) == UINT64_C(0xfedcba9876543210));
     record_put64(row + 1, 0);
     assert(record_get64(row + 1) == 0);
+    assert(record_zero_range(row, 1, 9) && record_zero_range(row, 9, 9));
+    assert(!record_zero_range(row, 0, 9) && !record_zero_range(row, 1, 10));
     assert(record_fnv1a(row, 0) == 0x811c9dc5u);
     assert(record_fnv1a((const unsigned char *)"foobar", 6) == 0xbf9cf968u);
 }
@@ -385,6 +387,22 @@ static void decimal_contracts(void) {
 }
 
 /* A failed field must leave both the caller's cursor and destination intact. */
+static void journal_ids(void) {
+    const char *invalid[] = {"0 ", "01 ", "4294967296 ", "1x ", "-1 ", " 1"};
+    uint32_t id = 5;
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        const char *cursor = invalid[i];
+        assert(!journal_id32(&cursor, UINT32_MAX, ' ', &id));
+        assert(cursor == invalid[i] && id == 5);
+    }
+    const char *cursor = "1 4294967295";
+    assert(journal_id32(&cursor, 1, ' ', &id) && id == 1);
+    const char *last = cursor;
+    assert(!journal_id32(&cursor, UINT32_MAX - 1, '\0', &id));
+    assert(cursor == last && id == 1);
+    assert(journal_id32(&cursor, UINT32_MAX, '\0', &id) && id == UINT32_MAX && !*cursor);
+}
+
 static void journal_numbers(void) {
     static const char *const invalid[] = {
         "",
@@ -428,6 +446,7 @@ int main(void) {
     puts("PASS: article versions and draft frame sizes at journal boundaries");
     decimal_contracts();
     journal_numbers();
+    journal_ids();
     member_checksums();
     primitive_bytes();
     account_bytes();
