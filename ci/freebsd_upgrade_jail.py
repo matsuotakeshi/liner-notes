@@ -585,56 +585,19 @@ def _seed_operator_state(data, template):
     )
 
 
-def main():
-    global PHASE
-    assert os.geteuid() == 0 and sys.platform.startswith('freebsd')
-    assert command(['/sbin/sysctl', '-n', 'security.jail.jailed']) == '1'
-    assert command(['/bin/hostname']) == 'liner-ci.invalid'
-    assert Path(__file__).resolve() == ROOT / 'ci/freebsd_upgrade_jail.py'
-    sha = sys.argv[1]
-    manifest = json.loads(Path('/ci/packages/RELEASE-MANIFEST.json').read_text())
-    assert manifest['source_sha'] == sha
-    profile = json.loads(Path('/ci/template.json').read_text())
-    pkg = '/usr/local/sbin/pkg'
-    template = _check_template(pkg, profile)
-    account = template.account
-    binary = '/usr/local/sbin/liner-notes'
-    data = Path('/var/db/liner-notes')
-    # Keep the separate approval stations outside the service home. Old pkg
-    # templates still perform their existing checks without claiming this one.
-    stages = []
-
-    PHASE = 'seed-data'
-    _registration_stage('seed', profile, account, stages)
-    _seed_station(binary, data)
-    operator = _seed_operator_state(data, template)
-    display_local = operator.display_local
-    port = free_port()
-    config = _write_service_config(binary, data, port)
-
-    PHASE = 'old-services'
-    _check_services(config, port, account, template.web_account)
-    PHASE = 'backup-restore'
-    restored = _verified_backup(binary, data)
-    PHASE = 'package-update'
-    candidate = _prepare_candidate(pkg, manifest, profile['old_version'])
-    _exercise_package_retry(candidate.package, operator.verify)
-    display = operator.display
-    check_payload(display)
-    PHASE = 'forced-reinstall'
+def _check_forced_reinstall(pkg, candidate, operator, binary, account):
     command(package_install_argv([pkg, 'add', '-f', candidate.package]))
     retained_modes = operator.verify()
     assert (
         command([pkg, 'query', '%v %o', 'liner-notes'])
         == candidate.metadata['version'] + ' comms/liner-notes'
     )
-    check_payload(display)
-    _check_display_config(binary, display, display_local, account)
-    PHASE = 'new-services'
-    _registration_stage('upgrade', profile, account, stages)
-    _check_installed_display(binary, display, display_local, data, account)
-    _check_services(config, port, account, template.web_account)
-    PHASE = 'link'
+    check_payload(operator.display)
+    _check_display_config(binary, operator.display, operator.display_local, account)
+    return retained_modes
+
+
+def _check_link_and_doors(account, binary):
     link_service_check()
     link_checks = _exercise_installed_link(account)
     # Trusted main only, within this existing disposable VNET jail.
@@ -643,31 +606,16 @@ def main():
         [sys.executable, ROOT / 'tests/test_door_broker_linux.py', binary, '--dedicated'],
         timeout=90,
     )
-    # Planned recovery, not automatic rollback: restore the stopped DB copy
-    # together with the old package, never run an old binary on an unknown
-    # new DB schema. No pkg-delete/pkg-add pair is used.
-    PHASE = 'old-recovery'
-    shutil.move(data, '/ci/new-data-retained')
-    shutil.copytree(restored, data)
-    # Logical backup carries file contents. Preserve the administrator's
-    # secret owner separately; never hand the root-owned fixture to the BBS.
-    restore_fixture_ownership(data, (account.pw_uid, account.pw_gid), operator.files)
-    restore_old_package(pkg, candidate.metadata['version'], profile['old_version'])
-    assert command([pkg, 'query', '%v', 'liner-notes']) == profile['old_version']
-    _check_services(config, port, account, template.web_account)
-    operator.verify()
-    _registration_stage('rollback', profile, account, stages)
-    registration = (
-        registration_evidence('\n'.join(stages)) if profile['old_version'] == '0.77' else None
-    )
-    PHASE = 'final-inventory'
-    after = command([pkg, 'query', '%n %v %o']).splitlines()
-    assert sorted(x for x in template.inventory if not x.startswith('liner-notes ')) == sorted(
-        x for x in after if not x.startswith('liner-notes ')
-    )
-    # The original rollback and inventory checks precede a separate clean
-    # installation, using the original artifact even for a revision-only update.
-    PHASE = 'fresh-install'
+    return link_checks
+
+
+def _other_packages(inventory):
+    return [entry for entry in inventory if not entry.startswith('liner-notes ')]
+
+
+def _check_fresh_install(pkg, candidate, operator, inventory):
+    """After rollback, check the original artifact even for a revision-only upgrade."""
+    display_local = operator.display_local
     old_metadata = json.loads(command(['/usr/bin/tar', '-xOf', '/ci/old.pkg', '+MANIFEST']))
     samples = rollback_samples(
         old_metadata,
@@ -696,11 +644,18 @@ def main():
         samples,
         directories,
     )
-    check_payload(display)
+    check_payload(operator.display)
     assert sorted(command([pkg, 'query', '%n %v %o']).splitlines()) == sorted(
-        [x for x in template.inventory if not x.startswith('liner-notes ')]
+        _other_packages(inventory)
         + ['liner-notes ' + candidate.version + ' comms/liner-notes']
     )
+    return fresh_modes
+
+
+def _write_result(
+    sha, profile, template, candidate, *, registration, link_checks, retained_modes, fresh_modes
+):
+    """Publish the existing evidence schema only once all package stages have succeeded."""
     Path('/ci/result.json').write_text(
         json.dumps(
             {
@@ -740,6 +695,84 @@ def main():
             indent=2,
         )
         + '\n'
+    )
+
+
+def main():
+    global PHASE
+    assert os.geteuid() == 0 and sys.platform.startswith('freebsd')
+    assert command(['/sbin/sysctl', '-n', 'security.jail.jailed']) == '1'
+    assert command(['/bin/hostname']) == 'liner-ci.invalid'
+    assert Path(__file__).resolve() == ROOT / 'ci/freebsd_upgrade_jail.py'
+    sha = sys.argv[1]
+    manifest = json.loads(Path('/ci/packages/RELEASE-MANIFEST.json').read_text())
+    assert manifest['source_sha'] == sha
+    profile = json.loads(Path('/ci/template.json').read_text())
+    pkg = '/usr/local/sbin/pkg'
+    template = _check_template(pkg, profile)
+    account = template.account
+    binary = '/usr/local/sbin/liner-notes'
+    data = Path('/var/db/liner-notes')
+    # Keep the separate approval stations outside the service home. Old pkg
+    # templates still perform their existing checks without claiming this one.
+    stages = []
+
+    PHASE = 'seed-data'
+    _registration_stage('seed', profile, account, stages)
+    _seed_station(binary, data)
+    operator = _seed_operator_state(data, template)
+    port = free_port()
+    config = _write_service_config(binary, data, port)
+
+    PHASE = 'old-services'
+    _check_services(config, port, account, template.web_account)
+    PHASE = 'backup-restore'
+    restored = _verified_backup(binary, data)
+
+    PHASE = 'package-update'
+    candidate = _prepare_candidate(pkg, manifest, profile['old_version'])
+    _exercise_package_retry(candidate.package, operator.verify)
+    check_payload(operator.display)
+    PHASE = 'forced-reinstall'
+    retained_modes = _check_forced_reinstall(pkg, candidate, operator, binary, account)
+
+    PHASE = 'new-services'
+    _registration_stage('upgrade', profile, account, stages)
+    _check_installed_display(binary, operator.display, operator.display_local, data, account)
+    _check_services(config, port, account, template.web_account)
+    PHASE = 'link'
+    link_checks = _check_link_and_doors(account, binary)
+
+    # Recover the stopped database before starting the original binary again.
+    PHASE = 'old-recovery'
+    shutil.move(data, '/ci/new-data-retained')
+    shutil.copytree(restored, data)
+    # Logical backup carries file contents. Preserve the administrator's
+    # secret owner separately; never hand the root-owned fixture to the BBS.
+    restore_fixture_ownership(data, (account.pw_uid, account.pw_gid), operator.files)
+    restore_old_package(pkg, candidate.metadata['version'], profile['old_version'])
+    assert command([pkg, 'query', '%v', 'liner-notes']) == profile['old_version']
+    _check_services(config, port, account, template.web_account)
+    operator.verify()
+    _registration_stage('rollback', profile, account, stages)
+    registration = (
+        registration_evidence('\n'.join(stages)) if profile['old_version'] == '0.77' else None
+    )
+    PHASE = 'final-inventory'
+    after = command([pkg, 'query', '%n %v %o']).splitlines()
+    assert sorted(_other_packages(template.inventory)) == sorted(_other_packages(after))
+
+    PHASE = 'fresh-install'
+    fresh_modes = _check_fresh_install(pkg, candidate, operator, template.inventory)
+    _write_result(
+        sha,
+        profile,
+        template,
+        candidate,
+        registration=registration,
+        link_checks=link_checks,
+        retained_modes=retained_modes,
+        fresh_modes=fresh_modes,
     )
 
 
