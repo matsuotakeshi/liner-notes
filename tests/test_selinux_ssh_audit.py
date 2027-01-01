@@ -51,7 +51,7 @@ class SSHAuditTests(unittest.TestCase):
             'slot=0 password=SYNTHETIC_SECRET',
             'slot=0\rsecret',
             'slot=0\x00',
-            'slot=ﾙ｡',
+            'slot=١',
         ):
             with (
                 self.subTest(replacement=replacement),
