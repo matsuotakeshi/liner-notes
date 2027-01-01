@@ -133,34 +133,16 @@ def expect_rejection(root, source, case, extra):
     reject_change(root, path, changed, command, f"FAIL: {method} ")
 
 
-def check_registries(root, ssh_source):
-    """A layout edit must not alter packaged screen discovery or static SSH checks."""
-    inventory_args = ["tests/display_menu_inventory.py", "--check"]
-    cases = (
-        (
-            inventory_args,
-            "session_ui.c",
-            b"session_ui_rtbbs(",
-            b"session_ui_missing(",
-            "registered UI and packaged UI directories disagree",
-        ),
-        (
-            ["tests/test_ssh_sources.py", "SshSources"],
-            ssh_source,
-            b"OPENSSL_cleanse",
-            b"missing_cleanse",
-            "FAIL: test_authentication_uses_worker",
-        ),
-    )
-    for args, filename, needle, replacement, expected in cases:
-        command = [sys.executable, "-B", *args]
-        subprocess.run(command, cwd=root, check=True, timeout=60)
-        source = root / "src" / filename
-        changed = source.read_bytes().replace(needle, replacement)
-        reject_change(root, source, changed, command, expected)
+def check_source_replacement(root, command, filename, original, replacement, expected):
+    """Establish a clean result before testing a substitution in the disposable tree."""
+    subprocess.run(command, cwd=root, check=True, timeout=60)
+    source = root / "src" / filename
+    changed = source.read_bytes().replace(original, replacement)
+    reject_change(root, source, changed, command, expected)
 
-    inventory_check = [sys.executable, "-B", *inventory_args]
-    # Keep the set and size unchanged so that only the positional check can reject this.
+
+def check_message_order(root, inventory_check):
+    """Keep the set and size unchanged so only the positional check can reject this."""
     catalog = root / "src/display_resources.c"
     swapped = re.sub(
         rb'"LANGUAGE_CHANGED",(\s*)"LANGUAGE_ERROR"',
@@ -170,6 +152,27 @@ def check_registries(root, ssh_source):
     )
     reject_change(root, catalog, swapped, inventory_check, "display message order differs")
 
+
+def check_registries(root, ssh_source):
+    """A layout edit must not alter packaged screen discovery or static SSH checks."""
+    inventory_check = [sys.executable, "-B", "tests/display_menu_inventory.py", "--check"]
+    check_source_replacement(
+        root,
+        inventory_check,
+        "session_ui.c",
+        b"session_ui_rtbbs(",
+        b"session_ui_missing(",
+        "registered UI and packaged UI directories disagree",
+    )
+    check_source_replacement(
+        root,
+        [sys.executable, "-B", "tests/test_ssh_sources.py", "SshSources"],
+        ssh_source,
+        b"OPENSSL_cleanse",
+        b"missing_cleanse",
+        "FAIL: test_authentication_uses_worker",
+    )
+    check_message_order(root, inventory_check)
     print("PASS inventory and SSH checks rejected altered source and message order")
 
 
