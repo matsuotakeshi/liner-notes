@@ -86,6 +86,7 @@ EXTRA_HEADERS = (
     "activity_repository.h",
     "member_core.h",
     "article_core.h",
+    "article_repository.h",
 )
 COMPACTION = {
     "members_compact",
