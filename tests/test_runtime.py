@@ -1,6 +1,6 @@
 """Black-box socket checks. Runs the same probe on Windows and FreeBSD."""
 
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 import math
 import os
 import pathlib
@@ -966,29 +966,35 @@ def check_overlong_input(connect, peer):
     print('PASS: bounded input failure is isolated')
 
 
-def check_slow_reader(connect, peer):
-    slow = connect()
-    failures = []
+def _flood_slow_reader(slow, failures):
+    try:
+        for _ in range(10000):
+            slow.send(b'ECHO ' + b'x' * 900 + b'\n')
+    except (OSError, TimeoutError):
+        pass
+    except Exception as exc:
+        failures.append(str(exc))
 
-    def flood():
-        try:
-            for _ in range(10000):
-                slow.send(b'ECHO ' + b'x' * 900 + b'\n')
-        except (OSError, TimeoutError):
-            pass
-        except Exception as exc:
-            failures.append(str(exc))
 
-    writer = threading.Thread(target=flood, daemon=True)
-    writer.start()
-    time.sleep(0.2)
-    start = time.monotonic()
-    for _ in range(10):
-        peer.send(b'PING\n')
-        peer.expect(b'PONG')
-    assert time.monotonic() - start < 1, 'slow reader starved peer'
-    slow.close()
+def _join_writer(writer):
     writer.join(3)
+    assert not writer.is_alive(), 'slow reader writer did not exit'
+
+
+def check_slow_reader(connect, peer):
+    """Own the stalled connection until its writer has stopped."""
+    failures = []
+    # Close the socket before waiting, including when a peer assertion fails.
+    with ExitStack() as writers, closing(connect()) as slow:
+        writer = threading.Thread(target=_flood_slow_reader, args=(slow, failures), daemon=True)
+        writer.start()
+        writers.callback(_join_writer, writer)
+        time.sleep(0.2)
+        start = time.monotonic()
+        for _ in range(10):
+            peer.send(b'PING\n')
+            peer.expect(b'PONG')
+        assert time.monotonic() - start < 1, 'slow reader starved peer'
     assert not failures, failures
     print('PASS: stalled output/flood does not block peer')
 
@@ -1025,7 +1031,7 @@ def run(binary):
         check_echo_sequence(peer)
         check_timer_reconnect(first, connect)
         check_overlong_input(connect, peer)
-        check_slow_reader(connect, peer)
+        check_slow_reader(lambda: Client(port), peer)
         peer.quit()
         print('PASS: graceful quit drains output')
         check_pipelines_and_peers(port)
