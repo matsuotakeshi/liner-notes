@@ -50,6 +50,8 @@ class SourceInventoryTests(unittest.TestCase):
         self.assertTrue(set(headers).isdisjoint(api_docs.SOURCES))
         self.assertIn("vault_policy.h", headers)
         self.assertIn("vault_record.h", headers)
+        self.assertIn("journal_io.h", headers)
+        self.assertIn("journal_lock.h", headers)
         with self.assertRaisesRegex(ValueError, "INPUT"):
             api_docs.documentation_files(self.config, self.index, headers)
 
