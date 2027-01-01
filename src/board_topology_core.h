@@ -1,9 +1,16 @@
 #ifndef BOARD_TOPOLOGY_CORE_H
 #define BOARD_TOPOLOGY_CORE_H
 #include "catalog_core.h"
-/* Internal, worker-serialized services. Caller supplies trusted session identity,
- * never admin flags. UI owns confirmations, selected board and wire messages.
- * Existing article IDs, signed provenance and durable formats are preserved. */
+
+/**
+ * @file
+ * @brief Board deletion, article moves and quota checks on the serialized worker.
+ *
+ * Mutations recheck authority from session identity. The caller owns confirmation,
+ * board selection and wire messages. Moves preserve article IDs and signed provenance.
+ */
+
+/** @brief Admission, storage or completion status for one board operation. */
 typedef enum {
     TOPOLOGY_OK,
     TOPOLOGY_DENIED,
@@ -19,11 +26,44 @@ typedef enum {
     TOPOLOGY_MOVE_TARGET,
     TOPOLOGY_FULL
 } BoardTopologyOutcome;
-BoardTopologyOutcome board_topology_delete(const CatalogActor *, uint32_t board, int cascade);
-BoardTopologyOutcome board_topology_move(const CatalogActor *, uint32_t from, uint32_t root,
+
+/**
+ * @brief Delete an empty board or commit a plan to remove a subtree.
+ *
+ * Empty deletion checks source management before preparation and then checks
+ * station administrator rights. A cascade requires those rights before
+ * preparation. A failed replay can leave committed work for startup.
+ * @param[in] actor Trusted session identity and authentication epoch.
+ * @param[in] board Board ID. Board 1 is protected in both modes.
+ * @param[in] cascade Zero requires no children or articles, including withdrawn
+ *                    articles. Nonzero includes the board and its descendants.
+ * @return TOPOLOGY_OK on completion or the rejection or storage reason.
+ */
+BoardTopologyOutcome board_topology_delete(const CatalogActor *actor, uint32_t board, int cascade);
+
+/**
+ * @brief Move a thread or reply branch after checking ancestry and destination quota.
+ * @param[in] actor Trusted identity requiring source management and station admin rights.
+ * @param[in] from Source board ID.
+ * @param[in] root Article ID in the source board.
+ * @param[in] to Distinct destination board ID that does not designate a menu.
+ * @param[in] branch Nonzero selects the subtree at root. Zero requires a thread root.
+ * @return TOPOLOGY_OK on completion, TOPOLOGY_FULL for insufficient quota,
+ *         or the authority, target or storage error.
+ */
+BoardTopologyOutcome board_topology_move(const CatalogActor *actor, uint32_t from, uint32_t root,
                                          uint32_t to, int branch);
-/* Internal admission helper for posting/import/move. Not an authorized UI read.
- * 1 fits, 0 quota full, -1 uncertain metadata/storage. Removed articles do not
- * consume quota; hidden articles do. Zero limits mean unlimited. No mutation. */
+
+/**
+ * @brief Check available quota without mutating state or authorizing a read.
+ *
+ * Hidden articles consume quota. Withdrawn articles do not. A zero policy
+ * limit leaves that dimension unrestricted.
+ * @param[in] board Destination board ID supplied by the worker.
+ * @param[in] extra_count Proposed additional live articles.
+ * @param[in] extra_bytes Proposed additional body bytes.
+ * @return 1 if both limits allow the addition, 0 if full or -1 on uncertain
+ *         metadata, storage failure or byte count overflow.
+ */
 int board_topology_capacity(uint32_t board, uint32_t extra_count, uint64_t extra_bytes);
 #endif
