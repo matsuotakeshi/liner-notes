@@ -277,6 +277,85 @@ class CleanupWait(unittest.TestCase):
         self.data.mkdir(parents=True)
         (self.data / 'one.bin').write_bytes(b'one')
 
+    def test_mixed_work_areas_are_not_locked_as_one_batch(self):
+        other = self.root / 'pending-other' / 'data'
+        other.mkdir(parents=True)
+        (other / 'two.bin').write_bytes(b'two')
+        clock = Clock()
+        with (
+            patch.object(target, 'time', clock),
+            patch.object(target, 'file_lock') as lock,
+            self.assertRaisesRegex(AssertionError, 'file set mismatch'),
+        ):
+            target.wait_for_partials(self.root, ['one.bin', 'two.bin'], timeout=0.04)
+        lock.assert_not_called()
+        self.assertEqual(clock.now, 0.04)
+
+    def test_changed_while_acquiring_lock_is_checked_again_before_return(self):
+        extra = self.data / 'extra'
+        events = []
+
+        @contextlib.contextmanager
+        def lease(path, *, create):
+            self.assertEqual((path, create), (self.data.parent / 'lock', False))
+            events.append('lock')
+            if len(events) == 1:
+                extra.touch()
+            try:
+                yield
+            finally:
+                events.append('unlock')
+
+        def retry():
+            events.append('sleep')
+            extra.unlink()
+
+        with patch.object(target, 'time', Clock(retry)), patch.object(target, 'file_lock', lease):
+            files = target.wait_for_partials(self.root, ['one.bin'])
+        self.assertEqual(files, [self.data / 'one.bin'])
+        self.assertEqual(events, ['lock', 'unlock', 'sleep', 'lock', 'unlock'])
+
+    def test_missing_file_during_stat_starts_a_fresh_snapshot(self):
+        original = pathlib.Path.stat
+        path = self.data / 'one.bin'
+        clock = Clock()
+
+        def stat(entry, *args, **kwargs):
+            if entry == path and clock.now == 0:
+                raise FileNotFoundError(errno.ENOENT, 'removed')
+            return original(entry, *args, **kwargs)
+
+        with (
+            patch.object(target, 'time', clock),
+            patch.object(pathlib.Path, 'stat', stat),
+            patch.object(target, 'file_lock', return_value=contextlib.nullcontext()) as lock,
+        ):
+            self.assertEqual(target.wait_for_partials(self.root, ['one.bin']), [path])
+        lock.assert_called_once_with(self.data.parent / 'lock', create=False)
+        self.assertEqual(clock.now, 0.1)
+
+    def test_disconnect_waits_for_last_payload_to_exceed_threshold(self):
+        path = self.data / 'two.bin'
+        path.write_bytes(b'x' * 1024)
+        (self.data.parent / 'liner-zmodem-log-test').mkdir()
+        clock = Clock(lambda: path.write_bytes(b'x' * 1025))
+        with patch.object(target, 'time', clock):
+            target._wait_for_staged_receiver(self.root, ['one.bin', 'two.bin'], 1)
+        self.assertEqual(clock.now, 0.05)
+
+    def test_ready_partial_requires_one_journal_in_same_work_area(self):
+        (self.data / 'one.bin').write_bytes(b'x' * 1025)
+        for count in range(3):
+            with self.subTest(count=count):
+                if count:
+                    (self.data.parent / f'liner-zmodem-log-{count}').mkdir()
+                with patch.object(target, 'time', Clock()):
+                    if count == 1:
+                        target._wait_for_staged_receiver(self.root, 'one.bin', 1)
+                    else:
+                        with self.assertRaisesRegex(AssertionError, 'receiver journal'):
+                            target._wait_for_staged_receiver(self.root, 'one.bin', 1)
+
     def test_ready_returns_immediately(self):
         clock = Clock()
         with (
