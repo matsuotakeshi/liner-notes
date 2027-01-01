@@ -236,7 +236,8 @@ class JailFixture(unittest.TestCase):
                 fixture.contract_rows('/usr/bin/ps', (102, 103))
 
     def test_prepare_hashes_all_sources_and_refuses_overwrite(self):
-        bundle.check_preparation(self, fixture, fixture.SOURCES)
+        self.assertEqual(fixture.SOURCES, bundle.JAIL)
+        bundle.check_preparation(self, fixture, bundle.JAIL)
 
     def test_bundle_verified_before_import_or_root_side_effect(self):
         with self.assertRaises(ValueError):
@@ -262,9 +263,8 @@ class JailFixture(unittest.TestCase):
     def test_tampered_bundle_refused(self):
         with bundle.simulated_install(fixture, 'solaris_door_jail.py') as out:
             self.assertEqual(fixture.verify_bundle()['source_sha'], bundle.SOURCE_SHA)
-            (out / 'solaris_door_boundary.py').write_text('untrusted')
-            with self.assertRaises(ValueError):
-                fixture.verify_bundle()
+            bundle.check_rejections(self, fixture, out, bundle.JAIL)
+            self.assertEqual(fixture.verify_bundle()['source_sha'], bundle.SOURCE_SHA)
 
     def test_mount_options_and_nested_mounts_fail_closed(self):
         root = '/var/tmp/liner-door-jail-12345678/root'

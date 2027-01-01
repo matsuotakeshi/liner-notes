@@ -60,7 +60,8 @@ class Boundary(unittest.TestCase):
         self.assertEqual(len(set(plan['uids_and_gids'].values())), 5)
 
     def test_prepare_is_new_directory_only_and_hashes_exact_sources(self):
-        bundle.check_preparation(self, fixture, fixture.FILES)
+        self.assertCountEqual(fixture.FILES, bundle.BOUNDARY)
+        bundle.check_preparation(self, fixture, bundle.BOUNDARY)
 
     def test_safe_identity_observation_never_enables_backend(self):
         result = fixture.evaluate(cases())
@@ -146,17 +147,8 @@ class Boundary(unittest.TestCase):
     def test_manifest_tampering_and_unlisted_payload_refused(self):
         with bundle.simulated_install(fixture, 'solaris_door_boundary.py') as out:
             self.assertEqual(fixture.verify_bundle(), bundle.SOURCE_SHA)
-            source = out / 'solaris_door_identity_probe.c'
-            original = source.read_bytes()
-            source.write_bytes(original + b'/* changed */')
-            with self.assertRaises(ValueError):
-                fixture.verify_bundle()
-            source.write_bytes(original)
-            manifest = json.loads((out / 'manifest.json').read_text())
-            manifest['sha256']['unexpected.py'] = 'a' * 64
-            (out / 'manifest.json').write_text(json.dumps(manifest))
-            with self.assertRaises(ValueError):
-                fixture.verify_bundle()
+            bundle.check_rejections(self, fixture, out, bundle.BOUNDARY)
+            self.assertEqual(fixture.verify_bundle(), bundle.SOURCE_SHA)
 
     def test_untrusted_ownership_writes_links_and_hardlinks_rejected(self):
         for mode, uid, links in (
