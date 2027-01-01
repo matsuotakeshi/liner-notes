@@ -539,10 +539,17 @@ async def link_probe(fixture, core_port, *, password_name='password', script_dir
         sites, store = open_peer_store(fixture, password_name, link_transport)
         cleanup.callback(store.close)
         seed_peer(store, sites)
-        context = link_transport.context(sites.peer / 'identity', [sites.private / 'identity.crt'], server=True)
-        peer_client = link_transport.context(sites.peer / 'identity', [sites.private / 'identity.crt'])
+        context = link_transport.context(
+            sites.peer / 'identity', [sites.private / 'identity.crt'], server=True
+        )
+        peer_client = link_transport.context(
+            sites.peer / 'identity', [sites.private / 'identity.crt']
+        )
         server = await asyncio.start_server(
-            lambda r, w: link_transport.serve(store, r, w), '127.0.0.1', sites.peer_port, ssl=context
+            lambda r, w: link_transport.serve(store, r, w),
+            '127.0.0.1',
+            sites.peer_port,
+            ssl=context,
         )
         cleanup.push_async_callback(server.wait_closed)
         cleanup.callback(server.close)
