@@ -383,9 +383,7 @@ def _prepare_candidate(pkg, manifest, previous_version):
         shutil.copy2(candidate, repo / candidate.name)
     package = next(repo.glob('*.pkg'))
     common = index_local_repository(pkg, repo, 'liner_notes_release')
-    preview = command(
-        [*common, 'upgrade', '-n', '-U', '-r', 'liner_notes_release', 'liner-notes']
-    )
+    preview = command([*common, 'upgrade', '-n', '-U', '-r', 'liner_notes_release', 'liner-notes'])
     assert 'UPGRADED' in preview and 'INSTALLED' not in preview and 'REMOVED' not in preview
     return _Candidate(candidate, candidate_version, metadata, revision_only, package)
 
@@ -646,8 +644,7 @@ def _check_fresh_install(pkg, candidate, operator, inventory):
     )
     check_payload(operator.display)
     assert sorted(command([pkg, 'query', '%n %v %o']).splitlines()) == sorted(
-        _other_packages(inventory)
-        + ['liner-notes ' + candidate.version + ' comms/liner-notes']
+        _other_packages(inventory) + ['liner-notes ' + candidate.version + ' comms/liner-notes']
     )
     return fresh_modes
 
