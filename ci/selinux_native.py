@@ -729,16 +729,13 @@ def admin_probe(fixture, vault, *, observe=confined_admin_process, launch=confin
     )
 
 
-def maintenance_probe(
-    fixture, core, *, observe=confined_admin_process, launch=confined_admin_launch
-):
-    backup = fixture.directory('backups', 'liner_notes_backup_t')
+def prepare_maintenance_entry(fixture):
     converter = fixture.path / 'dbconvert'
     shutil.copyfile(ROOT / 'dbconvert', converter)
     converter.chmod(0o755)
     fixture.label(converter, 'liner_notes_admin_exec_t')
     scripts = fixture.path / 'transfer-scripts'
-    entry = fixture.text(
+    return fixture.text(
         'maintenance-entry',
         '#!/usr/bin/python3 -B\n'
         'import os,sys,time,runpy\n'
@@ -752,6 +749,24 @@ def maintenance_probe(
         'liner_notes_admin_exec_t',
         True,
     )
+
+
+def maintenance_commands(working, archive, restored, exported, tools_dir):
+    """Use only the private working copy for SQL reads and verify before restoring."""
+    source = ['--root', working, '--database', working / 'notes.sqlite', '--board', 'notes']
+    return (
+        ['db-backup', *source, '--members', 'members', archive],
+        ['verify', archive],
+        ['db-restore', archive, restored, '--database', 'notes.sqlite', '--tools-dir', tools_dir],
+        ['db-export', *source, exported],
+    )
+
+
+def maintenance_probe(
+    fixture, core, *, observe=confined_admin_process, launch=confined_admin_launch
+):
+    backup = fixture.directory('backups', 'liner_notes_backup_t')
+    entry = prepare_maintenance_entry(fixture)
     archive, restored, exported = (
         backup / 'instance.tar.gz',
         backup / 'restored',
@@ -763,40 +778,7 @@ def maintenance_probe(
     admin_command(
         fixture, [entry, 'fixture-copy', core, working], observe=observe, launch=launch, timeout=60
     )
-    for arguments in (
-        [
-            'db-backup',
-            '--root',
-            working,
-            '--database',
-            working / 'notes.sqlite',
-            '--board',
-            'notes',
-            '--members',
-            'members',
-            archive,
-        ],
-        ['verify', archive],
-        [
-            'db-restore',
-            archive,
-            restored,
-            '--database',
-            'notes.sqlite',
-            '--tools-dir',
-            fixture.path,
-        ],
-        [
-            'db-export',
-            '--root',
-            working,
-            '--database',
-            working / 'notes.sqlite',
-            '--board',
-            'notes',
-            exported,
-        ],
-    ):
+    for arguments in maintenance_commands(working, archive, restored, exported, fixture.path):
         admin_command(fixture, [entry, *arguments], observe=observe, launch=launch, timeout=60)
     # vaultctl reads portable index.dat, not the runtime's authoritative SQL
     # stream. Inspect only the new private export; never the stale original.
