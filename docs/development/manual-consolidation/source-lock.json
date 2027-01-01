@@ -751,7 +751,7 @@
   "src/moderation.c": "5032ad45ad25199a12b6630bd72f4d4aff0768985e62a55eca1ab3538940c58b",
   "src/bounded_text.h": "a17b769cbb65b84de7d704e7e869067deb2a11318ccb96a9095cf07428feb353",
   "tests/test_bounded_text.c": "3e54bc57cf62af1a8e148f8db82a885a723cefee10f662ea1f4678c83aa03c00",
-  "tests/test_mail_core.c": "b066b1330606de7333f7df19119a508a2932f7d91d4a16cedd3035b086128b7e",
+  "tests/test_mail_core.c": "97399ec95697f3ca8069d8ffd7816cc70492f64b300174057e0f6ed0fe22ce6d",
   "tests/test_catalog_core.c": "5f9101b84763db28202af9746283f7487e1c0ffc85458a240d5d65a3b79943d6",
   "tests/test_catalog_policy_core.c": "447e0a9744bf82a965c6425bbbdc48c854456f1c3f829956f4f4b8bb00d81607",
   "src/runtime_site.c": "79e43496450f567e82a693f988ed5ded42965e3eb59116bae1df8095353c6c9c",
