@@ -232,13 +232,15 @@ def _seed_station(binary, data):
         catalog=data / 'catalog.dat',
         options=['--database-structured', str(data / 'liner.sqlite')],
     )
-    client = Client(source.port)
     try:
-        auth(client, 'deployprobe', True)
-        post(client, 'retained article', 'package update article body')
-        send(client, 'deployprobe', 'retained mail', 'package update mail body')
+        client = Client(source.port)
+        try:
+            auth(client, 'deployprobe', True)
+            post(client, 'retained article', 'package update article body')
+            send(client, 'deployprobe', 'retained mail', 'package update mail body')
+        finally:
+            client.close()
     finally:
-        client.close()
         source.close()
 
 
