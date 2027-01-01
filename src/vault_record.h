@@ -8,19 +8,30 @@
 #include "vault_frame.h"
 #include "vault_types.h"
 
-/** Accept a header and zero or more whole records within the on-disk sequence range.
- * This checks the length only. The caller verifies the magic and replays each record.
+/**
+ * @brief Check the journal length before reading its header and records.
+ * @param bytes Total byte count including the header.
+ * @return One for a header plus whole records within the sequence limit. Check magic separately.
  */
 int vault_index_size_valid(int64_t bytes);
 
+/** Choose a publication or reservation tag when creating a file entry. */
 typedef enum { VAULT_PUBLICATION, VAULT_RESERVATION } VaultEntryKind;
 
-/** Encode a new entry. Only nonempty board paths select the lowercase variant. */
+/**
+ * @brief Encode a new entry. Only a nonempty board path selects a lowercase tag.
+ * @param[out] row Complete record buffer. Seal it before writing.
+ * @param entry Validated entry with bounded NUL-terminated fields.
+ * @param kind Publication or upload reservation.
+ */
 void vault_record_entry(unsigned char row[VAULT_RECORD_BYTES], const VaultEntry *entry,
                         VaultEntryKind kind);
 
-/** Peek at the audit action for replay and event accounting. Only a/r become
- * A/R. The stored tag is unchanged and the decoder must still validate the row. */
+/**
+ * @brief Peek at the action for replay and capacity checks without validating the row.
+ * @param row Borrowed record, left unchanged.
+ * @return Uppercase A or R for a or r respectively. All other tags pass through.
+ */
 unsigned char vault_record_action(const unsigned char row[VAULT_RECORD_BYTES]);
 
 /** Preflight costs, not on-disk tags. Uploads reserve their outcome.
@@ -32,21 +43,43 @@ typedef enum {
     VAULT_COPY_EVENTS = 3
 } VaultEventBudget;
 
-/** Additional journal slots beyond the outcomes already budgeted for active uploads.
- * This only accounts for the record. Replay verifies the matching reservation.
+/**
+ * @brief Count additional journal slots beyond reserved upload outcomes.
+ * @param row Encoded record awaiting admission.
+ * @param active Number of outstanding upload reservations.
+ * @return Two for a reservation, zero for P or X with an active upload, otherwise one.
+ * Replay must still match the reservation.
  */
 size_t vault_record_slots(const unsigned char row[VAULT_RECORD_BYTES], unsigned active);
 
-/** Preflight a validated board metadata update, including the entire guide if present. */
+/**
+ * @brief Preflight a validated metadata update including a complete guide.
+ * @param kind Metadata selector.
+ * @param value NUL-terminated value, including the entire guide for i.
+ * @return One for ordinary metadata. Guides reserve start, commit and 236-byte fragments.
+ */
 size_t vault_metadata_slots(char kind, const char *value);
 
-/** Encode an event with a validated actor and payload, leaving the checksum unset. */
+/**
+ * @brief Encode an event without sealing it or changing the index.
+ * @param[out] row Complete record buffer with checksum bytes cleared.
+ * @param event Event with a validated actor and bounded, terminated payload.
+ */
 void vault_record_event(unsigned char row[VAULT_RECORD_BYTES], const VaultEvent *event);
 
-/** Compute the checksum after the caller has authorized the write and checked capacity. */
+/**
+ * @brief Seal an encoded record after authorization and capacity checks.
+ * @param[in,out] row Record whose trailing checksum is computed from the payload.
+ * @return One on success. Discard the record on failure.
+ */
 int vault_record_seal(unsigned char row[VAULT_RECORD_BYTES]);
 
-/** Decode an entry after the caller has identified its tag. Ignore output on failure. */
+/**
+ * @brief Decode a file entry after the caller has identified its stored tag.
+ * @param row Complete sealed record. Replay preserves the original tag.
+ * @param[out] entry Caller-owned destination. Ignore its contents on failure.
+ * @return One for a valid checksum, fields and canonical payload.
+ */
 int vault_record_read_entry(const unsigned char row[VAULT_RECORD_BYTES], VaultEntry *entry);
 
 /**
@@ -61,8 +94,12 @@ int vault_record_read_file_event(const unsigned char row[VAULT_RECORD_BYTES], Va
 
 /** Board layout carried by a v event. No principal or repository state. */
 typedef struct {
+    /** Nonzero denotes a menu. */
     unsigned menu;
-    uint32_t order, keep;
+    /** Display order. */
+    uint32_t order;
+    /** Download history retention count. */
+    uint32_t keep;
 } VaultBoardLayout;
 enum { VAULT_LAYOUT_SIZE = sizeof("BOARD 4294967295 4294967295") };
 
@@ -88,32 +125,64 @@ int vault_board_metadata_valid(char kind, const char *value, VaultBoardLayout *l
 int vault_record_read_catalog_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,
                                     unsigned boards, VaultBoardLayout *layout);
 
-/** Decode a canonical layout. Leave the destination unchanged on failure. */
+/**
+ * @brief Decode a canonical layout including order and history retention.
+ * @param text NUL-terminated MENU or BOARD value.
+ * @param[out] layout Caller-owned layout, unchanged on failure.
+ * @return One for a valid spelling that round-trips exactly.
+ */
 int vault_layout_parse(const char *text, VaultBoardLayout *layout);
 
-/** Encode a validated layout for a snapshot or canonical comparison.
- * Return 1 for complete output. Ignore the buffer on failure.
+/**
+ * @brief Encode a validated layout for a snapshot or canonical comparison.
+ * @param[out] text Caller-owned buffer. Ignore the contents on failure.
+ * @param layout Board type, order and retention count.
+ * @return One for complete NUL-terminated output.
  */
 int vault_layout_format(char text[VAULT_LAYOUT_SIZE], const VaultBoardLayout *layout);
 
 /** Multipart i/j/k records. Only the joined text must be valid UTF-8. */
 enum { VAULT_GUIDE_LIVE_BYTES = 240, VAULT_GUIDE_COPY_BYTES = 236 };
+/** Select the historical live or snapshot fragment boundary. */
 typedef enum { VAULT_GUIDE_LIVE, VAULT_GUIDE_SNAPSHOT } VaultGuideFormat;
 
 /** Initially zeroed. A nonzero board requires continuation or commit before EOF. */
 typedef struct {
+    /** Board ID while assembling a guide, zero between guides. */
     uint32_t board;
-    size_t expected, used;
-    char body[VAULT_GUIDE_BYTES + 1], actor[80];
+    /** Announced byte length. */
+    size_t expected;
+    /** Bytes assembled so far. */
+    size_t used;
+    /** Partial text that may end inside a UTF-8 character. */
+    char body[VAULT_GUIDE_BYTES + 1];
+    /** Actor from the start record. */
+    char actor[80];
 } VaultGuideReader;
 
-/** Validate a complete NUL-terminated guide, including embedded tabs and line breaks. */
+/**
+ * @brief Check a complete guide after joining its fragments.
+ * @param text NUL-terminated guide. Tabs and line breaks are allowed.
+ * @return One for bounded plain UTF-8, including an empty guide.
+ */
 int vault_guide_valid(const char *text);
 
-/** Consume a decoded guide event for a checked board. Update output only at commit. */
+/**
+ * @brief Apply a decoded guide event for a checked board.
+ * @param[in,out] reader Initially zeroed. A nonzero board at end of input is incomplete.
+ * @param event Start, fragment or commit with a validated actor and board ID.
+ * @param[out] output Receives the full text only on a successful commit.
+ * @return One for an accepted step. Only a commit validates the joined UTF-8.
+ */
 int vault_guide_read(VaultGuideReader *reader, const VaultEvent *event,
                      char output[VAULT_GUIDE_BYTES + 1]);
 
-/** Next record size for a nonempty suffix of an already validated guide. */
+/**
+ * @brief Choose the next fragment of a previously validated guide.
+ * @param value Borrowed pointer to the remaining text.
+ * @param remaining Number of unconsumed bytes, excluding NUL.
+ * @param format Live edits preserve UTF-8 boundaries. Snapshots may split a character.
+ * @return Fragment size in bytes, at most 240 for live edits or 236 for snapshots.
+ */
 size_t vault_guide_fragment(const char *value, size_t remaining, VaultGuideFormat format);
 #endif
