@@ -4,6 +4,7 @@ import io
 import os
 from pathlib import Path
 import subprocess
+from threading import Thread
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, Mock, call, patch
@@ -315,6 +316,33 @@ class ListenerHarnessTests(unittest.TestCase):
         child.kill.assert_not_called()
         self.assertTrue(child.stderr.closed and child.stdout.closed)
 
+    def test_restart_timeout_keeps_empty_lines_and_stderr(self):
+        child = process(stderr='delayed start')
+        with patch.object(WaitingThread, 'join', autospec=True) as joined:
+            with self.assertRaises(AssertionError) as error:
+                self.start(child, WaitingThread)
+        self.assertEqual(joined.call_args.args[1], 10)
+        self.assertEqual(error.exception.args[0], ('127.0.0.1', 4321, [], 'delayed start'))
+        child.kill.assert_called_once_with()
+        child.wait.assert_called_once_with(timeout=5)
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
+    def test_restart_reader_error_reaches_the_caller(self):
+        child = process()
+        failure = OSError('listener read')
+        child.stdout.readline = Mock(side_effect=failure)
+        with (
+            patch('subprocess.Popen', return_value=child),
+            patch('threading.excepthook') as unhandled,
+            self.assertRaises(OSError) as error,
+        ):
+            test_listener_restart.start('server', '127.0.0.1', 4321)
+        self.assertIs(error.exception, failure)
+        unhandled.assert_not_called()
+        child.kill.assert_called_once_with()
+        child.wait.assert_called_once_with(timeout=5)
+        self.assertTrue(child.stdout.closed and child.stderr.closed)
+
     def test_restart_reaps_when_reader_thread_cannot_start(self):
         child = process()
         with self.assertRaisesRegex(RuntimeError, 'reader'):
@@ -377,6 +405,34 @@ class RuntimeProbeTests(unittest.TestCase):
         ):
             hook.start()
             self.addCleanup(hook.stop)
+
+    def test_probe_timeout_keeps_empty_startup_and_stops_server(self):
+        with (
+            patch('threading.Thread', WaitingThread),
+            patch.object(WaitingThread, 'join', autospec=True) as joined,
+            self.assertRaises(AssertionError) as error,
+            test_runtime.probe('server'),
+        ):
+            self.fail('entered probe before readiness')
+        self.assertEqual(joined.call_args.args[1], 5)
+        self.assertEqual(error.exception.args, ([],))
+        self.assertEqual(self.events, ['terminate'])
+        self.assertTrue(self.child.stdout.closed and self.child.stderr.closed)
+
+    def test_probe_reader_error_is_not_lost_as_a_startup_timeout(self):
+        failure = UnicodeError('invalid startup text')
+        self.child.stdout.readline = Mock(side_effect=failure)
+        with (
+            patch('threading.Thread', Thread),
+            patch('threading.excepthook') as unhandled,
+            self.assertRaises(UnicodeError) as error,
+            test_runtime.probe('server'),
+        ):
+            self.fail('entered probe after a read error')
+        self.assertIs(error.exception, failure)
+        unhandled.assert_not_called()
+        self.assertEqual(self.events, ['terminate'])
+        self.assertTrue(self.child.stdout.closed and self.child.stderr.closed)
 
     def test_probe_keeps_client_order_and_shutdown_diagnostics(self):
         with test_runtime.probe('server') as (port, clients):
