@@ -302,6 +302,33 @@ class BaselineTests(unittest.TestCase):
                 )
                 self.assertEqual(actual.strip(), "13 14 14")
 
+    def test_capture_server_receives_station_timezone(self):
+        # The BBS startup replaces inherited TZ with its own --timezone (default UTC).
+        with patch.object(sys, "path", [str(check_behavior.ROOT / "tests"), *sys.path]):
+            import behavior_capture
+            import test_automatic_registration as registration
+
+        for offset in range(-13, 11):
+            zone = f"UTC{offset:+d}"
+            site = f"Etc/GMT{offset:+d}" if offset else "UTC"
+            with self.subTest(zone=zone), patch.object(check_behavior.subprocess, "run") as run:
+                check_behavior.run(Path("."), ["driver"], zone=zone)
+                env = run.call_args.kwargs["env"]
+                self.assertEqual(env["TZ"], zone)
+                with (
+                    tempfile.TemporaryDirectory() as tmp,
+                    patch.dict(os.environ, env),
+                    patch.object(
+                        registration, "Server", side_effect=RuntimeError("stop")
+                    ) as server,
+                    patch("builtins.print"),
+                    self.assertRaisesRegex(RuntimeError, "stop"),
+                ):
+                    behavior_capture.terminals(None, Path(tmp), "en", Path(tmp))
+                args = server.call_args.kwargs["options"]
+                self.assertIn("--timezone", args)
+                self.assertEqual(args[args.index("--timezone") + 1], site)
+
     def test_same_clock_for_both_captures(self):
         with controlled_pair() as (folder, run, observe):
             report = {}
