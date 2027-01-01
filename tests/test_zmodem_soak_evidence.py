@@ -1,5 +1,7 @@
 """Check that uneven, missing or short worker runs cannot count as a pass."""
 
+from pathlib import Path
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest import mock
@@ -99,6 +101,109 @@ class SlotFailure(unittest.TestCase):
         if slots.Server.called:
             self.server.close.assert_called_once_with()
         self.trace.report.assert_not_called()
+
+
+class BatchTiming(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.args = SimpleNamespace(receiver='rz', sender='sz', size=8, files=2, seconds=2, grace=1)
+        self.ready = mock.Mock()
+        self.stop = mock.Mock()
+        self.stop.is_set.return_value = False
+        self.engine = mock.Mock()
+        self.clock = mock.Mock()
+        self.clock.monotonic_ns.return_value = 0
+        for change in (
+            mock.patch.object(batches, 'ready', self.ready, create=True),
+            mock.patch.object(batches, 'failed', self.stop, create=True),
+            mock.patch.object(batches, 'ZmodemProcess', return_value=self.engine),
+            mock.patch.object(batches, 'peer', side_effect=self.peer),
+            mock.patch.object(batches, 'time', self.clock),
+        ):
+            change.start()
+            self.addCleanup(change.stop)
+        self.engine.receive_many.side_effect = self.receive
+
+    def exercise(self):
+        return batches.worker(2, self.root, self.args)
+
+    def peer(self, sender, names, source, receive):
+        self.assertEqual((sender, names), ('sz', ['--', 'data-2-0.bin', 'data-2-1.bin']))
+        self.source = source
+        return receive(17)
+
+    def receive(self, target, reader, writer, check):
+        self.ready.wait.assert_called_once_with(timeout=30)
+        self.assertEqual((reader, writer), (17, 17))
+        check()
+        self.assertFalse(list(target.iterdir()))
+        paths = []
+        for path in self.source.iterdir():
+            dest = target / path.name
+            dest.write_bytes(path.read_bytes())
+            paths.append(dest)
+        return paths
+
+    def test_barrier_delay_excluded_and_clock_not_restarted_for_next_batch(self):
+        self.clock.monotonic_ns.side_effect = [
+            t * 1_000_000 for t in (0, 10, 5000, 5010, 5100, 5500, 5600, 5650, 5670, 6999, 7000)
+        ]
+        self.assertEqual(
+            self.exercise(),
+            dict(
+                worker=2,
+                batches=2,
+                seconds=2.0,
+                opened_ns=10_000_000,
+                end_ns=7_000_000_000,
+                longest_batch_ns=1_400_000_000,
+                verified_bytes=32,
+            ),
+        )
+        self.assertEqual(self.engine.receive_many.call_count, 2)
+        self.assertFalse(list((self.root / 'received-2').iterdir()))
+        self.stop.set.assert_not_called()
+
+    def test_grace_deadline_is_inclusive(self):
+        self.clock.monotonic_ns.side_effect = [0, 1, 10, 11, 3_000_000_010, 3_000_000_010]
+        self.assertEqual(self.exercise()['seconds'], 3.0)
+
+    def test_one_nanosecond_past_grace_aborts_peers(self):
+        self.clock.monotonic_ns.side_effect = [0, 1, 10, 3_000_000_011]
+        with self.assertRaisesRegex(TimeoutError, 'allowance'):
+            self.exercise()
+        self.stop.set.assert_called_once_with()
+        self.ready.abort.assert_called_once_with()
+
+    def test_failure_before_start_never_launches_sender(self):
+        self.stop.is_set.return_value = True
+        with self.assertRaisesRegex(RuntimeError, 'another transfer'):
+            self.exercise()
+        batches.peer.assert_not_called()
+        self.ready.wait.assert_not_called()
+
+    def test_barrier_failure_never_starts_receiver(self):
+        self.ready.wait.side_effect = TimeoutError('barrier')
+        with self.assertRaisesRegex(TimeoutError, 'barrier'):
+            self.exercise()
+        self.engine.receive_many.assert_not_called()
+        self.stop.set.assert_called_once_with()
+
+    def test_corrupt_batch_is_not_deleted_or_counted(self):
+        def corrupt(*args):
+            paths = self.receive(*args)
+            path = paths[-1]
+            path.write_bytes(bytes(255 - b for b in path.read_bytes()))
+            return paths
+
+        self.engine.receive_many.side_effect = corrupt
+        with self.assertRaisesRegex(ValueError, 'payload mismatch'):
+            self.exercise()
+        self.assertEqual(len(list((self.root / 'received-2').iterdir())), 2)
+        self.stop.set.assert_called_once_with()
+        self.ready.abort.assert_called_once_with()
 
 
 class BatchWorkers(unittest.TestCase):
