@@ -120,11 +120,21 @@ def scope_row(name, data, kind, *, direct, included, probes):
     return name, kind, state, reason, usage, lines
 
 
+def check_source_copy(files, c_names, python, c_warnings):
+    """Consume both tool reports while the same private source copy still exists."""
+    with tempfile.TemporaryDirectory() as temp:
+        scratch = Path(temp).resolve()
+        materialize(scratch, files, names=python + c_names, error_prefix="")
+        warnings = [*c_warnings, *python_warnings(scratch, python)]
+        changes = list(measure_format(scratch, ROOT, c_names, python, warnings))
+    return warnings, changes
+
+
 def collect(files, directory):
     directory.mkdir(parents=True, exist_ok=True)
     direct, included, probes = build_inputs(files)
     parser = new_parser()
-    functions, declarations, warnings, scope = [], [], [], []
+    functions, declarations, c_warnings, scope = [], [], [], []
     kinds = Counter()
     c_names, python = [], []
     for name, data in sorted(files.items()):
@@ -138,14 +148,10 @@ def collect(files, directory):
             stats, docs, problems = measure(parser, data, kind == "header")
             functions.extend((name, *entry) for entry in stats)
             declarations.extend((name, *entry) for entry in docs)
-            warnings.extend((name, row, code, "") for code, row in problems)
+            c_warnings.extend((name, row, code, "") for code, row in problems)
     if not functions or not python or not declarations or not direct:
         raise ValueError("Empty C, Python, header or build inventory")
-    with tempfile.TemporaryDirectory() as temp:
-        scratch = Path(temp).resolve()
-        materialize(scratch, files, names=python + c_names, error_prefix="")
-        warnings.extend(python_warnings(scratch, python))
-        changes = list(measure_format(scratch, ROOT, c_names, python, warnings))
+    warnings, changes = check_source_copy(files, c_names, python, c_warnings)
     summary = summarize(scope, kinds, functions, declarations, warnings)
     summary["format"] = Counter(tool for _, tool in changes)
     write_table(directory, "format.csv", "path issue", changes)
