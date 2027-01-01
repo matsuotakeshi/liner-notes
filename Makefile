@@ -245,6 +245,7 @@ test-stage61-userlog: tests/test_stage61_userlog.c src/userlog.c src/userlog.h s
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_stage61_userlog.c src/userlog.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o test-stage61-userlog
 
 test-stage61: runtime vaultctl test-stage61-userlog
+	$(PYTHON) tests/test_legacy_send.py
 	$(PYTHON) tests/test_userlog.py ./test-stage61-userlog
 	$(PYTHON) tests/test_stage61.py ./runtime ./vaultctl
 	$(PYTHON) tests/test_stage61_ui.py ./runtime
@@ -441,6 +442,7 @@ test-stage73: all
 	$(PYTHON) tests/test_db_backup_inventory.py
 	$(PYTHON) tests/test_backup_snapshot.py
 	$(PYTHON) tests/test_stage73_database.py ./runtime
+	$(PYTHON) tests/test_serial_states.py
 	$(PYTHON) tests/test_serial_connector.py ./runtime
 	$(PYTHON) tests/test_web_reports.py
 	$(PYTHON) tests/test_link_store.py

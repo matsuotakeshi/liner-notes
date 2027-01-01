@@ -1,0 +1,153 @@
+"""Deterministic serial connector state transitions alongside the real PTY tests."""
+
+import pathlib
+import sys
+import unittest
+from unittest.mock import Mock, call, patch
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
+import serial_connector as sc
+
+
+class TelnetTest(unittest.TestCase):
+    def test_fragmentation_and_duplicate_negotiation(self):
+        offers = b'\xff\xfb\x01\xff\xfb\x18\xff\xfd\x03\xff\xfd\x01\xff\xfc\x03\xff\xfe\x01'
+        packet = b'a\xff\xff' + offers * 2 + b'\xff\xfa\x18\xff\xff\xf0\xff\xf0b'
+        expected = b'\xff\xfd\x01\xff\xfe\x18\xff\xfb\x03\xff\xfc\x01'
+        for split in range(len(packet) + 1):
+            with self.subTest(split=split):
+                codec = sc.Telnet()
+                data, reply = codec.feed(packet[:split])
+                tail, extra = codec.feed(packet[split:])
+                self.assertEqual(data + tail, b'a\xffb')
+                self.assertEqual(reply + extra, expected)
+
+    def test_limit_includes_subnegotiation_terminator(self):
+        codec = sc.Telnet()
+        self.assertEqual(codec.feed(b'\xff\xfa' + bytes(4094) + b'\xff\xf0x'), (b'x', b''))
+        codec.feed(b'\xff\xfa' + bytes(4095) + b'\xff')
+        with self.assertRaisesRegex(ValueError, 'Oversized Telnet subnegotiation'):
+            codec.feed(b'\xf0')
+
+
+class ModemTest(unittest.TestCase):
+    def answer(self, responses, times=None):
+        self.incoming = iter(responses)
+
+        def read(fd, count):
+            self.assertEqual((fd, count), (3, 1))
+            return bytes([next(self.incoming)])
+
+        with (
+            patch.object(sc, 'write_all') as write,
+            patch.object(sc.select, 'select', return_value=([3], [], [])),
+            patch.object(sc.os, 'read', side_effect=read),
+            patch.object(sc.time, 'monotonic', return_value=0, side_effect=times),
+        ):
+            sc.modem_answer(3, 'ATE0', timeout=4)
+            return write.call_args_list
+
+    def test_retry_on_busy_and_preserve_first_terminal_byte(self):
+        writes = self.answer(b'RING\rOK\r\nCONNECT\rRING\rBUSY\rRING\rCONNECT 9600\rZ')
+        self.assertEqual(writes, [call(3, b'ATE0\r'), call(3, b'ATA\r'), call(3, b'ATA\r')])
+        self.assertEqual(bytes(self.incoming), b'Z')
+
+    def test_reject_and_limit(self):
+        with self.assertRaisesRegex(ConnectionError, 'initialization rejected'):
+            self.answer(b'ERROR\r')
+        with self.assertRaisesRegex(ValueError, 'Oversized modem response'):
+            self.answer(b'X' * 513)
+
+    def test_deadline_restarts_after_ring(self):
+        # The wait for RING does not consume the answer deadline.
+        self.answer(b'OK\rRING\rCONNECT\r', [0] * 4 + [80] + [83] * 8)
+        with self.assertRaisesRegex(TimeoutError, 'Modem response timeout'):
+            self.answer(b'OK\rRING\r', [0] * 4 + [80, 84])
+
+
+class RelayTest(unittest.TestCase):
+    def setUp(self):
+        self.peer = Mock()
+
+    def test_network_eof_drains_short_serial_writes(self):
+        self.peer.recv.side_effect = [BlockingIOError(), b'abc', b'']
+        ready = [
+            ([self.peer], [], []),
+            ([self.peer], [], []),
+            ([self.peer], [3], []),
+            ([], [3], []),
+            ([], [3], []),
+        ]
+        chunks = []
+
+        def write(fd, data):
+            chunks.append(bytes(data))
+            if len(chunks) == 1:
+                raise BlockingIOError
+            return min(2, len(data))
+
+        with (
+            patch.object(sc.select, 'select', side_effect=ready) as wait,
+            patch.object(sc.os, 'write', write),
+        ):
+            self.assertEqual(sc.relay(3, self.peer), 'BBS closed')
+        self.assertEqual(chunks, [b'abc', b'abc', b'c'])
+        self.assertEqual(wait.call_args_list[-1], call([], [3], [], 0.25))
+
+    def test_escape_iac_and_stop_on_zero_write(self):
+        sent = []
+
+        def send(data):
+            sent.append(bytes(data))
+            return 1 if len(sent) == 1 else 0
+
+        self.peer.send.side_effect = send
+        ready = [([3], [], []), ([], [self.peer], []), ([], [self.peer], [])]
+        with (
+            patch.object(sc.select, 'select', side_effect=ready),
+            patch.object(sc.os, 'read', return_value=b'x\xff'),
+        ):
+            self.assertEqual(sc.relay(3, self.peer), 'write closed')
+        self.assertEqual(sent, [b'x\xff\xff', b'\xff\xff'])
+
+    def test_read_interest_reserves_space_for_telnet_expansion(self):
+        # Shrink the queues so one read can reach the existing safety margin.
+        ready = [
+            ([3], [], []),
+            ([], [self.peer], []),
+            ([self.peer], [], []),
+            ([], [3], []),
+            ([3], [], []),
+        ]
+        with (
+            patch.object(sc, 'LIMIT', 8192 + 4096),
+            patch.object(sc.select, 'select', side_effect=ready) as wait,
+            patch.object(sc.os, 'read', side_effect=[b'\xff' * 2048, b'']),
+            patch.object(sc.os, 'write', return_value=4096),
+        ):
+            self.peer.send.return_value = 4096
+            self.peer.recv.return_value = b'x' * 4096
+            self.assertEqual(sc.relay(3, self.peer), 'serial closed')
+        both = call([3, self.peer], [], [], 0.25)
+        self.assertEqual(
+            wait.call_args_list,
+            [both, call([], [self.peer], [], 0.25), both, call([3], [3], [], 0.25), both],
+        )
+
+    def test_disconnect_precedence(self):
+        with (
+            patch.object(sc, 'carrier_present', return_value=False),
+            patch.object(sc.select, 'select') as wait,
+        ):
+            self.assertEqual(sc.relay(3, self.peer, carrier=True), 'carrier lost')
+            with patch.object(sc.time, 'monotonic', side_effect=[0, 6]):
+                self.assertEqual(sc.relay(3, self.peer, timeout=5), 'inactivity timeout')
+            wait.assert_not_called()
+            wait.return_value = ([3, self.peer], [], [])
+            with patch.object(sc.os, 'read', return_value=b''):
+                self.assertEqual(sc.relay(3, self.peer), 'serial closed')
+            self.peer.recv.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()
