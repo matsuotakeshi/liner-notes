@@ -51,19 +51,22 @@ typedef struct {
     Connection *current; /**< Borrowed slot until release, NULL upon exhaustion. */
 } ConnectionCursor;
 
-/** Initialize a zeroed table for a configured capacity in 1..CONNECTION_MAX.
+/**
+ * @brief Initialize a zeroed table for a configured capacity in 1..CONNECTION_MAX.
  * @param peers Empty table owned by the event loop.
  * @param capacity Maximum simultaneous attachments, including startup and shutdown.
  * @return Nonzero on success, zero without changing the empty table on failure.
  */
 int runtime_peers_init(RuntimePeers *peers, int capacity);
 
-/** Free the table only after the caller has dropped all live connections.
+/**
+ * @brief Free the table only after the caller has dropped all live connections.
  * @param peers Table reset to zero. All slot pointers and cursors expire.
  */
 void runtime_peers_dispose(RuntimePeers *peers);
 
-/** Look up storage, including an unused slot, or return NULL if out of range.
+/**
+ * @brief Look up storage, including an unused slot, or return NULL if out of range.
  * A slot number alone establishes neither identity nor ownership of a reply.
  * @param peers Table whose storage remains stable until disposal.
  * @param slot Zero-based index, including holes below the scan limit.
@@ -71,7 +74,8 @@ void runtime_peers_dispose(RuntimePeers *peers);
  */
 Connection *runtime_peers_at(const RuntimePeers *peers, int slot);
 
-/** Door and transfer replies require the original socket session after slot
+/**
+ * @brief Door and transfer replies require the original socket session after slot
  * lookup. Session Core separately checks ordinary replies and password changes.
  * @param c Borrowed slot returned by runtime_peers_at(), after checking for NULL.
  * @param session Original nonzero session ID carried by the completion.
@@ -81,25 +85,29 @@ static inline int runtime_peer_transport_matches(const Connection *c, unsigned l
     return c->fd != RUNTIME_SOCKET_INVALID && c->app.core.id == session;
 }
 
-/** Check the process-wide ID budget before preparing a socket.
+/**
+ * @brief Check the process-wide ID budget before preparing a socket.
  * @param peers Event loop table shared by the listeners.
  * @return Nonzero if another ID can be issued. No reservation is made.
  */
 int runtime_peers_session_available(const RuntimePeers *peers);
 
-/** Consume an ID only after the channel opens, immediately before session init.
+/**
+ * @brief Consume an ID only after the channel opens, immediately before session init.
  * @param peers Owning table whose next ID advances only on success.
  * @return A nonzero ID even if the ensuing init fails, or zero if exhausted.
  */
 unsigned long runtime_peers_take_session_id(RuntimePeers *peers);
 
-/** Find the first hole or the next unused slot without reserving it.
+/**
+ * @brief Find the first hole or the next unused slot without reserving it.
  * @param peers Event loop table, including connections still draining output.
  * @return Lowest free index or -1 when full.
  */
 int runtime_peers_first_free(const RuntimePeers *peers);
 
-/** Attach a prepared socket before session callbacks can query the online count.
+/**
+ * @brief Attach a prepared socket before session callbacks can query the online count.
  * @param peers Table in which to publish the socket.
  * @param slot Zero-based index of a vacant slot.
  * @param fd Valid socket owned by the caller until attachment succeeds.
@@ -108,19 +116,22 @@ int runtime_peers_first_free(const RuntimePeers *peers);
  */
 Connection *runtime_peers_attach(RuntimePeers *peers, int slot, RuntimeSocket fd);
 
-/** Index of a live attachment in its owning table, including partial startup.
+/**
+ * @brief Index of a live attachment in its owning table, including partial startup.
  * @param connection Attached slot before release, even during partial startup.
  * @return Zero-based index in the current table. This does not establish identity.
  */
 int runtime_peers_slot(const Connection *connection);
 
-/** Release an attached slot after closing its transports and disposing its
+/**
+ * @brief Release an attached slot after closing its transports and disposing its
  * session, terminal and I/O buffers. Erases the remaining connection metadata.
  * @param connection Slot to mark vacant. A vacant slot is left unchanged.
  */
 void runtime_peers_release(Connection *connection);
 
-/** Visit attached slots in ascending order, testing occupancy at visit time.
+/**
+ * @brief Visit attached slots in ascending order, testing occupancy at visit time.
  * @param peers Live table, which must outlast traversal.
  * @param cursor Independent traversal state, initially zeroed.
  * @return Nonzero when the cursor holds a connection. The caller can drop that

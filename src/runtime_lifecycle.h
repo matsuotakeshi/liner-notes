@@ -26,7 +26,8 @@ typedef enum {
     RUNTIME_START_LOG_FAILED /**< The event loop must also report failure. */
 } RuntimeStart;
 
-/** Open the channel before issuing an ID. Publish only a registered session.
+/**
+ * @brief Open the channel before issuing an ID. Publish only a registered session.
  * @param c Attached connection in the session table. The caller retains ownership on all paths.
  * @param ssh Borrowed server for the SSH listener, or NULL for a plain connection.
  * @param sessions Station defaults, UI registry, launcher and shutdown schedule.
@@ -39,7 +40,8 @@ RuntimeStart runtime_connection_start(Connection *c, LnSshServer *ssh,
                                       const RuntimeSessions *sessions, LnSshAuth authenticate,
                                       uint64_t (*now_ms)(void));
 
-/** Record a disconnect and release the attached slot, even on partial startup.
+/**
+ * @brief Record a disconnect and release the attached slot, even on partial startup.
  * @param c Attached slot or an already vacant slot. Do not reuse a stale pointer
  *          after the slot has been reassigned to another connection.
  * @param now_ms Monotonic clock for the final journal operations.

@@ -14,7 +14,8 @@ typedef enum {
     RUNTIME_WATCH_FAILED /**< Stop preparation. The registered prefix remains valid. */
 } RuntimeWatch;
 
-/** Borrow the current slot only for this call. The cursor owner handles teardown.
+/**
+ * @brief Borrow the current slot only for this call. The cursor owner handles teardown.
  * @param poll Accumulated watches and timeout. Never reset or roll back the batch.
  * @param cursor Position of the live slot in the peer table.
  * @param now Monotonic timestamp shared by all sessions in this pass.
