@@ -93,8 +93,14 @@ class ResumeDriver(unittest.TestCase):
         self.exercise()
 
     def test_inconsistent_receipt_or_unrelated_failure_cannot_pass(self):
-        for fault in ('wrong receiver', 'rewrite', 'usage', 'crash', 'damage'):
-            with self.subTest(fault=fault), self.assertRaises(AssertionError):
+        for fault, message in (
+            ('wrong receiver', 'wrong receiver receipt'),
+            ('rewrite', 'receipt changed on reuse'),
+            ('usage', 'unexpected checker result'),
+            ('crash', 'checker crashed'),
+            ('damage', 'receipt changed on failure'),
+        ):
+            with self.subTest(fault=fault), self.assertRaisesRegex(AssertionError, message):
                 self.exercise(fault)
 
 
