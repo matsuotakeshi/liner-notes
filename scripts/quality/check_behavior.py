@@ -16,18 +16,24 @@ from scope import inventory, materialize
 
 DRIVER = ROOT / "tests/behavior_capture.py"
 BUILD = ["make", "-j2", "CC=clang", "SQLITE_CFLAGS=", "SQLITE_LIBS=-lsqlite3", "runtime"]
-NUMBER = [
-    "clang",
-    "-std=c11",
-    "-Wall",
-    "-Wextra",
-    "-Werror",
-    "-Isrc",
-    "tests/test_mmm_numbers.c",
-    "src/mmm_input.c",
-    "-o",
-    "numbers",
-]
+NUMERIC_TEST = "tests/test_mmm_numbers.c"
+NUMERIC_SOURCE = "src/mmm_input.c"
+
+
+def numeric_command(source=NUMERIC_SOURCE):
+    """Use the same flags and test driver for the control and the altered source."""
+    return [
+        "clang",
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Isrc",
+        NUMERIC_TEST,
+        source,
+        "-o",
+        "numbers",
+    ]
 
 
 def observation_timezone(start):
@@ -74,21 +80,25 @@ def test_detector():
 
 def build(root, files):
     materialize(root, files)
-    test = "tests/test_mmm_numbers.c"
-    shutil.copyfile(ROOT / test, root / test)
+    shutil.copyfile(ROOT / NUMERIC_TEST, root / NUMERIC_TEST)
     run(root, BUILD)
-    run(root, NUMBER)
+    run(root, numeric_command())
     run(root, ["./numbers"])
+
+
+def altered_number_source(src):
+    """Change the rejected suffix case only if the reference has one matching return."""
+    line = b"return end && !*end;"
+    if src.count(line) != 1:
+        raise ValueError("Expected exactly one numeric result in the fixed reference")
+    return src.replace(line, b"if(end && *end){ *out=99; } " + line)
 
 
 def reject_numeric_mutation(root):
     """Prove that a change to a rejected input's output alone breaks the numeric contract."""
-    src = (root / "src/mmm_input.c").read_bytes()
-    line = b"return end && !*end;"
-    if src.count(line) != 1:
-        raise ValueError("Expected exactly one numeric result in the fixed reference")
-    (root / "changed.c").write_bytes(src.replace(line, b"if(end && *end){ *out=99; } " + line))
-    run(root, ["changed.c" if arg == "src/mmm_input.c" else arg for arg in NUMBER])
+    changed = root / "changed.c"
+    changed.write_bytes(altered_number_source((root / NUMERIC_SOURCE).read_bytes()))
+    run(root, numeric_command(changed.name))
     result = subprocess.run(["./numbers"], cwd=root, capture_output=True, timeout=10)
     if result.returncode != -signal.SIGABRT or b"value == cases[i].value" not in result.stderr:
         raise AssertionError("Missing rejection of altered output on failure")
@@ -167,7 +177,7 @@ def metadata():
         reference=BASE,
         python=sys.version,
         build=BUILD,
-        numeric=NUMBER,
+        numeric=numeric_command(),
         driver=digest(DRIVER.read_bytes()),
         clock="UTC",
         locale="C.UTF-8",
