@@ -400,16 +400,21 @@ class DocumentationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "flush: expected parameters"):
             api_docs.check_function(function)
 
-    def test_return_codes_need_individual_descriptions(self):
-        function = ET.fromstring(CONTRACT)
-        detail = function.find("detaileddescription")
-        detail.remove(detail.find("simplesect"))
+    @staticmethod
+    def add_return_codes(detail):
         codes = ET.SubElement(detail, "parameterlist", kind="retval")
         for code, description in (("1", "Written."), ("0", "Failed.")):
             item = ET.SubElement(codes, "parameteritem")
             names = ET.SubElement(item, "parameternamelist")
             ET.SubElement(names, "parametername").text = code
             ET.SubElement(item, "parameterdescription").text = description
+        return codes
+
+    def test_return_codes_need_individual_descriptions(self):
+        function = ET.fromstring(CONTRACT)
+        detail = function.find("detaileddescription")
+        detail.remove(detail.find("simplesect"))
+        codes = self.add_return_codes(detail)
         api_docs.check_function(function)
         for node in codes.findall(".//parameterdescription"):
             original = node.text
@@ -420,14 +425,11 @@ class DocumentationTests(unittest.TestCase):
 
     def test_one_return_code_cannot_hide_an_incomplete_neighbor(self):
         function = ET.fromstring(CONTRACT)
-        detail = function.find("detaileddescription")
-        codes = ET.SubElement(detail, "parameterlist", kind="retval")
-        for code, description in (("1", "Written."), ("0", "Failed.")):
-            item = ET.SubElement(codes, "parameteritem")
-            names = ET.SubElement(item, "parameternamelist")
-            label = ET.SubElement(names, "parametername")
-            ET.SubElement(label, "ref").text = code
-            ET.SubElement(item, "parameterdescription").text = description
+        codes = self.add_return_codes(function.find("detaileddescription"))
+        item = codes.findall("parameteritem")[-1]
+        label = item.find("parameternamelist/parametername")
+        label.text = None
+        ET.SubElement(label, "ref").text = "ZERO"
         api_docs.check_function(function)
         for tag in ("parameternamelist", "parameterdescription"):
             child = item.find(tag)
