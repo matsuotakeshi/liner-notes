@@ -72,6 +72,8 @@ EXTRA_HEADERS = (
     "link_repository.h",
     "notification_core.h",
     "conference_core.h",
+    "vault_query_core.h",
+    "vault_management_core.h",
 )
 COMPACTION = {
     "members_compact",
