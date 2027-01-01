@@ -156,6 +156,84 @@ class Clock:
         self.callback()
 
 
+class InheritedReceiverTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = pathlib.Path(temporary.name)
+        self.marker = self.root / 'stop'
+        self.owner = Mock()
+        self.owner.wait.return_value = 0
+        self.owner.poll.return_value = 0
+        self.active = {'id': 'pending', 'phase': 'active'}
+        self.released = {'id': 'pending', 'phase': 'interrupted'}
+        self.snapshots = []
+        self.removals = []
+        self.delay = 1
+
+    def manage(self, root, action, name=None, apply=False):
+        self.assertEqual(root, self.root)
+        if action == 'list':
+            stopping = self.marker.exists()
+            self.snapshots.append(stopping)
+            if not stopping:
+                return [self.active]
+            if self.delay > 0:
+                self.delay -= 1
+                return [self.active]
+            return [self.released]
+        self.assertEqual(action, 'remove')
+        self.removals.append((name, apply))
+        return {'applied': apply}
+
+    def check(self, notice='1234\n'):
+        with (
+            patch.object(workflows.subprocess, 'Popen', return_value=self.owner),
+            patch.object(workflows, 'read_peer_line', side_effect=[notice]),
+            patch.object(workflows, 'manage', side_effect=self.manage),
+            patch.object(workflows, 'time', Clock()),
+        ):
+            workflows.check_inherited_receiver(self.root)
+
+    def test_only_remove_same_transfer_after_release_and_preview(self):
+        self.check()
+        self.assertEqual(self.snapshots, [False, True, True])
+        self.assertEqual(self.removals, [('pending', False), ('pending', True)])
+        self.owner.wait.assert_called_once_with(timeout=5)
+        self.owner.kill.assert_not_called()
+        self.assertFalse(self.marker.exists())
+
+    def test_failed_announcement_still_signals_receiver_and_reaps_owner(self):
+        self.owner.poll.return_value = None
+        with self.assertRaises(TimeoutError):
+            self.check(TimeoutError('startup'))
+        self.owner.kill.assert_called_once_with()
+        self.owner.wait.assert_called_once_with(timeout=5)
+        self.assertEqual(self.snapshots, [True, True])
+        self.assertEqual(self.removals, [])
+        self.assertFalse(self.marker.exists())
+
+    def test_owner_exit_failure_never_removes_data(self):
+        self.owner.wait.return_value = 7
+        with self.assertRaises(AssertionError):
+            self.check()
+        self.assertEqual(self.snapshots, [True, True])
+        self.assertFalse(self.removals)
+
+    def test_changed_identity_cannot_authorize_removal(self):
+        self.released['id'] = 'other'
+        with self.assertRaises(AssertionError):
+            self.check()
+        self.assertFalse(self.removals)
+
+    def test_active_receiver_has_a_deadline_and_is_not_removed(self):
+        self.delay = 1000
+        with self.assertRaises(AssertionError):
+            self.check()
+        self.assertLessEqual(len(self.snapshots), 252)
+        self.assertFalse(self.removals)
+
+
 class TransferTerminalTests(unittest.TestCase):
     def test_terminal_closes_once_on_either_side_of_the_cut(self):
         for cut in (False, True):
