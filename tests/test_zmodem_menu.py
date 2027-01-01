@@ -34,13 +34,33 @@ PERSONAL_PRESERVED = b'Existing text kept.'
 CANCEL_TRANSFER = b'\x18' * 8 + b'\x08' * 8
 
 
+def _write_peer_input(peer_input, pending):
+    """Keep unwritten bytes for the next poll or for the terminal after a broken pipe."""
+    try:
+        n = os.write(peer_input, pending)
+    except BlockingIOError:
+        return True
+    except BrokenPipeError:
+        return False
+    del pending[:n]
+    return True
+
+
+def _forward_peer_output(peer_output, send, send_rate=None):
+    """Forward one ready block and report whether the peer pipe is still open."""
+    data = os.read(peer_output, 65536)
+    if not data:
+        return False
+    send(data)
+    if send_rate:
+        time.sleep(len(data) / send_rate)
+    return True
+
+
 def _drain_peer_output(peer_output, output_open, send):
     # Drain the final OO/ack bytes emitted immediately before process exit.
     while output_open and select.select([peer_output], [], [], 0.05)[0]:
-        data = os.read(peer_output, 65536)
-        if not data:
-            break
-        send(data)
+        output_open = _forward_peer_output(peer_output, send)
 
 
 def _wait_for_transfer_reply(c, prompt, deadline_seconds, publication_seconds):
@@ -74,21 +94,9 @@ def _relay_peer(c, proc, peer_input, peer_output, pending, send, *, deadline, se
         writers = [peer_input] if input_open and pending else []
         reads, writes, _ = select.select(readers, writers, [], 0.02)
         if peer_input in writes:
-            try:
-                n = os.write(peer_input, pending)
-                del pending[:n]
-            except BlockingIOError:
-                pass
-            except BrokenPipeError:
-                input_open = False
+            input_open = _write_peer_input(peer_input, pending)
         if peer_output in reads:
-            data = os.read(peer_output, 65536)
-            if data:
-                send(data)
-                if send_rate:
-                    time.sleep(len(data) / send_rate)
-            else:
-                output_open = False
+            output_open = _forward_peer_output(peer_output, send, send_rate)
         if c.sock in reads:
             c.receive()
             pending.extend(c.buf)
