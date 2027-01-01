@@ -11,6 +11,7 @@ from unittest.mock import Mock, call, patch
 import test_stage61_protocols as protocols
 import test_stage64_zmodem as batch
 import test_stage65_zmodem as private
+import test_transfer_timeouts as watchdog
 import test_zmodem as transfer
 import test_zmodem_batch_resume as vault
 import test_zmodem_mail as single
@@ -200,6 +201,72 @@ class LegacyPartnerCleanup(unittest.TestCase):
             protocols.fixture(self.trace.action, self.trace.partner)
         self.assertEqual(caught.exception.args, ([error],))
         self.trace.local.close.assert_called_once_with()
+
+
+class WatchdogFixture(unittest.TestCase):
+    def setUp(self):
+        self.trace = Mock()
+        self.trace.io.pipe.side_effect = [(11, 12), (13, 14)]
+        self.worker = self.trace.worker
+        self.worker.is_alive.return_value = False
+        for change in (
+            patch.object(watchdog, 'os', self.trace.io),
+            patch.object(
+                watchdog, 'threading', SimpleNamespace(Thread=Mock(return_value=self.worker))
+            ),
+            patch.object(watchdog, 'Wire', return_value=self.trace.wire),
+            patch.object(watchdog, 'ZmodemProcess', return_value=self.trace.sender),
+        ):
+            change.start()
+            self.addCleanup(change.stop)
+
+    def check_closed(self, *fds):
+        self.assertEqual(self.trace.io.close.call_args_list, [call(fd) for fd in fds])
+
+    def test_second_pipe_failure_releases_first(self):
+        self.trace.io.pipe.side_effect = [(11, 12), OSError('pipe')]
+        with self.assertRaisesRegex(OSError, 'pipe'):
+            watchdog.check_sender_timeout('.', 'sender', False)
+        self.check_closed(11, 12)
+
+    def test_thread_start_failure_does_not_join(self):
+        self.worker.start.side_effect = RuntimeError('thread')
+        with self.assertRaisesRegex(RuntimeError, 'thread'):
+            watchdog.check_sender_timeout('.', 'sender', True)
+        self.check_closed(11, 12, 14, 13)
+        self.worker.join.assert_not_called()
+
+    def test_failed_close_still_signals_eof_before_join(self):
+        self.trace.sender._run.side_effect = watchdog.TransferFailure('idle', 'TIMEOUT')
+        self.trace.io.close.side_effect = [OSError('close'), None, None, None]
+        with self.assertRaisesRegex(OSError, 'close'):
+            watchdog.check_sender_timeout('.', 'sender', True)
+        self.check_closed(11, 12, 14, 13)
+        events = self.trace.mock_calls
+        self.assertLess(events.index(call.io.close(14)), events.index(call.worker.join(timeout=5)))
+        self.assertLess(events.index(call.worker.join(timeout=5)), events.index(call.io.close(13)))
+
+    def test_interrupted_receive_joins_before_closing(self):
+        self.trace.wire.read.side_effect = KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            watchdog.check_receiver_timeout()
+        self.worker.join.assert_called_once_with(timeout=5)
+        self.check_closed(11, 12)
+        events = self.trace.mock_calls
+        self.assertLess(events.index(call.worker.join(timeout=5)), events.index(call.io.close(11)))
+
+    def test_silent_peer_cannot_be_accepted(self):
+        self.trace.wire.read.side_effect = [b'y' * 8, b'y']
+        with self.assertRaisesRegex(AssertionError, 'silent peer accepted'):
+            watchdog.check_receiver_timeout()
+        self.check_closed(11, 12)
+
+    def test_blocked_drain_is_not_a_successful_timeout(self):
+        self.worker.is_alive.return_value = True
+        self.trace.sender._run.side_effect = watchdog.TransferFailure('idle', 'TIMEOUT')
+        with self.assertRaises(TimeoutError):
+            watchdog.check_sender_timeout('.', 'sender', True)
+        self.check_closed(11, 12, 14, 13)
 
 
 class MenuPeerCleanup(unittest.TestCase):
