@@ -697,7 +697,7 @@ def _stop_probe(process):
 @contextmanager
 def probe(binary, env=None, *, options=(), files=()):
     # The confined Door consumer imports Client without the probe fixtures.
-    from connection_fixture import connection_group
+    from connection_fixture import connection_group, startup_lines
 
     process = subprocess.Popen(
         [str(pathlib.Path(binary).resolve()), *options, '0', *files],
@@ -712,12 +712,7 @@ def probe(binary, env=None, *, options=(), files=()):
         cleanup.callback(_stop_probe, process)
         clients = cleanup.enter_context(connection_group())
         # Bound startup even if the executable never announces its port.
-        startup = []
-        reader = threading.Thread(
-            target=lambda: startup.append(process.stdout.readline()), daemon=True
-        )
-        reader.start()
-        reader.join(5)
+        startup = startup_lines(process.stdout, timeout=5)
         assert startup and startup[0].startswith('LISTEN 127.0.0.1 '), startup
         port = int(startup[0].split()[-1])
         yield port, clients

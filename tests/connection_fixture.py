@@ -80,8 +80,8 @@ def reconnect_client(clients, current, factory, port):
     return replacement
 
 
-def read_peer_line(stream, *, timeout):
-    '''Wait for one startup line. The caller owns shutdown and the pipe on failure.'''
+def startup_lines(stream, *, timeout):
+    """Return one line (including EOF), or an empty list only on deadline expiry."""
     result = Future()
 
     def read():
@@ -93,9 +93,15 @@ def read_peer_line(stream, *, timeout):
     reader = threading.Thread(target=read, daemon=True)
     reader.start()
     reader.join(timeout)
-    if not result.done():
+    return [result.result()] if result.done() else []
+
+
+def read_peer_line(stream, *, timeout):
+    '''Wait for one startup line. The caller owns shutdown and the pipe on failure.'''
+    lines = startup_lines(stream, timeout=timeout)
+    if not lines:
         raise TimeoutError('test peer did not announce readiness')
-    return result.result()
+    return lines[0]
 
 
 def stop_peer(proc, *, terminate_first, initial_timeout=5):

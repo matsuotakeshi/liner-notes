@@ -6,9 +6,8 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
-import threading
 
-from connection_fixture import stop_peer
+from connection_fixture import startup_lines, stop_peer
 
 
 def start(binary, address, port):
@@ -21,11 +20,8 @@ def start(binary, address, port):
     with ExitStack() as failed:
         failed.callback(p.stderr.close)
         failed.callback(p.stdout.close)
-        lines = []
         try:
-            reader = threading.Thread(target=lambda: lines.append(p.stdout.readline()), daemon=True)
-            reader.start()
-            reader.join(10)
+            lines = startup_lines(p.stdout, timeout=10)
             if lines and lines[0].startswith('LISTEN '):
                 bound = announced_port(lines, address, port)
                 failed.pop_all()
