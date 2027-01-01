@@ -276,12 +276,7 @@ def start_consumer(start, stage, label):
         extra_groups=(),
     )
     consumer_log = stage / (label + "-consumer.log")
-    wait_until(
-        lambda: (
-            "CONSUMER READY" in consumer_log.read_text()
-            or consumer.poll() is not None
-        )
-    )
+    wait_until(lambda: "CONSUMER READY" in consumer_log.read_text() or consumer.poll() is not None)
     return consumer, consumer_log
 
 
@@ -329,9 +324,7 @@ def exercise_cases(stage, report, slots, broker_module, start, broker):
                 raise ValueError("Missing consumer session evidence")
             (stage / CHANNEL_SOCKET).unlink()
         wait_until(
-            lambda: (
-                marker.is_file() and marker.stat().st_size == 0 and not slots._active(SLOT)
-            )
+            lambda: marker.is_file() and marker.stat().st_size == 0 and not slots._active(SLOT)
         )
         report["cases"].append(label)
 
