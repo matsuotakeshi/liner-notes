@@ -51,6 +51,74 @@ class TestDriverImports(unittest.TestCase):
                 self.assertFalse(Path(child.call_args.args[0][1]).parent.exists())
 
 
+class BackupLockProbeTests(unittest.TestCase):
+    def setUp(self):
+        with patch.object(sys, 'path', sys.path.copy()):
+            import test_maintenance
+        self.fixture = test_maintenance
+        self.child = Mock(returncode=0)
+        self.child.poll.return_value = None
+        self.child.stdout.readline.return_value = 'LOCKED\n'
+        self.backup = Mock(side_effect=ValueError('busy'))
+
+    def invoke(self):
+        with (
+            patch('subprocess.Popen', return_value=self.child) as launch,
+            patch.object(self.fixture.tool, 'backup', self.backup),
+            patch.object(Path, 'exists', return_value=False),
+        ):
+            self.fixture.check_busy_source(Path('scratch'), Path('data'))
+        self.assertEqual(launch.call_args.args[0][-1], str(Path('data/members')))
+        self.assertEqual(
+            launch.call_args.kwargs, dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        )
+
+    def test_busy_source_requires_rejection_and_normal_unlock(self):
+        self.invoke()
+        self.backup.assert_called_once_with(
+            Path('data'), 'board', 'members', Path('scratch/busy.tar.gz')
+        )
+        self.child.communicate.assert_called_once_with('\n', timeout=10)
+        self.child.kill.assert_not_called()
+
+    def test_failed_backup_assertion_still_releases_lock(self):
+        self.backup.side_effect = None
+        with self.assertRaises(AssertionError):
+            self.invoke()
+        self.child.communicate.assert_called_once_with('\n', timeout=10)
+        self.child.kill.assert_not_called()
+
+    def test_nonzero_exit_after_unlock_is_not_success(self):
+        self.child.returncode = 1
+        with self.assertRaisesRegex(AssertionError, 'lock holder'):
+            self.invoke()
+        self.child.communicate.assert_called_once_with('\n', timeout=10)
+        self.child.kill.assert_not_called()
+
+    def test_blocked_lock_announcement_aborts_before_backup(self):
+        with patch('threading.Thread') as reader, self.assertRaises(TimeoutError):
+            self.invoke()
+        reader.return_value.join.assert_called_once_with(30)
+        self.backup.assert_not_called()
+        self.child.communicate.assert_not_called()
+        self.child.kill.assert_called_once_with()
+        self.child.wait.assert_called_once_with(timeout=5)
+        self.child.stdin.close.assert_called_once_with()
+        self.child.stdout.close.assert_called_once_with()
+
+    def test_unlock_failure_still_closes_pipes_and_reaps_child(self):
+        for failure in (subprocess.TimeoutExpired('lock', 10), BrokenPipeError('write')):
+            self.child.reset_mock()
+            self.child.communicate.side_effect = failure
+            with self.subTest(failure=failure), self.assertRaises(type(failure)) as caught:
+                self.invoke()
+            self.assertIs(caught.exception, failure)
+            self.child.kill.assert_called_once_with()
+            self.child.wait.assert_called_once_with(timeout=5)
+            self.child.stdin.close.assert_called_once_with()
+            self.child.stdout.close.assert_called_once_with()
+
+
 class InstalledServiceTests(unittest.TestCase):
     def setUp(self):
         self.pwd = Mock()
