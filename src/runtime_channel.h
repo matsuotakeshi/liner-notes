@@ -6,6 +6,7 @@
  */
 #include "runtime_peers.h"
 
+/** Application work allowed after servicing the transport. */
 typedef enum {
     RUNTIME_CHANNEL_CLOSED, /**< The caller must release the slot. */
     RUNTIME_CHANNEL_WAIT,   /**< Await SSH setup. Continue checking idle deadlines. */
@@ -14,25 +15,42 @@ typedef enum {
 } RuntimeChannelStep;
 
 /**
- * Initialize an attached connection before starting its session.
- * SSH uses a plain terminal regardless of the listener mode. Only SSH uses
- * authenticate and the timestamp. RAW does not install a text converter.
- * @return Nonzero on success. On failure the caller must dispose of the
- * connection, including any accepted SSH handle and partial terminal.
+ * @brief Initialize the terminal of an attached slot before starting its session.
+ * @param[in,out] c Caller-owned slot with a connected socket and stable buffer addresses.
+ * @param[in,out] ssh SSH listener to accept from, or NULL for a plain socket.
+ * @param[in] authenticate SSH authentication callback, unused for plain sockets.
+ * @param[in] now Monotonic milliseconds at SSH acceptance, unused for plain sockets.
+ * @param[in] mode Listener terminal mode. SSH always selects a plain terminal.
+ * @param[in] encoding Initial encoding. RAW skips text converter setup.
+ * @return Nonzero on success. On failure the caller still disposes of any partial
+ *     terminal and accepted SSH handle as part of releasing the slot.
  */
 int runtime_channel_open(Connection *c, LnSshServer *ssh, LnSshAuth authenticate, uint64_t now,
                          TerminalMode mode, TerminalEncoding encoding);
 
-/** Before application work, exchange SSH data and apply pending window changes.
- * A control backlog sets *timeout_ms to zero even before the channel is ready.
- * Plain socket data is exchanged after poll and requires no preparation.
+/**
+ * @brief Exchange ready SSH data before processing controls and window changes.
+ * @param[in,out] c Borrowed slot. Plain sockets perform no work until after poll.
+ * @param[in] now Monotonic milliseconds for the SSH control pump.
+ * @param[in,out] timeout_ms Poll budget. A control backlog reduces it to zero
+ *     even when setup has not completed.
+ * @return CLOSED requests teardown, WAIT defers application work, HELD permits
+ *     application work without input, and READY also permits input.
  */
 RuntimeChannelStep runtime_channel_prepare(Connection *c, uint64_t now, int *timeout_ms);
 
-/** Select native poll flags. SSH must receive controls even when data is paused. */
+/**
+ * @brief Select socket events for the next poll.
+ * @param[in] c Borrowed slot. SSH monitors controls even while input is held.
+ * @param[in] plan Plain socket read and write interests after the teardown check.
+ * @return Native poll flags for this connection.
+ */
 short runtime_channel_interests(const Connection *c, ConnectionPollPlan plan);
 
-/** Handle readiness after poll. Finish plain socket I/O before honoring a hangup.
+/**
+ * @brief Reject poll errors and perform plain socket I/O before honoring hangup.
+ * @param[in,out] c Borrowed slot. SSH data exchange runs during preparation.
+ * @param[in] events Native events returned by poll for this slot.
  * @return Zero to request teardown. The caller retains ownership in all cases.
  */
 int runtime_channel_dispatch(Connection *c, short events);
