@@ -1,5 +1,6 @@
 """Boundary fixtures for generated member API documentation."""
 
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 import tempfile
 import unittest
@@ -120,6 +121,99 @@ class SourceInventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid"):
             api_docs.check_function_index("page_0", [function], expected)
 
+    @staticmethod
+    def write_function_page(root, entry, names):
+        """Keep the file XML and HTML anchors in sync with this file's index entry."""
+        prefix = entry.attrib["refid"]
+        page = ET.Element("doxygen")
+        anchors = []
+        for pos, name in enumerate(names):
+            refid = f"{prefix}_1item{pos}"
+            member = ET.SubElement(entry, "member", kind="function", refid=refid)
+            ET.SubElement(member, "name").text = name
+            function = ET.fromstring(CONTRACT)
+            function.set("id", refid)
+            function.find("name").text = name
+            page.append(function)
+            anchors.append(f'<a id="item{pos}"></a>')
+        (root / "html" / f"{prefix}.html").write_text("".join(anchors), encoding="utf-8")
+        ET.ElementTree(page).write(root / "xml" / f"{prefix}.xml")
+
+    def write_function_pages(self, root, pages):
+        """Generate pages independently of the C declarations under test."""
+        self.populate(pages)
+        for entry in self.index:
+            self.write_function_page(root, entry, pages[entry.findtext("name")])
+        ET.ElementTree(self.config).write(root / "xml/Doxyfile.xml")
+        ET.ElementTree(self.index).write(root / "xml/index.xml")
+
+    @contextmanager
+    def documentation_root(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(api_docs, "ROOT", Path(tmp)):
+            root = Path(tmp)
+            for folder in ("src", "html", "xml"):
+                (root / folder).mkdir()
+            yield root
+
+    def test_matching_generated_files_cannot_invent_declarations(self):
+        with self.documentation_root() as root:
+            header = root / "src/example.h"
+            header.write_text("int write_row(int fd);\n", encoding="utf-8")
+            self.write_function_pages(root, {"example.h": ["write_row"]})
+            self.assertEqual(api_docs.verify_pages(root, ("example.h",)), 1)
+            for label in ("write_row", "stale"):
+                self.write_function_pages(root, {"example.h": ["write_row", label]})
+                with self.subTest(label=label), self.assertRaisesRegex(ValueError, label):
+                    api_docs.verify_pages(root, ("example.h",))
+
+    def test_compaction_definition_may_share_only_its_own_header_entry(self):
+        sources = ("members.h", "member_snapshot.c")
+        compact, other = "members_compact", "write_row"
+        with self.documentation_root() as root:
+            (root / "src/members.h").write_text(
+                "int members_compact(int fd);\nint write_row(int fd);\n", encoding="utf-8"
+            )
+            (root / "src/member_snapshot.c").write_text(
+                "int members_compact(int fd) { return fd; }\n"
+                "int write_row(int fd) { return fd; }\n",
+                encoding="utf-8",
+            )
+            for definitions in ([other], [other, compact]):
+                pages = {"members.h": [compact, other], "member_snapshot.c": definitions}
+                self.write_function_pages(root, pages)
+                self.assertEqual(api_docs.verify_pages(root, sources), 2)
+            for header, definitions, missing in (
+                ([other], [compact, other], compact),
+                ([other], [other], compact),
+                ([compact, other], [compact], other),
+            ):
+                pages = {"members.h": header, "member_snapshot.c": definitions}
+                self.write_function_pages(root, pages)
+                with (
+                    self.subTest(pages=pages),
+                    self.assertRaisesRegex(ValueError, f"missing functions.*{missing}"),
+                ):
+                    api_docs.verify_pages(root, sources)
+
+    def test_coalesced_definition_still_needs_its_index_entry_and_html_page(self):
+        pages = {"members.h": ["members_compact"], "member_snapshot.c": []}
+        sources = tuple(pages)
+        with self.documentation_root() as root:
+            (root / "src/members.h").write_text("int members_compact(int fd);\n", encoding="utf-8")
+            (root / "src/member_snapshot.c").write_text(
+                "int members_compact(int fd) { return fd; }\n", encoding="utf-8"
+            )
+            self.write_function_pages(root, pages)
+            self.assertEqual(api_docs.verify_pages(root, sources), 1)
+            del self.index[1]
+            ET.ElementTree(self.index).write(root / "xml/index.xml")
+            with self.assertRaisesRegex(ValueError, "missing from documentation.*member_snapshot"):
+                api_docs.verify_pages(root, sources)
+            self.write_function_pages(root, pages)
+            (root / "html/page_1.html").rename(root / "html/stale.html")
+            with self.assertRaisesRegex(ValueError, "page_1: missing HTML page"):
+                api_docs.verify_pages(root, sources)
+
     def test_index_requires_unique_local_page_identifiers(self):
         for refid in ("", "../outside", self.index[0].get("refid")):
             with self.subTest(refid=refid), self.assertRaisesRegex(ValueError, "page identifier"):
@@ -127,41 +221,134 @@ class SourceInventoryTests(unittest.TestCase):
                 api_docs.documentation_files(self.config, self.index)
 
 
-class DocumentationTests(unittest.TestCase):
+class ArchiveTests(unittest.TestCase):
+    @staticmethod
+    def write_page(config, output):
+        output.mkdir()
+        (output / "index.html").write_text(config, encoding="utf-8")
+
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.config = self.root / "Doxyfile"
+        self.config.write_text("member configuration", encoding="utf-8")
+        self.target = self.root / "build/quality/member-api.zip"
+        stack.enter_context(patch("builtins.print"))
+        stack.enter_context(patch.object(api_docs, "ROOT", self.root))
+        self.build = stack.enter_context(
+            patch.object(api_docs, "build", side_effect=self.write_page)
+        )
+        self.members = stack.enter_context(patch.object(api_docs, "verify"))
+        self.additional = stack.enter_context(
+            patch.object(api_docs, "verify_pages", return_value=63)
+        )
+
     def test_archive_lifecycle(self):
-        def write_page(config, output):
-            output.mkdir()
-            (output / "index.html").write_text(config, encoding="utf-8")
+        api_docs.main()
+        self.members.assert_called_once()
+        self.additional.assert_not_called()
+        api_docs.main(extra_headers=True)
+        self.assertEqual(self.members.call_count, 2)
+        self.additional.assert_called_once()
+        self.assertEqual(self.additional.call_args.args[1], api_docs.EXTRA_HEADERS)
+        with zipfile.ZipFile(self.target) as archive:
+            self.assertEqual(archive.namelist(), ["index.html"])
+            self.assertEqual(archive.read("index.html"), b"member configuration")
 
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "Doxyfile").write_text("member configuration", encoding="utf-8")
-            target = root / "build/quality/member-api.zip"
-            with (
-                patch("builtins.print"),
-                patch.object(api_docs, "ROOT", root),
-                patch.object(api_docs, "build", side_effect=write_page),
-                patch.object(api_docs, "verify") as members,
-                patch.object(api_docs, "verify_pages", return_value=63) as additional,
-            ):
-                api_docs.main()
-                members.assert_called_once()
-                additional.assert_not_called()
-                api_docs.main(extra_headers=True)
-                self.assertEqual(members.call_count, 2)
-                additional.assert_called_once()
-                self.assertEqual(additional.call_args.args[1], api_docs.EXTRA_HEADERS)
-                with zipfile.ZipFile(target) as archive:
-                    self.assertEqual(archive.namelist(), ["index.html"])
-                    self.assertEqual(archive.read("index.html"), b"member configuration")
+    def assert_only_archive(self):
+        self.assertEqual(list((self.root / "build").iterdir()), [self.target.parent])
+        self.assertEqual(list(self.target.parent.iterdir()), [self.target])
 
-                before = target.read_bytes()
-                (root / "Doxyfile").write_text("changed configuration", encoding="utf-8")
-                additional.side_effect = ValueError("missing page")
-                with self.assertRaisesRegex(ValueError, "missing page"):
-                    api_docs.main(extra_headers=True)
-                self.assertEqual(target.read_bytes(), before)
+    def prepare_update(self):
+        api_docs.main(extra_headers=True)
+        self.assert_only_archive()
+        self.config.write_text("changed configuration", encoding="utf-8")
+        return self.target.read_bytes()
 
+    def test_extra_verification_failure_preserves_archive(self):
+        before = self.prepare_update()
+        self.additional.side_effect = ValueError("missing page")
+        with self.assertRaisesRegex(ValueError, "missing page"):
+            api_docs.main(extra_headers=True)
+        self.assertEqual(self.target.read_bytes(), before)
+        self.assert_only_archive()
+
+    def test_first_build_failure_leaves_no_archive(self):
+        def fail_build(config, output):
+            self.write_page(config, output)
+            raise OSError("generator stopped")
+
+        self.build.side_effect = fail_build
+        with self.assertRaisesRegex(OSError, "generator stopped"):
+            api_docs.main(extra_headers=True)
+        self.members.assert_not_called()
+        self.additional.assert_not_called()
+        self.assertEqual(list((self.root / "build").rglob("*")), [self.target.parent])
+
+    def test_member_verification_failure_stops_before_extra_build(self):
+        before = self.prepare_update()
+        self.build.reset_mock()
+        self.additional.reset_mock()
+        self.members.side_effect = ValueError("missing graph")
+        with self.assertRaisesRegex(ValueError, "missing graph"):
+            api_docs.main(extra_headers=True)
+        self.build.assert_called_once()
+        self.additional.assert_not_called()
+        self.assertEqual(self.target.read_bytes(), before)
+        self.assert_only_archive()
+
+    def test_extra_build_failure_preserves_archive(self):
+        before = self.prepare_update()
+
+        def fail_extra(config, output):
+            self.write_page(config, output)
+            if self.build.call_count == 2:
+                raise OSError("extra generator stopped")
+
+        self.build.reset_mock()
+        self.build.side_effect = fail_extra
+        self.additional.reset_mock()
+        with self.assertRaisesRegex(OSError, "extra generator stopped"):
+            api_docs.main(extra_headers=True)
+        self.additional.assert_not_called()
+        self.assertEqual(self.target.read_bytes(), before)
+        self.assert_only_archive()
+
+    def test_partial_zip_is_discarded(self):
+        def fail_archive(base, kind, output):
+            self.assertEqual(kind, "zip")
+            self.assertIn(self.root, Path(base).parents)
+            Path(base + ".zip").write_bytes(b"incomplete")
+            raise OSError("archive interrupted")
+
+        before = self.prepare_update()
+        with (
+            patch.object(api_docs.shutil, "make_archive", side_effect=fail_archive),
+            self.assertRaisesRegex(OSError, "archive interrupted"),
+        ):
+            api_docs.main()
+        self.assertEqual(self.target.read_bytes(), before)
+        self.assert_only_archive()
+
+    def test_replacement_failure_and_retry(self):
+        before = self.prepare_update()
+        with (
+            patch.object(Path, "replace", side_effect=OSError("target busy")),
+            self.assertRaisesRegex(OSError, "target busy"),
+        ):
+            api_docs.main(extra_headers=True)
+        self.assertEqual(self.target.read_bytes(), before)
+        self.assert_only_archive()
+
+        api_docs.main(extra_headers=True)
+        self.assert_only_archive()
+        with zipfile.ZipFile(self.target) as archive:
+            self.assertEqual(archive.namelist(), ["index.html"])
+            self.assertEqual(archive.read("index.html"), b"changed configuration")
+
+
+class DocumentationTests(unittest.TestCase):
     def test_exact_configuration_path(self):
         self.assertEqual(classify(Path("Doxyfile"), b""), "data")
         with self.assertRaises(ValueError):
@@ -173,6 +360,39 @@ class DocumentationTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 api_docs.check_function(ET.fromstring(CONTRACT.replace(text, "")))
 
+    def test_void_placeholder_and_return_type_are_independent(self):
+        function = ET.fromstring(
+            '<memberdef kind="function"><name>flush</name><type>void</type>'
+            '<param><type>void</type></param>'
+            '<briefdescription><para>Flush output.</para></briefdescription></memberdef>'
+        )
+        api_docs.check_function(function)
+        function.find("type").text = "int"
+        with self.assertRaisesRegex(ValueError, "flush: missing return value"):
+            api_docs.check_function(function)
+        function.find("type").text = "void"
+        function.find("param/type").text = "int"
+        with self.assertRaisesRegex(ValueError, "flush: expected parameters"):
+            api_docs.check_function(function)
+
+    def test_return_codes_need_individual_descriptions(self):
+        function = ET.fromstring(CONTRACT)
+        detail = function.find("detaileddescription")
+        detail.remove(detail.find("simplesect"))
+        codes = ET.SubElement(detail, "parameterlist", kind="retval")
+        for code, description in (("1", "Written."), ("0", "Failed.")):
+            item = ET.SubElement(codes, "parameteritem")
+            names = ET.SubElement(item, "parameternamelist")
+            ET.SubElement(names, "parametername").text = code
+            ET.SubElement(item, "parameterdescription").text = description
+        api_docs.check_function(function)
+        for node in codes.findall(".//parameterdescription"):
+            original = node.text
+            node.text = " "
+            with self.subTest(code=original), self.assertRaisesRegex(ValueError, "return value"):
+                api_docs.check_function(function)
+            node.text = original
+
     def test_parameter_names(self):
         for value in ("output", "", "fd</parametername><parametername>fd"):
             with self.subTest(name=value), self.assertRaisesRegex(ValueError, "parameters"):
@@ -181,6 +401,31 @@ class DocumentationTests(unittest.TestCase):
                         CONTRACT.replace(">fd</parametername>", f">{value}</parametername>")
                     )
                 )
+
+    def test_header_inventory_distinguishes_callbacks_and_inline_functions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            header = Path(directory) / "notifications.h"
+            header.write_bytes(
+                b"typedef int (*Resolver)(int);\n"
+                b"void (*sink)(int), update(void);\n"
+                b"const char **names(void), *label(void);\n"
+                b"static inline int ready(int n) { return n > 0; }\n"
+            )
+            parser = api_docs.c_metrics.new_parser()
+            self.assertEqual(
+                api_docs.expected_functions(parser, header),
+                {"update", "names", "label", "ready"},
+            )
+
+    def test_broken_header_must_not_publish_a_partial_inventory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            header = Path(directory) / "broken.h"
+            parser = api_docs.c_metrics.new_parser()
+            for suffix in (b"int partial(", b"int partial(void)"):
+                with self.subTest(suffix=suffix):
+                    header.write_bytes(b"int saved(void);\n" + suffix)
+                    with self.assertRaisesRegex(ValueError, "cannot establish"):
+                        api_docs.expected_functions(parser, header)
 
     def test_disappearing_prototype(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -244,6 +489,33 @@ class DocumentationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "reference"):
             api_docs.check_links([section], {"other"})
         api_docs.check_links([section], {"target"})
+
+    def test_compaction_graph_requires_direct_calls_by_label(self):
+        # Graphviz uses local IDs for edges and may wrap a label into several text nodes.
+        nodes = """
+        <g class="node"><title>Node1</title><text>members_compact</text></g>
+        <g class="node"><title>Node2</title><text>snapshot_account</text></g>
+        <g class="node"><title>Node3</title><text>snapshot_member_state</text></g>
+        <g class="node"><title>Node4</title><a><text>member_journal_</text>
+        <text>write_row</text></a></g>
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            html = Path(directory)
+            page = html / "members_8h_hash_cgraph.svg"
+            for last in ("Node4->Node1", "Node2->Node4", "Node1->missing", "Node1->Node4"):
+                edges = ("Node1->Node1", "Node1->Node2", "Node1->Node3", last)
+                links = "".join(f'<g class="edge"><title>{edge}</title></g>' for edge in edges)
+                page.write_text(
+                    f'<svg xmlns="http://www.w3.org/2000/svg">{nodes}{links}</svg>',
+                    encoding="utf-8",
+                )
+                expected = (
+                    nullcontext()
+                    if last == "Node1->Node4"
+                    else self.assertRaisesRegex(ValueError, "graph")
+                )
+                with self.subTest(last=last), expected:
+                    api_docs.check_graph(html)
 
     def test_graph_needs_compaction_path_in_one_diagram(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -11,6 +11,8 @@
  * @brief Pack terminal values into an initialized worker request.
  * @param[in,out] q Caller-owned request with zeroed title. Preserve selector and identity.
  * @param[in] record Borrowed terminal snapshot. No preference is saved here.
+ * @note The cursor carries the binary language choice, not the pager flag.
+ * Only title[0] is written for the pager. The caller supplies its NUL terminator.
  */
 static inline void preference_encode_fields(OperationRequest *q, const PreferenceRecord *record) {
     q->ui_aux = record->aux;
@@ -25,7 +27,8 @@ static inline void preference_encode_fields(OperationRequest *q, const Preferenc
  * @brief Decode a save payload after the caller selected BOARD_PREF_SAVE.
  * @param[in] q Borrowed worker request. Check cursor before converting to int.
  * @param[out] out Caller-owned input to Member Core, unchanged on malformed fields.
- * @return One for a binary language and a single pager digit, zero otherwise.
+ * @return One for language 0 or 1 and a pager string of exactly "0" or "1",
+ * zero otherwise. Success clears the output's present flag.
  * @note Account checks, size limits and persistence remain in Member Core and its store.
  */
 static inline int preference_decode_fields(const OperationRequest *q, MemberPreferences *out) {

@@ -1,24 +1,44 @@
 #ifndef CATALOG_GROUP_REPOSITORY_H
 #define CATALOG_GROUP_REPOSITORY_H
-
-/** @file
- * @brief Group persistence on the single board worker.
- * Core validates identity, ACL and group values before mutation.
- */
 #include <stdint.h>
 
-/** Return 1 if the worker's settings store is available. */
+/**
+ * @file
+ * @brief Group persistence on the serialized board worker.
+ * The Core validates identity, ACL and group values before mutation.
+ */
+
+/**
+ * @brief Check the worker's settings connection.
+ * @return Nonzero if the store is open and has no recorded failure.
+ */
 int catalog_group_repository_ready(void);
 
-/** Record a delegation or clear the board's records for group zero.
- * Return 1 on success, including an existing association. */
+/**
+ * @brief Record a delegation or remove all delegations for a board.
+ * @param[in] actor Authorized member ID, unused by this settings write.
+ * @param[in] board Board ID.
+ * @param[in] group Group to insert, or zero to clear the board's delegations.
+ * @return 1 on success, including a duplicate insertion, or 0 on storage failure.
+ */
 int catalog_group_repository_delegate(uint32_t actor, uint32_t board, unsigned group);
 
-/** Persist the intent before applying ACL and member changes. A zero result
- * can follow durable changes. Replay completes the operation on restart. */
+/**
+ * @brief Store a pending move before updating the ACL and member journals.
+ * @param[in] actor Member ID to record with the intent.
+ * @param[in] board Board whose ACL and delegation rows will change.
+ * @param[in] from Group to replace.
+ * @param[in] to Replacement group.
+ * @return 1 after replay succeeds or 0 on failure. Durable changes may remain.
+ */
 int catalog_group_repository_move(uint32_t actor, uint32_t board, unsigned from, unsigned to);
 
-/** Replay pending intents at startup or after saving a move. Return 1 after
- * all intents are complete. The live caller alone notifies sessions. */
+/**
+ * @brief Replay pending moves at startup or after recording a move.
+ *
+ * The delegation update and completion marker share one transaction.
+ * Earlier journal writes survive rollback. Only the live caller notifies sessions.
+ * @return 1 after all intents are complete or 0 if recovery must stop.
+ */
 int catalog_group_repository_recover(void);
 #endif

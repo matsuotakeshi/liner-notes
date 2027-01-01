@@ -7,6 +7,16 @@
 #include <openssl/evp.h>
 static const char token[] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 static const char nonce[] = "0123456789abcdef0123456789abcdef";
+
+static void *test_alloc(size_t size) {
+    void *buffer = malloc(size);
+    if (!buffer) {
+        fputs("connector test allocation failed\n", stderr);
+        abort();
+    }
+    return buffer;
+}
+
 static void envelopes(void) {
     const char *names[] = {"LINKBLOCK", "TRANSFER", "BLOCK", "DATA", "VIEW",
                            "UPDATE",    "LITERAL",  "OPEN",  "SYNC"};
@@ -84,7 +94,7 @@ static void envelopes(void) {
     assert(connector_envelope("", 0, NULL).kind == CONNECTOR_NONE);
 }
 static int parse(const char *input, LinkWireRequest *q, char *body, size_t cap) {
-    char *line = malloc(strlen(input) + 1);
+    char *line = test_alloc(strlen(input) + 1);
     assert(line);
     strcpy(line, input);
     int ok = link_wire_parse(line, q, body, cap);
@@ -186,9 +196,10 @@ static void links(void) {
 }
 static void large_body(void) {
     size_t size = CONTENT_BODY;
-    unsigned char *raw = malloc(size + 2);
-    char *encoded = malloc(4 * ((size + 3) / 3) + 1), *line = malloc(4 * ((size + 3) / 3) + 256),
-         *out = malloc(size + 1);
+    unsigned char *raw = test_alloc(size + 2);
+    char *encoded = test_alloc(4 * ((size + 3) / 3) + 1);
+    char *line = test_alloc(4 * ((size + 3) / 3) + 256);
+    char *out = test_alloc(size + 1);
     assert(raw && encoded && line && out);
     memset(raw, 'x', size + 1);
     LinkWireRequest q;
@@ -264,12 +275,43 @@ static void snapshot(void) {
     receipt.login[0] = '"';
     assert(!connector_state_format(&q, nonce, out, sizeof(out)) && !out[0]);
 }
+static void registration_states(void) {
+    static const struct {
+        RegistrationStatus status;
+        const char *wire;
+    } cases[] = {
+        {REG_NONE, ""},           {REG_ACTIVE, "active"},
+        {REG_PENDING, "pending"}, {REG_RESERVED, "reserved"},
+        {REG_CLOSED, "closed"},   {REG_INVALID, "invalid"},
+        {REG_STORAGE, "storage"}, {REG_REJECTED, "rejected"},
+    };
+    RegistrationReceipt receipt = {0};
+    ConnectorState state = {.username = "", .registration = &receipt};
+    char out[2048], expected[160];
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        receipt.status = cases[i].status;
+        state.registration_closed = receipt.status == REG_CLOSED;
+        state.detailed = 1;
+        assert(connector_state_format(&state, nonce, out, sizeof(out)));
+        snprintf(expected, sizeof(expected),
+                 "\"auto_id\":0,\"registration_closed\":%d,\"registration_detailed\":1,"
+                 "\"registration_status\":\"%s\",\"issued_id\":\"\"",
+                 state.registration_closed, cases[i].wire);
+        assert(strstr(out, expected));
+        assert(!connector_state_format(&state, nonce, out, strlen(out)) && !out[0]);
+    }
+    receipt.status = (RegistrationStatus)255;
+    strcpy(out, "previous response");
+    assert(!connector_state_format(&state, nonce, out, sizeof(out)) && !out[0]);
+}
+
 int main(void) {
     envelopes();
     link_body_controls();
     links();
     large_body();
     snapshot();
+    registration_states();
     puts(
         "PASS: connector envelopes, token/length rejection, link operations and malformed payloads, 256KiB boundary, exact state snapshot and capacity");
     return 0;

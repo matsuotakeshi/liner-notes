@@ -10,9 +10,29 @@ def executable(name):
     return Path(sys.executable).parent / (name + ".exe" if sys.platform == "win32" else name)
 
 
+def source_batches(names, *, limit=60):
+    """Keep input order. Read-only checks use 60 paths, copy formatters use fewer."""
+    if limit < 1:
+        raise ValueError("Expected a positive source batch size")
+    for start in range(0, len(names), limit):
+        yield names[start : start + limit]
+
+
+def format_report(tool, batch, pattern, result):
+    """Validate one formatter response before exposing any paths from this batch."""
+    if result.returncode == 0:
+        return []
+    matches = {Path(name).as_posix() for name in re.findall(pattern, result.stdout, re.M)}
+    if result.returncode != 1 or not matches or not matches.issubset(batch):
+        raise RuntimeError(f"Unexpected {tool.name} output: {result.stdout[:250]}")
+    for line in result.stdout.splitlines():
+        if "error:" in line and "[-Wclang-format-violations]" not in line:
+            raise RuntimeError(f"Unexpected formatter error: {line[:250]}")
+    return sorted(matches)
+
+
 def changed_files(root, names, command, pattern):
-    for start in range(0, len(names), 60):
-        batch = names[start : start + 60]
+    for batch in source_batches(names):
         result = subprocess.run(
             [*command, "--", *batch],
             cwd=root,
@@ -21,15 +41,7 @@ def changed_files(root, names, command, pattern):
             encoding="utf-8",
             check=False,
         )
-        if result.returncode == 0:
-            continue
-        matches = {Path(name).as_posix() for name in re.findall(pattern, result.stdout, re.M)}
-        if result.returncode != 1 or not matches or not matches.issubset(batch):
-            raise RuntimeError(f"Unexpected {command[0].name} output: {result.stdout[:250]}")
-        for line in result.stdout.splitlines():
-            if "error:" in line and "[-Wclang-format-violations]" not in line:
-                raise RuntimeError(f"Unexpected formatter error: {line[:250]}")
-        yield from sorted(matches)
+        yield from format_report(command[0], batch, pattern, result)
 
 
 def measure_format(root, config, c_names, python_names, warnings):

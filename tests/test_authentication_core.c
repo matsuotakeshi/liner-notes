@@ -342,6 +342,33 @@ static void decoding_and_validation(void) {
     bad_field.value = "two\nlines";
     assert(authentication_core(&request, &out) == AUTH_APPLICATION_INVALID);
 }
+static void form_ownership_and_reuse(void) {
+    reset();
+    AuthenticationDecodedForm decoded;
+    AuthenticationResult out;
+    char body[] = "BIO|first\nBIO|second\n";
+    authentication_form_decode(body, &decoded);
+    assert(!strcmp(body, "BIO|first\nBIO|second\n"));
+    memset(body, 0, sizeof(body));
+    request.mode = AUTH_REGISTER;
+    request.form = &decoded.form;
+    assert(decoded.form.valid && decoded.form.fields == decoded.fields && decoded.form.count == 2);
+    assert(authentication_core(&request, &out) == AUTHENTICATED && save_calls == 2);
+    assert(!strcmp(saved_values[0], "first") && !strcmp(saved_values[1], "second"));
+
+    /* A missing body must not reuse the previous application or session. */
+    authentication_form_decode(NULL, &decoded);
+    assert(!decoded.form.valid);
+    assert(authentication_core(&request, &out) == AUTH_APPLICATION_INVALID);
+    assert(auth_calls == 1 && save_calls == 2);
+    zero(&out, sizeof(out));
+
+    authentication_form_decode("", &decoded);
+    assert(decoded.form.valid && !decoded.form.count);
+    assert(authentication_core(&request, &out) == AUTHENTICATED);
+    assert(auth_calls == 2 && save_calls == 2);
+}
+
 static void form_boundary(void) {
     reset();
     AuthenticationDecodedForm form;
@@ -458,6 +485,7 @@ int main(void) {
     registration_modes();
     rejection_and_policy();
     decoding_and_validation();
+    form_ownership_and_reuse();
     form_boundary();
     pending_and_partial_save();
     bootstrap_display_limits();

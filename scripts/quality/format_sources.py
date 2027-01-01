@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from formatting import executable
+from formatting import executable, source_batches
 from scope import C_INPUTS, inventory, materialize, source_kind
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -73,14 +73,28 @@ def apply_tools(root, groups):
         ],
     }
     for language, paths in groups.items():
-        for offset in range(0, len(paths), 50):
+        for batch in source_batches(paths, limit=50):
             subprocess.run(
-                [*tools[language], "--", *paths[offset : offset + 50]],
+                [*tools[language], "--", *batch],
                 cwd=root,
                 check=True,
                 timeout=90,
                 stdout=subprocess.DEVNULL,
             )
+
+
+def source_delta(root, groups, files, first):
+    """Check every second-pass result, including paths untouched by the first pass."""
+    changes = {}
+    for language, paths in groups.items():
+        for name in paths:
+            candidate = first[name]
+            if candidate != (root / name).read_bytes():
+                raise ValueError(f"Second formatting pass changed {name}")
+            if candidate != files[name]:
+                check_equivalence(name, files[name], candidate, language)
+                changes[name] = candidate
+    return changes
 
 
 def formatted(files):
@@ -93,19 +107,11 @@ def formatted(files):
         apply_tools(root, groups)
         first = {name: (root / name).read_bytes() for paths in groups.values() for name in paths}
         apply_tools(root, groups)
-        changes = {}
-        for language, paths in groups.items():
-            for name in paths:
-                if first[name] != (root / name).read_bytes():
-                    raise ValueError(f"Second formatting pass changed {name}")
-                if first[name] != files[name]:
-                    check_equivalence(name, files[name], first[name], language)
-                    changes[name] = first[name]
-    return changes
+        return source_delta(root, groups, files, first)
 
 
-def web_changes(files):
-    """Only publish validated output for the same tracked Web inventory."""
+def web_inputs(files):
+    """Select UTF-8 sources and require all three Web languages before running Node."""
     languages = {"javascript", "html", "css"}
     selected = {name: source_kind(name, data) for name, data in files.items()}
     inputs = {
@@ -113,14 +119,12 @@ def web_changes(files):
     }
     if not languages.issubset(selected.values()):
         raise ValueError("Missing Web inputs")
-    result = subprocess.run(
-        ["node", str(ROOT / "scripts/quality/web/format.cjs")],
-        input=json.dumps(inputs).encode("utf-8"),
-        stdout=subprocess.PIPE,
-        check=True,
-        timeout=90,
-    )
-    outputs = json.loads(result.stdout.decode("utf-8"))
+    return inputs
+
+
+def web_delta(inputs, output):
+    """Validate every path and value before returning any changed bytes."""
+    outputs = json.loads(output.decode("utf-8"))
     if not isinstance(outputs, dict) or outputs.keys() != inputs.keys():
         raise ValueError("Incomplete Web formatter result")
     changes = {}
@@ -130,6 +134,19 @@ def web_changes(files):
         if value != inputs[name]:
             changes[name] = value.encode("utf-8")
     return changes
+
+
+def web_changes(files):
+    """Only publish validated output for the same tracked Web inventory."""
+    inputs = web_inputs(files)
+    result = subprocess.run(
+        ["node", str(ROOT / "scripts/quality/web/format.cjs")],
+        input=json.dumps(inputs).encode("utf-8"),
+        stdout=subprocess.PIPE,
+        check=True,
+        timeout=90,
+    )
+    return web_delta(inputs, result.stdout)
 
 
 def publish(root, files, changes):

@@ -8,6 +8,8 @@ on:
       - 'tests/test_release_manifest.py'
       - 'linux/selinux/**'
       - 'ci/selinux*'
+      - 'ci/rocky_mirrors.py'
+      - 'tests/test_rocky_mirrors.py'
       - 'linux/door-*.in'
       - 'linux/liner-notes-door-*.service'
       - 'scripts/door*.py'
@@ -26,6 +28,8 @@ on:
       - 'tests/test_release_manifest.py'
       - 'linux/selinux/**'
       - 'ci/selinux*'
+      - 'ci/rocky_mirrors.py'
+      - 'tests/test_rocky_mirrors.py'
       - 'linux/door-*.in'
       - 'linux/liner-notes-door-*.service'
       - 'scripts/door*.py'
@@ -72,6 +76,7 @@ jobs:
             build/selinux-lrzsz/local/bin/lrz build/selinux-lrzsz/local/bin/lsz
       - name: Compile the policy and its optional RPM in Rocky 10
         run: |
+          python3 tests/test_rocky_mirrors.py
           python3 tests/test_selinux_policy.py
           python3 tests/test_selinux_release_baseline.py
           python3 tests/test_selinux_release_upgrade.py
@@ -83,6 +88,7 @@ jobs:
           python3 -m py_compile ci/selinux_native.py ci/selinux_root.py ci/selinux_door_services.py
           docker run --rm -e SOURCE_SHA="$GITHUB_SHA" -v "$GITHUB_WORKSPACE:/source:ro" \
             rockylinux/rockylinux:10 bash -euc '
+              CI_DISPOSABLE_ROCKY=1 python3 /source/ci/rocky_mirrors.py
               dnf install -y --setopt=install_weak_deps=False selinux-policy-devel rpm-build make python3 procps-ng setools-console shadow-utils
               CI_SELINUX_DISPOSABLE=1 python3 /source/tests/test_selinux_door_services.py --accounts-in-disposable-container
               mkdir -p /build/{SOURCES,SPECS,BUILD,BUILDROOT,RPMS,SRPMS}
@@ -163,6 +169,7 @@ jobs:
           docker run --rm -e SOURCE_SHA -e CI_SELINUX_DISPOSABLE=1 \
             -v "$GITHUB_WORKSPACE:/source:ro" -v "$GITHUB_WORKSPACE/build/selinux:/out" \
             rockylinux/rockylinux:10.3@sha256:d24beedc58f79b9e0e9289fedaa4fcbcbe692b1438883a86f177fd7c51053ca8 bash -euc '
+              CI_DISPOSABLE_ROCKY=1 python3 /source/ci/rocky_mirrors.py
               dnf install -y --setopt=install_weak_deps=False selinux-policy-targeted policycoreutils-python-utils procps-ng
               python3 /source/ci/selinux_release_upgrade.py /source/build/previous/*.rpm /out
               cd /out

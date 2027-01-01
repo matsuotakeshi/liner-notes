@@ -396,6 +396,27 @@ def package_evidence(release, receipt, manifests, policy_manifest=None):
         )
 
 
+def _link_rehearsal(full, upgrade_run):
+    """Report the tested operations of the two isolated stations, if all were verified."""
+    checks = ('bidirectional', 'reply', 'withdrawal', 'restart')
+    link = full.get('link_checks')
+    if (
+        full.get('link_installed_daemon_verified') is True
+        and full.get('link_rc_verified') is True
+        and isinstance(link, dict)
+        and type(link.get('protocol')) is int
+        and link['protocol'] == 2
+        and all(link.get(key) is True for key in checks)
+    ):
+        return dict(
+            protocol=link['protocol'],
+            run_id=upgrade_run,
+            tests=list(checks),
+            scope='two-isolated-stations-same-package',
+        )
+    return None
+
+
 def rehearsal_coverage(release, scope, evidence, full):
     """Report only proven fixture coverage. This never authorizes a deployment."""
     rows = {}
@@ -424,23 +445,7 @@ def rehearsal_coverage(release, scope, evidence, full):
         if not isinstance(previous, str) or not previous.strip():
             continue
         row.update(previous_version=previous, restore='isolated-old-package-and-data')
-        link = full.get('link_checks')
-        if (
-            full.get('link_installed_daemon_verified') is True
-            and full.get('link_rc_verified') is True
-            and isinstance(link, dict)
-            and type(link.get('protocol')) is int
-            and link['protocol'] == 2
-            and all(
-                link.get(key) is True for key in ('bidirectional', 'reply', 'withdrawal', 'restart')
-            )
-        ):
-            row['link'] = dict(
-                protocol=link['protocol'],
-                run_id=row['upgrade_run'],
-                tests=['bidirectional', 'reply', 'withdrawal', 'restart'],
-                scope='two-isolated-stations-same-package',
-            )
+        row['link'] = _link_rehearsal(full, row['upgrade_run'])
     return rows
 
 
@@ -606,6 +611,24 @@ def _policy_artifact(artifacts, sha, runs, event, run_id, document):
     return select_artifact(document, 'liner-notes-selinux-policy', policy_run, sha)
 
 
+def _gate_runs(label, workflow, source_sha, scope):
+    """Select the source revision and run list before evaluating success or failure."""
+    if label == 'connectivity':
+        # Preflight belongs to the reviewed controller and the requested hosts.
+        controller_sha = os.environ['GITHUB_SHA']
+        return controller_sha, connectivity_runs(_workflow_runs(workflow, controller_sha), scope)
+
+    runs = _workflow_runs(workflow, source_sha)
+    if label == 'solaris':
+        # A tagged replay may share this SHA. Only the separate replay path checks its tag.
+        runs['workflow_runs'] = [
+            run
+            for run in runs['workflow_runs']
+            if not (run.get('display_title') or '').startswith('Solaris Native CI (')
+        ]
+    return source_sha, runs
+
+
 def fresh_evidence(release, *, scope='all', connectivity=True):
     require(scope in SCOPES, 'Unknown deployment scope')
     released = _published_release(release)
@@ -628,24 +651,13 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
                 continue
             if scope != 'all':
                 step = f'Verify production SSH access ({scope})'
-        # Package/application evidence belongs to the immutable release. The
-        # environmental preflight belongs to this newly reviewed controller.
-        gate_sha = os.environ['GITHUB_SHA'] if label == 'connectivity' else sha
-        runs = _workflow_runs(workflow, gate_sha)
-        if label == 'solaris':
-            runs['workflow_runs'] = [
-                run
-                for run in runs['workflow_runs']
-                if not (run.get('display_title') or '').startswith('Solaris Native CI (')
-            ]
+        gate_sha, runs = _gate_runs(label, workflow, sha, scope)
         if label == 'solaris' and not runs['workflow_runs']:
             gate_sha = os.environ['GITHUB_SHA']
             historical_solaris = _tagged_run(
                 workflow, gate_sha, f'Solaris Native CI ({release["tag"]})', label
             )
             step = 'Build and test exact published Solaris source'
-        if label == 'connectivity':
-            runs = connectivity_runs(runs, scope)
         if label == 'solaris' and historical_solaris is not None:
             run_id = historical_solaris
         elif label == 'freebsd_upgrade' and historical_upgrade is not None:
@@ -683,10 +695,9 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
     return evidence, released
 
 
-def transport(target, release_envelope, authorization_envelope, folder, key):
-    release = release_envelope['document']
-    identity = transaction_id(release)
-    options = [
+def _transport_options(key):
+    """Apply the same identity and pinned hosts to setup, upload, execution and cleanup."""
+    return [
         '-F',
         str(ROOT / '.github/ssh/production_config'),
         '-i',
@@ -704,18 +715,19 @@ def transport(target, release_envelope, authorization_envelope, folder, key):
         '-o',
         'UserKnownHostsFile=' + str(ROOT / '.github/ssh/production_known_hosts'),
     ]
-    host = 'ln-deploy@' + target
+
+
+def _staging_commands(identity, packages):
+    """Build both staging commands from the same admitted package list."""
     # Staging is unprivileged; the root helper ignores all unlisted files and
     # copies verified packages into a private root-owned transaction directory.
-    staging = '/var/tmp/liner-notes-deploy/' + identity
-    packages = release['platforms'][PLATFORMS[target]]
     staging_parent = '/var/tmp/liner-notes-deploy'
+    staging = staging_parent + '/' + identity
     upload_kib = (sum(item['size'] for item in packages.values()) + 1023) // 1024
     setup = (
         f'free=$(df -Pk {staging_parent} | awk \'END {{print $4}}\') && '
         f'test "$free" -ge {upload_kib} && test ! -L {staging} && umask 077 && mkdir -p {staging}'
     )
-    ssh = ['ssh', '-T', *options, host]
     filenames = ' '.join(
         shlex.quote(staging + '/' + item['filename']) for item in packages.values()
     )
@@ -723,6 +735,31 @@ def transport(target, release_envelope, authorization_envelope, folder, key):
         f'test ! -L {staging} && '
         f'{{ test ! -d {staging} || {{ rm -f {filenames} && rmdir {staging}; }}; }}'
     )
+    return staging, setup, cleanup
+
+
+def _transport_report(result, target, release):
+    """Reject an unrelated or inconsistent report before deciding whether to clean up."""
+    report = json.loads(result.stdout)
+    require(
+        report.get('target') == target and report.get('source_sha') == release['source_sha'],
+        'Host returned no matching deployment audit',
+    )
+    require(
+        result.returncode == 0 or report.get('result') != 'healthy',
+        'Host reported inconsistent success',
+    )
+    return report
+
+
+def transport(target, release_envelope, authorization_envelope, folder, key):
+    release = release_envelope['document']
+    identity = transaction_id(release)
+    options = _transport_options(key)
+    host = 'ln-deploy@' + target
+    packages = release['platforms'][PLATFORMS[target]]
+    staging, setup, cleanup = _staging_commands(identity, packages)
+    ssh = ['ssh', '-T', *options, host]
 
     def cleanup_upload():
         try:
@@ -756,15 +793,7 @@ def transport(target, release_envelope, authorization_envelope, folder, key):
         stderr=subprocess.PIPE,
         timeout=7200,
     )
-    report = json.loads(result.stdout)
-    require(
-        report.get('target') == target and report.get('source_sha') == release['source_sha'],
-        'Host returned no matching deployment audit',
-    )
-    require(
-        result.returncode == 0 or report.get('result') != 'healthy',
-        'Host reported inconsistent success',
-    )
+    report = _transport_report(result, target, release)
     # A matching terminal report proves the helper no longer needs the upload.
     # If transport is interrupted or ambiguous, leave the files for recovery.
     if report.get('result') in (
@@ -834,6 +863,54 @@ def main():
         raise
 
 
+def _plan_document(release, targets, phrase, evidence):
+    """Describe a proposal without claiming that any target was contacted."""
+    return {
+        'mode': 'plan',
+        'source_sha': release['source_sha'],
+        'controller_sha': os.environ['GITHUB_SHA'],
+        'targets': list(targets),
+        'approval_comment': phrase,
+        'ci_runs': evidence,
+        'production_connectivity': 'not-checked-plan-only',
+    }
+
+
+def _package_download_args(release, item, folder):
+    return [
+        'gh',
+        'release',
+        'download',
+        release['tag'],
+        '--repo',
+        REPO,
+        '--pattern',
+        item['filename'],
+        '--dir',
+        str(folder),
+    ]
+
+
+def _audit_document(release, targets, approval, evidence, results):
+    """Limit the package inventory to hashes for the approved targets."""
+    return {
+        'release': release['tag'],
+        'source_sha': release['source_sha'],
+        'controller_sha': os.environ['GITHUB_SHA'],
+        'targets': list(targets),
+        'package_hashes': {
+            PLATFORMS[target]: {
+                name: item['sha256']
+                for name, item in release['platforms'][PLATFORMS[target]].items()
+            }
+            for target in targets
+        },
+        'approval': approval,
+        'ci_runs': evidence,
+        'results': results,
+    }
+
+
 def execute(args):
     targets = SCOPES[args.scope]
     require(
@@ -858,21 +935,8 @@ def execute(args):
         )
         phrase = approval_phrase(release, run_id, attempt, targets)
         if args.mode == 'plan':
-            args.output.write_text(
-                json.dumps(
-                    {
-                        'mode': 'plan',
-                        'source_sha': release['source_sha'],
-                        'controller_sha': os.environ['GITHUB_SHA'],
-                        'targets': list(targets),
-                        'approval_comment': phrase,
-                        'ci_runs': evidence,
-                        'production_connectivity': 'not-checked-plan-only',
-                    },
-                    indent=2,
-                )
-                + '\n'
-            )
+            plan = _plan_document(release, targets, phrase, evidence)
+            args.output.write_text(json.dumps(plan, indent=2) + '\n')
             print(phrase)
             return
         require(
@@ -894,21 +958,7 @@ def execute(args):
         for target in targets:
             packages = release['platforms'][PLATFORMS[target]]
             for item in packages.values():
-                subprocess.run(
-                    [
-                        'gh',
-                        'release',
-                        'download',
-                        release['tag'],
-                        '--repo',
-                        REPO,
-                        '--pattern',
-                        item['filename'],
-                        '--dir',
-                        str(folder),
-                    ],
-                    check=True,
-                )
+                subprocess.run(_package_download_args(release, item, folder), check=True)
                 path = folder / item['filename']
                 require(
                     path.stat().st_size == item['size'] and digest_file(path) == item['sha256'],
@@ -934,28 +984,9 @@ def execute(args):
         results = []
 
         def save_audit():
-            args.output.write_text(
-                json.dumps(
-                    {
-                        'release': release['tag'],
-                        'source_sha': release['source_sha'],
-                        'controller_sha': os.environ['GITHUB_SHA'],
-                        'targets': list(targets),
-                        'package_hashes': {
-                            PLATFORMS[t]: {
-                                n: i['sha256']
-                                for n, i in release['platforms'][PLATFORMS[t]].items()
-                            }
-                            for t in targets
-                        },
-                        'approval': {'run_id': run_id, 'run_attempt': attempt, 'actor_id': actor},
-                        'ci_runs': evidence,
-                        'results': results,
-                    },
-                    indent=2,
-                )
-                + '\n'
-            )
+            approval = {'run_id': run_id, 'run_attempt': attempt, 'actor_id': actor}
+            audit = _audit_document(release, targets, approval, evidence, results)
+            args.output.write_text(json.dumps(audit, indent=2) + '\n')
 
         save_audit()
         try:

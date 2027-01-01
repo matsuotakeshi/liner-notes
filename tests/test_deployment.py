@@ -313,6 +313,28 @@ class Deployment(unittest.TestCase):
         self.assertEqual(result['result'], 'rejected-or-stopped')
         self.assertEqual(result['run_attempt'], '2')
 
+    def test_controller_distinguishes_plan_and_scoped_audit(self):
+        from deploy_release import _audit_document, _plan_document
+
+        targets = policy.SCOPES['freebsd']
+        evidence = {'run': 42}
+        approval = {'run_id': 100, 'run_attempt': 2, 'actor_id': 7}
+        controller = 'c' * 40
+        with patch.dict(os.environ, GITHUB_SHA=controller):
+            plan = _plan_document(self.doc, targets, 'fixture phrase', evidence)
+            audit = _audit_document(self.doc, targets, approval, evidence, [])
+        for document in (plan, audit):
+            self.assertEqual(document['controller_sha'], controller)
+            self.assertEqual(document['source_sha'], self.doc['source_sha'])
+            self.assertEqual(document['targets'], list(targets))
+            self.assertEqual(document['ci_runs'], evidence)
+        self.assertEqual(plan['production_connectivity'], 'not-checked-plan-only')
+        self.assertNotIn('approval', plan)
+        self.assertEqual(plan['approval_comment'], 'fixture phrase')
+        self.assertNotIn('approval_comment', audit)
+        self.assertEqual(audit['approval'], approval)
+        self.assertEqual(audit['package_hashes'], {'freebsd15': {'liner-notes': 'a' * 64}})
+
     def test_default_plan_never_calls_transport(self):
         result = rollout(self.doc, self.auth, lambda *args: self.fail('SSH in dry run'))
         self.assertEqual(len(result), 3)
@@ -1029,6 +1051,37 @@ class Deployment(unittest.TestCase):
             (archived,) = (self.base / 'archived').glob('commands-*.jsonl.gz')
             self.assertEqual(archived.stat().st_mode & 0o777, 0o600)
             self.assertEqual(gzip.decompress(archived.read_bytes()), evidence)
+
+    def test_controller_keeps_uploads_on_uncertain_or_inconsistent_result(self):
+        target = policy.TARGETS[0]
+        report = {'target': target, 'source_sha': self.doc['source_sha'], 'result': 'healthy'}
+        for change, code in (({'result': 'pending'}, 0), ({'source_sha': 'stale'}, 0), ({}, 1)):
+            response = json.dumps({**report, **change}).encode()
+            with (
+                self.subTest(change=change, code=code),
+                patch('deploy_release.subprocess.run') as remote,
+            ):
+                remote.return_value = SimpleNamespace(returncode=code, stdout=response)
+                args = (target, {'document': self.doc}, {}, self.base, self.base / 'key')
+                if change.get('result') == 'pending':
+                    self.assertEqual(transport(*args)['result'], 'pending')
+                else:
+                    with self.assertRaises(ValueError):
+                        transport(*args)
+                self.assertIn('input', remote.call_args.kwargs)
+
+    def test_controller_marks_unclean_upload_after_final_report(self):
+        target = policy.TARGETS[0]
+        report = {'target': target, 'source_sha': self.doc['source_sha'], 'result': 'healthy'}
+
+        def remote(argv, **kwargs):
+            if kwargs.get('timeout') == 30:
+                raise subprocess.TimeoutExpired('mock cleanup', 30)
+            return SimpleNamespace(returncode=0, stdout=json.dumps(report).encode())
+
+        with patch('deploy_release.subprocess.run', side_effect=remote):
+            result = transport(target, {'document': self.doc}, {}, self.base, self.base / 'key')
+        self.assertEqual(result, {**report, 'incoming_cleanup': 'cleanup-pending'})
 
     def test_controller_cleans_only_manifest_listed_uploads_after_terminal_report(self):
         target = policy.TARGETS[0]

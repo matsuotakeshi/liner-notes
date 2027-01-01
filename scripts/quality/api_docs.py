@@ -55,6 +55,54 @@ EXTRA_HEADERS = (
     "transfer_protocol.h",
     "download_protocol.h",
     "download_core.h",
+    "mail_core.h",
+    "chat_core.h",
+    "editor_core.h",
+    "session_core.h",
+    "session_ui.h",
+    "door_core.h",
+    "door_config.h",
+    "door_protocol.h",
+    "catalog_core.h",
+    "catalog_policy_core.h",
+    "authentication_core.h",
+    "authentication_form.h",
+    "authentication_repository.h",
+    "link_core.h",
+    "link_repository.h",
+    "notification_core.h",
+    "conference_core.h",
+    "vault_query_core.h",
+    "vault_management_core.h",
+    "preference_core.h",
+    "session_policy_core.h",
+    "board_topology_core.h",
+    "catalog_group_core.h",
+    "board_topology_repository.h",
+    "catalog_group_repository.h",
+    "form_flow_core.h",
+    "message_flow_core.h",
+    "activity_core.h",
+    "activity_repository.h",
+    "member_core.h",
+    "article_core.h",
+    "article_repository.h",
+    "board_policy.h",
+    "board_policy_repository.h",
+    "ssh_transport.h",
+    "terminal.h",
+    "terminal_charset.h",
+    "telnet.h",
+    "connector_protocol.h",
+    "preference_protocol.h",
+    "chat_preference_protocol.h",
+    "download_repository.h",
+    "mail_repository.h",
+    "runtime_queue.h",
+    "runtime_completion.h",
+    "runtime_effects.h",
+    "runtime_services.h",
+    "runtime_report.h",
 )
 COMPACTION = {
     "members_compact",
@@ -68,11 +116,9 @@ def has_text(element):
     return element is not None and bool("".join(element.itertext()).strip())
 
 
-def check_function(function):
-    """Check documented parameter names, descriptions and return contracts in the XML."""
-    name = function.findtext("name")
-    if not has_text(function.find("briefdescription")):
-        raise ValueError(f"{name}: missing brief")
+def check_parameters(function, name):
+    """Match the declared names to documented inputs and outputs, preserving duplicates."""
+    # A lone unnamed void marks an empty C parameter list.
     parameters = [
         param.findtext("declname")
         for param in function.findall("param")
@@ -85,10 +131,25 @@ def check_function(function):
         documented.extend(node.text for node in item.findall("parameternamelist/parametername"))
     if not all(parameters) or not all(documented) or sorted(parameters) != sorted(documented):
         raise ValueError(f"{name}: expected parameters {parameters}, documented {documented}")
+
+
+def check_returns(function, name):
+    """Accept a return section or individual return codes for a non-void function."""
+    if function.findtext("type") == "void":
+        return
     returns = function.findall(".//simplesect[@kind='return']")
     returns.extend(function.findall(".//parameterlist[@kind='retval']//parameterdescription"))
-    if function.findtext("type") != "void" and (not returns or not all(map(has_text, returns))):
+    if not returns or not all(map(has_text, returns)):
         raise ValueError(f"{name}: missing return value")
+
+
+def check_function(function):
+    """Check documented parameter names, descriptions and return contracts in the XML."""
+    name = function.findtext("name")
+    if not has_text(function.find("briefdescription")):
+        raise ValueError(f"{name}: missing brief")
+    check_parameters(function, name)
+    check_returns(function, name)
 
 
 def expected_functions(parser, path):
@@ -152,22 +213,26 @@ def check_file(output, refid, expected, targets):
     return functions
 
 
+def direct_callees(graph, caller):
+    """Resolve Graphviz node IDs within this SVG, joining labels split across lines."""
+    labels = {
+        group.findtext("{*}title"): "".join(node.text or "" for node in group.findall(".//{*}text"))
+        for group in graph.findall(".//{*}g[@class='node']")
+    }
+    children = set()
+    for edge in graph.findall(".//{*}g[@class='edge']"):
+        source, _, target = edge.findtext("{*}title", "").partition("->")
+        if labels.get(source) == caller and target in labels:
+            children.add(labels[target])
+    return children
+
+
 def check_graph(html):
-    """Accept different Doxygen anchor hashes and Graphviz line breaks."""
+    """Require all direct compaction calls in the same generated diagram."""
+    caller = "members_compact"
+    required = COMPACTION - {caller}
     for path in html.glob("*_cgraph.svg"):
-        graph = ET.parse(path)
-        labels = {
-            group.findtext("{*}title"): "".join(
-                node.text or "" for node in group.findall(".//{*}text")
-            )
-            for group in graph.findall(".//{*}g[@class='node']")
-        }
-        children = set()
-        for edge in graph.findall(".//{*}g[@class='edge']"):
-            source, _, target = edge.findtext("{*}title", "").partition("->")
-            if labels.get(source) == "members_compact":
-                children.add(labels.get(target))
-        if COMPACTION - {"members_compact"} <= children:
+        if required <= direct_callees(ET.parse(path), caller):
             return
     raise ValueError("missing compaction SVG call graph")
 
@@ -226,6 +291,15 @@ def check_function_index(page, functions, expected):
         raise ValueError(f"{page}: function index differs from file XML: {changed}")
 
 
+def check_declared_names(page, index_entries, expected):
+    """A generated page can only describe functions present in its C source."""
+    seen = set()
+    for name in index_entries.values():
+        if name not in expected or name in seen:
+            raise ValueError(f"{page}: unexpected or duplicate function: {name}")
+        seen.add(name)
+
+
 def verify_pages(output, sources):
     index = ET.parse(output / "xml" / "index.xml")
     files = documentation_files(ET.parse(output / "xml" / "Doxyfile.xml"), index, sources)
@@ -239,6 +313,7 @@ def verify_pages(output, sources):
         if name == "member_snapshot.c" and "members_compact" in symbols:
             required = expected - {"members_compact"}
         page = files[name]
+        check_declared_names(page, pages[page], expected)
         functions = check_file(output, page, required, targets)
         check_function_index(page, functions, pages[page])
         symbols.update(expected)

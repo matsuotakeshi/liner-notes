@@ -5,17 +5,19 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import shlex
 import sys
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import zipfile
 from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'ci'))
 from freebsd_upgrade_root import (
+    SOURCE_HELPER,
     select_package_run,
     unpack_package,
     validate_jail_paths,
@@ -25,6 +27,124 @@ from freebsd_upgrade_root import (
     published_freebsd_candidate,
 )
 import install_freebsd_upgrade_helper as installer
+
+
+class FreshInstallChecks(unittest.TestCase):
+    """Simulate the disposable jail without invoking pkg, pw or any filesystem mutation."""
+
+    def setUp(self):
+        modules = patch.dict(sys.modules, pwd=Mock(), grp=Mock())
+        self.addCleanup(modules.stop)
+        modules.start()
+        import freebsd_jail_state as state
+
+        self.state = state
+
+    def test_busy_service_rejected_by_real_or_saved_identity(self):
+        for identity in ('64964 0 0', '0 64964 0', '0 0 64964'):
+            with self.subTest(identity=identity), self.assertRaises(AssertionError):
+                self.state.require_stopped(Mock(return_value=identity), {64964})
+        self.state.require_stopped(Mock(return_value='0 0 0'), {64964})
+
+    def test_foreign_package_claim_on_retained_tree_rejected(self):
+        root = '/usr/local/etc/liner-notes'
+        for claims in ([root + '/operator.conf', ''], ['', root]):
+            with self.subTest(claims=claims):
+                query = Mock(side_effect=claims)
+                with self.assertRaisesRegex(ValueError, 'Another installed package'):
+                    self.state._check_retained_paths('pkg', query, [root], {}, {}, set())
+
+    def test_last_tree_failure_stops_before_first_move_or_account_removal(self):
+        class FakePath(PurePosixPath):
+            mkdir = Mock()
+            rename = Mock()
+
+            def resolve(self):
+                return self
+
+        command = Mock(side_effect=['1', 'liner-ci.invalid', '0 0 0', '', 'base', '', ''])
+        context = Mock()
+        context.geteuid.return_value = 0
+        context.path.lexists.return_value = True
+        retained = Mock(side_effect=[None, ValueError('last tree refused')])
+        with patch.multiple(
+            self.state,
+            Path=FakePath,
+            __file__='/ci/source/ci/freebsd_jail_state.py',
+            os=context,
+            sys=Mock(platform='freebsd'),
+            _fixture_accounts=Mock(return_value={'liner_notes': 64964}),
+            directory_info=Mock(return_value=Mock(st_uid=0)),
+            validate_retained_tree=retained,
+        ):
+            with self.assertRaisesRegex(ValueError, 'last tree refused'):
+                self.state.fresh_install('pkg', 'candidate', '1', command, Mock(), {}, {}, set())
+        self.assertEqual(
+            [call.args[0].as_posix() for call in retained.call_args_list],
+            ['/usr/local/etc/liner-notes', '/usr/local/share/liner-notes'],
+        )
+        FakePath.rename.assert_not_called()
+        self.assertEqual(command.call_args.args[0], ['pkg', 'query', '-a', '%D'])
+
+
+class InstalledHelpers(unittest.TestCase):
+    """Cross-check fixed sources without executing either root setup script."""
+
+    def test_installer_and_preflight_cover_the_same_helpers(self):
+        tree = ast.parse((ROOT / 'ci/install_freebsd_upgrade_helper.py').read_bytes())
+        (targets,) = [
+            node.value
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', None) == 'targets'
+        ]
+        installed = [
+            (ast.literal_eval(name), ast.literal_eval(path.args[0]), ast.literal_eval(mode))
+            for path, name, mode in (entry.elts for entry in targets.elts)
+        ]
+        entry = '/usr/local/libexec/liner-notes-freebsd-upgrade-ci'
+        module = '/usr/local/libexec/liner-notes-ci/selinux_root.py'
+        self.assertCountEqual(
+            installed,
+            [('freebsd_upgrade_root.py', entry, 0o755), ('selinux_root.py', module, 0o644)],
+        )
+        self.assertEqual(SOURCE_HELPER, Path(module))
+
+        workflow = (ROOT / '.github/workflows/freebsd-upgrade-acceptance.yml').read_text()
+        before_start, start, _ = workflow.partition(f'sudo -n {entry}')
+        self.assertTrue(start)
+        pairs, check = before_start.split('for pair in ', 1)[1].split('; do', 1)
+        self.assertCountEqual(
+            shlex.split(pairs), [f'ci/{name}:{path}' for name, path, _ in installed]
+        )
+        self.assertIn('test "$actual" = "$expected"', check.split('done', 1)[0])
+
+    def test_template_checks_all_local_inputs_against_reviewed_source(self):
+        path = ROOT / 'ci/prepare_freebsd_upgrade_template.py'
+        tree = ast.parse(path.read_bytes())
+        expected = [
+            path.name,
+            'freebsd_upgrade_root.py',
+            'selinux_root.py',
+            'freebsd_fixture_permissions.py',
+        ]
+        (main,) = [
+            node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'main'
+        ]
+        ownership, identity = [
+            node
+            for node in main.body
+            if isinstance(node, ast.For) and isinstance(node.iter, ast.Tuple)
+        ]
+        for check in (ownership, identity):
+            self.assertCountEqual(ast.literal_eval(check.iter), expected)
+        self.assertEqual(ast.unparse(ownership.body[0].value.func), 'shared.trusted')
+        requirement = identity.body[0].value
+        self.assertEqual(ast.unparse(requirement.func), 'require')
+        comparison = ast.parse(
+            "(reviewed / 'ci' / name).read_bytes() == (SOURCE / 'ci' / name).read_bytes()",
+            mode='eval',
+        )
+        self.assertEqual(ast.dump(requirement.args[0]), ast.dump(comparison.body))
 
 
 class Boundary(unittest.TestCase):

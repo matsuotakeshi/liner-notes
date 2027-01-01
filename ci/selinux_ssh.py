@@ -2,6 +2,7 @@
 """SSH Enforcing fixture. Client checks are also run in Hosted CI without MAC."""
 
 import argparse
+from contextlib import closing
 import hashlib
 import os
 import re
@@ -89,6 +90,74 @@ def key_fixture(fixture):
     return dict(host=host, client=client, keys=keys, canary=canary, port=port)
 
 
+def check_terminal_session(transport, screen, mail_prompt, ssh_error):
+    """Check the BBS terminal and deny any extra command channel."""
+    assert b'PONG' in screen.cmd('PING')
+    assert '日本語'.encode() in screen.cmd('ECHO 日本語')
+    assert b'Persisted under Enforcing' in screen.cmd('READ 1')
+    # Alice's sent-mail view is independent of Bob's unread state.
+    assert b'Private mail under Enforcing' in screen.cmd('MAIL READ 1', mail_prompt)
+    screen.cmd('0')
+    channel = None
+    try:
+        channel = transport.open_session(timeout=10)
+        channel.exec_command('id')
+    except (ssh_error, EOFError, OSError):
+        pass
+    else:
+        raise AssertionError('Extra SSH channel/exec was accepted')
+    finally:
+        if channel is not None:
+            channel.close()
+
+
+def check_first_channel(transport, ssh_error):
+    """Require a first session to open. Only refusal of the command counts here."""
+    channel = transport.open_session(timeout=10)
+    try:
+        channel.exec_command('id')
+    except (ssh_error, EOFError, OSError):
+        return
+    raise AssertionError('First-channel SSH exec was accepted')
+
+
+def check_door_disconnects(connect):
+    """Check each Door exit and wait for its process after the transport closes."""
+    for keypress in ('q', 'x', None):
+        transport, screen = connect(password='selinux-only-fixture-password')
+        with closing(transport):
+            result = screen.cmd('DOOR 1', b'KEY> ')
+            assert b'DENIED' in result, 'Door must reach its MAC rejection probe'
+            from test_door_resize import gone
+
+            pid = int(re.search(rb'CONFINED (\d+) DENIED', result)[1])
+            if keypress is not None:
+                assert b'Back to BBS' in screen.cmd(keypress)
+        gone(pid)
+        time.sleep(1.1)
+
+
+def authenticate_client(transport, expected, *, password, public):
+    """Verify the host before submitting the selected fixture credential."""
+    transport.start_client(timeout=10)
+    assert transport.get_remote_server_key().get_base64() == expected
+    if public is not None:
+        transport.auth_publickey('alice', public)
+    else:
+        transport.auth_password('alice', password)
+    assert transport.is_authenticated()
+
+
+def start_terminal(transport, screen_type):
+    """Open the PTY and wait for the BBS prompt before returning the screen."""
+    channel = transport.open_session(timeout=10)
+    channel.get_pty(term='xterm', width=80, height=24)
+    channel.invoke_shell()
+    screen = screen_type(channel)
+    screen.until()
+    return screen
+
+
 def probe(port, host, private, *, door=False):
     import paramiko
     from ssh_screen import Screen, MAIL_PROMPT, loopback_transport
@@ -99,20 +168,8 @@ def probe(port, host, private, *, door=False):
     def connect(password=None, public=None, shell=True):
         transport = loopback_transport(port)
         try:
-            transport.start_client(timeout=10)
-            assert transport.get_remote_server_key().get_base64() == expected
-            if public is not None:
-                transport.auth_publickey('alice', public)
-            else:
-                transport.auth_password('alice', password)
-            assert transport.is_authenticated()
-            if not shell:
-                return transport, None
-            channel = transport.open_session(timeout=10)
-            channel.get_pty(term='xterm', width=80, height=24)
-            channel.invoke_shell()
-            screen = Screen(channel)
-            screen.until()
+            authenticate_client(transport, expected, password=password, public=public)
+            screen = start_terminal(transport, Screen) if shell else None
             return transport, screen
         except BaseException:
             transport.close()
@@ -129,55 +186,15 @@ def probe(port, host, private, *, door=False):
     time.sleep(1.1)
     for credentials in ({'password': 'selinux-only-fixture-password'}, {'public': key}):
         transport, screen = connect(**credentials)
-        try:
-            assert b'PONG' in screen.cmd('PING')
-            assert '日本語'.encode() in screen.cmd('ECHO 日本語')
-            assert b'Persisted under Enforcing' in screen.cmd('READ 1')
-            # Alice's sent-mail view is independent of Bob's unread state.
-            assert b'Private mail under Enforcing' in screen.cmd('MAIL READ 1', MAIL_PROMPT)
-            screen.cmd('0')
-            channel = None
-            try:
-                channel = transport.open_session(timeout=10)
-                channel.exec_command('id')
-            except (paramiko.SSHException, EOFError, OSError):
-                pass
-            else:
-                raise AssertionError('Extra SSH channel/exec was accepted')
-            finally:
-                if channel is not None:
-                    channel.close()
-        finally:
-            transport.close()
+        with closing(transport):
+            check_terminal_session(transport, screen, MAIL_PROMPT, paramiko.SSHException)
         time.sleep(1.1)
     transport, _ = connect(password='selinux-only-fixture-password', shell=False)
-    try:
-        channel = transport.open_session(timeout=10)
-        try:
-            channel.exec_command('id')
-        except (paramiko.SSHException, EOFError, OSError):
-            pass
-        else:
-            raise AssertionError('First-channel SSH exec was accepted')
-    finally:
-        transport.close()
+    with closing(transport):
+        check_first_channel(transport, paramiko.SSHException)
     time.sleep(1.1)
     if door:
-        for keypress in ('q', 'x', None):
-            transport, screen = connect(password='selinux-only-fixture-password')
-            try:
-                result = screen.cmd('DOOR 1', b'KEY> ')
-                assert b'DENIED' in result, 'Door must reach its MAC rejection probe'
-                import re
-                from test_door_resize import gone
-
-                pid = int(re.search(rb'CONFINED (\d+) DENIED', result)[1])
-                if keypress is not None:
-                    assert b'Back to BBS' in screen.cmd(keypress)
-            finally:
-                transport.close()
-            gone(pid)
-            time.sleep(1.1)
+        check_door_disconnects(connect)
     print('PASS SSH password/key, host pinning, article/mail, UTF-8 and exec denial', flush=True)
 
 

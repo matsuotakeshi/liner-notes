@@ -18,6 +18,7 @@ case "$target:$ID:$VERSION_ID" in
     ;;
   rocky10:rocky:10|rocky10:rocky:10.*)
     export CI_DISPOSABLE_ROCKY=1
+    python3 ci/rocky_mirrors.py
     old=(/out/*.rpm)
     new=(/next/*.rpm)
     dnf install -y --setopt=install_weak_deps=False epel-release

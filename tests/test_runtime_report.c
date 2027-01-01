@@ -10,13 +10,15 @@ static BoardResult result;
 static char expected[BOARD_REPLY];
 static unsigned ticks;
 static int ready;
+static const Session *secret_input;
 
 static uint64_t sample_time(void) {
     return 10999 + (ticks++ % 2);
 }
 
 SessionUiSnapshot session_ui_snapshot(const Session *session) {
-    return (SessionUiSnapshot){.menu = 1, .editing = session->core.id == 17};
+    return (SessionUiSnapshot){
+        .menu = 1, .editing = session->core.id == 17, .secret = session == secret_input};
 }
 
 int ln_ssh_ready(const LnSsh *ssh) {
@@ -61,6 +63,22 @@ static void transfer_deadline(Connection *c) {
     assert(connection_time_check(&policy, &clock, &after, 11000).decision == CONNECTION_DROP);
 }
 
+/* A ready transport can still have a secret prompt. Check the two paths
+ * independently so a prompt on one line cannot change the other line. */
+static void secret_prompts(const RuntimePeers *peers, const Connection *guest,
+                           const Connection *ssh) {
+    secret_input = &guest->app;
+    compare_reports(peers, 3);
+    assert(strstr(result.text, "CONNECTION 8 guest AUTH TELNET "));
+    assert(strstr(result.text, "CONNECTION 3 guest BBS SSH "));
+
+    secret_input = &ssh->app;
+    compare_reports(peers, 3);
+    assert(strstr(result.text, "CONNECTION 8 guest BBS TELNET "));
+    assert(strstr(result.text, "CONNECTION 3 guest AUTH SSH "));
+    secret_input = NULL;
+}
+
 int main(void) {
     RuntimePeers peers = {0};
     assert(runtime_peers_init(&peers, 5));
@@ -98,6 +116,7 @@ int main(void) {
     assert(runtime_connection_state(ssh).secret);
     ready = 1;
     assert(!runtime_connection_state(ssh).secret);
+    secret_prompts(&peers, guest, ssh);
     runtime_peers_release(member);
     runtime_peers_release(guest);
     compare_reports(&peers, 1);

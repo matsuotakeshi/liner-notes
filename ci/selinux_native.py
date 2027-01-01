@@ -7,6 +7,7 @@ Do not invoke from a PR: the orchestrator must pin reviewed main first.
 
 import argparse
 import asyncio
+from contextlib import AsyncExitStack
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tests'), str(ROOT / 'scripts')]
@@ -377,12 +379,23 @@ telnet = true
     fixture.results.append({'web': 'HTTP login/article and original-data MAC denial'})
 
 
-async def link_probe(fixture, core_port, *, password_name='password', script_directory=None):
-    from cryptography.hazmat.primitives.serialization import load_pem_private_key
-    from webui.bridge import Bridge
-    import link_transport
-    from link_store import Store
+class LinkSites(NamedTuple):
+    own: Path
+    peer: Path
+    own_id: str
+    peer_id: str
+    certificate: Path
+    password: Path
+    port: int
+    peer_port: int
+    board: str
 
+    @property
+    def private(self):
+        return self.own / 'identity'
+
+
+def prepare_link_sites(fixture, password_name, link_transport):
     own = fixture.directory('link', 'liner_notes_link_data_t')
     private = own / 'identity'
     own_id = link_transport.generate(private, 'Confined fixture')
@@ -404,20 +417,33 @@ async def link_probe(fixture, core_port, *, password_name='password', script_dir
         fixture.port('liner_notes_link_port_t'),
     )
     board = 'a' * 64
-    _, own_public = link_transport.certificate_node(private / 'identity.crt')
-    _, peer_public = link_transport.certificate_node(certificate)
+    return LinkSites(own, peer, own_id, peer_id, certificate, password, port, peer_port, board)
+
+
+def open_peer_store(fixture, password_name, link_transport):
+    """Return both sites and their open peer store. The caller owns the store."""
+    from cryptography.hazmat.primitives.serialization import load_pem_private_key
+    from link_store import Store
+
+    sites = prepare_link_sites(fixture, password_name, link_transport)
+    _, own_public = link_transport.certificate_node(sites.private / 'identity.crt')
+    _, peer_public = link_transport.certificate_node(sites.certificate)
     origins = {
-        own_id: {'public': own_public, 'boards': {board}},
-        peer_id: {'public': peer_public, 'boards': {board}},
+        sites.own_id: {'public': own_public, 'boards': {sites.board}},
+        sites.peer_id: {'public': peer_public, 'boards': {sites.board}},
     }
-    key = load_pem_private_key((peer / 'identity/identity.key').read_bytes(), None)
-    store = Store(peer / 'peer.sqlite', key, origins, {own_id: origins[own_id]})
+    key = load_pem_private_key((sites.peer / 'identity/identity.key').read_bytes(), None)
+    store = Store(sites.peer / 'peer.sqlite', key, origins, {sites.own_id: origins[sites.own_id]})
+    return sites, store
+
+
+def seed_peer(store, sites):
     store.accept(
         store.sign(
             dict(
                 version=1,
-                origin=peer_id,
-                board=board,
+                origin=sites.peer_id,
+                board=sites.board,
                 article='b' * 64,
                 parent=None,
                 revision=1,
@@ -429,96 +455,121 @@ async def link_probe(fixture, core_port, *, password_name='password', script_dir
             )
         )
     )
-    context = link_transport.context(peer / 'identity', [private / 'identity.crt'], server=True)
-    peer_client = link_transport.context(peer / 'identity', [private / 'identity.crt'])
-    server = await asyncio.start_server(
-        lambda r, w: link_transport.serve(store, r, w), '127.0.0.1', peer_port, ssl=context
-    )
-    bridge = await Bridge('127.0.0.1', core_port, timeout=10).open()
-    unit = None
-    try:
-        await bridge.command('LOGIN link')
-        await bridge.command('selinux-only-fixture-password')
-        assert bridge.state['user'] == 3
-        config = fixture.text(
-            'link.toml',
-            f'''[node]
-identity = "{private}"
-database = "{own / 'link.sqlite'}"
+
+
+def link_config(fixture, core_port, sites):
+    return fixture.text(
+        'link.toml',
+        f'''[node]
+identity = "{sites.private}"
+database = "{sites.own / 'link.sqlite'}"
 listen = "127.0.0.1"
-port = {port}
+port = {sites.port}
 interval = 1
 rotate_tls = true
 [bbs]
 host = "127.0.0.1"
 port = {core_port}
 login = "link"
-password_file = "{password}"
+password_file = "{sites.password}"
 [[boards]]
-id = "{board}"
+id = "{sites.board}"
 local = 1
 [[origins]]
-certificate = "{certificate}"
-boards = ["{board}"]
+certificate = "{sites.certificate}"
+boards = ["{sites.board}"]
 [[peers]]
-certificate = "{certificate}"
-boards = ["{board}"]
+certificate = "{sites.certificate}"
+boards = ["{sites.board}"]
 host = "127.0.0.1"
-port = {peer_port}
+port = {sites.peer_port}
 ''',
-            'liner_notes_link_etc_t',
-        )
-        scripts = script_directory
-        if scripts is None:
-            scripts = fixture.path / 'source/scripts'
-            copy_public_code(ROOT / 'scripts', scripts)
-            fixture.label(scripts, 'liner_notes_ro_t', True)
-        entry = fixture.text(
-            'link-entry',
-            '#!/usr/bin/python3 -B\nimport sys,runpy\n'
-            f'sys.path.insert(0,{str(scripts)!r})\n'
-            f'runpy.run_path({str(scripts / "link_service.py")!r},run_name="__main__")\n',
-            'liner_notes_link_exec_t',
-            True,
-        )
-        unit = fixture.start(
-            'link', entry, ['serve', '--config', str(config)], own, 'liner_notes_link_t'
-        )
-        for _ in range(150):
-            # Exchanges are pull-based in both directions. The peer server
-            # supplies incoming events; it cannot receive the daemon's exports
-            # until this peer explicitly pulls from the confined listener.
-            try:
-                await link_transport.pull(store, own_id, '127.0.0.1', port, peer_client)
-            except ConnectionRefusedError:
-                await asyncio.sleep(0.2)
-                continue
-            result = await bridge.command('READ 2')
-            exports = store.db.execute(
-                'SELECT envelope FROM events WHERE origin=?', (own_id,)
-            ).fetchall()
-            if 'Signed incoming body' in result['text'] and any(
-                'Persisted under Enforcing' in json.loads(row[0])['event'].get('body', '')
-                for row in exports
-            ):
-                break
+        'liner_notes_link_etc_t',
+    )
+
+
+def start_link_service(fixture, scripts, config, own):
+    if scripts is None:
+        scripts = fixture.path / 'source/scripts'
+        copy_public_code(ROOT / 'scripts', scripts)
+        fixture.label(scripts, 'liner_notes_ro_t', True)
+    entry = fixture.text(
+        'link-entry',
+        '#!/usr/bin/python3 -B\nimport sys,runpy\n'
+        f'sys.path.insert(0,{str(scripts)!r})\n'
+        f'runpy.run_path({str(scripts / "link_service.py")!r},run_name="__main__")\n',
+        'liner_notes_link_exec_t',
+        True,
+    )
+    return fixture.start(
+        'link', entry, ['serve', '--config', str(config)], own, 'liner_notes_link_t'
+    )
+
+
+async def verify_link_exchange(link_transport, store, sites, peer_client, bridge):
+    for _ in range(150):
+        # Exchanges are pull-based in both directions. The peer server
+        # supplies incoming events; it cannot receive the daemon's exports
+        # until this peer explicitly pulls from the confined listener.
+        try:
+            await link_transport.pull(store, sites.own_id, '127.0.0.1', sites.port, peer_client)
+        except ConnectionRefusedError:
             await asyncio.sleep(0.2)
-        else:
-            raise AssertionError('Confined signed import/export did not converge')
-        assert (private / 'tls-current.json').is_file()
-        fixture.results.append({'link': 'signed TLS import/export, dedicated domain, TLS rotation'})
-    finally:
+            continue
+        result = await bridge.command('READ 2')
+        exports = store.db.execute(
+            'SELECT envelope FROM events WHERE origin=?', (sites.own_id,)
+        ).fetchall()
+        if 'Signed incoming body' in result['text'] and any(
+            'Persisted under Enforcing' in json.loads(row[0])['event'].get('body', '')
+            for row in exports
+        ):
+            break
+        await asyncio.sleep(0.2)
+    else:
+        raise AssertionError('Confined signed import/export did not converge')
+
+
+async def link_probe(fixture, core_port, *, password_name='password', script_directory=None):
+    """Run the two-way link check in both SELinux and AppArmor fixtures."""
+    from webui.bridge import Bridge
+    import link_transport
+
+    async with AsyncExitStack() as cleanup:
+        sites, store = open_peer_store(fixture, password_name, link_transport)
+        cleanup.callback(store.close)
+        seed_peer(store, sites)
+        context = link_transport.context(
+            sites.peer / 'identity', [sites.private / 'identity.crt'], server=True
+        )
+        peer_client = link_transport.context(
+            sites.peer / 'identity', [sites.private / 'identity.crt']
+        )
+        server = await asyncio.start_server(
+            lambda r, w: link_transport.serve(store, r, w),
+            '127.0.0.1',
+            sites.peer_port,
+            ssl=context,
+        )
+        cleanup.push_async_callback(server.wait_closed)
+        cleanup.callback(server.close)
+        bridge = await Bridge('127.0.0.1', core_port, timeout=10).open()
+        cleanup.push_async_callback(bridge.close)
+        await bridge.command('LOGIN link')
+        await bridge.command('selinux-only-fixture-password')
+        assert bridge.state['user'] == 3
+        config = link_config(fixture, core_port, sites)
+        unit = start_link_service(fixture, script_directory, config, sites.own)
         if unit:
-            # Keep servicing the peer while the daemon finishes an in-flight
-            # pull during orderly shutdown; blocking this loop can deadlock it.
-            await asyncio.to_thread(fixture.stop, unit)
-        await bridge.close()
-        server.close()
-        await server.wait_closed()
-        store.close()
+            # Stop before closing the peer, without blocking its in-flight pull.
+            cleanup.push_async_callback(asyncio.to_thread, fixture.stop, unit)
+        await verify_link_exchange(link_transport, store, sites, peer_client, bridge)
+        assert (sites.private / 'tls-current.json').is_file()
+        fixture.results.append({'link': 'signed TLS import/export, dedicated domain, TLS rotation'})
 
 
-def transfer_fixture(fixture, core, secret):
+def stage_transfer_binaries(fixture):
+    """Resolve both lrzsz tools before staging either under its fixed probe name."""
     receiver = shutil.which('lrz') or shutil.which('rz')
     sender = shutil.which('lsz') or shutil.which('sz')
     if not receiver or not sender:
@@ -530,6 +581,11 @@ def transfer_fixture(fixture, core, secret):
         target.chmod(0o755)
         fixture.label(target, 'bin_t')
         copies.append(target)
+    return copies
+
+
+def transfer_fixture(fixture, core, secret):
+    copies = stage_transfer_binaries(fixture)
     spool = fixture.directory('spool', 'liner_notes_spool_t')
     marker = spool / 'mac-probe'
     scripts = fixture.path / 'transfer-scripts'
@@ -574,6 +630,17 @@ def confined_transfer_process(pid):
     assert Path(f'/proc/{pid}/attr/current').read_text().split(':')[2] == 'liner_notes_transfer_t'
 
 
+def wait_for_transfer_marker(marker, previous):
+    """Wait for a denial marker with a PID different from the previous transfer."""
+    for _ in range(100):
+        if marker.exists():
+            value = marker.read_text()
+            if value.isdigit() and int(value) != previous:
+                return int(value)
+        time.sleep(0.02)
+    raise AssertionError('Confined transfer helper never reached its denial probe')
+
+
 def transfer_probe(fixture, port, marker, binaries, *, observe=confined_transfer_process):
     from test_telnet import Client
     from test_zmodem_menu import transfer
@@ -597,15 +664,7 @@ def transfer_probe(fixture, port, marker, binaries, *, observe=confined_transfer
             ('ZDOWNLOAD 1', binaries[0], ['--restricted'], output, b'sent ('),
         ):
             c.cmd(command, b'1 GiB.\r\n')
-            for _ in range(100):
-                if marker.exists():
-                    value = marker.read_text()
-                    if value.isdigit() and int(value) != last:
-                        last = int(value)
-                        break
-                time.sleep(0.02)
-            else:
-                raise AssertionError('Confined transfer helper never reached its denial probe')
+            last = wait_for_transfer_marker(marker, last)
             observe(last)
             try:
                 code, text, error = transfer(c, str(program), arguments, directory)
@@ -686,16 +745,13 @@ def admin_probe(fixture, vault, *, observe=confined_admin_process, launch=confin
     )
 
 
-def maintenance_probe(
-    fixture, core, *, observe=confined_admin_process, launch=confined_admin_launch
-):
-    backup = fixture.directory('backups', 'liner_notes_backup_t')
+def prepare_maintenance_entry(fixture):
     converter = fixture.path / 'dbconvert'
     shutil.copyfile(ROOT / 'dbconvert', converter)
     converter.chmod(0o755)
     fixture.label(converter, 'liner_notes_admin_exec_t')
     scripts = fixture.path / 'transfer-scripts'
-    entry = fixture.text(
+    return fixture.text(
         'maintenance-entry',
         '#!/usr/bin/python3 -B\n'
         'import os,sys,time,runpy\n'
@@ -709,6 +765,24 @@ def maintenance_probe(
         'liner_notes_admin_exec_t',
         True,
     )
+
+
+def maintenance_commands(working, archive, restored, exported, tools_dir):
+    """Use only the private working copy for SQL reads and verify before restoring."""
+    source = ['--root', working, '--database', working / 'notes.sqlite', '--board', 'notes']
+    return (
+        ['db-backup', *source, '--members', 'members', archive],
+        ['verify', archive],
+        ['db-restore', archive, restored, '--database', 'notes.sqlite', '--tools-dir', tools_dir],
+        ['db-export', *source, exported],
+    )
+
+
+def maintenance_probe(
+    fixture, core, *, observe=confined_admin_process, launch=confined_admin_launch
+):
+    backup = fixture.directory('backups', 'liner_notes_backup_t')
+    entry = prepare_maintenance_entry(fixture)
     archive, restored, exported = (
         backup / 'instance.tar.gz',
         backup / 'restored',
@@ -720,40 +794,7 @@ def maintenance_probe(
     admin_command(
         fixture, [entry, 'fixture-copy', core, working], observe=observe, launch=launch, timeout=60
     )
-    for arguments in (
-        [
-            'db-backup',
-            '--root',
-            working,
-            '--database',
-            working / 'notes.sqlite',
-            '--board',
-            'notes',
-            '--members',
-            'members',
-            archive,
-        ],
-        ['verify', archive],
-        [
-            'db-restore',
-            archive,
-            restored,
-            '--database',
-            'notes.sqlite',
-            '--tools-dir',
-            fixture.path,
-        ],
-        [
-            'db-export',
-            '--root',
-            working,
-            '--database',
-            working / 'notes.sqlite',
-            '--board',
-            'notes',
-            exported,
-        ],
-    ):
+    for arguments in maintenance_commands(working, archive, restored, exported, fixture.path):
         admin_command(fixture, [entry, *arguments], observe=observe, launch=launch, timeout=60)
     # vaultctl reads portable index.dat, not the runtime's authoritative SQL
     # stream. Inspect only the new private export; never the stale original.
@@ -778,147 +819,190 @@ def core_arguments(arguments, bootstrap=False):
     return result
 
 
+class CoreScenario(NamedTuple):
+    """Paths and arguments shared by the three starts and the restored instance."""
+
+    core: Path
+    executable: Path
+    port: int
+    args: list[str]
+    ssh_python: Path
+    ssh: dict
+    secret: Path
+    marker: Path
+    binaries: list[Path]
+
+
+def prepare_door_config(fixture, games, ssh, secret):
+    """Require both label denials before the test game accepts input."""
+    game = fixture.text(
+        'door',
+        '#!/usr/bin/python3 -B\n'
+        'import os,sys,tty\n'
+        'from pathlib import Path\n'
+        'tty.setraw(0)\n'
+        'try:\n'
+        f'    Path({str(ssh["canary"])!r}).read_text()\n'
+        'except PermissionError:\n'
+        '    pass\n'
+        'else:\n'
+        '    raise RuntimeError("Door read SSH host-key label")\n'
+        'try:\n'
+        f'    Path({str(secret)!r}).read_text()\n'
+        'except PermissionError:\n'
+        '    print("CONFINED",os.getpid(),"DENIED\\r\\nKEY> ",end="",flush=True)\n'
+        'else:\n'
+        '    raise RuntimeError("Door read BBS data")\n'
+        'key=os.read(0,1)\n'
+        'sys.exit(42 if key==b"x" else 0)\n',
+        'liner_notes_door_exec_t',
+        True,
+    )
+    return fixture.text(
+        'doors.conf', f'1|0|30|{game}|{games}|MAC probe|dorinfo1:1\n', 'liner_notes_etc_t'
+    )
+
+
+def prepare_core_scenario(fixture):
+    from ci.selinux_ssh import key_fixture, prepare_client
+    from ci.native_ssh import build_command
+
+    # Rebuild explicitly: the helper initially builds the non-SSH baseline.
+    # This changes only this run's admitted source copy, never OS packages.
+    build = build_command('rocky')
+    subprocess.run([*build, '-B'], cwd=ROOT, check=True, timeout=300)
+    ssh_python = prepare_client()
+    ssh = key_fixture(fixture)
+    core = fixture.directory('core', 'liner_notes_data_t')
+    games = fixture.directory('games', 'liner_notes_door_data_t')
+    executable = fixture.path / 'runtime'
+    shutil.copyfile(ROOT / 'runtime', executable)
+    executable.chmod(0o755)
+    fixture.label(executable, 'liner_notes_exec_t')
+    # Same DAC uid for both domains deliberately proves that MAC denies it.
+    secret = core / 'fixture-secret'
+    secret.write_text('synthetic data, not a real credential')
+    secret.chmod(0o644)
+    fixture.label(secret, 'liner_notes_data_t')
+    helper, vault, marker, binaries = transfer_fixture(fixture, core, secret)
+    config = prepare_door_config(fixture, games, ssh, secret)
+    accounts = fixture.text('link-accounts', '1 3\n', 'liner_notes_etc_t')
+    port = fixture.port('liner_notes_port_t')
+    display = fixture.path / 'display'
+    copy_public_code(ROOT / 'resources/default', display)
+    fixture.label(display, 'liner_notes_ro_t', True)
+    args = [
+        '--telnet',
+        '--menu',
+        '--lang',
+        'en',
+        '--doors',
+        str(config),
+        '--display-dir',
+        str(display),
+        '--ssh-port',
+        str(ssh['port']),
+        '--ssh-host-key',
+        str(ssh['host']),
+        '--ssh-member-keys',
+        str(ssh['keys']),
+        '--link-accounts',
+        str(accounts),
+        '--vault-dir',
+        str(vault),
+        '--zmodem-helper',
+        str(helper),
+        '--database-structured',
+        str(core / 'notes.sqlite'),
+        str(port),
+        str(core / 'notes'),
+        str(core / 'members'),
+    ]
+    return CoreScenario(core, executable, port, args, ssh_python, ssh, secret, marker, binaries)
+
+
+def check_connected_services(fixture, scenario):
+    """Exercise the services once the bootstrap accounts exist."""
+    port = scenario.port
+    ssh = scenario.ssh
+    door_probe(port)
+    subprocess.run(
+        [
+            str(scenario.ssh_python),
+            '-B',
+            str(ROOT / 'ci/selinux_ssh.py'),
+            '--port',
+            str(ssh['port']),
+            '--host',
+            str(ssh['host']),
+            '--client',
+            str(ssh['client']),
+            '--door',
+        ],
+        check=True,
+        timeout=120,
+    )
+    fixture.results.append(
+        {
+            'ssh': 'password/key, pinned host, articles/mail, UTF-8, exec denial, Door lifecycle and key-label MAC denial'
+        }
+    )
+    web_fixture(fixture, port, scenario.secret)
+    asyncio.run(link_probe(fixture, port))
+    transfer_probe(fixture, port, scenario.marker, scenario.binaries)
+
+
+def check_core_restarts(fixture, scenario):
+    port = scenario.port
+    for iteration in range(3):
+        # A link allowlist may only reference existing members. Bootstrap
+        # the fresh database first, then enable the fixed test account.
+        current = core_arguments(scenario.args, bootstrap=iteration == 0)
+        unit = fixture.start(
+            'core' + str(iteration), scenario.executable, current, scenario.core, 'liner_notes_t'
+        )
+        # Readiness retries are safe: only connection attempts precede writes.
+        fixture.ready(port)
+        asyncio.run(bbs_probe(port, iteration == 0))
+        if iteration == 1:
+            check_connected_services(fixture, scenario)
+        fixture.stop(unit)
+
+
+def relocated_arguments(arguments, source, target):
+    """Retarget only descendants of the given directory, keeping sibling paths intact."""
+    prefix = str(source)
+    return [
+        str(target) + value[len(prefix) :] if value.startswith(prefix + '/') else value
+        for value in arguments
+    ]
+
+
+def check_recovered_core(fixture, scenario):
+    restored = maintenance_probe(fixture, scenario.core)
+    restored_args = relocated_arguments(scenario.args, scenario.core, restored)
+    # Its parent is an administrator-only backup directory. Move the verified
+    # copy to the fixture root before admitting the BBS service to it.
+    recovered = fixture.path / 'recovered'
+    restored.rename(recovered)
+    restored_args = relocated_arguments(restored_args, restored, recovered)
+    unit = fixture.start(
+        'recovered', scenario.executable, restored_args, recovered, 'liner_notes_t'
+    )
+    fixture.ready(scenario.port)
+    asyncio.run(bbs_probe(scenario.port, False))
+    fixture.stop(unit)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--designated-ci-vm', action='store_true', required=True)
     parser.parse_args()
     fixture = Fixture()
     try:
-        from ci.selinux_ssh import key_fixture, prepare_client
-        from ci.native_ssh import build_command
-
-        # Rebuild explicitly: the helper initially builds the non-SSH baseline.
-        # This changes only this run's admitted source copy, never OS packages.
-        build = build_command('rocky')
-        subprocess.run([*build, '-B'], cwd=ROOT, check=True, timeout=300)
-        ssh_python = prepare_client()
-        ssh = key_fixture(fixture)
-        core = fixture.directory('core', 'liner_notes_data_t')
-        games = fixture.directory('games', 'liner_notes_door_data_t')
-        executable = fixture.path / 'runtime'
-        shutil.copyfile(ROOT / 'runtime', executable)
-        executable.chmod(0o755)
-        fixture.label(executable, 'liner_notes_exec_t')
-        # Same DAC uid for both domains deliberately proves that MAC denies it.
-        secret = core / 'fixture-secret'
-        secret.write_text('synthetic data, not a real credential')
-        secret.chmod(0o644)
-        fixture.label(secret, 'liner_notes_data_t')
-        helper, vault, marker, binaries = transfer_fixture(fixture, core, secret)
-        game = fixture.text(
-            'door',
-            '#!/usr/bin/python3 -B\n'
-            'import os,sys,tty\n'
-            'from pathlib import Path\n'
-            'tty.setraw(0)\n'
-            'try:\n'
-            f'    Path({str(ssh["canary"])!r}).read_text()\n'
-            'except PermissionError:\n'
-            '    pass\n'
-            'else:\n'
-            '    raise RuntimeError("Door read SSH host-key label")\n'
-            'try:\n'
-            f'    Path({str(secret)!r}).read_text()\n'
-            'except PermissionError:\n'
-            '    print("CONFINED",os.getpid(),"DENIED\\r\\nKEY> ",end="",flush=True)\n'
-            'else:\n'
-            '    raise RuntimeError("Door read BBS data")\n'
-            'key=os.read(0,1)\n'
-            'sys.exit(42 if key==b"x" else 0)\n',
-            'liner_notes_door_exec_t',
-            True,
-        )
-        config = fixture.text(
-            'doors.conf', f'1|0|30|{game}|{games}|MAC probe|dorinfo1:1\n', 'liner_notes_etc_t'
-        )
-        accounts = fixture.text('link-accounts', '1 3\n', 'liner_notes_etc_t')
-        port = fixture.port('liner_notes_port_t')
-        display = fixture.path / 'display'
-        copy_public_code(ROOT / 'resources/default', display)
-        fixture.label(display, 'liner_notes_ro_t', True)
-        args = [
-            '--telnet',
-            '--menu',
-            '--lang',
-            'en',
-            '--doors',
-            str(config),
-            '--display-dir',
-            str(display),
-            '--ssh-port',
-            str(ssh['port']),
-            '--ssh-host-key',
-            str(ssh['host']),
-            '--ssh-member-keys',
-            str(ssh['keys']),
-            '--link-accounts',
-            str(accounts),
-            '--vault-dir',
-            str(vault),
-            '--zmodem-helper',
-            str(helper),
-            '--database-structured',
-            str(core / 'notes.sqlite'),
-            str(port),
-            str(core / 'notes'),
-            str(core / 'members'),
-        ]
-        for iteration in range(3):
-            # A link allowlist may only reference existing members. Bootstrap
-            # the fresh database first, then enable the fixed test account.
-            current = core_arguments(args, bootstrap=iteration == 0)
-            unit = fixture.start(
-                'core' + str(iteration), executable, current, core, 'liner_notes_t'
-            )
-            # Readiness retries are safe: only connection attempts precede writes.
-            fixture.ready(port)
-            asyncio.run(bbs_probe(port, iteration == 0))
-            if iteration == 1:
-                door_probe(port)
-                subprocess.run(
-                    [
-                        str(ssh_python),
-                        '-B',
-                        str(ROOT / 'ci/selinux_ssh.py'),
-                        '--port',
-                        str(ssh['port']),
-                        '--host',
-                        str(ssh['host']),
-                        '--client',
-                        str(ssh['client']),
-                        '--door',
-                    ],
-                    check=True,
-                    timeout=120,
-                )
-                fixture.results.append(
-                    {
-                        'ssh': 'password/key, pinned host, articles/mail, UTF-8, exec denial, Door lifecycle and key-label MAC denial'
-                    }
-                )
-                web_fixture(fixture, port, secret)
-                asyncio.run(link_probe(fixture, port))
-                transfer_probe(fixture, port, marker, binaries)
-            fixture.stop(unit)
-        restored = maintenance_probe(fixture, core)
-        restored_args = [
-            str(restored) + value[len(str(core)) :] if value.startswith(str(core) + '/') else value
-            for value in args
-        ]
-        # Its parent is an administrator-only backup directory. Move the verified
-        # copy to the fixture root before admitting the BBS service to it.
-        recovered = fixture.path / 'recovered'
-        restored.rename(recovered)
-        restored_args = [
-            str(recovered) + value[len(str(restored)) :]
-            if value.startswith(str(restored) + '/')
-            else value
-            for value in restored_args
-        ]
-        unit = fixture.start('recovered', executable, restored_args, recovered, 'liner_notes_t')
-        fixture.ready(port)
-        asyncio.run(bbs_probe(port, False))
-        fixture.stop(unit)
+        scenario = prepare_core_scenario(fixture)
+        check_core_restarts(fixture, scenario)
+        check_recovered_core(fixture, scenario)
         fixture.results.append(
             {
                 'bbs': 'Telnet/articles/mail/SQLite restart',

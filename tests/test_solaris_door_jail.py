@@ -1,7 +1,7 @@
 """Portable guard/evidence tests; never substitutes for approved Solaris root run."""
 
+from contextlib import ExitStack
 import errno
-import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -15,6 +15,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 from liner_test_paths import ROOT
+import solaris_auth_door_bundle as bundle
 
 sys.path.insert(0, str(ROOT / 'ci'))
 import solaris_door_jail as fixture
@@ -35,6 +36,161 @@ class BrokerRecoveryEvidence(unittest.TestCase):
         ):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 acceptance.verify_completion(dict(receipt, **change))
+
+
+class FixtureIdentities(unittest.TestCase):
+    def setUp(self):
+        import solaris_door_bbs_acceptance as acceptance
+
+        self.check = acceptance.require_unused_identities
+        self.slots = Mock()
+        self.slots._active.return_value = False
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.user = stack.enter_context(patch.object(acceptance, "pwd")).getpwuid
+        self.group = stack.enter_context(patch.object(acceptance, "grp")).getgrgid
+        self.user.side_effect = self.group.side_effect = KeyError
+
+    def test_checks_all_four_users_groups_and_processes(self):
+        self.check(self.slots)
+        for lookup in (self.user, self.group, self.slots._active):
+            self.assertEqual(
+                [item.args[0] for item in lookup.call_args_list], [61001, 61002, 61003, 61004]
+            )
+
+    def test_registered_user_or_group_stops_before_process_check(self):
+        for lookup in (self.user, self.group):
+            with self.subTest(lookup=lookup):
+                lookup.side_effect = None
+                with self.assertRaisesRegex(ValueError, "is registered"):
+                    self.check(self.slots)
+                self.slots._active.assert_not_called()
+                lookup.side_effect = KeyError
+
+    def test_lookup_error_is_not_a_free_identity(self):
+        self.group.side_effect = OSError("lookup failed")
+        with self.assertRaisesRegex(OSError, "lookup failed"):
+            self.check(self.slots)
+        self.slots._active.assert_not_called()
+
+    def test_running_consumer_prevents_initialization(self):
+        self.slots._active.side_effect = lambda uid: uid == 61004
+        with self.assertRaisesRegex(ValueError, "already in use"):
+            self.check(self.slots)
+
+
+class AuthenticatedDoorFixture(unittest.TestCase):
+    """Exercise the receipt and cleanup order without mounting or launching services."""
+
+    def setUp(self):
+        import solaris_door_bbs_acceptance as acceptance
+
+        self.acceptance = acceptance
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.stage = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.report = dict(cases=[], supervisor_stopped=False, mount_removed=False)
+        self.fixture = Mock()
+        self.fixture.library_paths.return_value = []
+        self.fixture.read_mount.side_effect = [None, "nosuid", None]
+        self.slots = Mock()
+        self.slots._active.return_value = False
+        self.events = []
+        self.stopped = []
+        self.menu_modes = []
+        self.missing_result = None
+        stack.enter_context(patch.object(acceptance.os, "chown", create=True))
+        stack.enter_context(patch.object(acceptance, "run", side_effect=self.command))
+        stack.enter_context(patch.object(acceptance.subprocess, "Popen", side_effect=self.start))
+        stack.enter_context(patch.object(acceptance, "stop", side_effect=self.record_stop))
+
+    def record_stop(self, process):
+        self.stopped.append(process.label)
+
+    def command(self, program, *args, **options):
+        if program == "/usr/bin/gcc":
+            args[-1].write_bytes(b"game")
+        elif program == self.acceptance.PYTHON:
+            self.assertEqual(options, dict(user=61002, group=61002, extra_groups=()))
+            self.menu_modes.append(args[-1])
+            if len(self.menu_modes) == self.missing_result:
+                return b""
+            return ("BBS_DOOR_ACCEPTANCE " + args[-1]).encode()
+        else:
+            self.events.append(program)
+        return b""
+
+    def start(self, argv, *, stdout, **options):
+        label = Path(stdout.name).stem
+        self.events.append(label)
+        process = Mock(returncode=0, label=label)
+        process.poll.return_value = 0
+        process.wait.return_value = 0
+        if label.endswith("-consumer"):
+            self.assertEqual(options["user"], 61004)
+            self.assertEqual(options["group"], 61003)
+            self.assertEqual(options["extra_groups"], ())
+            evidence = b"TICKET WITHHELD" if argv[-1] == "--withhold" else b"LEASE REVOKED"
+            stdout.write(b"CONSUMER READY\n" + evidence)
+            stdout.flush()
+            (self.stage / "root/channel/sock").touch()
+        elif label == "supervisor":
+            (self.stage / "state/slot-61001").touch()
+        return process
+
+    def exercise(self):
+        self.acceptance.run_fixture(
+            self.stage, self.report, Mock(), self.fixture, self.slots, Mock()
+        )
+
+    def test_broker_recovery_and_unmount(self):
+        self.exercise()
+        self.acceptance.verify_completion(self.report)
+        self.assertEqual(self.menu_modes, ["quit", "disconnect", "denied", "denied", "quit"])
+        self.assertEqual(
+            self.events,
+            [
+                "/usr/bin/ldd",
+                "/usr/sbin/mount",
+                "broker",
+                "supervisor",
+                "quit-consumer",
+                "disconnect-consumer",
+                "withheld-consumer",
+                "broker-recovered",
+                "broker-recovered-consumer",
+                "/usr/sbin/umount",
+            ],
+        )
+
+    def test_partial_result_does_not_certify_the_failed_case(self):
+        self.missing_result = 3
+        with self.assertRaisesRegex(ValueError, "Missing acceptance result"):
+            self.exercise()
+        self.assertEqual(self.report["cases"], ["quit", "disconnect"])
+        self.assertEqual(
+            self.stopped,
+            ["withheld-consumer", "disconnect-consumer", "quit-consumer", "supervisor", "broker"],
+        )
+        self.assertFalse(self.report["supervisor_stopped"])
+        self.assertTrue(self.report["mount_removed"])
+        self.assertEqual(self.events[-1], "/usr/sbin/umount")
+
+    def test_active_consumer_preserves_mount_after_supervisor_shutdown(self):
+        self.slots._active.side_effect = lambda uid: uid == 61004
+        with self.assertRaisesRegex(RuntimeError, "Fixture identity still active"):
+            self.exercise()
+        self.assertTrue(self.report["supervisor_stopped"])
+        self.assertNotIn("/usr/sbin/umount", self.events)
+        self.assertFalse(self.report["mount_removed"])
+
+    def test_active_identity_preserves_mount_after_failure(self):
+        self.missing_result = 1
+        self.slots._active.return_value = True
+        with self.assertRaisesRegex(RuntimeError, "Fixture identity still active"):
+            self.exercise()
+        self.assertNotIn("/usr/sbin/umount", self.events)
+        self.assertFalse(self.report["mount_removed"])
 
 
 def elf_image(path='/usr/lib/amd64/ld.so.1', count=1):
@@ -129,17 +285,8 @@ class JailFixture(unittest.TestCase):
                 fixture.contract_rows('/usr/bin/ps', (102, 103))
 
     def test_prepare_hashes_all_sources_and_refuses_overwrite(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            out = fixture.prepare(Path(temporary) / 'new', 'a' * 40)
-            manifest = json.loads((out / 'manifest.json').read_text())
-            for name in fixture.SOURCES:
-                self.assertEqual(
-                    manifest['sha256'][name], hashlib.sha256((out / name).read_bytes()).hexdigest()
-                )
-            with self.assertRaises(FileExistsError):
-                fixture.prepare(out, 'a' * 40)
-            with self.assertRaises(ValueError):
-                fixture.prepare(Path(temporary) / 'bad', 'main')
+        self.assertEqual(fixture.SOURCES, bundle.JAIL)
+        bundle.check_preparation(self, fixture, bundle.JAIL)
 
     def test_bundle_verified_before_import_or_root_side_effect(self):
         with self.assertRaises(ValueError):
@@ -163,17 +310,10 @@ class JailFixture(unittest.TestCase):
                 verify.assert_not_called()
 
     def test_tampered_bundle_refused(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            out = fixture.prepare(Path(temporary) / 'new', 'a' * 40).resolve()
-            with (
-                patch.object(fixture, 'INSTALL', out),
-                patch.object(fixture, '__file__', str(out / 'solaris_door_jail.py')),
-                patch.object(fixture, 'trusted'),
-            ):
-                self.assertEqual(fixture.verify_bundle()['source_sha'], 'a' * 40)
-                (out / 'solaris_door_boundary.py').write_text('untrusted')
-                with self.assertRaises(ValueError):
-                    fixture.verify_bundle()
+        with bundle.simulated_install(fixture, 'solaris_door_jail.py') as out:
+            self.assertEqual(fixture.verify_bundle()['source_sha'], bundle.SOURCE_SHA)
+            bundle.check_rejections(self, fixture, out, bundle.JAIL)
+            self.assertEqual(fixture.verify_bundle()['source_sha'], bundle.SOURCE_SHA)
 
     def test_mount_options_and_nested_mounts_fail_closed(self):
         root = '/var/tmp/liner-door-jail-12345678/root'

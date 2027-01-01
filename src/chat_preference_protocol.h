@@ -9,14 +9,19 @@
 
 /** A decoded command borrows its target from the input line. */
 typedef struct {
+    /** Requested operation, including query for /MUTES. */
     ChatPreferenceAction action;
     const char *login; /**< NULL except for mute and unmute. */
 } ChatPreferenceCommand;
 
-/** Recognize an exact, case-sensitive slash command in a non-NULL line.
- * Pass NULL for out to check routing only. On mismatch return zero without
- * modifying out. Preserve even an empty target for Member Core to validate.
- * Parsing grants no permission and does not change any preference.
+/**
+ * @brief Recognize a case-sensitive chat preference command without changing settings.
+ * @param[in] line Non-NULL, NUL-terminated command line. The caller retains ownership.
+ * @param[out] out Optional result. Pass NULL for routing only. Unchanged on mismatch.
+ * @return One for a recognized command, zero otherwise.
+ * @note Mute and unmute borrow the entire suffix after the first space, including
+ * an empty target. Keep line alive while using the result. Member Core validates
+ * the target. Recognition alone grants no permission.
  */
 static inline int chat_preference_parse(const char *line, ChatPreferenceCommand *out) {
     static const char mute[] = "/MUTE ";

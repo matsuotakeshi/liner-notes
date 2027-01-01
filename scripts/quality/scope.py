@@ -30,11 +30,25 @@ EXCLUSIONS = {
     "record": "保存済みの証跡。再整形で記録を変えない",
     "data": "設定・文書・素材。形式変更時に再分類",
 }
+DATA_FILES = {
+    ".editorconfig",
+    ".clang-format",
+    ".clang-format-ignore",
+    ".gitattributes",
+    ".gitignore",
+    ".git-blame-ignore-revs",
+    ".github/ssh/production_config",
+    ".github/ssh/production_known_hosts",
+    "Doxyfile",
+    "LICENSE",
+    "docs/manual/LICENSE",
+    "liner_notes.rc.conf.example",
+    "linux/liner-notes.env",
+}
 
 
-def classify(path, first_line):
-    """Return the language or the reason this path is outside mechanical review."""
-    name = path.as_posix()
+def protected_kind(name):
+    """Recognize byte-sensitive trees and generated files before inspecting script hints."""
     if name.startswith(("third_party/", "webui/static/xterm")):
         return "vendor"
     if name == "src/storage_normalized_fields.inc":
@@ -43,16 +57,30 @@ def classify(path, first_line):
         return "resource"
     if name.startswith("evidence/"):
         return "record"
+    return None
+
+
+def interpreter_kind(name, first_line):
+    """An explicit but unknown interpreter must not fall through to package metadata."""
+    if b"python" in first_line:
+        return "python"
+    if re.search(rb"(?:/|\s)(?:ba|da|k)?sh\b", first_line):
+        return "shell"
+    raise ValueError(f"Unclassified interpreter: {name}")
+
+
+def classify(path, first_line):
+    """Return the language or the reason this path is outside mechanical review."""
+    name = path.as_posix()
+    protected = protected_kind(name)
+    if protected is not None:
+        return protected
     if path.name == "Makefile" or name == "debian/rules" or path.suffix == ".mk":
         return "make"
     if path.suffix in LANGUAGES:
         return LANGUAGES[path.suffix]
     if first_line.startswith(b"#!"):
-        if b"python" in first_line:
-            return "python"
-        if re.search(rb"(?:/|\s)(?:ba|da|k)?sh\b", first_line):
-            return "shell"
-        raise ValueError(f"Unclassified interpreter: {name}")
+        return interpreter_kind(name, first_line)
     if name.startswith("linux/apparmor/"):
         return "apparmor"
     if name.startswith("solaris/") and path.suffix == ".xml":
@@ -61,21 +89,7 @@ def classify(path, first_line):
         return "data"
     if name.startswith("debian/") or name.startswith("ports/"):
         return "package"
-    if name in {
-        ".editorconfig",
-        ".clang-format",
-        ".clang-format-ignore",
-        ".gitattributes",
-        ".gitignore",
-        ".git-blame-ignore-revs",
-        ".github/ssh/production_config",
-        ".github/ssh/production_known_hosts",
-        "Doxyfile",
-        "LICENSE",
-        "docs/manual/LICENSE",
-        "liner_notes.rc.conf.example",
-        "linux/liner-notes.env",
-    }:
+    if name in DATA_FILES:
         return "data"
     raise ValueError(f"Review new file type before extending scope: {name}")
 
@@ -113,24 +127,37 @@ def materialize(directory, files, *, names=None, error_prefix="Unsafe path "):
         path.write_bytes(files[name])
 
 
-def build_inputs(files):
-    """Separate Makefile references from quoted includes. Never infer reachability from a suffix."""
-    make = files["Makefile"].decode("utf-8")
-    inputs = set(re.findall(r"\b(?:src|tests|solaris)/[\w./-]+\.(?:c|h|inc|def)\b", make))
+def quoted_includes(files):
+    """Resolve each quoted include next to its source first, then under src."""
     included = set()
     for name, data in files.items():
-        if Path(name).suffix not in {".h", ".c", ".inc", ".def"}:
+        source = Path(name)
+        if source.suffix not in {".h", ".c", ".inc", ".def"}:
             continue
         for ref in re.findall(rb'^\s*#\s*include\s*"([^"]+)"', data, re.MULTILINE):
             target = ref.decode("utf-8")
-            for path in (Path(name).parent / target, Path("src") / target):
-                if path.as_posix() in files:
-                    included.add(path.as_posix())
-                    break
-    # Test probes can be built by the CI workflow or by Python fixtures alone.
+            local = (source.parent / target).as_posix()
+            if local in files:
+                included.add(local)
+                continue
+            shared = (Path("src") / target).as_posix()
+            if shared in files:
+                included.add(shared)
+    return included
+
+
+def probe_references(files):
+    """Collect possible C test names from scripts and CI, even outside the Makefile."""
     probes = set()
     for name, data in files.items():
         if name.endswith((".py", ".yml", ".sh")):
             for target in re.findall(rb"\b[\w-]+\.c\b", data):
                 probes.add("tests/" + target.decode("ascii"))
-    return inputs, included, probes
+    return probes
+
+
+def build_inputs(files):
+    """Separate Makefile references from quoted includes. Never infer reachability from a suffix."""
+    make = files["Makefile"].decode("utf-8")
+    inputs = set(re.findall(r"\b(?:src|tests|solaris)/[\w./-]+\.(?:c|h|inc|def)\b", make))
+    return inputs, quoted_includes(files), probe_references(files)

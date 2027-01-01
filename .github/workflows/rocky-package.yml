@@ -28,7 +28,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Test candidate artifact integrity checks
-        run: python3 tests/test_release_manifest.py
+        run: |
+          python3 tests/test_release_manifest.py
+          python3 tests/test_rocky_mirrors.py
       - name: Generate the canonical offline manual
         shell: bash
         run: |
@@ -83,6 +85,7 @@ jobs:
             -v "$SOURCE_DIR:/source:ro" -v "$PREVIOUS_DIR:/previous:ro" \
             -v "$out:/out" \
             "$image" bash -euc '
+              CI_DISPOSABLE_ROCKY=1 python3 /source/ci/rocky_mirrors.py
               dnf install -y --setopt=install_weak_deps=False \
                 python3 clang make openssl-devel sqlite-devel libssh-devel \
                 rpm-build systemd-rpm-macros tar gzip

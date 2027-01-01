@@ -14,7 +14,7 @@ import tempfile
 import zipfile
 
 from c_metrics import measure, new_parser
-from formatting import executable, measure_format
+from formatting import executable, measure_format, source_batches
 from format_sources import check_equivalence, formatted
 from scope import C_INPUTS, EXCLUSIONS, build_inputs, inventory, materialize, source_kind
 
@@ -43,8 +43,7 @@ def reference():
 def python_warnings(directory, names):
     """Use explicit files and the pinned rules in both trees. Exit 2 is a tool failure."""
     tool = executable("ruff")
-    for start in range(0, len(names), 60):
-        batch = names[start : start + 60]
+    for batch in source_batches(names):
         result = subprocess.run(
             [
                 tool,
@@ -61,16 +60,21 @@ def python_warnings(directory, names):
             stdout=subprocess.PIPE,
             check=False,
         )
-        if result.returncode not in {0, 1}:
-            raise RuntimeError(f"Ruff failed with status {result.returncode}")
-        reports = json.loads(result.stdout)
-        if not isinstance(reports, list) or bool(reports) != bool(result.returncode):
-            raise ValueError("Inconsistent Ruff output")
-        for item in reports:
-            path = Path(item["filename"]).relative_to(directory).as_posix()
-            if path not in batch or item["code"] == "E902":
-                raise ValueError(f"Bad Ruff input: {path}")
-            yield path, item["location"]["row"], item["code"], item["message"]
+        yield from ruff_diagnostics(directory, batch, result)
+
+
+def ruff_diagnostics(directory, batch, result):
+    """Accept only reports consistent with this invocation's status and inputs."""
+    if result.returncode not in {0, 1}:
+        raise RuntimeError(f"Ruff failed with status {result.returncode}")
+    reports = json.loads(result.stdout)
+    if not isinstance(reports, list) or bool(reports) != bool(result.returncode):
+        raise ValueError("Inconsistent Ruff output")
+    for item in reports:
+        path = Path(item["filename"]).relative_to(directory).as_posix()
+        if path not in batch or item["code"] == "E902":
+            raise ValueError(f"Bad Ruff input: {path}")
+        yield path, item["location"]["row"], item["code"], item["message"]
 
 
 def write_table(directory, name, fields, rows):
@@ -116,11 +120,21 @@ def scope_row(name, data, kind, *, direct, included, probes):
     return name, kind, state, reason, usage, lines
 
 
+def check_source_copy(files, c_names, python, c_warnings):
+    """Consume both tool reports while the same private source copy still exists."""
+    with tempfile.TemporaryDirectory() as temp:
+        scratch = Path(temp).resolve()
+        materialize(scratch, files, names=python + c_names, error_prefix="")
+        warnings = [*c_warnings, *python_warnings(scratch, python)]
+        changes = list(measure_format(scratch, ROOT, c_names, python, warnings))
+    return warnings, changes
+
+
 def collect(files, directory):
     directory.mkdir(parents=True, exist_ok=True)
     direct, included, probes = build_inputs(files)
     parser = new_parser()
-    functions, declarations, warnings, scope = [], [], [], []
+    functions, declarations, c_warnings, scope = [], [], [], []
     kinds = Counter()
     c_names, python = [], []
     for name, data in sorted(files.items()):
@@ -134,14 +148,10 @@ def collect(files, directory):
             stats, docs, problems = measure(parser, data, kind == "header")
             functions.extend((name, *entry) for entry in stats)
             declarations.extend((name, *entry) for entry in docs)
-            warnings.extend((name, row, code, "") for code, row in problems)
+            c_warnings.extend((name, row, code, "") for code, row in problems)
     if not functions or not python or not declarations or not direct:
         raise ValueError("Empty C, Python, header or build inventory")
-    with tempfile.TemporaryDirectory() as temp:
-        scratch = Path(temp).resolve()
-        materialize(scratch, files, names=python + c_names, error_prefix="")
-        warnings.extend(python_warnings(scratch, python))
-        changes = list(measure_format(scratch, ROOT, c_names, python, warnings))
+    warnings, changes = check_source_copy(files, c_names, python, c_warnings)
     summary = summarize(scope, kinds, functions, declarations, warnings)
     summary["format"] = Counter(tool for _, tool in changes)
     write_table(directory, "format.csv", "path issue", changes)
@@ -218,14 +228,34 @@ def comparison_reference(prepared, changes, after):
     return prepared | {name: data for name, data in changes.items() if name not in pending}
 
 
-def main():
-    dependencies()
+def validated_baseline():
+    """Stop before measuring the candidate if the fixed tree no longer matches its inventory."""
     fixed = reference()
     collect(fixed, OUTPUT / "baseline")
     expected = json.loads((HERE / "baseline.json").read_text(encoding="utf-8"))
     observed = json.loads((OUTPUT / "baseline/counts.json").read_text(encoding="utf-8"))
     if observed != expected:
         raise ValueError("Baseline changed: inspect scope, versions and diagnostics")
+    return fixed
+
+
+def report_additions(before, after):
+    """Keep every new diagnostic in the artifact and limit only the console preview."""
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    (OUTPUT / "revisions.txt").write_text(f"{BASE}\n{revision}\n", encoding="ascii", newline="\n")
+    new = list(additions(before, after))
+    write_table(OUTPUT, "new.csv", "path line rule", new)
+    print(
+        f"Comparison from {BASE}: {len(before)} diagnostics; current {len(after)}, new {len(new)}"
+    )
+    for path, line, code in new[:40]:
+        print(f"{path}:{line}: {code}")
+    return int(bool(new))
+
+
+def main():
+    dependencies()
+    fixed = validated_baseline()
     after = collect(inventory(ROOT), OUTPUT / "candidate")
     prepared = prepare_reference(fixed)
     changes = formatted(prepared)
@@ -240,16 +270,7 @@ def main():
             for name, data in sorted(changes.items())
         ],
     )
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    (OUTPUT / "revisions.txt").write_text(f"{BASE}\n{revision}\n", encoding="ascii", newline="\n")
-    new = list(additions(before, after))
-    write_table(OUTPUT, "new.csv", "path line rule", new)
-    print(
-        f"Comparison from {BASE}: {len(before)} diagnostics; current {len(after)}, new {len(new)}"
-    )
-    for path, line, code in new[:40]:
-        print(f"{path}:{line}: {code}")
-    return int(bool(new))
+    return report_additions(before, after)
 
 
 if __name__ == "__main__":

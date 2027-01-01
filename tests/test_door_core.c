@@ -141,6 +141,19 @@ static void selection(void) {
     assert(door_protocol_list(&listing, output, sizeof(output)));
     assert(!strcmp(output, "GAMES\r\nEND GAMES\r\n"));
 }
+/* An invalid count must not expose any part of the previous listing. */
+static void invalid_listing(void) {
+    DoorListing listing = {0};
+    char output[64];
+    assert(door_protocol_list(&listing, output, sizeof(output)));
+    assert(output[0]);
+    listing.count = DOOR_CATALOG_LIMIT + 1;
+    assert(!door_protocol_list(&listing, output, sizeof(output)));
+    assert(output[0] == '\0');
+    listing.count = 0;
+    assert(!door_protocol_list(&listing, NULL, sizeof(output)));
+}
+
 static void dedicated_route(void) {
     const char *lobby = "26|0|30|-|-|AREA-PC88 - Multiplayer Lobby|none:2|route=areapc88";
     assert(add("21|0|30|/game|/work|Standalone"));
@@ -214,12 +227,28 @@ static void launch_errors(void) {
     }
 }
 
+/* A read can end anywhere in the selector or include ordinary text after it. */
+static void area_selector_fragments(const unsigned char *greeting, size_t size, size_t prefix) {
+    const unsigned char mismatch = '!';
+    for (size_t split = 0; split < prefix; ++split) {
+        size_t matched = 0;
+        assert(door_protocol_area_selector(greeting, split, &matched) == 0);
+        assert(matched == split);
+        size_t rejected = matched;
+        assert(door_protocol_area_selector(&mismatch, 1, &rejected) == -1);
+        assert(rejected == split);
+        assert(door_protocol_area_selector(greeting + split, size - split, &matched) == 1);
+        assert(matched == prefix);
+    }
+}
+
 static void area_selector(void) {
     static const unsigned char greeting[] =
         "\r\nAREA-WEB/1 SELECT\r\nEnter: terminal / Web: automatic frontend selection\r\n";
     static const unsigned char ordinary[] = "\r\nWelcome\r\nAREA-WEB/1 SELECT\r\n";
     static const unsigned char wrong_line_end[] = "\nAREA-WEB/1 SELECT\n";
     const size_t prefix_length = sizeof("\r\nAREA-WEB/1 SELECT\r\n") - 1;
+    area_selector_fragments(greeting, sizeof(greeting) - 1, prefix_length);
     size_t matched = 0;
     for (size_t i = 0; i < prefix_length; ++i) {
         assert(door_protocol_area_selector(greeting + i, 1, &matched) == (i + 1 == prefix_length));
@@ -237,6 +266,7 @@ static void area_selector(void) {
 int main(void) {
     configuration();
     selection();
+    invalid_listing();
     dedicated_route();
     validation_order();
     loading();

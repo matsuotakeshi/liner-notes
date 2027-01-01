@@ -261,6 +261,45 @@ class NativeBuildTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "missing build or regression evidence"):
                         self.verify_candidate(folder, target, SHA)
 
+    def test_candidate_report_identity_and_check_results_must_match(self):
+        for platform, (target, folder) in self.candidates.items():
+            report = folder / "X86-CANDIDATE.json"
+            original = json.loads(report.read_text(encoding="utf8"))
+            for key in ("source_sha", "platform", "architecture", "version"):
+                with self.subTest(platform=platform, changed=key):
+                    changed = {**original, key: "b" * 40 if key == "source_sha" else "different"}
+                    report.write_text(json.dumps(changed), encoding="utf8")
+                    with self.assertRaisesRegex(ValueError, "candidate report differs"):
+                        self.verify_candidate(folder, target, SHA)
+
+            # A service check cannot be substituted for the exact set of build checks.
+            for key, status in (("ssh", "pending"), ("cross-arch-link", "passed")):
+                with self.subTest(platform=platform, check=key):
+                    checks = {**original["checks"], key: status}
+                    report.write_text(json.dumps(dict(original, checks=checks)), encoding="utf8")
+                    with self.assertRaisesRegex(ValueError, "missing build or regression evidence"):
+                        self.verify_candidate(folder, target, SHA)
+
+    def test_candidate_report_must_be_a_local_regular_file(self):
+        # Model the link without requiring symlink creation privileges on the test host.
+        is_link = Path.is_symlink
+        for platform, (target, folder) in self.candidates.items():
+            report = folder / "X86-CANDIDATE.json"
+
+            def linked(path):
+                return path == report or is_link(path)
+
+            with (
+                self.subTest(platform=platform, kind="link"),
+                patch.object(Path, "is_symlink", linked),
+            ):
+                with self.assertRaisesRegex(ValueError, "Missing native candidate report"):
+                    self.verify_candidate(folder, target, SHA)
+            with self.subTest(platform=platform, kind="missing"):
+                report.unlink()
+                with self.assertRaisesRegex(ValueError, "Missing native candidate report"):
+                    self.verify_candidate(folder, target, SHA)
+
 
 class ReleaseSetTests(unittest.TestCase):
     def prepare_reuse_inputs(self, debian, older):

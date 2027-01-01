@@ -38,6 +38,47 @@ class WebFormatTests(unittest.TestCase):
                 web_changes(self.files)
             self.assertTrue(run.call_args.kwargs["check"])
 
+    def test_validate_inputs_before_launch(self):
+        with patch("format_sources.subprocess.run") as run:
+            for name in ("docs/a.css", "page.html"):
+                without = {k: v for k, v in self.files.items() if k != name}
+                with self.subTest(missing=name), self.assertRaisesRegex(ValueError, "Missing Web"):
+                    web_changes(without)
+            with self.assertRaises(UnicodeDecodeError):
+                web_changes(self.files | {"page.html": b"\xff"})
+            run.assert_not_called()
+
+    def test_match_by_path_and_return_only_changed_utf8_bytes(self):
+        inputs = self.web_inputs()
+        page = "<p>\u65e5\u672c\u8a9e</p>"
+        outputs = dict(reversed(list(inputs.items()))) | {"page.html": page}
+        with patch("format_sources.subprocess.run") as run:
+            run.return_value.stdout = json.dumps(outputs).encode("utf-8")
+            self.assertEqual(web_changes(self.files), {"page.html": page.encode("utf-8")})
+            self.assertEqual(json.loads(run.call_args.kwargs["input"]), inputs)
+
+    def web_inputs(self):
+        names = ("script.js", "test.cjs", "docs/a.css", "page.html")
+        return {name: self.files[name].decode("utf-8") for name in names}
+
+    def test_reject_replaced_paths_and_unusable_results(self):
+        inputs = self.web_inputs()
+        extra = inputs | {"evidence/fixture.js": "unexpected"}
+        replaced = {k: v for k, v in extra.items() if k != "test.cjs"}
+        with patch("format_sources.subprocess.run") as run:
+            for result in (extra, replaced, list(inputs)):
+                run.return_value.stdout = json.dumps(result).encode("utf-8")
+                with self.subTest(result=result), self.assertRaisesRegex(ValueError, "Incomplete"):
+                    web_changes(self.files)
+            for bad in ("", " \r\n", None, 42):
+                run.return_value.stdout = json.dumps(inputs | {"page.html": bad}).encode("utf-8")
+                with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "Empty Web"):
+                    web_changes(self.files)
+            for data, error in ((b"\xff", UnicodeDecodeError), (b"{", json.JSONDecodeError)):
+                run.return_value.stdout = data
+                with self.subTest(data=data), self.assertRaises(error):
+                    web_changes(self.files)
+
     def test_tracked_web_sources(self):
         files = inventory(ROOT)
         changes = web_changes(files)

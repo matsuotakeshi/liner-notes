@@ -16,6 +16,7 @@ from x86_package import output, sha256, verify_candidate
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = Path('/usr/sbin/liner-notes')
 LINK = Path('/usr/bin/liner-notes-link')
+LINK_PACKAGES = ('liner-notes', 'liner-notes-link')
 
 
 def verify_peer(fixture, source):
@@ -27,7 +28,8 @@ def verify_peer(fixture, source):
     return peer
 
 
-def exercise(target, source):
+def check_container(target):
+    """Require a disposable target with the expected package architecture before any probe."""
     if (
         not Path('/.dockerenv').is_file()
         or os.geteuid() != 0
@@ -54,13 +56,23 @@ def exercise(target, source):
         ):
             raise ValueError('Expected openSUSE Tumbleweed i586')
         query = ['rpm', '-q', '--qf', '%{VERSION}-%{RELEASE}']
+    return release, query
+
+
+def installed_candidate(target, source, query):
+    """Verify the native build and both installed package versions before staging the peer."""
     candidates = Path('/candidates')
     verify_candidate(candidates, target, source)
     manifest = json.loads((candidates / 'RELEASE-MANIFEST.json').read_text())
     native = json.loads((candidates / 'X86-CANDIDATE.json').read_text())
-    for name in ('liner-notes', 'liner-notes-link'):
+    for name in LINK_PACKAGES:
         if output(*query, name) != manifest['version']:
             raise ValueError('Installed package version differs from candidate: ' + name)
+    return manifest, native
+
+
+def run_link_test(source):
+    """Run as nobody with a temporary peer copy, then return the verified original path."""
     import pwd  # The installed runtime experiment runs in Linux containers.
 
     account = pwd.getpwnam('nobody')
@@ -88,14 +100,19 @@ def exercise(target, source):
             env=dict(os.environ, HOME='/tmp'),
             check=True,
         )
+    return peer
+
+
+def exercise(target, source):
+    release, query = check_container(target)
+    manifest, native = installed_candidate(target, source, query)
+    peer = run_link_test(source)
     record = dict(
         schema=1,
         platform=manifest['platform'],
         source_sha=source,
         version=manifest['version'],
-        packages={
-            k: manifest['packages'][k]['sha256'] for k in ('liner-notes', 'liner-notes-link')
-        },
+        packages={name: manifest['packages'][name]['sha256'] for name in LINK_PACKAGES},
         native_os_version=native['os_version'],
         link_test_os_version=release['PRETTY_NAME'],
         link_test_os_id=release['VERSION_ID'],

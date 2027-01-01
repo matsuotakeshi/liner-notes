@@ -74,7 +74,15 @@ static unsigned check_pager_bytes(BoardRequest *q, size_t index) {
         for (int extra = 0; extra < 2; extra++) {
             q->title[0] = (char)byte;
             q->title[1] = extra ? '0' : 0;
-            MemberPreferences out = {.present = 1, .language = 2, .pager = 3};
+            MemberPreferences out = {
+                .present = 1,
+                .language = 2,
+                .pager = 3,
+                .editor = 1,
+                .columns = 80,
+                .rows = 24,
+                .aux = 5,
+            };
             if (index < 2 && (byte == '0' || byte == '1') && !extra) {
                 assert(preference_decode_fields(q, &out));
                 assert(!out.present && out.language == (int)index && out.pager == (int)byte - '0');
@@ -82,6 +90,7 @@ static unsigned check_pager_bytes(BoardRequest *q, size_t index) {
             } else {
                 assert(!preference_decode_fields(q, &out));
                 assert(out.present && out.language == 2 && out.pager == 3);
+                assert(out.editor == 1 && out.columns == 80 && out.rows == 24 && out.aux == 5);
             }
         }
     }

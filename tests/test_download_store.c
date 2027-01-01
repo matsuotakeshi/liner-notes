@@ -489,6 +489,18 @@ static void check_protocol_history(const char *directory, const char *path) {
     puts("PASS: legacy D/new d journal replay, all protocols, cumulative totals and restart");
 }
 
+/* A failed lookup must not leave a previous ticket or its owner in the output. */
+static void check_refused_receipt(size_t index) {
+    DownloadReceipt row;
+    memset(&row, 0x5a, sizeof(row));
+    assert(!download_repository_get(index, &row));
+    const DownloadReceipt empty = {0};
+    assert(!memcmp(row.token, empty.token, sizeof(row.token)));
+    assert(!memcmp(row.subject, empty.subject, sizeof(row.subject)));
+    assert(!memcmp(row.protocol, empty.protocol, sizeof(row.protocol)));
+    assert(!row.file && !row.size && !row.at);
+}
+
 /* Close the repository before checking the retained records on disk. */
 static void check_retained_window(const char *directory, const char *path) {
     DownloadReceipt row;
@@ -504,6 +516,9 @@ static void check_retained_window(const char *directory, const char *path) {
     assert(download_repository_get(0, &row) && !strcmp(row.protocol, "XMODEM-SUM"));
     assert(download_repository_get(1, &row) && !strcmp(row.protocol, "XMODEM-1K"));
     assert(download_repository_get(2, &row) && row.file == 2);
+    assert(!download_repository_get(0, NULL));
+    check_refused_receipt(download_repository_count());
+    assert(download_repository_get(0, &row) && !strcmp(row.protocol, "XMODEM-SUM"));
     download_repository_close();
     check_retained_records(path, kept);
 }
@@ -536,6 +551,9 @@ static void check_damaged_tail(const char *directory, const char *path) {
     assert(!DJ_SYNC(fd));
     assert(!DJ_CLOSE(fd));
     assert(!download_repository_open(directory));
+    /* Rows preceding the damaged tail must remain inaccessible. */
+    assert(!download_repository_ready());
+    check_refused_receipt(0);
     download_repository_close();
     fd = DJ_OPEN(path);
     assert(fd >= 0 && (long long)DJ_SEEK(fd, 0, SEEK_END) == before + 3);

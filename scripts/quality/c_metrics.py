@@ -18,7 +18,13 @@ SYMBOLS = Query(
     (ERROR) @parse_error
 """,
 )
-CONTROLS = {"if_statement", "for_statement", "while_statement", "do_statement", "switch_statement"}
+CONTROL_FIELDS = {
+    "if_statement": "consequence",
+    "for_statement": "body",
+    "while_statement": "body",
+    "do_statement": "body",
+    "switch_statement": "body",
+}
 
 
 def control_metrics(body):
@@ -28,21 +34,22 @@ def control_metrics(body):
     missing = []
     while pending:
         node, depth = pending.pop()
-        if node.type in CONTROLS:
+        children = node.named_children
+        field = CONTROL_FIELDS.get(node.type)
+        arm = None
+        if field:
             depth += 1
             maximum = max(maximum, depth)
-            statement = node.child_by_field_name(
-                "consequence" if node.type == "if_statement" else "body"
-            )
-            if statement and statement.type != "compound_statement":
-                missing.append(node.start_point.row + 1)
-        if node.type == "else_clause":
-            arm = next((n for n in node.named_children if n.type != "comment"), None)
+            arm = node.child_by_field_name(field)
+        elif node.type == "else_clause":
+            arm = next((child for child in children if child.type != "comment"), None)
             if arm and arm.type == "if_statement":
+                # The following if will count this level and check its own body.
                 depth -= 1
-            elif arm and arm.type != "compound_statement":
-                missing.append(node.start_point.row + 1)
-        pending.extend((child, depth) for child in node.named_children)
+                arm = None
+        if arm and arm.type != "compound_statement":
+            missing.append(node.start_point.row + 1)
+        pending.extend((child, depth) for child in children)
     return maximum, missing
 
 
@@ -55,19 +62,25 @@ def declared_name(node):
     return node.text.decode("utf-8") if node else "<unresolved>"
 
 
+def prototype_identifier(item):
+    """Unwrap pointer returns, but exclude data such as void (*hook)(int)."""
+    while item and item.type == "pointer_declarator":
+        item = item.child_by_field_name("declarator")
+    if not item or item.type != "function_declarator":
+        return None
+    symbol = item.child_by_field_name("declarator")
+    return symbol if symbol and symbol.type == "identifier" else None
+
+
 def header_symbols(nodes):
     for kind in ("typedef", "macro", "enum_value", "struct", "enum"):
         for node in nodes.get(kind, []):
             yield kind, node.start_point.row + 1, declared_name(node)
     for decl in nodes.get("declaration", []):
         for item in decl.children_by_field_name("declarator"):
-            # A pointer return type wraps the function, unlike a function pointer variable.
-            while item and item.type == "pointer_declarator":
-                item = item.child_by_field_name("declarator")
-            if item and item.type == "function_declarator":
-                symbol = item.child_by_field_name("declarator")
-                if symbol and symbol.type == "identifier":
-                    yield "prototype", symbol.start_point.row + 1, declared_name(symbol)
+            symbol = prototype_identifier(item)
+            if symbol:
+                yield "prototype", symbol.start_point.row + 1, declared_name(symbol)
 
 
 def measure(parser, source, header):

@@ -41,11 +41,14 @@ class RockyAcceptanceTests(unittest.TestCase):
             + b"\n"
         )
 
-    def test_ssh_operations_run_inside_guest_scope(self):
-        checksums = "".join(
+    def helper_checksums(self):
+        return "".join(
             hashlib.sha256((runner.ROOT / source).read_bytes()).hexdigest() + "  " + path + "\n"
             for path, source in runner.HELPERS.items()
         )
+
+    def test_ssh_operations_run_inside_guest_scope(self):
+        checksums = self.helper_checksums()
         for failure in (None, "checksum", "command"):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as scratch:
                 events = []
@@ -94,11 +97,109 @@ class RockyAcceptanceTests(unittest.TestCase):
                     )
                 self.assertEqual(events, [*expected, ("release", "rocky")])
 
+    def test_interrupted_ssh_releases_guest_without_publishing_partial_output(self):
+        for step in ("checksum", "acceptance"):
+            with (
+                self.subTest(step=step),
+                tempfile.TemporaryDirectory() as scratch,
+                patch.object(runner, "vm_scope") as lease,
+                patch.object(runner.subprocess, "run") as invoke,
+            ):
+                directory = Path(scratch) / "report"
+                handles = []
+
+                def interrupt(command, **options):
+                    self.assertIs(options["stdin"], subprocess.DEVNULL)
+                    if command[-1].startswith("sha256sum "):
+                        self.assertTrue(options["check"])
+                        self.assertEqual(options["timeout"], 60)
+                        self.assertEqual(options["stdout"], subprocess.PIPE)
+                        handles.append(options["stderr"])
+                        handles[-1].write(b"checksum diagnostic\n")
+                        if step == "acceptance":
+                            return subprocess.CompletedProcess(
+                                command, 0, self.helper_checksums().encode()
+                            )
+                    else:
+                        self.assertTrue(handles[0].closed)
+                        self.assertFalse(options["check"])
+                        self.assertEqual(options["timeout"], 1800)
+                        self.assertEqual(options["stderr"], subprocess.STDOUT)
+                        handles.append(options["stdout"])
+                        # A complete-looking receipt cannot substitute for a command result.
+                        handles[-1].write(self.response())
+                    raise subprocess.TimeoutExpired(command, options["timeout"])
+
+                invoke.side_effect = interrupt
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    runner.run_rocky(self.sha, directory)
+                lease.assert_called_once_with("rocky")
+                lease.return_value.__exit__.assert_called_once()
+                self.assertEqual(invoke.call_count, 1 if step == "checksum" else 2)
+                self.assertTrue(all(handle.closed for handle in handles))
+                self.assertEqual((directory / "rocky.txt").read_bytes(), b"checksum diagnostic\n")
+                self.assertFalse((directory / "candidate").exists())
+
+    def test_each_installed_helper_must_match_before_start(self):
+        expected = {
+            "/usr/local/libexec/liner-notes-ci-selinux": "ci/selinux_rpm_root.py",
+            "/usr/local/libexec/liner-notes-ci/selinux_root.py": "ci/selinux_root.py",
+        }
+        self.assertEqual(runner.HELPERS, expected)
+        lines = [
+            hashlib.sha256((runner.ROOT / source).read_bytes()).hexdigest() + "  " + path
+            for path, source in expected.items()
+        ]
+        first, second = lines
+        for reported in (
+            [first],
+            [second],
+            [first, first],
+            [second, first],
+            [first, second, first],
+            ["0" * 64 + first[64:], second],
+            [first, "0" * 64 + second[64:]],
+        ):
+            response = ("\n".join(reported) + "\n").encode()
+            with (
+                self.subTest(reported=reported),
+                tempfile.TemporaryDirectory() as scratch,
+                patch.object(runner, "vm_scope") as lease,
+                patch.object(runner.subprocess, "run") as invoke,
+            ):
+                directory = Path(scratch) / "report"
+                invoke.return_value = subprocess.CompletedProcess([], 0, response)
+                with self.assertRaisesRegex(ValueError, "helper differs"):
+                    runner.run_rocky(self.sha, directory)
+                invoke.assert_called_once()
+                self.assertEqual(invoke.call_args.args[0][-1], "sha256sum " + " ".join(expected))
+                lease.return_value.__exit__.assert_called_once()
+                self.assertFalse((directory / "candidate").exists())
+
+    def test_failed_command_precedes_receipt_parsing_and_retains_diagnostics(self):
+        response = b"fixture failed\n" + runner.RPM_MARKER + b"AAAA\nnot json\n"
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            with self.assertRaises(subprocess.CalledProcessError):
+                runner.save_response(
+                    io.BytesIO(response), directory, self.sha, subprocess.CompletedProcess([], 1)
+                )
+            self.assertEqual((directory / "rocky.txt").read_bytes(), b"fixture failed\nnot json\n")
+            self.assertFalse((directory / "candidate").exists())
+
     def test_rejects_unbound_or_ambiguous_rpm(self):
         messages = [
             self.response(rpm_sha256="0" * 64),
             self.response(source_sha="b" * 40),
             self.response(rpm_size=1),
+            self.response(enforcing=False),
+            self.response(enforcing=1),
+            self.response(acceptance="pending"),
+            self.response(
+                policy_version="0.3.1-2.el9",
+                rpm_filename="liner-notes-selinux-0.3.1-2.el9.noarch.rpm",
+            ),
+            runner.RPM_MARKER + b"A" * (2 * runner.RPM_LIMIT) + b"\n",
             self.response(rpm_filename="../outside.rpm"),
             runner.RPM_MARKER + b"AAAA\n" + self.response(),
             self.response().replace(runner.RPM_MARKER, b"LOST_"),
