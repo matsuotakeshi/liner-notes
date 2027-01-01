@@ -134,6 +134,56 @@ def check_debian_archive(name, version, metadata):
     )
 
 
+def _copy_package(src, path, item):
+    """Create and verify a private copy before passing it to a package tool."""
+    fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as stream:
+        require(stat.S_ISREG(os.fstat(stream.fileno()).st_mode), 'Package is not a regular file')
+        require(os.fstat(stream.fileno()).st_size == item['size'], 'Package size mismatch')
+        with path.open('xb') as output:
+            remaining = item['size']
+            while remaining:
+                block = stream.read(min(remaining, 1024 * 1024))
+                require(block, 'Package changed during private copy')
+                output.write(block)
+                remaining -= len(block)
+            require(not stream.read(1), 'Package grew during private copy')
+    require(
+        path.stat().st_size == item['size'] and digest_file(path) == item['sha256'],
+        'Package integrity mismatch',
+    )
+
+
+def _preflight_freebsd_upgrade(directory):
+    command(['/usr/local/sbin/pkg', 'repo', str(directory)])
+    (directory / 'repos').mkdir()
+    (directory / 'repos' / 'liner_notes_release.conf').write_text(
+        'liner_notes_release: { url: "file://'
+        + str(directory)
+        + '", enabled: yes, signature_type: "none" }\n'
+    )
+    base = [
+        '/usr/local/sbin/pkg',
+        '-o',
+        'REPOS_DIR=' + str(directory / 'repos'),
+        '-o',
+        'PKG_CACHEDIR=' + str(directory / 'cache'),
+    ]
+    command(base + ['update', '-f', '-r', 'liner_notes_release'])
+    plan = command(base + ['upgrade', '-n', '-U', '-r', 'liner_notes_release', 'liner-notes'])
+    # A closed repository plus no dependency candidates still needs an
+    # actual upgrade plan. Never silently accept a "New" installation.
+    require(
+        'UPGRADED:' in plan and 'INSTALLED:' not in plan and 'REMOVED:' not in plan,
+        'FreeBSD dry-run did not identify an upgrade-only transaction',
+    )
+    entries = re.findall(r'^\s+([A-Za-z0-9_+.-]+):\s+\S+\s+->\s+\S+', plan, flags=re.MULTILINE)
+    require(
+        entries == ['liner-notes'],
+        'FreeBSD plan includes an unrelated or ambiguous package change',
+    )
+
+
 def preflight_debian_upgrade(directory, packages):
     """APT simulation checks dependencies without changing the package database."""
     files = [str(Path(directory) / item['filename']) for item in packages.values()]
@@ -463,6 +513,61 @@ class Host:
                 not os.path.lexists(self.root / (identity + ext)), 'Backup archive already exists'
             )
 
+    def _installed_size(self, name, path, item):
+        """Check platform identity and return the space required in bytes."""
+        if self.platform == 'freebsd15':
+            actual = command(
+                ['/usr/local/sbin/pkg', 'query', '-F', str(path), '%n\t%v\t%o\t%sb']
+            ).split('\t')
+            require(
+                len(actual) == 4 and actual[:3] == [name, item['version'], 'comms/liner-notes'],
+                'FreeBSD package identity/Origin mismatch',
+            )
+            size = int(actual[3])
+            require(self.before[name][1] == 'comms/liner-notes', 'Installed FreeBSD Origin differs')
+            return size
+        if self.platform == 'rocky10':
+            actual = command(
+                [
+                    '/usr/bin/rpm',
+                    '-qp',
+                    '--qf',
+                    '%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\t%{SIZE}',
+                    str(path),
+                ]
+            ).split('\t')
+            require(
+                len(actual) == 4
+                and actual[0] == name
+                and package_identity_matches(self.platform, name, actual[1:3], item),
+                'RPM metadata differs from signed manifest',
+            )
+            return int(actual[3])
+        actual = command(
+            ['/usr/bin/dpkg-deb', '-f', str(path), 'Package', 'Version', 'Architecture']
+        )
+        check_debian_archive(name, item['version'], actual)
+        return 1024 * int(command(['/usr/bin/dpkg-deb', '-f', str(path), 'Installed-Size']))
+
+    def _check_escrow(self):
+        # A root-owned manifest pins archives for every currently installed BBS
+        # package. Copies supplied by the deploy account cannot satisfy escrow.
+        escrow = json.loads(trusted(self.profile['old_package_manifest']).read_text())
+        for name in self.packages:
+            old = escrow[name]
+            path = trusted(old['path'])
+            require(
+                old['version'] == self.before[name][0] and digest_file(path) == old['sha256'],
+                'Old package escrow is missing/stale',
+            )
+            require(
+                any(
+                    path.is_relative_to(Path(r))
+                    for r in self.profile['backup_roots']['old-packages']
+                ),
+                'Escrow is outside the backup inventory',
+            )
+
     def preflight(self, release):
         identity = transaction_id(release)
         self.require_new_backup(identity)
@@ -497,116 +602,16 @@ class Host:
         self.stage_created = True
         installed_bytes = 0
         for name, item in self.packages.items():
-            src = incoming / item['filename']
-            fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-            with os.fdopen(fd, 'rb') as stream:
-                require(
-                    stat.S_ISREG(os.fstat(stream.fileno()).st_mode), 'Package is not a regular file'
-                )
-                require(os.fstat(stream.fileno()).st_size == item['size'], 'Package size mismatch')
-                with (self.stage / item['filename']).open('xb') as output:
-                    remaining = item['size']
-                    while remaining:
-                        block = stream.read(min(remaining, 1024 * 1024))
-                        require(block, 'Package changed during private copy')
-                        output.write(block)
-                        remaining -= len(block)
-                    require(not stream.read(1), 'Package grew during private copy')
             path = self.stage / item['filename']
-            require(
-                path.stat().st_size == item['size'] and digest_file(path) == item['sha256'],
-                'Package integrity mismatch',
-            )
-            if self.platform == 'freebsd15':
-                actual = command(
-                    ['/usr/local/sbin/pkg', 'query', '-F', str(path), '%n\t%v\t%o\t%sb']
-                ).split('\t')
-                require(
-                    len(actual) == 4 and actual[:3] == [name, item['version'], 'comms/liner-notes'],
-                    'FreeBSD package identity/Origin mismatch',
-                )
-                installed_bytes += int(actual[3])
-                require(
-                    self.before[name][1] == 'comms/liner-notes', 'Installed FreeBSD Origin differs'
-                )
-            elif self.platform == 'rocky10':
-                actual = command(
-                    [
-                        '/usr/bin/rpm',
-                        '-qp',
-                        '--qf',
-                        '%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\t%{SIZE}',
-                        str(path),
-                    ]
-                ).split('\t')
-                require(
-                    len(actual) == 4
-                    and actual[0] == name
-                    and package_identity_matches(self.platform, name, actual[1:3], item),
-                    'RPM metadata differs from signed manifest',
-                )
-                installed_bytes += int(actual[3])
-            else:
-                actual = command(
-                    ['/usr/bin/dpkg-deb', '-f', str(path), 'Package', 'Version', 'Architecture']
-                )
-                check_debian_archive(name, item['version'], actual)
-                installed_bytes += 1024 * int(
-                    command(['/usr/bin/dpkg-deb', '-f', str(path), 'Installed-Size'])
-                )
+            _copy_package(incoming / item['filename'], path, item)
+            installed_bytes += self._installed_size(name, path, item)
         require(installed_bytes > 0, 'No installed package size metadata')
         self.package_bytes += installed_bytes
         self.storage.budget(estimated, self.package_bytes, staged=True)
-        # A root-owned manifest pins archives for every currently installed BBS
-        # package. Copies supplied by the deploy account cannot satisfy escrow.
-        escrow = json.loads(trusted(self.profile['old_package_manifest']).read_text())
-        for name in self.packages:
-            old = escrow[name]
-            path = trusted(old['path'])
-            require(
-                old['version'] == self.before[name][0] and digest_file(path) == old['sha256'],
-                'Old package escrow is missing/stale',
-            )
-            require(
-                any(
-                    path.is_relative_to(Path(r))
-                    for r in self.profile['backup_roots']['old-packages']
-                ),
-                'Escrow is outside the backup inventory',
-            )
+        self._check_escrow()
         self.check_service_inventory()
         if self.platform == 'freebsd15':
-            command(['/usr/local/sbin/pkg', 'repo', str(self.stage)])
-            (self.stage / 'repos').mkdir()
-            (self.stage / 'repos' / 'liner_notes_release.conf').write_text(
-                'liner_notes_release: { url: "file://'
-                + str(self.stage)
-                + '", enabled: yes, signature_type: "none" }\n'
-            )
-            base = [
-                '/usr/local/sbin/pkg',
-                '-o',
-                'REPOS_DIR=' + str(self.stage / 'repos'),
-                '-o',
-                'PKG_CACHEDIR=' + str(self.stage / 'cache'),
-            ]
-            command(base + ['update', '-f', '-r', 'liner_notes_release'])
-            plan = command(
-                base + ['upgrade', '-n', '-U', '-r', 'liner_notes_release', 'liner-notes']
-            )
-            # A closed repository plus no dependency candidates still needs an
-            # actual upgrade plan. Never silently accept a "New" installation.
-            require(
-                'UPGRADED:' in plan and 'INSTALLED:' not in plan and 'REMOVED:' not in plan,
-                'FreeBSD dry-run did not identify an upgrade-only transaction',
-            )
-            entries = re.findall(
-                r'^\s+([A-Za-z0-9_+.-]+):\s+\S+\s+->\s+\S+', plan, flags=re.MULTILINE
-            )
-            require(
-                entries == ['liner-notes'],
-                'FreeBSD plan includes an unrelated or ambiguous package change',
-            )
+            _preflight_freebsd_upgrade(self.stage)
         elif self.platform == 'rocky10':
             files = [str(self.stage / p['filename']) for p in self.packages.values()]
             command(['/usr/bin/rpm', '-U', '--test', *files])
