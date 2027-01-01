@@ -1,12 +1,12 @@
 """Resource tree, validation, test profiles and socket probes."""
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 import shutil
 import socket
 import subprocess
 
-from connection_fixture import station_client
+from connection_fixture import read_peer_line, station_client, stop_peer
 from test_board import Server
 from test_telnet import Client
 
@@ -54,29 +54,36 @@ def read_until(sock, marker):
     return data
 
 
-def connect(runtime, args, interactive=True):
-    with subprocess.Popen(
+@contextmanager
+def display_listener(runtime, args):
+    """Yield the announced loopback port and reap the test server before closing pipes."""
+    server = subprocess.Popen(
         [runtime, *args, "0"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-    ) as server:
+    )
+    with closing(server.stdout), closing(server.stderr):
         try:
-            ready = server.stdout.readline().decode().strip().split()
+            ready = read_peer_line(server.stdout, timeout=30).decode().strip().split()
             assert ready[:2] == ["LISTEN", "127.0.0.1"], (
                 ready,
                 server.stderr.read() if server.poll() is not None else b"",
             )
-            with socket.create_connection(("127.0.0.1", int(ready[2])), timeout=5) as sock:
-                if interactive:
-                    start = read_until(sock, b"> ")
-                    sock.sendall(b"PING\r\n")
-                    assert b"PONG\r\n" in read_until(sock, b"> ")
-                    return start
-                sock.sendall(b"PING\r\n")
-                return read_until(sock, b"PONG\r\n")
+            yield int(ready[2])
         finally:
-            server.terminate()
-            server.wait(timeout=5)
+            stop_peer(server, terminate_first=True)
+
+
+def connect(runtime, args, interactive=True):
+    with display_listener(runtime, args) as port:
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+            if interactive:
+                start = read_until(sock, b"> ")
+                sock.sendall(b"PING\r\n")
+                assert b"PONG\r\n" in read_until(sock, b"> ")
+                return start
+            sock.sendall(b"PING\r\n")
+            return read_until(sock, b"PONG\r\n")
 
 
 PROFILES = (
