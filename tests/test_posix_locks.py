@@ -1,5 +1,6 @@
 """Native flock and Solaris-compatible process leases, without private hosts."""
 
+from contextlib import ExitStack, closing, contextmanager
 import os
 from pathlib import Path
 import select
@@ -36,6 +37,61 @@ def child_mode():
         game.wait()
     finally:
         lease.close()
+
+
+def reap_if_running(child, *, group=False):
+    if child.poll() is not None:
+        return
+    if group:
+        os.killpg(child.pid, signal.SIGKILL)
+    else:
+        child.kill()
+    child.wait(timeout=5)
+
+
+def finish_client(child, *, owner):
+    with closing(child.stderr), closing(child.stdout):
+        if owner:
+            # Release the game through EOF even when the owner has already died.
+            try:
+                child.stdin.close()
+            finally:
+                reap_if_running(child, group=True)
+        else:
+            with closing(child.stdin):
+                reap_if_running(child)
+
+
+@contextmanager
+def waiting_holder(path):
+    """Close inherited ends and signal EOF before waiting for a lock reply."""
+    with ExitStack() as pending:
+        with ExitStack() as eof, ExitStack() as inherited:
+            fd = os.open(path, os.O_RDWR)
+            inherited.callback(os.close, fd)
+            watch, lease = os.pipe()
+            inherited.callback(os.close, watch)
+            eof.callback(os.close, lease)
+            answer, ack = os.pipe()
+            pending.callback(os.close, answer)
+            inherited.callback(os.close, ack)
+            child = subprocess.Popen(
+                [
+                    sys.executable,
+                    '-I',
+                    '-B',
+                    str(ROOT / 'scripts/posix_locks.py'),
+                    '--hold',
+                    str(fd),
+                    str(watch),
+                    str(ack),
+                    '0',
+                ],
+                pass_fds=(fd, watch, ack),
+                start_new_session=True,
+            )
+            pending.callback(reap_if_running, child)
+        yield child, answer
 
 
 class WaitingHolderCleanupTests(unittest.TestCase):
@@ -221,47 +277,15 @@ class LockTests(unittest.TestCase):
                     )
                     self.assertNotEqual(result.returncode, 0)
             finally:
-                if old.poll() is None:
-                    old.kill()
-                    old.wait()
-                old.stdin.close()
-                old.stdout.close()
-                old.stderr.close()
+                finish_client(old, owner=False)
 
     def test_waiting_holder_exits_on_lease_eof(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(locks, 'RECORD_LOCKS', True):
             path = Path(tmp) / 'lock'
             with locks.file_lock(path):
-                fd = os.open(path, os.O_RDWR)
-                watch, lease = os.pipe()
-                answer, ack = os.pipe()
-                child = subprocess.Popen(
-                    [
-                        sys.executable,
-                        '-I',
-                        '-B',
-                        str(ROOT / 'scripts/posix_locks.py'),
-                        '--hold',
-                        str(fd),
-                        str(watch),
-                        str(ack),
-                        '0',
-                    ],
-                    pass_fds=(fd, watch, ack),
-                    start_new_session=True,
-                )
-                os.close(watch)
-                os.close(ack)
-                os.close(fd)
-                try:
-                    os.close(lease)
+                with waiting_holder(path) as (child, answer):
                     self.assertEqual(child.wait(timeout=5), 0)
                     self.assertEqual(os.read(answer, 4), b'')
-                finally:
-                    os.close(answer)
-                    if child.poll() is None:
-                        child.kill()
-                        child.wait()
 
     def test_owner_group_death_preserves_explicit_exec_lease(self):
         for record in self.modes():
@@ -307,12 +331,7 @@ class LockTests(unittest.TestCase):
                                 raise
                             time.sleep(0.02)
                 finally:
-                    owner.stdin.close()
-                    if owner.poll() is None:
-                        os.killpg(owner.pid, signal.SIGKILL)
-                        owner.wait()
-                    owner.stdout.close()
-                    owner.stderr.close()
+                    finish_client(owner, owner=True)
 
     def test_namespace_metadata_validation_and_stable_inode(self):
         import transfer_spool
