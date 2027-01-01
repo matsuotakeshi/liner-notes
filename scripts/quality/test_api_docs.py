@@ -1,6 +1,6 @@
 """Boundary fixtures for generated member API documentation."""
 
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 import tempfile
 import unittest
@@ -489,6 +489,33 @@ class DocumentationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "reference"):
             api_docs.check_links([section], {"other"})
         api_docs.check_links([section], {"target"})
+
+    def test_compaction_graph_requires_direct_calls_by_label(self):
+        # Graphviz uses local IDs for edges and may wrap a label into several text nodes.
+        nodes = """
+        <g class="node"><title>Node1</title><text>members_compact</text></g>
+        <g class="node"><title>Node2</title><text>snapshot_account</text></g>
+        <g class="node"><title>Node3</title><text>snapshot_member_state</text></g>
+        <g class="node"><title>Node4</title><a><text>member_journal_</text>
+        <text>write_row</text></a></g>
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            html = Path(directory)
+            page = html / "members_8h_hash_cgraph.svg"
+            for last in ("Node4->Node1", "Node2->Node4", "Node1->missing", "Node1->Node4"):
+                edges = ("Node1->Node1", "Node1->Node2", "Node1->Node3", last)
+                links = "".join(f'<g class="edge"><title>{edge}</title></g>' for edge in edges)
+                page.write_text(
+                    f'<svg xmlns="http://www.w3.org/2000/svg">{nodes}{links}</svg>',
+                    encoding="utf-8",
+                )
+                expected = (
+                    nullcontext()
+                    if last == "Node1->Node4"
+                    else self.assertRaisesRegex(ValueError, "graph")
+                )
+                with self.subTest(last=last), expected:
+                    api_docs.check_graph(html)
 
     def test_graph_needs_compaction_path_in_one_diagram(self):
         with tempfile.TemporaryDirectory() as directory:
