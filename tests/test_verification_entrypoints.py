@@ -13,6 +13,7 @@ from unittest.mock import Mock, call, patch
 
 import test_door_lock as door
 import test_mmm_services as mmm
+import test_telnet_client as native
 
 HERE = Path(__file__).resolve().parent
 
@@ -249,6 +250,82 @@ class InstalledServiceTests(unittest.TestCase):
             with self.subTest(status=status), self.assertRaises(AssertionError):
                 self.invoke(database=database)
         self.assertEqual(self.output.getvalue(), '')
+
+
+class NativeTelnetCleanup(unittest.TestCase):
+    def setUp(self):
+        self.host = Mock(WNOHANG=1)
+        self.clock = Mock()
+        self.clock.monotonic.side_effect = [0, 5, 6, 11]
+        for change in (
+            patch.object(native, 'os', self.host),
+            patch.object(native, 'time', self.clock),
+            patch.object(native, 'signal', Mock(SIGTERM=15, SIGKILL=9)),
+        ):
+            change.start()
+            self.addCleanup(change.stop)
+
+    def test_already_exited_client_still_gets_reaped(self):
+        self.host.kill.side_effect = ProcessLookupError()
+        self.host.waitpid.return_value = (47, 0)
+        native._reap_client(47, 10)
+        self.assertEqual(
+            self.host.mock_calls,
+            [call.close(10), call.kill(47, 15), call.waitpid(47, 1)],
+        )
+
+    def test_descriptor_failure_still_terminates_and_waits(self):
+        self.host.close.side_effect = OSError('close')
+        self.host.waitpid.return_value = (47, 0)
+        with self.assertRaisesRegex(OSError, 'close'):
+            native._reap_client(47, 10)
+        self.host.close.assert_called_once_with(10)
+        self.host.kill.assert_called_once_with(47, 15)
+        self.host.waitpid.assert_called_once_with(47, 1)
+
+    def test_unresponsive_client_does_not_hide_stop_timeout(self):
+        self.host.waitpid.side_effect = [(0, 0), (0, 0), (47, 9)]
+        with self.assertRaises(TimeoutError):
+            native._reap_client(47, 10)
+        self.assertEqual(self.host.kill.call_args_list, [call(47, 15), call(47, 9)])
+        self.assertEqual(self.host.waitpid.call_args_list, [call(47, 1)] * 3)
+
+    def test_normal_exit_after_one_poll_does_not_escalate(self):
+        self.clock.monotonic.side_effect = [0, 0.1]
+        self.host.waitpid.side_effect = [(0, 0), (47, 0)]
+        native._reap_client(47, 10)
+        self.host.kill.assert_called_once_with(47, 15)
+        self.assertEqual(self.host.waitpid.call_count, 2)
+        self.clock.sleep.assert_called_once()
+
+    def test_late_exit_prevents_second_signal(self):
+        self.host.waitpid.side_effect = [(0, 0), (47, 0)]
+        with self.assertRaises(TimeoutError):
+            native._reap_client(47, 10)
+        self.host.kill.assert_called_once_with(47, 15)
+
+    def test_forced_wait_is_bounded_too(self):
+        self.host.waitpid.return_value = (0, 0)
+        with self.assertRaises(TimeoutError):
+            native._reap_client(47, 10)
+        self.assertEqual(self.host.kill.call_args_list, [call(47, 15), call(47, 9)])
+        self.assertEqual(self.host.waitpid.call_count, 3)
+
+    def test_interrupted_wait_propagates_after_collection(self):
+        error = KeyboardInterrupt()
+        self.host.waitpid.side_effect = [error, (0, 0), (47, 9)]
+        with self.assertRaises(KeyboardInterrupt) as raised:
+            native._reap_client(47, 10)
+        self.assertIs(raised.exception, error)
+        self.assertEqual(self.host.kill.call_args_list, [call(47, 15), call(47, 9)])
+        self.assertEqual(self.host.waitpid.call_count, 3)
+
+    def test_no_longer_our_child_never_receives_another_signal(self):
+        self.host.waitpid.side_effect = ChildProcessError()
+        with self.assertRaises(ChildProcessError):
+            native._reap_client(47, 10)
+        self.host.kill.assert_called_once_with(47, 15)
+        self.host.waitpid.assert_called_once_with(47, 1)
 
 
 class DoorOwnerReadiness(unittest.TestCase):
