@@ -32,6 +32,7 @@ def verify_completion(report):
 
 
 SLOT, BBS, BROKER, CONSUMER = 61001, 61002, 61003, 61004
+FIXTURE_IDS = (SLOT, BBS, BROKER, CONSUMER)
 PYTHON = "/usr/bin/python3.13"
 ENV = {"PATH": "/usr/bin:/usr/sbin", "LC_ALL": "C"}
 ROOT = Path(__file__).absolute().parents[1]
@@ -353,10 +354,23 @@ def run_fixture(stage, report, boundary, fixture, slots, broker_module):
         populate_root(root, game, libraries, boundary, fixture)
         exercise_services(stage, report, slots, broker_module)
     finally:
-        if any(slots._active(uid) for uid in (SLOT, BBS, BROKER, CONSUMER)):
+        if any(slots._active(uid) for uid in FIXTURE_IDS):
             raise RuntimeError("Fixture identity still active; preserve its isolated mount")
         run("/usr/sbin/umount", root)
         report["mount_removed"] = fixture.read_mount(root) is None
+
+
+def require_unused_identities(slots):
+    """Check every reserved user, group and active process under the fixture lock."""
+    for uid in FIXTURE_IDS:
+        for lookup in (pwd.getpwuid, grp.getgrgid):
+            try:
+                lookup(uid)
+            except KeyError:
+                continue
+            raise ValueError("A fixture UID or GID is registered")
+        if slots._active(uid):
+            raise ValueError("A fixture UID is already in use")
 
 
 def main():
@@ -383,15 +397,7 @@ def main():
     os.umask(0o077)
     with lock.open("r+b") as guard:
         fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        for uid in (SLOT, BBS, BROKER, CONSUMER):
-            for lookup in (pwd.getpwuid, grp.getgrgid):
-                try:
-                    lookup(uid)
-                except KeyError:
-                    continue
-                raise ValueError("A fixture UID or GID is registered")
-            if door_solaris_slot._active(uid):
-                raise ValueError("A fixture UID is already in use")
+        require_unused_identities(door_solaris_slot)
         stage = Path(tempfile.mkdtemp(prefix="ln-door-bbs-", dir="/var/db"))
         report = dict(
             source_sha=args.source_sha,
