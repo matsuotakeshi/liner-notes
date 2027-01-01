@@ -42,7 +42,8 @@ runuser -u bbstest -- bash -c '
   export LINER_NOTES_REQUIRE_CHARSETS=1
   .web-venv/bin/python tests/test_ssh_transport.py ./runtime
   make PYTHON="$PWD/.web-venv/bin/python" test-doctor
-  make CC=clang PYTHON="$PWD/.web-venv/bin/python" SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-stage73 test-stage74
+  make CC=clang PYTHON="$PWD/.web-venv/bin/python" SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 \
+    test-stage73 test-stage74 test-stage74-scale
   archive_args=()
   if [ -f /source/build/lrzsz-source/lrzsz-0.13.1.tar.gz ]; then
     archive_args=(--archive /source/build/lrzsz-source/lrzsz-0.13.1.tar.gz)

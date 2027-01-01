@@ -295,6 +295,7 @@ memberctl: src/db_index.h src/memberctl.c src/members.c src/member_startup.c src
 .PHONY: test-server-diagnostics
 test-server-diagnostics:
 	$(PYTHON) tests/test_server_diagnostics.py
+	$(PYTHON) tests/test_load_diagnostics.py
 
 test-stage63: test-server-diagnostics runtime vaultctl memberctl generate-scale
 	$(PYTHON) tests/test_state_compact.py
@@ -416,6 +417,12 @@ test-stage71: all
 	$(PYTHON) tests/test_stage71.py ./runtime
 	$(PYTHON) tests/test_stage71_reconcile.py ./runtime ./vaultctl
 check: test-stage71
+
+# The two ten-minute mixed workloads are separate from the ordinary regression run.
+.PHONY: test-stage71-load
+test-stage71-load: runtime vaultctl
+	$(PYTHON) tests/test_stage71_load.py ./runtime ./vaultctl 600 blocks
+	$(PYTHON) tests/test_stage71_load.py ./runtime ./vaultctl 600 structured
 
 .PHONY: install-linux
 install-linux: all
