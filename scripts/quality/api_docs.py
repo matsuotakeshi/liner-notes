@@ -68,6 +68,8 @@ EXTRA_HEADERS = (
     "authentication_core.h",
     "authentication_form.h",
     "authentication_repository.h",
+    "link_core.h",
+    "link_repository.h",
 )
 COMPACTION = {
     "members_compact",
