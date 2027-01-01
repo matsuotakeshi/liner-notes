@@ -4,6 +4,7 @@ Hosted CI supplies /ci/source as a link to this checkout. No mock modules or
 PYTHONPATH entries may make a missing dependency appear to pass this test.
 """
 
+from contextlib import nullcontext
 import io
 import json
 import os
@@ -53,6 +54,57 @@ class UpgradeStages(unittest.TestCase):
                 else:
                     check('cfg', 2222, account, Mock())
                 self.assertEqual(calls, expected)
+
+    def test_service_readback_requires_worker_identity_and_door_return(self):
+        check = self.entry['_check_services']
+        account, web_account = Mock(pw_uid=22), Mock(pw_uid=23)
+        pid = '/var/run/liner-ci-child.pid'
+        rc = '/usr/local/etc/rc.d/liner_notes'
+        env = dict(self.entry['ENV'], LINER_NOTES_RC_CONF='cfg')
+        start = call.command(['/bin/sh', rc, 'start'], env=env)
+        status = call.command(['/bin/sh', rc, 'status'], env=env)
+        stop = call.command(['/bin/sh', rc, 'stop'], env=env)
+        owner = call.command(['/bin/ps', '-o', 'uid=', '-p', '345'])
+        door = call.client.cmd('DOOR 1')
+        web = call.web(2222, web_account)
+        for failure, error, probes in (
+            ('pid', FileNotFoundError, []),
+            ('invalid', ValueError, [owner]),
+            ('wrong', AssertionError, [owner]),
+            ('door', AssertionError, [owner, door]),
+            ('web', OSError, [owner, door, web]),
+            (None, None, [owner, door, web]),
+        ):
+            events = Mock()
+            uid = {'invalid': '', 'wrong': '0'}.get(failure, '22')
+            events.command.return_value = uid
+            events.client.cmd.return_value = b'' if failure == 'door' else b'Back to BBS'
+            events.web.side_effect = OSError if failure == 'web' else None
+            path = Mock()
+            if failure == 'pid':
+                path.return_value.read_text.side_effect = FileNotFoundError
+            else:
+                path.return_value.read_text.return_value = '345\n'
+            read = Mock(side_effect=lambda port, after: after(events.client))
+            with (
+                self.subTest(failure=failure),
+                patch.dict(
+                    check.__globals__,
+                    command=events.command,
+                    Path=path,
+                    readback=read,
+                    web_check=events.web,
+                ),
+            ):
+                with self.assertRaises(error) if error else nullcontext():
+                    check('cfg', 2222, account, web_account)
+                path.assert_called_once_with(pid)
+                if door in probes:
+                    self.assertEqual(read.call_count, 1)
+                    self.assertEqual(read.call_args.args, (2222,))
+                else:
+                    read.assert_not_called()
+                self.assertEqual(events.mock_calls, [start, status, *probes, stop])
 
     def test_web_readiness_retries_only_io_and_stops_after_failure(self):
         check = self.entry['web_check']
