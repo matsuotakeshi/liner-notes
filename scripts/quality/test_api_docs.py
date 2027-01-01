@@ -48,6 +48,8 @@ class SourceInventoryTests(unittest.TestCase):
     def test_extra_headers_have_their_own_inventory(self):
         headers = api_docs.EXTRA_HEADERS
         self.assertTrue(set(headers).isdisjoint(api_docs.SOURCES))
+        self.assertIn("vault_policy.h", headers)
+        self.assertIn("vault_record.h", headers)
         with self.assertRaisesRegex(ValueError, "INPUT"):
             api_docs.documentation_files(self.config, self.index, headers)
 
@@ -73,12 +75,14 @@ class SourceInventoryTests(unittest.TestCase):
                 api_docs.documentation_files(self.config, self.index)
 
     def test_each_configured_file_requires_a_page(self):
-        for pos, page in enumerate(list(self.index)):
-            with self.subTest(name=page.findtext("name")):
-                self.index.remove(page)
-                with self.assertRaisesRegex(ValueError, "missing from documentation"):
-                    api_docs.documentation_files(self.config, self.index)
-                self.index.insert(pos, page)
+        for sources in (api_docs.SOURCES, api_docs.EXTRA_HEADERS):
+            self.populate(sources)
+            for pos, page in enumerate(list(self.index)):
+                with self.subTest(name=page.findtext("name")):
+                    self.index.remove(page)
+                    with self.assertRaisesRegex(ValueError, "missing from documentation"):
+                        api_docs.documentation_files(self.config, self.index, sources)
+                    self.index.insert(pos, page)
 
     def test_index_rejects_duplicate_or_unreviewed_files(self):
         for name in (self.index[0].findtext("name"), "foreign.h"):

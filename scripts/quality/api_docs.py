@@ -103,6 +103,8 @@ EXTRA_HEADERS = (
     "runtime_effects.h",
     "runtime_services.h",
     "runtime_report.h",
+    "vault_policy.h",
+    "vault_record.h",
 )
 COMPACTION = {
     "members_compact",
