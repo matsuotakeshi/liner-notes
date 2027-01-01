@@ -322,37 +322,48 @@ def _session(fd, options):
         termios.tcflush(fd, termios.TCIOFLUSH)
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument(
+def _option_parser():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
         '--platform',
         choices=('auto', 'freebsd', 'linux'),
         default='auto',
         help='Select the FreeBSD or Linux serial profile (default: detect running OS)',
     )
-    p.add_argument('--device', required=True)
-    p.add_argument('--host', default='127.0.0.1')
-    p.add_argument('--port', type=int, default=2222)
-    p.add_argument('--baud', type=int, default=115200)
-    p.add_argument('--flow', choices=('none', 'rtscts'), default='rtscts')
-    p.add_argument('--mode', choices=('direct', 'modem'), default='direct')
-    p.add_argument('--init', default='ATE0Q0V1&C1&D2S0=0')
-    p.add_argument(
+    parser.add_argument('--device', required=True)
+    parser.add_argument('--host', default='127.0.0.1')
+    parser.add_argument('--port', type=int, default=2222)
+    parser.add_argument('--baud', type=int, default=115200)
+    parser.add_argument('--flow', choices=('none', 'rtscts'), default='rtscts')
+    parser.add_argument('--mode', choices=('direct', 'modem'), default='direct')
+    parser.add_argument('--init', default='ATE0Q0V1&C1&D2S0=0')
+    parser.add_argument(
         '--ignore-carrier',
         action='store_true',
         help='PTY/test or direct cable only; disables DCD and DTR handling',
     )
-    p.add_argument('--timeout', type=int, default=300)
-    p.add_argument('--once', action='store_true')
-    a = p.parse_args()
+    parser.add_argument('--timeout', type=int, default=300)
+    parser.add_argument('--once', action='store_true')
+    return parser
+
+
+def _parse_options(parser):
+    """Resolve the local platform and check the listener before touching the line."""
+    options = parser.parse_args()
     try:
-        platform = platform_profile(a.platform)
+        platform = platform_profile(options.platform)
     except ValueError as error:
-        p.error(str(error))
-    if not ipaddress.ip_address(a.host).is_loopback:
-        p.error('BBS listener must be loopback')
-    if not 1 <= a.port <= 65535 or a.timeout < 0:
-        p.error('Invalid port or timeout')
+        parser.error(str(error))
+    if not ipaddress.ip_address(options.host).is_loopback:
+        parser.error('BBS listener must be loopback')
+    if not 1 <= options.port <= 65535 or options.timeout < 0:
+        parser.error('Invalid port or timeout')
+    return options, platform
+
+
+def main():
+    parser = _option_parser()
+    options, platform = _parse_options(parser)
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
 
     def stop(*_):
@@ -362,16 +373,16 @@ def main():
     signal.signal(signal.SIGINT, stop)
     try:
         logging.info('Serial platform: %s', platform)
-        with device(a.device, a.baud, a.flow, platform) as fd:
+        with device(options.device, options.baud, options.flow, platform) as fd:
             while True:
-                _session(fd, a)
-                if a.once:
+                _session(fd, options)
+                if options.once:
                     break
                 time.sleep(1)
     except KeyboardInterrupt:
         return
     except (OSError, ValueError) as error:
-        p.exit(1, str(error) + '\n')
+        parser.exit(1, str(error) + '\n')
 
 
 if __name__ == '__main__':
