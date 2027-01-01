@@ -22,6 +22,7 @@ class TestDriverImports(unittest.TestCase):
             'userlog',
             'stage71_receipt',
             'doctor_runtime',
+            'door_lock',
         ):
             with (
                 self.subTest(driver=driver),
@@ -48,6 +49,44 @@ class TestDriverImports(unittest.TestCase):
                 self.assertEqual(child.call_args.args[0][0], str(Path('candidate').resolve()))
                 self.assertTrue(child.call_args.kwargs['check'])
                 self.assertFalse(Path(child.call_args.args[0][1]).parent.exists())
+
+
+class DoorOwnerDriver(unittest.TestCase):
+    def setUp(self):
+        self.process = Mock()
+        self.process.poll.return_value = None
+        self.process.stdin.closed = False
+        self.finish = runpy.run_path(str(HERE / 'test_door_lock.py'))['finish_owner']
+
+    def test_eof_then_wait_without_killing(self):
+        self.finish(self.process)
+        self.process.stdin.close.assert_called_once_with()
+        self.process.wait.assert_called_once_with(timeout=5)
+        self.process.kill.assert_not_called()
+        self.process.stdout.close.assert_called_once_with()
+
+    def test_failure_to_send_eof_does_not_skip_reaping(self):
+        self.process.stdin.close.side_effect = OSError('send EOF')
+        with self.assertRaisesRegex(OSError, 'send EOF'):
+            self.finish(self.process)
+        self.process.kill.assert_called_once_with()
+        self.process.wait.assert_called_once_with(timeout=5)
+        self.process.stdout.close.assert_called_once_with()
+
+    def test_timeout_forces_exit_without_an_unbounded_wait(self):
+        self.process.wait.side_effect = [subprocess.TimeoutExpired('owner', 5), -9]
+        self.finish(self.process)
+        self.process.kill.assert_called_once_with()
+        self.assertEqual(self.process.wait.call_args_list, [call(timeout=5), call(timeout=5)])
+        self.process.stdout.close.assert_called_once_with()
+
+    def test_exited_owner_only_needs_pipe_cleanup(self):
+        self.process.poll.return_value = 1
+        self.finish(self.process)
+        self.process.stdin.close.assert_called_once_with()
+        self.process.stdout.close.assert_called_once_with()
+        self.process.wait.assert_not_called()
+        self.process.kill.assert_not_called()
 
 
 class DoctorRuntimeDriver(unittest.TestCase):
