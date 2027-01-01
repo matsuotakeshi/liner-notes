@@ -448,6 +448,16 @@ print(json.dumps(result))
     return json.loads(link_output.splitlines()[-1])
 
 
+def _readback_services(port, web_account):
+    """Check Door return and Web readiness while readback holds the authenticated session."""
+
+    def additional_checks(client):
+        assert b'Back to BBS' in client.cmd('DOOR 1')
+        web_check(port, web_account)
+
+    readback(port, after=additional_checks)
+
+
 def _check_services(config, port, account, web_account):
     """Stop after status failure and retry a failed stop before leaving this stage."""
     rc = '/usr/local/etc/rc.d/liner_notes'
@@ -461,12 +471,8 @@ def _check_services(config, port, account, web_account):
         pid = Path('/var/run/liner-ci-child.pid').read_text().strip()
         assert int(command(['/bin/ps', '-o', 'uid=', '-p', pid])) == account.pw_uid
 
-        def additional_checks(client):
-            assert b'Back to BBS' in client.cmd('DOOR 1')
-            web_check(port, web_account)
-
         try:
-            readback(port, after=additional_checks)
+            _readback_services(port, web_account)
         finally:
             command(['/bin/sh', rc, 'stop'], env=rc_env)
             running = False
