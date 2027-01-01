@@ -279,6 +279,29 @@ static void visibility_and_pages(void) {
     zero(&page, sizeof(page));
     zero(body, sizeof(body));
 }
+static void scan_boundaries(void) {
+    reset();
+    add_items(32);
+    LinkPage page;
+    char body[5];
+    assert(link_core_scan(&actor, 1, LINK_BATCH, 0, &page, NULL, 0) == LINK_OK);
+    assert(page.count == 32 && !page.end && page.items[31].id == 32);
+    assert(link_core_scan(&actor, 1, LINK_BATCH, 33, &page, NULL, 0) == LINK_OK);
+    assert(!page.count && page.end && !page.body_size);
+
+    assert(link_core_scan(&actor, 1, LINK_METADATA, 32, &page, NULL, 0) == LINK_OK);
+    assert(page.count == 1 && page.items[0].id == 32 && !page.body_size && !body_reads);
+    assert(link_core_scan(&actor, 1, LINK_SNAPSHOT, 32, &page, body, sizeof(body)) == LINK_OK);
+    assert(page.body_size == 4 && !strcmp(body, "body") && body_reads == 1);
+
+    /* The payload fits, but the trailing NUL would fall outside the supplied span. */
+    body[4] = 'x';
+    assert(link_core_scan(&actor, 1, LINK_SNAPSHOT, 32, &page, body, 4) == LINK_STORAGE);
+    assert(body_reads == 2 && failures == 1 && body[4] == 'x');
+    zero(body, 4);
+    zero(&page, sizeof(page));
+}
+
 static void revisions_and_immutability(void) {
     reset();
     LinkApplied out;
@@ -441,6 +464,7 @@ int main(void) {
     admission();
     lookup_and_failure();
     visibility_and_pages();
+    scan_boundaries();
     revisions_and_immutability();
     alias_boundaries();
     replay_and_alias();
