@@ -325,7 +325,7 @@
   "src/vault_bridge.h": "79fdda53a9351dd7f5f642fe4f162dbe88c9e14fc7fadd0b5d14f619aa5917b6",
   "src/vault_worker.c": "14dfaa8ff19b24685868f1f2c9ac08815ea5ede1f5099013c96930fec7d0abfa",
   "src/session_core.c": "270532ed483e06ad4fca7386ff07ba778e2953359d4ac05c5380082c2031d087",
-  "src/session_core.h": "6a066d3c9dbe6ad69708774943bfb21a37deb24c09bfbfc71b091d8c2ed795ee",
+  "src/session_core.h": "5057205239d2fe7b86e532cb83b1d382e1a63d8ddb3ba040ae0125566254d1c6",
   "src/session_state.h": "22ca6aab8f4fce87ab8f20ddc8f1d498b360c63af08f6572d620b614084bb347",
   "tests/test_session_core.c": "30debc1fce76b569c1e7ad47ee792399a4edc20abd2a706c15a8f0b9f58c07e2",
   "tests/test_session_operations.c": "86bbe09e4fee2a90b1c5bbde88bca55cde2d15ddc61376139316c6661c2eaf5b",
