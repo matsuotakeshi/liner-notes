@@ -200,9 +200,7 @@ def check_file(output, refid, expected, targets):
 def direct_callees(graph, caller):
     """Resolve Graphviz node IDs within this SVG, joining labels split across lines."""
     labels = {
-        group.findtext("{*}title"): "".join(
-            node.text or "" for node in group.findall(".//{*}text")
-        )
+        group.findtext("{*}title"): "".join(node.text or "" for node in group.findall(".//{*}text"))
         for group in graph.findall(".//{*}g[@class='node']")
     }
     children = set()
