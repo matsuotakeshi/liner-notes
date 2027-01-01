@@ -6,6 +6,7 @@ from unittest import mock
 
 import test_zmodem_bbs_soak as slots
 
+import test_zmodem_soak as batches
 from test_zmodem_soak import summarize
 
 
@@ -98,6 +99,69 @@ class SlotFailure(unittest.TestCase):
         if slots.Server.called:
             self.server.close.assert_called_once_with()
         self.trace.report.assert_not_called()
+
+
+class BatchWorkers(unittest.TestCase):
+    def setUp(self):
+        self.trace = mock.Mock()
+        self.ctx = self.trace.ctx
+        self.ctx.Barrier.return_value = self.trace.barrier
+        self.ctx.Event.return_value = self.trace.stop
+        self.args = SimpleNamespace(parallel=3)
+        self.pool = self.trace.pool
+        manager = mock.MagicMock()
+        manager.__enter__.return_value = self.pool
+        manager.__exit__.side_effect = self.join
+        for change in (
+            mock.patch.object(batches, 'multiprocessing', self.trace.process),
+            mock.patch.object(batches, 'ProcessPoolExecutor', return_value=manager),
+            mock.patch.object(batches, 'shutil', self.trace.disk),
+        ):
+            change.start()
+            self.addCleanup(change.stop)
+        self.trace.process.get_context.return_value = self.ctx
+        self.trace.disk.disk_usage.return_value.free = 64 * 1024**2 + 6
+        self.tasks = [mock.Mock() for _ in range(self.args.parallel)]
+        self.pool.submit.side_effect = self.tasks
+
+    def join(self, *exc):
+        self.trace.join()
+        return False
+
+    def run_batch(self):
+        return batches.run_workers(mock.Mock(), self.args, 1)
+
+    def check_abort(self):
+        events = self.trace.mock_calls
+        self.assertIn(mock.call.stop.set(), events)
+        self.assertIn(mock.call.barrier.abort(), events)
+        self.assertLess(events.index(mock.call.stop.set()), events.index(mock.call.join()))
+        self.assertLess(events.index(mock.call.barrier.abort()), events.index(mock.call.join()))
+
+    def test_setup_failure_wakes_already_submitted_workers(self):
+        self.pool.submit.side_effect = [self.tasks[0], OSError('submit')]
+        with self.assertRaisesRegex(OSError, 'submit'):
+            self.run_batch()
+        self.check_abort()
+        self.assertEqual(self.pool.submit.call_count, 2)
+
+    def test_interrupted_collect_notifies_workers_before_pool_join(self):
+        self.tasks[0].result.side_effect = KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_batch()
+        self.check_abort()
+
+    def test_success_keeps_spawn_and_slot_order(self):
+        self.assertEqual(self.run_batch(), [t.result.return_value for t in self.tasks])
+        self.trace.process.get_context.assert_called_once_with('spawn')
+        self.ctx.Barrier.assert_called_once_with(3)
+        self.assertEqual([c.args[1] for c in self.pool.submit.call_args_list], [0, 1, 2])
+        pool_args = batches.ProcessPoolExecutor.call_args.kwargs
+        self.assertIs(pool_args['initializer'], batches.setup)
+        self.assertEqual(pool_args['initargs'], (self.trace.barrier, self.trace.stop))
+        self.trace.stop.set.assert_not_called()
+        self.trace.barrier.abort.assert_not_called()
+        self.trace.join.assert_called_once_with()
 
 
 class SoakEvidence(unittest.TestCase):
