@@ -3,6 +3,7 @@
 import binascii
 import contextlib
 import datetime
+import io
 import pathlib
 import sys
 import tempfile
@@ -11,6 +12,85 @@ from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
 import legacy_transfer as legacy
+import test_stage61_protocols as protocols
+import test_stage69_transfer as xmodem
+
+
+class IndependentWireTests(unittest.TestCase):
+    """Synthetic frames exercise the independent receivers, without starting lrzsz."""
+
+    @staticmethod
+    def frame(data, number=1, *, checksum=False):
+        kind = 1 if len(data) == 128 else 2
+        trailer = (
+            bytes([sum(data) % 256]) if checksum else binascii.crc_hqx(data, 0).to_bytes(2, 'big')
+        )
+        return bytes([kind, number, 255 - number]) + data + trailer
+
+    def wire(self, module, frames):
+        pending = io.BytesIO(frames)
+        self.sock = Mock()
+        self.sock.recv.side_effect = lambda size: pending.read(min(size, 5))
+        return patch.object(module, 'fixture', side_effect=lambda action, peer: peer(self.sock))
+
+    def check_x(self, variant, frames, payload):
+        with self.wire(xmodem, frames), patch.object(xmodem, 'ZmodemProcess'):
+            xmodem._check_wire_blocks('rz', 'sz', variant, self.path, payload)
+
+    def check_g(self, frames, payload):
+        with self.wire(protocols, frames), patch.object(protocols, 'peer', return_value=self.path):
+            protocols.check_ymodem_g(self.root, '.', self.path.name, self.path, payload, 'sz')
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = pathlib.Path(temp.name)
+        self.path = self.root / 'file'
+        self.data = bytes(range(128))
+        self.path.write_bytes(self.data)
+
+    def test_x_variants_acknowledge_verified_frames_and_end(self):
+        for mode in ('s', 'x', 'k'):
+            with self.subTest(mode=mode):
+                first = self.data * (8 if mode == 'k' else 1)
+                frames = self.frame(first, checksum=mode == 's')
+                frames += self.frame(self.data, 2, checksum=mode == 's')
+                self.check_x(mode, frames + b'\x04', first + self.data)
+                start = b'\x15' if mode == 's' else b'C'
+                self.assertEqual(
+                    self.sock.sendall.call_args_list, [call(start)] + [call(b'\x06')] * 3
+                )
+
+    def test_x_rejects_wrong_size_sequence_inverse_trailer_and_short_reads_before_ack(self):
+        for mode in ('s', 'x', 'k'):
+            data = self.data * (8 if mode == 'k' else 1)
+            packet = self.frame(data, checksum=mode == 's')
+            for index in (0, 1, 2, -1, None):
+                with self.subTest(mode=mode, index=index):
+                    damaged = bytearray(packet)
+                    if index is None:
+                        damaged.pop()
+                    elif index == 0:
+                        wrong_size = self.data if mode == 'k' else self.data * 8
+                        damaged = self.frame(wrong_size, checksum=mode == 's') + b'\x04'
+                    else:
+                        damaged[index] ^= 3
+                    with self.assertRaises(AssertionError):
+                        self.check_x(mode, damaged, data)
+                    self.sock.sendall.assert_called_once_with(b'\x15' if mode == 's' else b'C')
+
+    def test_g_header_stream_and_empty_batch_terminator(self):
+        start = self.frame(b'file\0'.ljust(128, b'\0'), 0)
+        end = self.frame(bytes(128), 0)
+        self.check_g(start + self.frame(self.data) + b'\x04' + end, self.data)
+        self.assertEqual(self.sock.sendall.call_args_list, [call(b'G'), call(b'G'), call(b'\x06G')])
+
+    def test_g_rejects_invalid_header_crc_before_data_request(self):
+        start = bytearray(self.frame(b'file\0'.ljust(128, b'\0'), 0))
+        start[-1] ^= 1
+        with self.assertRaises(AssertionError):
+            self.check_g(start, self.data)
+        self.sock.sendall.assert_called_once_with(b'G')
 
 
 class LegacySendTest(unittest.TestCase):
