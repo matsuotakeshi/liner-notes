@@ -2,6 +2,7 @@
 
 import hashlib
 import pathlib
+import subprocess
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -11,6 +12,7 @@ import test_stage64_zmodem as batch
 import test_stage65_zmodem as private
 import test_zmodem_batch_resume as vault
 import test_zmodem_mail as single
+import test_zupload_retry as retry
 import zmodem_mail_fixture as mail
 
 
@@ -124,6 +126,81 @@ class ResumeCounter(unittest.TestCase):
             for fail in (False, True):
                 with self.subTest(suite=suite.__name__, fail=fail):
                     self.exercise(suite, fail)
+
+
+class UploadSenderCleanup(unittest.TestCase):
+    def setUp(self):
+        self.trace = Mock()
+        self.proc = self.trace.proc
+        self.proc.poll.return_value = None
+        self.proc.wait.side_effect = self.reap
+        self.client = self.trace.terminal
+        self.client.buf = b'pending'
+        for target in (
+            patch('socket.socketpair', return_value=(self.trace.left, self.trace.right)),
+            patch('subprocess.Popen', return_value=self.proc),
+            patch.object(vault, '_wait_for_staged_receiver'),
+        ):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def reap(self, timeout=None):
+        self.proc.poll.return_value = -9
+        return -9
+
+    def exercise(self, suite, failure=None):
+        with patch.object(suite, 'relay_until_cut', side_effect=failure):
+            if suite is vault:
+                vault.interrupt(self.client, 'lsz', '.', 'one', spool=None)
+            else:
+                retry.cut_sender(self.client, 'lsz', '.', 'one')
+        self.trace.left.close.assert_called_once_with()
+        self.trace.right.close.assert_called_once_with()
+
+    def test_disconnect_closes_terminal_and_socket_before_termination(self):
+        self.exercise(vault)
+        self.assertEqual(
+            self.trace.mock_calls[-4:],
+            [
+                call.terminal.close(),
+                call.left.close(),
+                call.proc.terminate(),
+                call.proc.wait(timeout=5),
+            ],
+        )
+
+    def test_retry_keeps_terminal_and_its_pending_input(self):
+        self.exercise(retry)
+        self.client.close.assert_not_called()
+        self.assertEqual(self.client.buf, b'pending')
+        self.proc.kill.assert_called_once_with()
+        self.proc.wait.assert_called_once_with(timeout=5)
+
+    def test_timeout_kills_and_reaps_the_sender_then_propagates(self):
+        expired = subprocess.TimeoutExpired('lsz', 5)
+        self.proc.wait.side_effect = [expired, -9]
+        with self.assertRaises(subprocess.TimeoutExpired) as error:
+            self.exercise(vault)
+        self.assertIs(error.exception, expired)
+        self.assertEqual(
+            self.proc.mock_calls,
+            [
+                call.terminate(),
+                call.wait(timeout=5),
+                call.poll(),
+                call.kill(),
+                call.wait(timeout=5),
+            ],
+        )
+        self.trace.left.close.assert_called_once_with()
+
+    def test_failed_relay_still_bounds_retry_cleanup(self):
+        with self.assertRaisesRegex(ConnectionError, 'relay'):
+            self.exercise(retry, ConnectionError('relay'))
+        self.trace.left.close.assert_called_once_with()
+        self.client.close.assert_not_called()
+        self.proc.kill.assert_called_once_with()
+        self.proc.wait.assert_called_once_with(timeout=5)
 
 
 if __name__ == '__main__':

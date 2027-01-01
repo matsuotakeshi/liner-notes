@@ -26,6 +26,7 @@ from zmodem_fixture import (
     prepare_transfer_dirs,
     relay_until_cut,
     start_upload_sender,
+    stop_upload_sender,
 )
 from posix_locks import file_lock
 
@@ -69,8 +70,7 @@ def interrupt(c, sender, source, name, *, spool, cut=1400000):
             left.close()
         finally:
             if proc is not None:
-                proc.terminate()
-                proc.wait(timeout=5)
+                stop_upload_sender(proc, disconnect=True)
 
 
 def wait_for_partials(spool, names, timeout=30):

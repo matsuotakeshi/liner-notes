@@ -12,7 +12,7 @@ import time
 from connection_fixture import tracked_connections
 from member_fixture import login_member
 from test_members import PASSWORD
-from zmodem_fixture import UploadStation, relay_until_cut, start_upload_sender
+from zmodem_fixture import UploadStation, relay_until_cut, start_upload_sender, stop_upload_sender
 from test_telnet import Client as Telnet
 from test_zmodem_menu import transfer
 from zmodem_host_fixture import write_transfer_helper
@@ -31,14 +31,11 @@ def cut_sender(c, sender, source, name):
             c.buf = b''
             deadline = time.monotonic() + 15
             relay_until_cut(c, left, pending, 700000, deadline, poll_interval=0.02)
-            # Kill only the client transfer engine; retain this BBS/Telnet connection.
-            proc.kill()
-            proc.wait(timeout=5)
-            c.buf = bytes(pending) + c.buf
         finally:
-            if proc is not None and proc.poll() is None:
-                proc.kill()
-                proc.wait()
+            # Kill only the client transfer engine; retain this BBS/Telnet connection.
+            if proc is not None:
+                stop_upload_sender(proc, disconnect=False)
+        c.buf = bytes(pending) + c.buf
 
 
 def write_transfer_helpers(directory, receiver, sender, root, spool):

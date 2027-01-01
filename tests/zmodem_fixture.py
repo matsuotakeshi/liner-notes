@@ -35,6 +35,21 @@ def start_upload_sender(right, sender, source, names):
     )
 
 
+def stop_upload_sender(proc, *, disconnect):
+    """Reap the test peer, retaining failures from the original stop attempt."""
+    try:
+        if disconnect:
+            proc.terminate()
+        else:
+            proc.kill()
+        proc.wait(timeout=5)
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+        raise
+
+
 def relay_until_cut(c, left, pending, cut, deadline, *, poll_interval):
     """Count sender bytes before Telnet escaping and retain pending responses."""
     sent = 0
