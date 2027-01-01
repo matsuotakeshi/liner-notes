@@ -313,6 +313,28 @@ class Deployment(unittest.TestCase):
         self.assertEqual(result['result'], 'rejected-or-stopped')
         self.assertEqual(result['run_attempt'], '2')
 
+    def test_controller_distinguishes_plan_and_scoped_audit(self):
+        from deploy_release import _audit_document, _plan_document
+
+        targets = policy.SCOPES['freebsd']
+        evidence = {'run': 42}
+        approval = {'run_id': 100, 'run_attempt': 2, 'actor_id': 7}
+        controller = 'c' * 40
+        with patch.dict(os.environ, GITHUB_SHA=controller):
+            plan = _plan_document(self.doc, targets, 'fixture phrase', evidence)
+            audit = _audit_document(self.doc, targets, approval, evidence, [])
+        for document in (plan, audit):
+            self.assertEqual(document['controller_sha'], controller)
+            self.assertEqual(document['source_sha'], self.doc['source_sha'])
+            self.assertEqual(document['targets'], list(targets))
+            self.assertEqual(document['ci_runs'], evidence)
+        self.assertEqual(plan['production_connectivity'], 'not-checked-plan-only')
+        self.assertNotIn('approval', plan)
+        self.assertEqual(plan['approval_comment'], 'fixture phrase')
+        self.assertNotIn('approval_comment', audit)
+        self.assertEqual(audit['approval'], approval)
+        self.assertEqual(audit['package_hashes'], {'freebsd15': {'liner-notes': 'a' * 64}})
+
     def test_default_plan_never_calls_transport(self):
         result = rollout(self.doc, self.auth, lambda *args: self.fail('SSH in dry run'))
         self.assertEqual(len(result), 3)
