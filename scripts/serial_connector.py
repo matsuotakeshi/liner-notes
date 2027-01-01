@@ -256,6 +256,10 @@ def _flush_relay(target, fd, connection, terminal, network):
     """Return False on closed output. A blocked write keeps the entire queue."""
     to_terminal = target == fd
     pending = terminal if to_terminal else network
+    # Reading EOF can invalidate the same poll's network write readiness.
+    # Sending an empty buffer would report zero and discard the serial tail.
+    if not pending:
+        return True
     try:
         n = os.write(fd, pending) if to_terminal else connection.send(pending)
         del pending[:n]

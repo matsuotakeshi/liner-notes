@@ -94,6 +94,35 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(chunks, [b'abc', b'abc', b'c'])
         self.assertEqual(wait.call_args_list[-1], call([], [3], [], 0.25))
 
+    def test_eof_invalidates_pending_network_write_without_losing_terminal_tail(self):
+        # A single poll may report both EOF and writability. Both queues
+        # were nonempty before the poll, but only the serial tail survives.
+        for final in (b'', b'last'):
+            with self.subTest(final=final):
+                self.peer.reset_mock()
+                self.peer.recv.side_effect = [final or BlockingIOError(), b'']
+                self.peer.send.return_value = 0
+                ready = [
+                    ([3, self.peer], [], []),
+                    ([self.peer], [3, self.peer] if final else [self.peer], []),
+                    ([], [3], []),
+                ]
+                chunks = []
+
+                def write(fd, data):
+                    chunks.append(bytes(data))
+                    return min(2, len(data))
+
+                with (
+                    patch.object(sc.select, 'select', side_effect=ready),
+                    patch.object(sc.os, 'read', return_value=b'query'),
+                    patch.object(sc.os, 'write', write),
+                ):
+                    result = sc.relay(3, self.peer)
+                self.assertEqual(chunks, [b'last', b'st'] if final else [])
+                self.assertEqual(result, 'BBS closed')
+                self.peer.send.assert_not_called()
+
     def test_escape_iac_and_stop_on_zero_write(self):
         sent = []
 
