@@ -269,6 +269,62 @@ class WatchdogFixture(unittest.TestCase):
         self.check_closed(11, 12, 14, 13)
 
 
+class TelnetReceiveTests(unittest.TestCase):
+    @staticmethod
+    def client(chunks, *, echo=True):
+        with patch('socket.create_connection') as connect:
+            client = menu.Telnet(7, echo=echo)
+        connect.return_value.recv.side_effect = chunks
+        return client
+
+    def test_split_controls_and_escaped_bytes_keep_next_prompt(self):
+        wire = (
+            '日本'.encode()
+            + b'\xff\xfb\x01\xff\xff\xff\xfa\x1f\x00\xff\xffA\xff\xf0'
+            + b'\xff\xfd\x1fEND> tail'
+        )
+        for cut in range(1, len(wire)):
+            with self.subTest(cut=cut):
+                client = self.client([wire[:cut], wire[cut:]])
+                client.receive()
+                client.receive()
+                self.assertEqual(client.wire, wire)
+                self.assertEqual(client.until(b'> '), '日本'.encode() + b'\xffEND> ')
+                self.assertEqual(client.buf, b'tail')
+                self.assertEqual(client.options, [(251, 1), (253, 31)])
+                self.assertEqual(
+                    client.sock.sendall.call_args_list,
+                    [call(b'\xff\xfd\x01'), call(b'\xff\xfb\x1f')],
+                )
+
+    def test_one_byte_chunks_and_disabled_echo(self):
+        wire = b'A\xff\xfb\x01B\xff\xfc\x01\xff\xfe\x1fC\xff\xf1D'
+        client = self.client([bytes([n]) for n in wire], echo=False)
+        for _ in wire:
+            client.receive()
+        self.assertEqual(client.buf, b'ABCD')
+        self.assertEqual(client.options, [(251, 1), (252, 1), (254, 31)])
+        client.sock.sendall.assert_called_once_with(b'\xff\xfe\x01')
+
+    def test_option_send_error_retains_only_decoded_prefix(self):
+        wire = b'visible\xff\xfd\x00unprocessed'
+        client = self.client([wire])
+        client.sock.sendall.side_effect = OSError('reply')
+        with self.assertRaisesRegex(OSError, 'reply'):
+            client.receive()
+        self.assertEqual(client.wire, wire)
+        self.assertEqual(client.buf, b'visible')
+        self.assertEqual(client.options, [(253, 0)])
+
+    def test_full_read_and_mid_control_disconnect(self):
+        block = b'A' * 8192
+        client = self.client([block, b'B\xff', b''])
+        with self.assertRaisesRegex(AssertionError, 'unexpected disconnect'):
+            client.until(b'> ')
+        self.assertEqual(client.buf, block + b'B')
+        self.assertEqual(client.wire, block + b'B\xff')
+
+
 class MenuRelayTests(unittest.TestCase):
     def setUp(self):
         self.client = Mock(sock=3, buf=b'')
