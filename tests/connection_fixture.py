@@ -77,14 +77,14 @@ def reconnect_client(clients, current, factory, port):
     return replacement
 
 
-def stop_peer(proc, *, terminate_first):
+def stop_peer(proc, *, terminate_first, initial_timeout=5):
     """Reap the test peer, retaining failures from the original stop attempt."""
     try:
         if terminate_first:
             proc.terminate()
         else:
             proc.kill()
-        proc.wait(timeout=5)
+        proc.wait(timeout=initial_timeout)
     except BaseException:
         if proc.poll() is None:
             proc.kill()
