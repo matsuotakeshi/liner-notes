@@ -60,6 +60,9 @@ EXTRA_HEADERS = (
     "editor_core.h",
     "session_core.h",
     "session_ui.h",
+    "door_core.h",
+    "door_config.h",
+    "door_protocol.h",
 )
 COMPACTION = {
     "members_compact",
