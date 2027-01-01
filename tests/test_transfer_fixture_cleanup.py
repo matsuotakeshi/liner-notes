@@ -8,6 +8,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
+import test_stage61_protocols as protocols
 import test_stage64_zmodem as batch
 import test_stage65_zmodem as private
 import test_zmodem as transfer
@@ -127,6 +128,77 @@ class ResumeCounter(unittest.TestCase):
             for fail in (False, True):
                 with self.subTest(suite=suite.__name__, fail=fail):
                     self.exercise(suite, fail)
+
+
+class LegacyPartnerCleanup(unittest.TestCase):
+    def setUp(self):
+        self.trace = Mock()
+        self.thread = self.trace.thread
+        self.thread.is_alive.return_value = False
+        self.trace.local.fileno.return_value = 12
+
+        def thread(*, target):
+            self.thread.start.side_effect = target
+            return self.thread
+
+        self.factory = Mock(side_effect=thread)
+        pair = self.trace.local, self.trace.remote
+        for change in (
+            patch('socket.socketpair', return_value=pair),
+            patch.object(protocols, 'threading', SimpleNamespace(Thread=self.factory)),
+        ):
+            change.start()
+            self.addCleanup(change.stop)
+
+    def test_no_worker_owns_sockets_before_start(self):
+        for stage in ('create', 'start'):
+            with self.subTest(stage=stage):
+                self.trace.reset_mock()
+                failure = RuntimeError('peer')
+                if stage == 'create':
+                    self.factory.side_effect = failure
+                else:
+                    self.factory.side_effect = None
+                    self.factory.return_value = self.thread
+                    self.thread.start.side_effect = failure
+                with self.assertRaisesRegex(RuntimeError, 'peer'):
+                    protocols.fixture(self.fail, self.fail)
+                self.trace.local.close.assert_called_once_with()
+                self.trace.remote.close.assert_called_once_with()
+                self.thread.join.assert_not_called()
+
+    def test_interrupt_closes_local_then_joins_started_thread(self):
+        action = Mock(side_effect=KeyboardInterrupt)
+        with self.assertRaises(KeyboardInterrupt):
+            protocols.fixture(action, self.trace.partner)
+        action.assert_called_once_with(12)
+        self.trace.partner.assert_called_once_with(self.trace.remote)
+        self.trace.remote.close.assert_called_once_with()
+        self.assertEqual(self.trace.mock_calls[-2:], [call.local.close(), call.thread.join(2)])
+
+    def test_failed_close_still_joins(self):
+        self.trace.local.close.side_effect = OSError('socket')
+        with self.assertRaisesRegex(OSError, 'socket'):
+            protocols.fixture(self.trace.action, self.trace.partner)
+        self.assertEqual(self.thread.join.call_args_list, [call(5), call(2)])
+
+    def test_partner_failure_propagates(self):
+        error = ValueError('invalid frame')
+        self.trace.partner.side_effect = error
+        with self.assertRaises(AssertionError) as caught:
+            protocols.fixture(self.trace.action, self.trace.partner)
+        self.assertEqual(caught.exception.args, ([error],))
+        self.trace.remote.close.assert_called_once_with()
+        self.trace.local.close.assert_called_once_with()
+        self.assertEqual(self.thread.join.call_args_list, [call(5), call(2)])
+
+    def test_remote_close_error_is_not_a_success(self):
+        error = OSError('peer socket')
+        self.trace.remote.close.side_effect = error
+        with self.assertRaises(AssertionError) as caught:
+            protocols.fixture(self.trace.action, self.trace.partner)
+        self.assertEqual(caught.exception.args, ([error],))
+        self.trace.local.close.assert_called_once_with()
 
 
 class BinaryPeerCleanup(unittest.TestCase):
