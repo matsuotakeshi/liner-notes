@@ -1,5 +1,6 @@
 """Strict SSH audit acceptance for the Hosted SELinux fixture (no MAC claim)."""
 
+from contextlib import contextmanager
 from pathlib import Path
 import sys
 import unittest
@@ -118,7 +119,8 @@ class FirstChannelTests(unittest.TestCase):
         self.connections[0].auth_password.side_effect = AuthenticationRefusal()
         self.first = self.connections[-1].open_session
 
-    def exercise(self):
+    @contextmanager
+    def probe_environment(self, count):
         client = Mock(AuthenticationException=AuthenticationRefusal, SSHException=SSHRefusal)
         screen = Mock()
         screen.loopback_transport.side_effect = self.connections
@@ -130,14 +132,54 @@ class FirstChannelTests(unittest.TestCase):
             patch.object(selinux_ssh, 'print', create=True) as report,
         ):
             try:
+                yield report
+            finally:
+                self.assertEqual(screen.loopback_transport.call_count, count)
+                for transport in self.connections[:count]:
+                    transport.close.assert_called_once_with()
+                for unused in self.connections[count:]:
+                    self.assertEqual(unused.mock_calls, [])
+
+    def exercise(self):
+        with self.probe_environment(4) as report:
+            try:
                 selinux_ssh.probe(1234, 'fixture', 'client')
             except Exception:
                 report.assert_not_called()
                 raise
-            finally:
-                for transport in self.connections:
-                    transport.close.assert_called_once_with()
         report.assert_called_once()
+
+    def check_setup_failure(self, count, error):
+        with self.probe_environment(count) as report:
+            with self.assertRaises(error):
+                selinux_ssh.probe(1234, 'fixture', 'client')
+            report.assert_not_called()
+
+    def test_host_mismatch_stops_before_submitting_credentials(self):
+        first = self.connections[0]
+        first.get_remote_server_key.return_value.get_base64.return_value = 'different'
+        self.check_setup_failure(1, AssertionError)
+        first.auth_password.assert_not_called()
+        first.auth_publickey.assert_not_called()
+        first.open_session.assert_not_called()
+
+    def test_incomplete_password_authentication_cannot_open_a_terminal(self):
+        login = self.connections[1]
+        login.is_authenticated.return_value = False
+        self.check_setup_failure(2, AssertionError)
+        login.auth_password.assert_called_once()
+        login.auth_publickey.assert_not_called()
+        login.open_session.assert_not_called()
+
+    def test_pty_interrupt_closes_the_key_session_before_shell_start(self):
+        login = self.connections[2]
+        channel = login.open_session.return_value
+        channel.get_pty.side_effect = KeyboardInterrupt()
+        self.check_setup_failure(3, KeyboardInterrupt)
+        login.auth_publickey.assert_called_once()
+        login.auth_password.assert_not_called()
+        channel.get_pty.assert_called_once_with(term='xterm', width=80, height=24)
+        channel.invoke_shell.assert_not_called()
 
     def test_open_failure_is_not_an_exec_refusal(self):
         self.first.side_effect = SSHRefusal()
