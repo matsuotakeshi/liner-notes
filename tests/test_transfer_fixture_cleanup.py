@@ -10,6 +10,7 @@ from unittest.mock import Mock, call, patch
 
 import test_stage64_zmodem as batch
 import test_stage65_zmodem as private
+import test_zmodem as transfer
 import test_zmodem_batch_resume as vault
 import test_zmodem_mail as single
 import test_zupload_retry as retry
@@ -126,6 +127,216 @@ class ResumeCounter(unittest.TestCase):
             for fail in (False, True):
                 with self.subTest(suite=suite.__name__, fail=fail):
                     self.exercise(suite, fail)
+
+
+class BinaryPeerCleanup(unittest.TestCase):
+    def setUp(self):
+        self.trace = Mock()
+        self.left, self.right = self.trace.left, self.trace.right
+        self.left.fileno.return_value = 17
+        self.entry, self.partner = self.trace.entry, self.trace.partner
+        for child in (self.entry, self.partner):
+            child.wait.return_value = 0
+            child.poll.return_value = 0
+        self.entry.stderr.read.return_value = b'Published file #7'
+        self.trace.io.pipe.return_value = (18, 19)
+        self.trace.io.write.side_effect = lambda fd, data: len(data)
+        self.trace.spawn.side_effect = [self.entry, self.partner]
+        for change in (
+            patch.object(transfer, 'os', self.trace.io),
+            patch.object(transfer, 'PASSWORD', 'fixture'),
+            patch.object(transfer, 'spool_contents', return_value=[]),
+            patch('socket.socketpair', return_value=(self.left, self.right)),
+            patch('subprocess.Popen', self.trace.spawn),
+        ):
+            change.start()
+            self.addCleanup(change.stop)
+
+    def publish(self):
+        transfer.check_cli_publication(SimpleNamespace(port=2222), 'lrz', 'lsz', 'spool', 'origin')
+
+    def check_pair(self):
+        self.left.close.assert_called_once_with()
+        self.right.close.assert_called_once_with()
+
+    def check_pipe(self):
+        self.assertEqual(self.trace.io.close.call_args_list, [call(19), call(18)])
+
+    def test_peer_spawn_failure(self):
+        self.trace.spawn.side_effect = FileNotFoundError('sender')
+        with self.assertRaisesRegex(FileNotFoundError, 'sender'):
+            transfer.peer('lsz', [], '.', self.fail)
+        self.check_pair()
+
+    def test_peer_socket_close_failure_still_reaps(self):
+        self.entry.poll.return_value = None
+        self.right.close.side_effect = OSError('socket')
+        with self.assertRaisesRegex(OSError, 'socket'):
+            transfer.peer('lsz', [], '.', self.fail)
+        self.check_pair()
+        self.entry.terminate.assert_called_once_with()
+        self.entry.wait.assert_called_once_with(timeout=2)
+        self.entry.stderr.close.assert_called_once_with()
+
+    def test_peer_action_error_survives_termination_timeout(self):
+        self.entry.poll.return_value = None
+        self.entry.wait.side_effect = [subprocess.TimeoutExpired('lsz', 2), -9]
+        action = Mock(side_effect=ConnectionError('relay'))
+        with self.assertRaisesRegex(ConnectionError, 'relay'):
+            transfer.peer('lsz', [], '.', action)
+        action.assert_called_once_with(17)
+        self.check_pair()
+        self.entry.terminate.assert_called_once_with()
+        self.entry.kill.assert_called_once_with()
+        self.assertEqual(self.entry.wait.call_args_list, [call(timeout=2), call(timeout=5)])
+        self.entry.stderr.close.assert_called_once_with()
+
+    def test_peer_result_and_exit_status(self):
+        self.assertEqual(transfer.peer('lsz', [], '.', lambda fd: fd), 17)
+        self.check_pair()
+        self.entry.wait.assert_called_once_with(timeout=5)
+        self.entry.terminate.assert_not_called()
+        self.entry.stderr.close.assert_called_once_with()
+
+    def test_peer_rejects_bad_exit_status(self):
+        self.entry.wait.return_value = 1
+        with self.assertRaises(AssertionError):
+            transfer.peer('lsz', [], '.', lambda fd: fd)
+        self.entry.stderr.read.assert_called_once_with()
+        self.entry.stderr.close.assert_called_once_with()
+        self.check_pair()
+
+    def test_publication_preserves_descriptor_and_protocol_contract(self):
+        self.publish()
+        self.check_pair()
+        self.check_pipe()
+        self.trace.io.write.assert_called_once_with(19, b'fixture\n')
+        first, second = self.trace.spawn.call_args_list
+        command = first.args[0]
+        self.assertEqual(command[command.index('--password-fd') + 1], '18')
+        self.assertNotIn('fixture', command)
+        self.assertEqual(first.kwargs['pass_fds'], (18,))
+        for child, spawn, endpoint in (
+            (self.entry, first, self.left),
+            (self.partner, second, self.right),
+        ):
+            self.assertIs(spawn.kwargs['stdin'], endpoint)
+            self.assertIs(spawn.kwargs['stdout'], endpoint)
+            self.assertEqual(spawn.kwargs['stderr'], subprocess.PIPE)
+            child.wait.assert_called_once_with(timeout=20)
+            child.kill.assert_not_called()
+            child.stderr.close.assert_called_once_with()
+
+    def test_broken_pipe_before_spawn(self):
+        self.trace.io.write.side_effect = BrokenPipeError('write')
+        with self.assertRaisesRegex(BrokenPipeError, 'write'):
+            self.publish()
+        self.check_pair()
+        self.check_pipe()
+        self.trace.spawn.assert_not_called()
+
+    def test_short_pipe_write_is_not_a_password(self):
+        self.trace.io.write.side_effect = None
+        self.trace.io.write.return_value = 2
+        with self.assertRaises(OSError):
+            self.publish()
+        self.check_pair()
+        self.check_pipe()
+        self.trace.spawn.assert_not_called()
+
+    def test_publication_entry_spawn_failure(self):
+        self.trace.spawn.side_effect = FileNotFoundError('entry')
+        with self.assertRaisesRegex(FileNotFoundError, 'entry'):
+            self.publish()
+        self.check_pair()
+        self.check_pipe()
+
+    def test_publication_partner_spawn_failure(self):
+        self.entry.poll.return_value = None
+        self.trace.spawn.side_effect = [self.entry, FileNotFoundError('sender')]
+        with self.assertRaisesRegex(FileNotFoundError, 'sender'):
+            self.publish()
+        self.check_pair()
+        self.check_pipe()
+        self.entry.kill.assert_called_once_with()
+        self.entry.wait.assert_called_once_with(timeout=5)
+        self.entry.stderr.close.assert_called_once_with()
+
+    def test_entry_cleanup_failure_still_reaps_partner(self):
+        self.entry.wait.side_effect = subprocess.TimeoutExpired('entry', 20)
+        self.entry.stderr.close.side_effect = OSError('pipe')
+        self.partner.poll.return_value = None
+        with self.assertRaisesRegex(OSError, 'pipe'):
+            self.publish()
+        self.partner.kill.assert_called_once_with()
+        self.partner.stderr.close.assert_called_once_with()
+        self.assertEqual(self.partner.wait.call_args_list, [call(timeout=20), call(timeout=5)])
+
+    def test_terminal_snapshot_failure_releases_both_descriptors(self):
+        tty = SimpleNamespace(openpty=Mock(return_value=(20, 21)))
+        with (
+            patch.dict('sys.modules', {'pty': tty}),
+            patch.object(transfer, 'terminal_baseline', side_effect=OSError('snapshot')),
+            self.assertRaisesRegex(OSError, 'snapshot'),
+        ):
+            transfer.check_timeout_cleanup(None, None, None, None, None)
+        self.assertEqual(self.trace.io.close.call_args_list, [call(20), call(21)])
+
+    def test_master_close_error_still_releases_slave(self):
+        tty = SimpleNamespace(openpty=Mock(return_value=(20, 21)))
+        self.trace.io.close.side_effect = [OSError('master'), None]
+        with (
+            patch.dict('sys.modules', {'pty': tty}),
+            patch.object(transfer, 'terminal_baseline', side_effect=OSError('snapshot')),
+            self.assertRaisesRegex(OSError, 'master'),
+        ):
+            transfer.check_timeout_cleanup(None, None, None, None, None)
+        self.assertEqual(self.trace.io.close.call_args_list, [call(20), call(21)])
+
+    def test_partial_session_setup_closes_clients_before_server(self):
+        for stage in ('client', 'admin', 'directories'):
+            with self.subTest(stage=stage):
+                self.trace.reset_mock()
+                error = ConnectionError('setup')
+                outcomes = {
+                    'client': [error],
+                    'admin': [self.trace.client, error],
+                    'directories': [self.trace.client, self.trace.admin],
+                }
+                with (
+                    patch.object(transfer, 'ZmodemProcess'),
+                    patch.object(transfer.subprocess, 'run'),
+                    patch.object(transfer, 'register_users'),
+                    patch.object(transfer, 'Server', return_value=self.trace.server),
+                    patch.object(transfer, 'LineConnector', side_effect=outcomes[stage]),
+                    patch.object(transfer, 'prepare_transfer_dirs', side_effect=error),
+                    self.assertRaisesRegex(ConnectionError, 'setup'),
+                ):
+                    transfer.run('bbs', 'ctl', 'lrz', 'lsz')
+                expected = [call.server.close()]
+                if stage != 'client':
+                    expected.insert(0, call.client.close())
+                if stage == 'directories':
+                    expected.insert(1, call.admin.close())
+                self.assertEqual(self.trace.mock_calls, expected)
+
+    def test_rejected_transfer_releases_peer_when_local_close_fails(self):
+        for scenario in ('cancel', 'revoke'):
+            with self.subTest(scenario=scenario):
+                self.trace.reset_mock()
+                self.left.close.side_effect = OSError('close')
+                bbs = SimpleNamespace(port=2222)
+                with (
+                    patch.object(transfer.gateway, 'receive', side_effect=ValueError('rejected')),
+                    self.assertRaisesRegex(OSError, 'close'),
+                ):
+                    if scenario == 'cancel':
+                        transfer.check_cancellation(None, None, bbs, None, None, None)
+                    else:
+                        transfer.check_live_revocation(
+                            None, None, 'lrz', 'lsz', bbs, None, None, None
+                        )
+                self.check_pair()
 
 
 class UploadSenderCleanup(unittest.TestCase):
