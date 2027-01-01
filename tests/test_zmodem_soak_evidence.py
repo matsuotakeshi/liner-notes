@@ -1,5 +1,6 @@
 """Check that uneven, missing or short worker runs cannot count as a pass."""
 
+import io
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -88,6 +89,85 @@ class SlotFailure(unittest.TestCase):
         self.client.close.side_effect = OSError('disconnect')
         self.check_failure('disconnect')
         self.client.close.assert_called_once_with()
+
+    def test_two_barriers_and_file_specific_publication_allowance(self):
+        slots.prepare_uploads.return_value[0] = (slots.MAXIMUM, 'large')
+        self.trace.attach_mock(slots.enter_vault, 'login')
+        self.trace.attach_mock(slots.start_receiver, 'receiver')
+        self.trace.attach_mock(slots.transfer, 'transfer')
+        self.trace.attach_mock(slots.check_publication, 'publication')
+        self.client.last_send = 920.0
+        self.pool.map.side_effect = lambda upload, indices: [upload(i) for i in indices]
+        clock = mock.Mock()
+        clock.monotonic.side_effect = [10.0, 1400.0] * slots.SLOTS
+        progress = io.StringIO()
+        with (
+            mock.patch.object(slots, 'sys', SimpleNamespace(stderr=progress)),
+            mock.patch.object(slots, 'time', clock),
+            mock.patch.object(slots, 'check_vault', self.trace.vault),
+        ):
+            slots.run('runtime', 'vaultctl', 'lrz', 'lsz')
+        self.assertEqual(progress.getvalue(), 'All 24 receivers ready\n')
+        stages = [
+            entry[0]
+            for entry in self.trace.mock_calls
+            if entry[0] in ('login', 'barrier.wait', 'receiver', 'transfer', 'publication')
+        ]
+        self.assertEqual(
+            stages,
+            ['login', 'barrier.wait', 'receiver', 'barrier.wait', 'transfer', 'publication']
+            * slots.SLOTS,
+        )
+        for i, transfer in enumerate(slots.transfer.call_args_list):
+            self.assertEqual(transfer.args[2], ['--', f'probe{i:02}.bin'])
+            self.assertEqual(transfer.kwargs['deadline_seconds'], 1500)
+            self.assertEqual(transfer.kwargs['publication_seconds'], 1500 if i else 2700)
+        self.assertIsNone(self.client.start)
+        self.assertEqual(self.client.close.call_count, slots.SLOTS)
+        self.assertEqual(self.trace.report.call_args.args[1], 910.0)
+        self.assertEqual(self.trace.report.call_args.args[2], [(10.0, 920.0, 1400.0)] * slots.SLOTS)
+        events = [entry[0] for entry in self.trace.mock_calls]
+        self.assertLess(events.index('shutdown'), events.index('vault'))
+        self.assertLess(events.index('vault'), events.index('server.close'))
+        self.assertLess(events.index('server.close'), events.index('report'))
+
+    def test_failed_publication_cancels_before_disconnect(self):
+        slots.check_publication.side_effect = OSError('publish')
+        self.check_failure('publish')
+        self.assertIsNone(self.client.start)
+        events = self.trace.mock_calls
+        self.assertLess(
+            events.index(mock.call.barrier.abort()), events.index(mock.call.client.close())
+        )
+
+    def test_short_overlap_missing_slot_and_invalid_wire_end_cannot_pass(self):
+        complete = [(10, 920, 1400)] * slots.SLOTS
+        for case, intervals in (
+            ('late start', complete[:-1] + [(21, 1000, 1400)]),
+            ('missing slot', complete[:-1]),
+            ('publication before send', complete[:-1] + [(10, 920, 919)]),
+        ):
+            with self.subTest(case=case), mock.patch.object(slots, 'check_vault') as vault:
+                self.server.reset_mock()
+                self.trace.report.reset_mock()
+                self.pool.map.side_effect = None
+                self.pool.map.return_value = intervals
+                with self.assertRaises(AssertionError):
+                    slots.run('runtime', 'vaultctl', 'lrz', 'lsz')
+                vault.assert_not_called()
+                self.server.close.assert_called_once_with()
+                self.trace.report.assert_not_called()
+
+    def test_vault_failure_prevents_reporting_an_exact_duration_pass(self):
+        self.pool.map.side_effect = None
+        self.pool.map.return_value = [(0, slots.INTERVAL, 1500)] * slots.SLOTS
+        with (
+            mock.patch.object(slots, 'check_vault', side_effect=OSError('vault')),
+            self.assertRaisesRegex(OSError, 'vault'),
+        ):
+            slots.run('runtime', 'vaultctl', 'lrz', 'lsz')
+        self.server.close.assert_called_once_with()
+        self.trace.report.assert_not_called()
 
     def test_submission_failure_breaks_barrier_before_joining_pool(self):
         self.pool.map.side_effect = OSError('worker')
