@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import Mock, call, patch
 
 import test_door_lock as door
+import test_mmm_services as mmm
 
 HERE = Path(__file__).resolve().parent
 
@@ -439,6 +440,66 @@ class DoctorRuntimeDriver(unittest.TestCase):
         self.process.kill.assert_called_once_with()
         self.assertEqual(self.process.wait.call_args_list, [call(timeout=15), call(timeout=5)])
         self.assertFalse(self.reports)
+
+
+class TerminalPreferenceDriver(unittest.TestCase):
+    def setUp(self):
+        self.servers = [Mock(port=n) for n in (10, 20, 30)]
+        self.raw = [Mock() for _ in range(8)]
+        self.terms = [Mock() for _ in range(4)]
+        for client, language in zip(self.terms, ('ja', 'en', 'ja', 'en')):
+            client.cmd.return_value = f'LANG {language}  SIZE 100 30'.encode()
+        self.output = io.StringIO()
+
+    def exercise(self, profile):
+        with (
+            patch.object(mmm, 'Server', side_effect=self.servers) as start,
+            patch.object(mmm, 'RawClient', side_effect=self.raw) as raw,
+            patch.object(mmm, 'Client', side_effect=self.terms) as term,
+            patch.object(mmm, 'auth'),
+            patch.object(mmm, 'login'),
+            patch.object(mmm, 'disconnected'),
+            redirect_stdout(self.output),
+        ):
+            mmm.check_terminal_preferences('runtime', profile)
+        self.assertEqual(raw.call_args_list, [call(10)] * 4 + [call(30)] * 4)
+        self.assertEqual(term.call_args_list, [call(20)] * 4)
+        options = [item.kwargs['options'] for item in start.call_args_list]
+        self.assertEqual(options[0], options[2])
+        self.assertEqual(
+            options[1], options[0] + ['--ui-default', profile, '--ui-allow', 'rtbbs,' + profile]
+        )
+
+    def test_restart_checks_language_and_pager_independently(self):
+        self.exercise('mash')
+        for index, pair in enumerate(('ja ON', 'en OFF', 'ja OFF', 'en ON')):
+            final = self.raw[4 + index]
+            final.expect.assert_any_call(b'PREFS STORED ' + pair.encode())
+            final.expect.assert_any_call(b'PAGER ' + pair.split()[1].encode())
+            self.terms[index].send.assert_called_once_with(b'off\r\n')
+        for resource in self.servers + self.raw + self.terms:
+            resource.close.assert_called_once_with()
+        self.assertIn('PASS: mash', self.output.getvalue())
+
+    def test_bad_load_stops_before_restart_and_closes_active_pair(self):
+        self.terms[2].cmd.side_effect = lambda command, marker: (
+            b'LANG en  SIZE 100 30' if command == 'load' else b'LANG ja  SIZE 100 30'
+        )
+        with self.assertRaises(AssertionError) as error:
+            self.exercise('mmm')
+        self.assertEqual(error.exception.args, (('mmm', 'carol', 'ja'),))
+        self.terms[2].close.assert_called_once_with()
+        self.servers[1].close.assert_called_once_with()
+        self.raw[4].send.assert_not_called()
+        self.assertNotIn('PASS', self.output.getvalue())
+
+    def test_last_reader_failure_does_not_report_success(self):
+        self.raw[-1].expect.side_effect = [None, AssertionError('pager')]
+        with self.assertRaisesRegex(AssertionError, 'pager'):
+            self.exercise('mmm')
+        self.raw[-1].close.assert_called_once_with()
+        self.servers[-1].close.assert_called_once_with()
+        self.assertNotIn('PASS', self.output.getvalue())
 
 
 class ResumeDriver(unittest.TestCase):
