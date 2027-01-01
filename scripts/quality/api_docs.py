@@ -74,6 +74,8 @@ EXTRA_HEADERS = (
     "conference_core.h",
     "vault_query_core.h",
     "vault_management_core.h",
+    "preference_core.h",
+    "session_policy_core.h",
 )
 COMPACTION = {
     "members_compact",
