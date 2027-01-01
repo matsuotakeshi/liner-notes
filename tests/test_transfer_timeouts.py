@@ -5,6 +5,7 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
@@ -12,19 +13,51 @@ from zmodem_connector import ZmodemProcess, TransferFailure
 from legacy_transfer import Wire
 
 
+@contextmanager
+def _pipe():
+    with ExitStack() as cleanup:
+        read_fd, write_fd = os.pipe()
+        cleanup.callback(os.close, write_fd)
+        cleanup.callback(os.close, read_fd)
+        yield read_fd, write_fd
+
+
+@contextmanager
+def _worker(action):
+    errors = []
+
+    def run():
+        try:
+            action()
+        except BaseException as exc:
+            errors.append(exc)
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        worker.join(timeout=5)
+        if worker.is_alive():
+            raise TimeoutError('watchdog fixture worker did not stop')
+        if errors:
+            raise errors[0]
+
+
 def check_sender_timeout(directory, engine, stalled):
-    read_fd, write_fd = os.pipe()
-    output_fd, send_fd = os.pipe()
     data = bytearray()
 
     def drain():
         while chunk := os.read(output_fd, 4096):
             data.extend(chunk)
 
-    worker = threading.Thread(target=drain)
-    worker.start()
-    start = time.monotonic()
-    try:
+    # Signal EOF before joining the drain, then release its read end.
+    with ExitStack() as drained, ExitStack() as sending, _pipe() as (read_fd, write_fd):
+        output_fd, send_fd = os.pipe()
+        drained.callback(os.close, output_fd)
+        sending.callback(os.close, send_fd)
+        drained.enter_context(_worker(drain))
+        start = time.monotonic()
         sender_process = ZmodemProcess(sender=str(engine), timeout=1)
         try:
             sender_process._run(
@@ -40,35 +73,25 @@ def check_sender_timeout(directory, engine, stalled):
             assert stalled and error.code == 'TIMEOUT', error
         else:
             assert not stalled
-    finally:
-        for fd in (read_fd, write_fd, send_fd):
-            os.close(fd)
-        worker.join()
-        os.close(output_fd)
     if not stalled:
         assert bytes(data) == b'x' * 9 and time.monotonic() - start > 1
 
 
 def check_receiver_timeout():
-    read_fd, write_fd = os.pipe()
-
     def produce():
         for _ in range(8):
             os.write(write_fd, b'y')
             time.sleep(0.2)
 
-    worker = threading.Thread(target=produce)
-    worker.start()
-    wire = Wire(read_fd, write_fd, 1, lambda: None)
-    assert wire.read(8) == b'y' * 8
-    worker.join()
-    try:
-        wire.read(1)
-        raise AssertionError('silent peer accepted')
-    except TransferFailure as error:
-        assert error.code == 'TIMEOUT'
-    os.close(read_fd)
-    os.close(write_fd)
+    with _pipe() as (read_fd, write_fd):
+        with _worker(produce):
+            wire = Wire(read_fd, write_fd, 1, lambda: None)
+            assert wire.read(8) == b'y' * 8
+        try:
+            wire.read(1)
+            raise AssertionError('silent peer accepted')
+        except TransferFailure as error:
+            assert error.code == 'TIMEOUT'
 
 
 def run():
