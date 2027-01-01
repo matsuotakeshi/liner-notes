@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import NamedTuple
 import urllib.request
 
 ROOT = Path('/ci/source')
@@ -349,6 +350,106 @@ def _verified_backup(binary, data):
     return restored
 
 
+class _Candidate(NamedTuple):
+    """Keep the original artifact separate from a possible local pkg revision."""
+
+    original: Path
+    version: str
+    metadata: dict
+    revision_only: bool
+    package: Path
+
+
+def _prepare_candidate(pkg, manifest, previous_version):
+    """Build the local repository and reject a plan that installs or removes packages."""
+    candidate = Path('/ci/packages') / manifest['packages']['liner-notes']['filename']
+    metadata = json.loads(command(['/usr/bin/tar', '-xOf', candidate, '+MANIFEST']))
+    assert metadata['name'] == 'liner-notes' and metadata['origin'] == 'comms/liner-notes'
+    # A same-version development candidate still exercises a genuine pkg
+    # revision upgrade. Its payload and maintainer scripts stay unchanged.
+    candidate_version = metadata['version']
+    revision_only = candidate_version == previous_version
+    repo = Path('/ci/repo')
+    repo.mkdir()
+    if revision_only:
+        metadata['version'] += '_1'
+        payload = Path('/ci/payload')
+        payload.mkdir()
+        command(['/usr/bin/tar', '-xf', candidate, '-C', payload, '--exclude', '+*'])
+        manifest_path = Path('/ci/new-manifest.json')
+        manifest_path.write_text(json.dumps(metadata))
+        command([pkg, 'create', '-M', manifest_path, '-r', payload, '-o', repo])
+    else:
+        shutil.copy2(candidate, repo / candidate.name)
+    package = next(repo.glob('*.pkg'))
+    common = index_local_repository(pkg, repo, 'liner_notes_release')
+    preview = command(
+        [*common, 'upgrade', '-n', '-U', '-r', 'liner_notes_release', 'liner-notes']
+    )
+    assert 'UPGRADED' in preview and 'INSTALLED' not in preview and 'REMOVED' not in preview
+    return _Candidate(candidate, candidate_version, metadata, revision_only, package)
+
+
+def _exercise_package_retry(package, verify_retained_state):
+    for argv in package_commands(
+        'freebsd15', {'liner-notes': {'filename': package.name}}, package.parent
+    ):
+        command(package_install_argv(argv))
+        verify_retained_state()
+        command(package_install_argv(argv))  # ordinary CD retry still tested
+
+
+def _check_display_config(binary, display, display_local, account):
+    command(
+        [
+            binary,
+            '--check-display-resources',
+            '--display-dir',
+            display,
+            '--display-local-dir',
+            display_local,
+            '--lang',
+            'ja',
+        ],
+        user=account,
+    )
+
+
+def _check_installed_display(binary, display, display_local, data, account):
+    command(
+        [
+            sys.executable,
+            '-I',
+            '-B',
+            ROOT / 'tests/test_installed_display.py',
+            binary,
+            display,
+            display_local,
+            '--ja-mmm-fixture',
+        ],
+        env=dict(ENV, HOME=str(data), LINER_TEST_AUTH_TIMEOUT='30'),
+        user=account,
+        timeout=180,
+    )
+
+
+def _exercise_installed_link(account):
+    # Real installed link service against two independent fixture BBSes.
+    link_check = Path('/ci/link-check.py')
+    link_check.write_text("""import sys, asyncio, tempfile, json
+from pathlib import Path
+sys.path[:0]=['/ci/source/tests','/ci/source']
+import test_link_service as t
+t.ROOT=Path('/usr/local/share/liner-notes')
+with tempfile.TemporaryDirectory(prefix='jail-link-') as d:
+    result=asyncio.run(t.exercise('/usr/local/sbin/liner-notes',Path(d)))
+print(json.dumps(result))
+""")
+    link_check.chmod(0o644)
+    link_output = command([sys.executable, '-I', link_check], user=account, timeout=300)
+    return json.loads(link_output.splitlines()[-1])
+
+
 def main():
     global PHASE
     assert os.geteuid() == 0 and sys.platform.startswith('freebsd')
@@ -463,94 +564,26 @@ def main():
         PHASE = 'backup-restore'
         restored = _verified_backup(binary, data)
         PHASE = 'package-update'
-        candidate = Path('/ci/packages') / manifest['packages']['liner-notes']['filename']
-        metadata = json.loads(command(['/usr/bin/tar', '-xOf', candidate, '+MANIFEST']))
-        assert metadata['name'] == 'liner-notes' and metadata['origin'] == 'comms/liner-notes'
-        # A same-version development candidate still exercises a genuine pkg
-        # revision upgrade. Its payload and maintainer scripts stay unchanged.
-        candidate_version = metadata['version']
-        revision_only = candidate_version == profile['old_version']
-        repo = Path('/ci/repo')
-        repo.mkdir()
-        if revision_only:
-            metadata['version'] += '_1'
-            payload = Path('/ci/payload')
-            payload.mkdir()
-            command(['/usr/bin/tar', '-xf', candidate, '-C', payload, '--exclude', '+*'])
-            manifest_path = Path('/ci/new-manifest.json')
-            manifest_path.write_text(json.dumps(metadata))
-            command([pkg, 'create', '-M', manifest_path, '-r', payload, '-o', repo])
-        else:
-            shutil.copy2(candidate, repo / candidate.name)
-        package = next(repo.glob('*.pkg'))
-        common = index_local_repository(pkg, repo, 'liner_notes_release')
-        preview = command(
-            [*common, 'upgrade', '-n', '-U', '-r', 'liner_notes_release', 'liner-notes']
-        )
-        assert 'UPGRADED' in preview and 'INSTALLED' not in preview and 'REMOVED' not in preview
-        for argv in package_commands(
-            'freebsd15', {'liner-notes': {'filename': package.name}}, repo
-        ):
-            command(package_install_argv(argv))
-            verify_retained_state()
-            command(package_install_argv(argv))  # ordinary CD retry still tested
+        candidate = _prepare_candidate(pkg, manifest, profile['old_version'])
+        _exercise_package_retry(candidate.package, verify_retained_state)
         display = banner.parent / 'display'
         check_payload(display)
         PHASE = 'forced-reinstall'
-        command(package_install_argv([pkg, 'add', '-f', package]))
+        command(package_install_argv([pkg, 'add', '-f', candidate.package]))
         retained_modes = verify_retained_state()
         assert (
             command([pkg, 'query', '%v %o', 'liner-notes'])
-            == metadata['version'] + ' comms/liner-notes'
+            == candidate.metadata['version'] + ' comms/liner-notes'
         )
         check_payload(display)
-        command(
-            [
-                binary,
-                '--check-display-resources',
-                '--display-dir',
-                display,
-                '--display-local-dir',
-                display_local,
-                '--lang',
-                'ja',
-            ],
-            user=account,
-        )
+        _check_display_config(binary, display, display_local, account)
         PHASE = 'new-services'
         registration_stage('upgrade')
-        command(
-            [
-                sys.executable,
-                '-I',
-                '-B',
-                ROOT / 'tests/test_installed_display.py',
-                binary,
-                display,
-                display_local,
-                '--ja-mmm-fixture',
-            ],
-            env=dict(ENV, HOME=str(data), LINER_TEST_AUTH_TIMEOUT='30'),
-            user=account,
-            timeout=180,
-        )
+        _check_installed_display(binary, display, display_local, data, account)
         service_check()
         PHASE = 'link'
         link_service_check()
-        # Real installed link service against two independent fixture BBSes.
-        link_check = Path('/ci/link-check.py')
-        link_check.write_text("""import sys, asyncio, tempfile, json
-from pathlib import Path
-sys.path[:0]=['/ci/source/tests','/ci/source']
-import test_link_service as t
-t.ROOT=Path('/usr/local/share/liner-notes')
-with tempfile.TemporaryDirectory(prefix='jail-link-') as d:
-    result=asyncio.run(t.exercise('/usr/local/sbin/liner-notes',Path(d)))
-print(json.dumps(result))
-""")
-        link_check.chmod(0o644)
-        link_output = command([sys.executable, '-I', link_check], user=account, timeout=300)
-        link_checks = json.loads(link_output.splitlines()[-1])
+        link_checks = _exercise_installed_link(account)
         # Trusted main only, within this existing disposable VNET jail.
         command([sys.executable, ROOT / 'tests/test_door_broker_linux.py', binary], timeout=180)
         command(
@@ -566,7 +599,7 @@ print(json.dumps(result))
         # Logical backup carries file contents. Preserve the administrator's
         # secret owner separately; never hand the root-owned fixture to the BBS.
         restore_fixture_ownership(data, (account.pw_uid, account.pw_gid), before_files)
-        restore_old_package(pkg, metadata['version'], profile['old_version'])
+        restore_old_package(pkg, candidate.metadata['version'], profile['old_version'])
         assert command([pkg, 'query', '%v', 'liner-notes']) == profile['old_version']
         service_check()
         verify_retained_state()
@@ -585,13 +618,13 @@ print(json.dumps(result))
         old_metadata = json.loads(command(['/usr/bin/tar', '-xOf', '/ci/old.pkg', '+MANIFEST']))
         samples = rollback_samples(
             old_metadata,
-            metadata,
+            candidate.metadata,
             lambda member: subprocess.check_output(
-                ['/usr/bin/tar', '-xOf', str(candidate), member], env=ENV, timeout=60
+                ['/usr/bin/tar', '-xOf', str(candidate.original), member], env=ENV, timeout=60
             ),
         )
         edits = {str(path): before_files[str(path)] for path in (custom, banner, prompt, menu)}
-        directories = package_directories(old_metadata, metadata)
+        directories = package_directories(old_metadata, candidate.metadata)
         # Admit only the fixed fixture's parents. validate_retained_tree
         # still checks every entry, owner, mode, content and link count.
         directories.update(
@@ -602,8 +635,8 @@ print(json.dumps(result))
         )
         fresh_modes = fresh_install(
             pkg,
-            candidate,
-            candidate_version,
+            candidate.original,
+            candidate.version,
             command,
             package_install_argv,
             edits,
@@ -613,7 +646,7 @@ print(json.dumps(result))
         check_payload(display)
         assert sorted(command([pkg, 'query', '%n %v %o']).splitlines()) == sorted(
             [x for x in before if not x.startswith('liner-notes ')]
-            + ['liner-notes ' + candidate_version + ' comms/liner-notes']
+            + ['liner-notes ' + candidate.version + ' comms/liner-notes']
         )
         Path('/ci/result.json').write_text(
             json.dumps(
@@ -646,9 +679,9 @@ print(json.dumps(result))
                     'update_and_forced_reinstall_private_homes': retained_modes,
                     'fresh_private_directory_modes': fresh_modes,
                     'fresh_foreign_uid_traversal_denied': True,
-                    'revision_only_fixture': revision_only,
+                    'revision_only_fixture': candidate.revision_only,
                     'previous_version': profile['old_version'],
-                    'candidate_version': metadata['version'],
+                    'candidate_version': candidate.metadata['version'],
                     'previous_source_sha': profile['old_release_source_sha'],
                 },
                 indent=2,
