@@ -16,9 +16,12 @@
 #include "storage_sqlite.h"
 #endif
 
-/** Fill up to length bytes. Return the count at EOF, or -1 on any error,
- * including an error after a prefix. Reject lengths above INT_MAX before I/O.
- * The output buffer must hold length bytes and may be partially filled on error.
+/**
+ * @brief Read until the buffer is full or the backend reports EOF.
+ * @param[in] fd Borrowed descriptor at the first byte to read.
+ * @param[out] buffer Storage for length bytes. A prefix may be filled even on error.
+ * @param[in] length Byte count. Zero performs no I/O.
+ * @return Bytes read, or -1 on any error or a length above INT_MAX.
  */
 static inline int journal_read_bytes(int fd, void *buffer, size_t length) {
     if (length > INT_MAX) {
@@ -43,9 +46,12 @@ static inline int journal_read_bytes(int fd, void *buffer, size_t length) {
     return (int)done;
 }
 
-/** Write from a borrowed buffer of length bytes. Return the count if the
- * backend stops making progress, or -1 on any error or length above INT_MAX.
- * A failure can leave a written prefix. Zero length performs no I/O.
+/**
+ * @brief Write until all bytes are accepted or the backend stops making progress.
+ * @param[in] fd Borrowed writable descriptor at the destination offset.
+ * @param[in] buffer Source of length bytes. A failure can leave a written prefix.
+ * @param[in] length Byte count. Zero performs no I/O.
+ * @return Bytes written, or -1 on any error or a length above INT_MAX.
  */
 static inline int journal_write_bytes(int fd, const void *buffer, size_t length) {
     if (length > INT_MAX) {
@@ -70,13 +76,25 @@ static inline int journal_write_bytes(int fd, const void *buffer, size_t length)
     return (int)done;
 }
 
-/** As journal_read_bytes, but require a complete record. EOF is not success. */
+/**
+ * @brief Require a complete record at the current position.
+ * @param[in] fd Borrowed readable descriptor.
+ * @param[out] buffer Storage for length bytes. Discard the contents on failure.
+ * @param[in] length Record size in bytes, at most INT_MAX.
+ * @return Nonzero for a complete read, including an empty request. Early EOF fails.
+ */
 static inline int journal_read_exact(int fd, void *buffer, size_t length) {
     int n = journal_read_bytes(fd, buffer, length);
     return n >= 0 && (size_t)n == length;
 }
 
-/** As journal_write_bytes, but succeed only when all bytes have been written. */
+/**
+ * @brief Require a complete write without syncing or rolling back a prefix.
+ * @param[in] fd Borrowed writable descriptor.
+ * @param[in] buffer Source of length bytes.
+ * @param[in] length Record size in bytes, at most INT_MAX.
+ * @return Nonzero if all bytes were accepted, including an empty request.
+ */
 static inline int journal_write_exact(int fd, const void *buffer, size_t length) {
     int n = journal_write_bytes(fd, buffer, length);
     return n >= 0 && (size_t)n == length;

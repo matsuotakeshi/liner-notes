@@ -1,6 +1,10 @@
 #ifndef LINER_JOURNAL_LOCK_H
 #define LINER_JOURNAL_LOCK_H
 
+/** @file
+ * @brief Nonblocking journal exclusion and POSIX directory synchronization.
+ * The caller owns the descriptor and must close it on every exit path.
+ */
 #include "storage_sqlite.h"
 #include <stdio.h>
 #include <string.h>
@@ -32,7 +36,11 @@ static inline int journal_try_lock(int fd) {
 }
 
 #ifndef _WIN32
-/** Persist the directory entry before accepting writes or publishing a replacement. */
+/**
+ * @brief Sync the parent directory before accepting writes or publishing a replacement.
+ * @param[in] path Journal path shorter than 4096 bytes, excluding the terminator.
+ * @return Nonzero if the directory opened and synced. The journal lock is unchanged.
+ */
 static inline int journal_sync_parent(const char *path) {
     char directory[4096];
     if (strlen(path) >= sizeof(directory)) {

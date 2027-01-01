@@ -37,6 +37,8 @@ SOURCES = (
 # Build these separately. They must not change the member API archive.
 EXTRA_HEADERS = (
     "storage_sqlite.h",
+    "journal_io.h",
+    "journal_lock.h",
     "display_template.h",
     "terminal_pager.h",
     "batch_core.h",
