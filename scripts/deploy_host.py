@@ -12,7 +12,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import shlex
 import sqlite3
 import stat
@@ -25,7 +24,6 @@ from deploy_policy import (
     PLATFORMS,
     SERVICES,
     HEX64,
-    canonical,
     digest_file,
     machine_identity,
     package_commands,

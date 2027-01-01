@@ -1,6 +1,5 @@
 """Read-only verification of backup copies and configured local health probes."""
 
-import hashlib
 import contextlib
 import json
 import re
