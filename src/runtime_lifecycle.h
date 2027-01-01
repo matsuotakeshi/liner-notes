@@ -12,11 +12,11 @@
  * defaults, UI registry, shutdown schedule and transfer sequence.
  */
 typedef struct {
-    RuntimePeers *peers; /**< Borrowed table shared by both listeners. */
+    RuntimePeers *peers;                   /**< Borrowed table shared by both listeners. */
     const RuntimeSessionDefaults defaults; /**< Station options applied at connection startup. */
-    const SessionUiConfig *ui; /**< Borrowed UI registry and selection policy. */
-    RuntimeTransferLauncher launcher; /**< Shared helper settings and generation. */
-    ConnectionShutdown shutdown; /**< Drain state and pending shutdown notice. */
+    const SessionUiConfig *ui;             /**< Borrowed UI registry and selection policy. */
+    RuntimeTransferLauncher launcher;      /**< Shared helper settings and generation. */
+    ConnectionShutdown shutdown;           /**< Drain state and pending shutdown notice. */
 } RuntimeSessions;
 
 /** Outcome of starting a single attached socket. */
