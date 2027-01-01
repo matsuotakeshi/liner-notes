@@ -27,9 +27,12 @@ typedef enum {
 
 /** Open the channel before issuing an ID. Publish only a registered session.
  * @param c Attached connection in the session table. The caller retains ownership on all paths.
+ * @param ssh Borrowed server for the SSH listener, or NULL for a plain connection.
+ * @param sessions Station defaults, UI registry, launcher and shutdown schedule.
  * @param authenticate Callback for subsequent SSH authentication.
  * @param now_ms Read the monotonic clock separately at each phase.
- * @return On either failure the caller must follow the normal disconnect path.
+ * @return RUNTIME_START_READY on publication, RUNTIME_START_LOG_FAILED on record failure,
+ *         or RUNTIME_START_REJECTED otherwise. Both failures require normal teardown.
  */
 RuntimeStart runtime_connection_start(Connection *c, LnSshServer *ssh,
                                       const RuntimeSessions *sessions, LnSshAuth authenticate,

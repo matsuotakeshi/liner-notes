@@ -19,6 +19,8 @@ typedef enum {
  * @param now Monotonic timestamp shared by all sessions in this pass.
  * @param policy Station-wide duration and idle limits.
  * @param launcher Shared transfer generation and helper settings.
+ * @return RUNTIME_WATCH_READY after registration, RUNTIME_WATCH_DROP to close this slot,
+ *         or RUNTIME_WATCH_FAILED to stop preparing this poll batch.
  */
 RuntimeWatch runtime_watch_session(RuntimePoll *poll, const ConnectionCursor *cursor, uint64_t now,
                                    const ConnectionPolicy *policy,
