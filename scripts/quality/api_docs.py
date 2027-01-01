@@ -268,6 +268,15 @@ def check_function_index(page, functions, expected):
         raise ValueError(f"{page}: function index differs from file XML: {changed}")
 
 
+def check_declared_names(page, index_entries, expected):
+    """A generated page can only describe functions present in its C source."""
+    seen = set()
+    for name in index_entries.values():
+        if name not in expected or name in seen:
+            raise ValueError(f"{page}: unexpected or duplicate function: {name}")
+        seen.add(name)
+
+
 def verify_pages(output, sources):
     index = ET.parse(output / "xml" / "index.xml")
     files = documentation_files(ET.parse(output / "xml" / "Doxyfile.xml"), index, sources)
@@ -281,6 +290,7 @@ def verify_pages(output, sources):
         if name == "member_snapshot.c" and "members_compact" in symbols:
             required = expected - {"members_compact"}
         page = files[name]
+        check_declared_names(page, pages[page], expected)
         functions = check_file(output, page, required, targets)
         check_function_index(page, functions, pages[page])
         symbols.update(expected)
