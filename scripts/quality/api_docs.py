@@ -101,6 +101,8 @@ EXTRA_HEADERS = (
     "runtime_queue.h",
     "runtime_completion.h",
     "runtime_effects.h",
+    "runtime_services.h",
+    "runtime_report.h",
 )
 COMPACTION = {
     "members_compact",
