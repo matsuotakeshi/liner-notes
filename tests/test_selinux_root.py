@@ -234,6 +234,74 @@ class MaintenanceProbeTests(unittest.TestCase):
         self.fixture.label.assert_not_called()
         self.assertFalse(self.fixture.results)
 
+    def test_verified_archive_and_private_export_have_distinct_destinations(self):
+        observe = Mock(__name__='observer')
+        launch = Mock()
+        restored = native.maintenance_probe(self.fixture, self.core, observe=observe, launch=launch)
+        self.fixture.directory.assert_called_once_with('backups', 'liner_notes_backup_t')
+        calls = self.admin.call_args_list
+        commands = [call.args[1] for call in calls]
+        self.assertEqual(
+            [args[1] for args in commands],
+            ['fixture-copy', 'db-backup', 'verify', 'db-restore', 'db-export'],
+        )
+        for call in calls:
+            self.assertIs(call.args[0], self.fixture)
+            self.assertEqual(call.args[1][0], 'entry')
+            self.assertEqual(call.kwargs, dict(observe=observe, launch=launch, timeout=60))
+        copy, backup, verify, restore, export = commands
+        archive = self.backup / 'instance.tar.gz'
+        exported = self.backup / 'exported'
+        self.assertEqual(restored, self.backup / 'restored')
+        self.assertEqual(copy[2:], [self.core, self.working])
+        for args in (backup, export):
+            self.assertEqual(args[args.index('--root') + 1], self.working)
+            self.assertEqual(args[args.index('--database') + 1], self.working / 'notes.sqlite')
+        self.assertEqual(backup[-1], archive)
+        self.assertEqual(verify[2:], [archive])
+        self.assertEqual(restore[2:4], [archive, restored])
+        self.assertEqual(export[-1], exported)
+        self.inspect_export.assert_called_once_with(
+            self.fixture, exported / 'vault', observe=observe, launch=launch
+        )
+        self.fixture.label.assert_called_once_with(restored, 'liner_notes_data_t', True)
+        self.assertEqual(len(self.fixture.results), 1)
+        self.assertEqual(self.fixture.results[0]['process_observer'], 'observer')
+
+    def test_restore_or_export_failure_stops_before_inspection(self):
+        for step in ('db-restore', 'db-export'):
+            with self.subTest(step=step):
+                self.admin.reset_mock()
+
+                def fail_command(fixture, command, **kwargs):
+                    if command[1] == step:
+                        raise OSError('command failed')
+
+                self.admin.side_effect = fail_command
+                with self.assertRaisesRegex(OSError, 'command failed'):
+                    native.maintenance_probe(self.fixture, self.core)
+                self.assertEqual(self.admin.call_args.args[1][1], step)
+                self.inspect_export.assert_not_called()
+                self.fixture.label.assert_not_called()
+                self.assertFalse(self.fixture.results)
+
+    def test_failed_inspection_prevents_relabel_and_success(self):
+        self.inspect_export.side_effect = ValueError('missing payload')
+        with self.assertRaisesRegex(ValueError, 'missing payload'):
+            native.maintenance_probe(self.fixture, self.core)
+        self.fixture.label.assert_not_called()
+        self.assertFalse(self.fixture.results)
+
+    def test_relabel_failure_leaves_only_the_export_result(self):
+        def inspected(fixture, vault, **kwargs):
+            fixture.results.append({'admin': 'inspected'})
+
+        self.inspect_export.side_effect = inspected
+        self.fixture.label.side_effect = PermissionError('relabel failed')
+        with self.assertRaisesRegex(PermissionError, 'relabel failed'):
+            native.maintenance_probe(self.fixture, self.core)
+        self.assertEqual(self.fixture.results, [{'admin': 'inspected'}])
+
 
 class LinkLifetimeTests(unittest.IsolatedAsyncioTestCase):
     """No sockets, service manager, system accounts or real credentials."""
