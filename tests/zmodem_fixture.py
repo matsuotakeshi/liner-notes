@@ -1,12 +1,27 @@
 """Shared ZMODEM test clients, registration and download accounting."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager
+from unittest.mock import patch
 import select
 import subprocess
 import time
 
 from member_fixture import register_in_order
 from test_board import Server
+
+
+@contextmanager
+def count_sent_bytes(terminal):
+    """Measure resume traffic, restoring the original sender even on peer failure."""
+    sent = [0]
+    original = terminal.send
+
+    def counted(data):
+        sent[0] += len(data)
+        return original(data)
+
+    with patch.object(terminal, 'send', counted):
+        yield sent
 
 
 def start_upload_sender(right, sender, source, names):

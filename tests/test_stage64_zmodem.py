@@ -6,7 +6,7 @@ import pathlib
 import sys
 import tempfile
 from zmodem_mail_fixture import (
-    MailSessions,
+    mail_sessions,
     check_batch_download,
     check_revocation,
     check_single_download,
@@ -35,8 +35,7 @@ def run(binary, ctl, receiver, sender):
     with tempfile.TemporaryDirectory(prefix='mail-zmodem-') as d:
         p = pathlib.Path(d)
         s, spool, source, target = start_mail_server(binary, p, root, receiver, sender)
-        clients = MailSessions(s)
-        try:
+        with mail_sessions(s) as clients:
             clients.login()
             payload, name = upload_attachment(clients.bob, sender, source)
             extras = _send_duplicate_names(clients.writer, name, clients.raw)
@@ -45,9 +44,6 @@ def run(binary, ctl, receiver, sender):
             check_batch_download(clients.alice, clients.sysop, receiver, p, name, payload, extras)
             assert not spool_contents(spool)
             check_revocation(clients.bob, clients.sysop)
-        finally:
-            clients.close()
-            s.close()
     print(
         'PASS stage64: real 16-attachment ZMODEM batch, duplicate filenames, SYSOP batch denial, single-file upload/download, receipt, SHA256, public-vault independence, SYSOP denial and revocation'
     )

@@ -7,7 +7,7 @@ import sys
 import tempfile
 from chat_fixture import command
 from zmodem_mail_fixture import (
-    MailSessions,
+    mail_sessions,
     check_revocation,
     check_single_download,
     start_mail_server,
@@ -31,17 +31,13 @@ def run(binary, ctl, receiver, sender):
     with tempfile.TemporaryDirectory(prefix='mail-zmodem-') as d:
         directory = pathlib.Path(d)
         server, spool, source, target = start_mail_server(binary, directory, root, receiver, sender)
-        clients = MailSessions(server)
-        try:
+        with mail_sessions(server) as clients:
             clients.login()
             payload, name = upload_attachment(clients.bob, sender, source)
             send_attachment(clients.raw, clients.api, payload)
             check_single_download(clients.alice, clients.sysop, receiver, target, name, payload)
             assert not spool_contents(spool)
             check_revocation(clients.bob, clients.sysop)
-        finally:
-            clients.close()
-            server.close()
     print(
         'PASS: real ZMODEM mail attachment upload/download, receipt, SHA256, public-vault independence, SYSOP denial and revocation'
     )

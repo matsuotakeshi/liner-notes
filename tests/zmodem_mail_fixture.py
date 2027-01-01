@@ -1,5 +1,7 @@
 """Private mail over Telnet with ZMODEM and a separate SYSOP connection."""
 
+from contextlib import closing, contextmanager
+from connection_fixture import tracked_connections
 from chat_fixture import command
 from test_board import Server
 from member_fixture import login_member, register_mail_users
@@ -36,25 +38,36 @@ def start_mail_server(binary, directory, root, receiver, sender):
 class MailSessions:
     """Two members and a SYSOP on Telnet, plus separate attachment connections."""
 
-    def __init__(self, server):
-        self.bob = Telnet(server.port)
-        self.alice = Telnet(server.port)
-        self.sysop = Telnet(server.port)
-        self.writer = MailConnector('127.0.0.1', server.port, 'bob', PASSWORD)
+    def __init__(self):
+        self.bob = self.alice = self.sysop = self.writer = self.api = None
+
+    def connect(self, port):
+        self.bob = Telnet(port)
+        self.alice = Telnet(port)
+        self.sysop = Telnet(port)
+        self.writer = MailConnector('127.0.0.1', port, 'bob', PASSWORD)
         self.raw = MailCommands(self.writer)
-        self.api = MailConnector('127.0.0.1', server.port, 'alice', PASSWORD)
+        self.api = MailConnector('127.0.0.1', port, 'alice', PASSWORD)
 
     def login(self):
         for session, login in [(self.bob, 'bob'), (self.alice, 'alice'), (self.sysop, 'carol')]:
             login_member(session, login, PASSWORD)
             session.cmd('PAGER OFF')
 
-    def close(self):
-        self.bob.close()
-        self.alice.close()
-        self.sysop.close()
-        self.raw.close()
-        self.api.close()
+
+@contextmanager
+def mail_sessions(server):
+    """Close even a partial set of clients in protocol order, before the server."""
+    with closing(server), tracked_connections() as track:
+        clients = MailSessions()
+        try:
+            clients.connect(server.port)
+            yield clients
+        finally:
+            # The batch test replaces the disconnected bob. MailCommands borrows writer.
+            for client in (clients.bob, clients.alice, clients.sysop, clients.writer, clients.api):
+                if client is not None:
+                    track(client)
 
 
 def upload_attachment(bob, sender, source):

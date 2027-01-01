@@ -21,7 +21,12 @@ from test_telnet import Client as Telnet
 from test_zmodem_menu import transfer
 from zmodem_host_fixture import write_transfer_helper
 from transfer_connectors import LineConnector
-from zmodem_fixture import prepare_transfer_dirs, relay_until_cut, start_upload_sender
+from zmodem_fixture import (
+    count_sent_bytes,
+    prepare_transfer_dirs,
+    relay_until_cut,
+    start_upload_sender,
+)
 from posix_locks import file_lock
 
 
@@ -177,16 +182,8 @@ def interrupt_upload(terminal, sender, source, spool):
 
 def check_resumed_upload(terminal, sender, name, source, api, payload, retained, spool):
     terminal.cmd('ZRESUME open|resume description', b'1 GiB.\r\n')
-    sent = [0]
-    original_send = terminal.send
-
-    def counted(data):
-        sent[0] += len(data)
-        return original_send(data)
-
-    terminal.send = counted
-    code, out, err = transfer(terminal, sender, ['--', name], source)
-    terminal.send = original_send
+    with count_sent_bytes(terminal) as sent:
+        code, out, err = transfer(terminal, sender, ['--', name], source)
     assert code == 0 and b'published' in out, (code, out, err)
     assert api.info(3) == (len(payload), hashlib.sha256(payload).hexdigest())
     assert sent[0] < len(payload), (retained, sent[0], len(payload))

@@ -195,6 +195,7 @@ LRZ?=lrz
 LSZ?=lsz
 test-zmodem: runtime vaultctl test-zhost
 	$(PYTHON) tests/test_zmodem_cleanup_wait.py
+	$(PYTHON) tests/test_transfer_fixture_cleanup.py
 	$(PYTHON) tests/test_transfer_terminal.py
 	./test-zhost
 	$(PYTHON) tests/test_system_control.py ./runtime ./vaultctl
