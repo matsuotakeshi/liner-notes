@@ -1,21 +1,25 @@
+/** @file
+ * @brief Map UI shortcuts to protocol selections without starting a transfer.
+ */
 #ifndef LINER_SESSION_TRANSFER_KEYS_H
 #define LINER_SESSION_TRANSFER_KEYS_H
 #include "session_policy_core.h"
 
+/** @brief File shortcut sets. The adapter selects the current screen. */
 typedef enum {
-    TRANSFER_KEYS_CLASSIC,
-    TRANSFER_KEYS_VS,
-    TRANSFER_KEYS_WWIV,
-    TRANSFER_KEYS_KTBBS,
-    TRANSFER_KEYS_NET_COCK,
-    TRANSFER_KEYS_COUNT
+    TRANSFER_KEYS_CLASSIC,  /**< Classic file menu, where X selects XMODEM-1K. */
+    TRANSFER_KEYS_VS,       /**< VS transfer commands. */
+    TRANSFER_KEYS_WWIV,     /**< WWIV protocol menu. */
+    TRANSFER_KEYS_KTBBS,    /**< KTBBS transfer commands. */
+    TRANSFER_KEYS_NET_COCK, /**< NET-COCK transfer commands. */
+    TRANSFER_KEYS_COUNT     /**< Number of sets, not a selectable screen. */
 } TransferKeySet;
 
 /**
  * @brief Decode an uppercase file shortcut after the adapter checks its syntax.
- * @param keys Key set of the current screen, independent of helper action codes.
- * @param key Single protocol letter, excluding any upload/download suffix.
- * @param selected Receives the session protocol index only on success.
+ * @param[in] keys Key set of the current screen, independent of helper action codes.
+ * @param[in] key Single protocol letter, excluding any upload/download suffix.
+ * @param[out] selected Required protocol index output, unchanged on failure.
  * @return Nonzero if this screen accepts the letter.
  */
 static inline int session_transfer_key(TransferKeySet keys, char key, unsigned *selected) {

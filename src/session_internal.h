@@ -266,6 +266,14 @@ int session_impl_transfer_command(Session *s, char *line);
  * @return 1 for a handled command including a rejection, 0 for other input.
  */
 int session_impl_mail_batch_command(Session *s, char *line);
+/**
+ * @brief Consume the attachment list and prepare its binary continuation.
+ * @param[in,out] s Session armed before submission. The result dispatcher clears
+ *                  a rejected start and restores input when no request is pending.
+ * @param[in] completion Borrowed result. Attachment IDs are copied as text.
+ * @param[in] now Current tick, unused here.
+ * @return Nonzero for a mail batch result, even when no request was accepted.
+ */
 int session_impl_mail_batch_result(Session *s, const BoardResult *completion, uint64_t now);
 int session_impl_transfer_result(Session *s, const BoardResult *completion, uint64_t now);
 /**
