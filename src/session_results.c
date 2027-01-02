@@ -115,6 +115,14 @@ static int finish_navigation(Session *s, const OperationResult *completion, uint
         return 1;
     }
     if (session_impl_mail_batch_result(s, completion, now)) {
+        /* The continuation arms the binary request during submission. If it
+         * was rejected, no second result will arrive to restore the prompt. */
+        if (s->connection.zmodem_start && !s->core.pending) {
+            s->connection.zmodem_start = 0;
+            if (session_core_live(&s->core)) {
+                session_impl_prompt(s);
+            }
+        }
         return 1;
     }
     if (session_impl_vault_children_result(s, completion, now)) {

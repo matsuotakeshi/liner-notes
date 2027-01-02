@@ -407,7 +407,7 @@ int session_impl_mail_batch_result(Session *s, const BoardResult *completion, ui
     }
     if (batch_format_attachments(feedback->ids, feedback->count, s->connection.zmodem_text,
                                  sizeof(s->connection.zmodem_text))) {
-        /* This continues a prior request. Keep the start flag even on a busy queue. */
+        /* Leave the start flag for the result dispatcher to settle after submission. */
         s->connection.zmodem_protocol = rtbbs(s)->mail_state.mail_batch_protocol;
         submit_binary(s, MAIL_SEND_BATCH, 0, 0);
     }
