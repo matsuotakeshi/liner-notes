@@ -1,5 +1,6 @@
 /* Quota changes are process-local. Run with a fresh scratch path. */
 #define _POSIX_C_SOURCE 200809L
+#include "runtime_limit_config.h"
 #include "runtime_limits.h"
 #include <assert.h>
 #include <inttypes.h>
