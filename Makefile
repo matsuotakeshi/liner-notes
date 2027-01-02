@@ -282,6 +282,7 @@ clean:
 	rm -f test-worker-lifecycle test-worker-lifecycle.exe
 	rm -f test-worker-start test-worker-start.exe
 	rm -f test-board-start test-board-start.exe
+	rm -f test-mail-files test-mail-files.exe
 	rm -f test-link-adapter test-link-adapter.exe
 	rm -f test-vault-bridge test-vault-bridge.exe
 	rm -f test-terminal-codec
@@ -539,6 +540,12 @@ test-mail-core: src/transfer.h src/vault.h src/principal.h src/store_limits.h te
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_mail_core.c src/mail_core.c -o test-mail-core
 	./test-mail-core
 check: test-mail-core
+
+.PHONY: test-mail-files
+test-mail-files: tests/test_mail_files.c src/mail_files.c src/mail_files.h src/mailbox.h src/mail_attachments.h src/vault.h src/vault_types.h src/transfer.h src/store_limits.h src/content_limits.h src/app_limits.h src/principal.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_mail_files.c src/mail_files.c -o test-mail-files
+	./test-mail-files
+check: test-mail-files
 
 .PHONY: test-scanlist-core
 test-scanlist-core: tests/test_scanlist_core.c tests/board_feature_fixture.inc src/mmm_notes_core.c src/mmm_notes_store.c src/mmm_notes_repository.h src/mmm_notes.h src/article_core.h src/board_feature_store.h src/identity_legacy.h src/principal.h src/catalog.h src/moderation.h src/app_limits.h src/catalog_types.h

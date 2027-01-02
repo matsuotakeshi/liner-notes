@@ -94,6 +94,7 @@ class SourceInventoryTests(unittest.TestCase):
             "board_index.h",
             "board_access.h",
             "board_moves.h",
+            "mail_files.h",
             "board_dispatch.h",
             "board_features.h",
             "board_conference.h",

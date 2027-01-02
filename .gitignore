@@ -88,6 +88,8 @@
 /test-member-fields.exe
 
 /test-mail-core
+/test-mail-files
+/test-mail-files.exe
 
 /test-bounded-text
 /test-bounded-text.exe
