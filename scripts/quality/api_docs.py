@@ -147,6 +147,7 @@ EXTRA_HEADERS = (
     "board_journal.h",
     "board_record.h",
     "board_index.h",
+    "db_index.h",
     "board_access.h",
     "board_moves.h",
     "mail_files.h",
