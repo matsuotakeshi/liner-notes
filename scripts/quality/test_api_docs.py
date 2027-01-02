@@ -106,6 +106,7 @@ class SourceInventoryTests(unittest.TestCase):
             "vault_access.h",
             "vault_index.h",
             "vault.h",
+            "chat.h",
             "board_feature_store.h",
             "profile_store.h",
             "transfer.h",
