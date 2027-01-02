@@ -628,6 +628,30 @@ static void transfer_prompt_test(void) {
            DISPLAY_TRANSFER_READY);
 }
 
+/* The low-level continuation arms before submitting. Once the result has
+ * been dispatched, a rejected start has no future completion to consume. */
+static void rejected_mail_continuation(Session *s) {
+    BoardResult *completion = calloc(1, sizeof(*completion));
+    assert(completion);
+    TransferTrace trace = {0};
+    s->connection.io = (SessionIO){.write = capture_transfer, .context = &trace};
+    completion->feedback.mail_batch = 1;
+    completion->feedback.count = 2;
+    completion->feedback.ids[0] = 7;
+    completion->feedback.ids[1] = 3;
+    SessionResultView view = {.status = SESSION_RESULT_IGNORED};
+    session_rtbbs_result(s, completion, view, 0, 0);
+    assert(!trace.op && !trace.output[0] && !s->connection.zmodem_start);
+    view.status = SESSION_RESULT_OK;
+    session_rtbbs_result(s, completion, view, 0, 0);
+    assert(trace.armed && trace.op == '@' && trace.action == BOARD_BINARY_MAIL);
+    assert(!s->core.pending && !s->connection.zmodem_start && !s->connection.zmodem);
+    assert(!strcmp(trace.output, "ERR board busy\r\nPROMPT"));
+    assert(!session_impl_transfer_result(s, completion, 0));
+    s->connection.io = (SessionIO){0};
+    free(completion);
+}
+
 static void mail_batch_start(Session *s) {
     BoardResult *completion = calloc(1, sizeof(*completion));
     assert(completion);
@@ -820,6 +844,7 @@ void session_transfer_test(void) {
     s->connection.binary_allowed = s->connection.zmodem_available = 1;
     s->connection.connector_token[0] = 'a';
     ui->presentation.ui.language = LANGUAGE_EN;
+    rejected_mail_continuation(s);
     transfer_input_routes();
     transfer_argument_views();
     start_commands(s);

@@ -108,6 +108,8 @@ class SourceInventoryTests(unittest.TestCase):
             "upload_status.h",
             "mailbox.h",
             "mail_attachments.h",
+            "session_transfer_input.h",
+            "session_transfer_keys.h",
             "board_dispatch.h",
             "board_features.h",
             "board_conference.h",
