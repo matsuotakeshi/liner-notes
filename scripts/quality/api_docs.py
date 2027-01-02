@@ -215,14 +215,24 @@ def documented_labels(group, name, kind):
     return names
 
 
+def declared_type(node, name, kind):
+    """A type may consist entirely of a nested Doxygen reference."""
+    element = node.find("type")
+    if not has_text(element):
+        raise ValueError(f"{name}: missing {kind} type")
+    return "".join(element.itertext()).strip()
+
+
 def check_parameters(function, name):
     """Match the declared names to documented inputs and outputs, preserving duplicates."""
-    # A lone unnamed void marks an empty C parameter list.
-    parameters = [
-        param.findtext("declname")
-        for param in function.findall("param")
-        if param.findtext("type") != "void" or param.find("declname") is not None
-    ]
+    declarations = function.findall("param")
+    parameters = []
+    for param in declarations:
+        kind = declared_type(param, name, "parameter")
+        # Only a lone unnamed void marks an empty C parameter list.
+        if len(declarations) == 1 and kind == "void" and param.find("declname") is None:
+            continue
+        parameters.append(param.findtext("declname"))
     documented = []
     for group in function.findall(".//parameterlist[@kind='param']"):
         documented.extend(documented_labels(group, name, "parameter"))
@@ -232,14 +242,19 @@ def check_parameters(function, name):
 
 def check_returns(function, name):
     """Accept a return section or individual return codes for a non-void function."""
-    if function.findtext("type") == "void":
+    if declared_type(function, name, "return") == "void":
         return
     returns = function.findall(".//simplesect[@kind='return']")
     codes = function.findall(".//parameterlist[@kind='retval']")
     if not (returns or codes) or not all(map(has_text, returns)):
         raise ValueError(f"{name}: missing return value")
+    seen = set()
     for group in codes:
-        documented_labels(group, name, "return value")
+        for code in documented_labels(group, name, "return value"):
+            label = code.strip()
+            if label in seen:
+                raise ValueError(f"{name}: duplicate return value {label}")
+            seen.add(label)
 
 
 def check_function(function):
