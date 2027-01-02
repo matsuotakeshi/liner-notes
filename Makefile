@@ -266,6 +266,7 @@ test-legacy-transfers: runtime vaultctl
 clean:
 	rm -f test-vault-publication test-vault-publication.exe
 	rm -f test-vault-scan test-vault-scan.exe
+	rm -f test-mailbox-journal test-mailbox-journal.exe
 	rm -f test-profile-store test-profile-store.exe
 	rm -f test-member-fields test-member-fields.exe test-member-mutes test-member-mutes.exe test-member-accounts test-member-accounts.exe
 	rm -f test-board-mail-pages test-board-mail-pages.exe
@@ -525,6 +526,12 @@ test-member-fields: tests/test_member_fields.c src/member_fields.c src/member_fi
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_fields.c src/member_fields.c -o test-member-fields
 	./test-member-fields
 check: test-member-fields
+
+.PHONY: test-mailbox-journal
+test-mailbox-journal: tests/test_mailbox_journal.c src/mailbox.c src/mailbox.h src/mail_attachments.h src/mail_record.h src/members.h src/db_index.h src/journal_lock.h src/journal_io.h src/storage_sqlite.h src/storage_sqlite.c src/content_limits.h src/store_limits.h src/vault.h src/record_bytes.h
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_mailbox_journal.c src/storage_sqlite.c -pthread -lcrypto $(SQLITE_LIBS) -o test-mailbox-journal
+	$(PYTHON) -c "import os, subprocess, tempfile; tmp = tempfile.TemporaryDirectory(); subprocess.run([os.path.abspath('test-mailbox-journal'), '--temporary-directory'], cwd=tmp.name, check=True); tmp.cleanup()"
+check: test-mailbox-journal
 
 .PHONY: test-profile-store
 test-profile-store: tests/test_profile_store.c src/profile_store.c src/profile_store.h src/member_fields.c src/member_fields.h src/durable.h src/db_index.h src/storage_sqlite.c src/storage_sqlite.h src/storage_records.inc src/journal_number.h src/journal_text.h src/journal_lock.h src/journal_io.h src/members.h src/extras.h src/moderation.h src/app_limits.h src/utf8_plain.h src/date_filter.h src/group_bits.h

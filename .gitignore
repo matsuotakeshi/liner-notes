@@ -109,6 +109,8 @@
 /test-vault-scan.exe
 /test-profile-store
 /test-profile-store.exe
+/test-mailbox-journal
+/test-mailbox-journal.exe
 /test-storage-relations
 /test-storage-relations.exe
 /test-storage-normalized
