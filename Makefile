@@ -266,6 +266,7 @@ test-legacy-transfers: runtime vaultctl
 clean:
 	rm -f test-vault-publication test-vault-publication.exe
 	rm -f test-vault-scan test-vault-scan.exe
+	rm -f test-profile-store test-profile-store.exe
 	rm -f test-member-fields test-member-fields.exe test-member-mutes test-member-mutes.exe test-member-accounts test-member-accounts.exe
 	rm -f test-board-mail-pages test-board-mail-pages.exe
 	rm -f test-board-request test-board-request.exe
@@ -524,6 +525,12 @@ test-member-fields: tests/test_member_fields.c src/member_fields.c src/member_fi
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_fields.c src/member_fields.c -o test-member-fields
 	./test-member-fields
 check: test-member-fields
+
+.PHONY: test-profile-store
+test-profile-store: tests/test_profile_store.c src/profile_store.c src/profile_store.h src/member_fields.c src/member_fields.h src/durable.h src/db_index.h src/storage_sqlite.c src/storage_sqlite.h src/storage_records.inc src/journal_number.h src/journal_text.h src/journal_lock.h src/journal_io.h src/members.h src/extras.h src/moderation.h src/app_limits.h src/utf8_plain.h src/date_filter.h src/group_bits.h
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_profile_store.c src/profile_store.c src/member_fields.c src/storage_sqlite.c -pthread -lcrypto $(SQLITE_LIBS) -o test-profile-store
+	$(PYTHON) -c "import os, subprocess, tempfile; tmp = tempfile.TemporaryDirectory(); subprocess.run([os.path.abspath('test-profile-store'), '--temporary-directory'], cwd=tmp.name, check=True); tmp.cleanup()"
+check: test-profile-store
 
 .PHONY: test-member-core
 runtime test-adapters test-member-core test-catalog-group-core test-board-vault test-board-management: src/group_epoch.h
@@ -1178,7 +1185,7 @@ test-member-accounts test-member-mutes: $(RECORD_FRAME_HEADERS)
 runtime test-adapters dbconvert vaultctl memberctl generate-structured generate-scale generate-members: $(RECORD_FRAME_HEADERS)
 test-vault-core test-vault-publication test-upload-core test-transfer-connector test-chat test-zhost: $(RECORD_FRAME_HEADERS)
 test-userlog test-stage61-userlog test-activity-store test-download-store: $(RECORD_FRAME_HEADERS)
-test-storage-init test-storage-relations test-storage-normalized: $(RECORD_FRAME_HEADERS)
+test-storage-init test-storage-relations test-storage-normalized test-profile-store: $(RECORD_FRAME_HEADERS)
 
 # Native journals and their SQLite projections share the byte order and checksum.
 test-record-bytes test-activity-store test-download-store test-storage-normalized: src/record_bytes.h

@@ -107,6 +107,8 @@
 /test-board-start.exe
 /test-vault-scan
 /test-vault-scan.exe
+/test-profile-store
+/test-profile-store.exe
 /test-storage-relations
 /test-storage-relations.exe
 /test-storage-normalized
