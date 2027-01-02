@@ -13,12 +13,13 @@
  * and positional parsing supplies the board and member modes.
  */
 typedef struct {
-    int board_enabled, member_mode;
-    int menu_mode;
-    TerminalMode terminal_mode;
-    TerminalEncoding default_encoding;
-    Language language;
-    ConnectionPolicy policy;
+    int board_enabled,                 /**< The board path argument was supplied. */
+        member_mode;                   /**< The member path was also supplied. */
+    int menu_mode;                     /**< Enable the terminal menu interface. */
+    TerminalMode terminal_mode;        /**< Protocol on the main listener. */
+    TerminalEncoding default_encoding; /**< Site codec before a per-connection choice. */
+    Language language;                 /**< Resolved fallback for legacy messages. */
+    ConnectionPolicy policy;           /**< Session limits and warning intervals. */
 } RuntimeSessionDefaults;
 
 /** Path and setting strings borrow argv or static defaults. The generated
@@ -26,33 +27,68 @@ typedef struct {
  * The menu and help directories are optional unless explicitly selected.
  */
 typedef struct {
-    const char *doors_path, *ssh_keys, *help_directory, *user_log, *chat_log;
-    const char *limits_path, *database_path, *zone, *site_info, *site_bye;
-    const char *ui_policy, *ui_default, *ui_allowed, *login_directory;
-    const char *display_standard, *display_local, *language_tag;
-    const char *id_prefix, *id_first, *banner_path, *menu_directory;
-    const char *bind_address, *vault_directory, *zhelper;
-    const char *board_file, *members_file, *catalog_file;
-    const char *admins_path, *link_accounts_path;
-    RuntimeSessionDefaults session;
-    char chat_default[4096];
-    unsigned id_digits;
-    int help_required, menu_required, structured_database, display_ansi, check_display;
+    const char *doors_path,  /**< Optional door catalog. */
+        *ssh_keys,           /**< Optional SSH member public key map. */
+        *help_directory,     /**< Legacy help directory. */
+        *user_log,           /**< Connection journal override. A dash disables it. */
+        *chat_log;           /**< Chat journal override or generated path. A dash disables it. */
+    const char *limits_path, /**< Optional runtime quota file. */
+        *database_path,      /**< SQLite path when configured. */
+        *zone,               /**< Site time zone, initially UTC. */
+        *site_info,          /**< Site information file. */
+        *site_bye;           /**< Site farewell file. */
+    const char *ui_policy,   /**< UI selection policy name. */
+        *ui_default,         /**< Default adapter identifier. */
+        *ui_allowed,         /**< Comma-separated adapter allowlist. */
+        *login_directory;    /**< Site login text directory. */
+    const char *display_standard,   /**< Explicit standard resources, or NULL for stock lookup. */
+        *display_local,             /**< Optional local overrides. */
+        *language_tag;              /**< Requested locale before validation. */
+    const char *id_prefix,          /**< Prefix for automatically assigned login names. */
+        *id_first,                  /**< Optional first login override, empty by default. */
+        *banner_path,               /**< Connection banner file. */
+        *menu_directory;            /**< Legacy menu directory. */
+    const char *bind_address,       /**< Main listener IPv4 address, independent of SSH. */
+        *vault_directory,           /**< Optional file storage root. */
+        *zhelper;                   /**< Optional ZMODEM helper path. */
+    const char *board_file,         /**< First optional positional path. */
+        *members_file,              /**< Second optional positional path. */
+        *catalog_file;              /**< Third optional positional path. */
+    const char *admins_path,        /**< Optional administrator list. */
+        *link_accounts_path;        /**< Optional board link account allowlist. */
+    RuntimeSessionDefaults session; /**< Defaults for new connections. */
+    char chat_default[4096];        /**< Owned buffer for the derived chat journal path. */
+    unsigned id_digits;             /**< Minimum decimal width for automatic logins. */
+    int help_required,              /**< The operator supplied an explicit help directory. */
+        menu_required,              /**< The operator supplied an explicit menu directory. */
+        structured_database,        /**< Structured mode stays selected across path overrides. */
+        display_ansi,               /**< Enable ANSI rendering for capable terminals. */
+        check_display; /**< Validate presentation settings and exit before opening listeners. */
 } RuntimeOptions;
 
-/** Initialize options and ssh with station defaults, then consume leading
- * switches after argv[0]. The caller keeps argv alive. Positional arguments
- * are processed later. Service settings take effect in argument order.
- * The resulting SSH config includes the key-map selection. Only a nonzero
- * SSH port enables a listener. The parser does not register or open the map.
- * On error abort startup without retrying, even with fresh output objects.
- * @return Number of consumed arguments excluding the program name, or -1.
+/**
+ * @brief Initialize both outputs and consume leading switches in argument order.
+ *
+ * A required value may itself start with two hyphens. The first positional
+ * argument ends option parsing. Service settings take effect immediately.
+ * On failure abort startup without retrying or using the partial outputs.
+ * @param options Caller-owned settings. Keep this object at a stable address
+ *                once site startup may refer to its internal chat path.
+ * @param ssh Caller-owned listener settings. A member key map selects public
+ *            keys alongside passwords. This function opens neither the map
+ *            nor a listener. A zero port leaves the listener disabled.
+ * @param argc Argument count including the program name.
+ * @param argv Program name followed by options and positional arguments.
+ *             Retain the strings for the lifetime of both output objects.
+ * @return Number of consumed arguments excluding the program name, or -1
+ *         at the first invalid option, missing value or rejected setting.
  */
 int runtime_parse_options(RuntimeOptions *options, LnSshConfig *ssh, int argc, char **argv);
 
 /**
  * @brief Parse the remaining port and site paths without opening any files.
  * @param options Receives borrowed paths on success. Omitted paths become NULL.
+ *                A port or argument count error leaves the object unchanged.
  * @param argc Argument count after subtracting the consumed switches.
  * @param argv Shifted by that same count. The port is at index 1. Keep the
  *             argument strings alive, including explicitly empty paths.

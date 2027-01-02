@@ -129,6 +129,7 @@ EXTRA_HEADERS = (
     "runtime_userlog.h",
     "userlog_read.h",
     "runtime_display.h",
+    "runtime_options.h",
     "vault_policy.h",
     "vault_record.h",
 )
