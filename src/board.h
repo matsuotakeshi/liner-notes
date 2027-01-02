@@ -39,18 +39,18 @@ int board_start_config(const char *path, const char *members, const char *catalo
                        const char *admins);
 
 /** @brief Queue a disconnect preference save without reserving a reply slot.
- * @param[in] request Borrowed preference request copied before a successful enqueue.
+ * @param[in] q Borrowed preference request copied before a successful enqueue.
  * @retval 1 Queued or nothing to save because the worker is down or the user is zero.
  * @retval 0 The save could not be allocated.
  * @note No completion is returned. Queue acceptance does not confirm persistence.
  */
-int board_save_disconnect(const BoardRequest *request);
+int board_save_disconnect(const BoardRequest *q);
 
 /** @brief Try to enqueue an ordinary request without waiting for a free slot.
- * @param[in] request Borrowed request copied into a slot on acceptance.
+ * @param[in] q Borrowed request copied into a slot on acceptance.
  * @return Nonzero if queued. Zero if stopped or full. Authorization occurs later.
  */
-int board_submit(const BoardRequest *request);
+int board_submit(const BoardRequest *q);
 
 /** @brief Replace the live conference identity for a connection under the queue lock.
  * @param[in] slot Zero-based connection slot. Out-of-range slots are ignored.
@@ -62,11 +62,11 @@ int board_submit(const BoardRequest *request);
 void board_conference_session(int slot, unsigned long session, uint32_t user, uint32_t epoch);
 
 /** @brief Take one ready board reply, falling back to the vault queue.
- * @param[out] result Caller-owned copy. Unchanged if no reply was taken.
+ * @param[out] r Caller-owned copy. Unchanged if no reply was taken.
  * @return Nonzero for any collected reply, including errors. Zero if stopped or empty.
  * @note Slots are polled in index order. Recheck the destination session before delivery.
  */
-int board_poll(BoardResult *result);
+int board_poll(BoardResult *r);
 
 /** @brief Expose the completion channel to the socket loop.
  * @return Borrowed read descriptor until channel close, or -1 when unavailable.
