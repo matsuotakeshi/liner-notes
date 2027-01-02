@@ -64,6 +64,7 @@ class SourceInventoryTests(unittest.TestCase):
             "runtime_channel.h",
             "runtime_interactive.h",
             "runtime_door.h",
+            "doors.h",
             "runtime_peers.h",
             "runtime_lifecycle.h",
             "runtime_watch.h",
