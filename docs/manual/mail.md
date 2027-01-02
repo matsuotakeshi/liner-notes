@@ -91,6 +91,10 @@ WebUIではメール作成画面でファイルを選び、送信または下書
 
 Batch retrieval sends file IDs to the transfer handler in attachment order and leaves the public vault selection unchanged.
 
+RTBBS で添付一覧の取得後に混雑で転送を開始できなかった場合は、転送開始待ちを解除します。転送ソフトは起動せず、プロンプトが戻ったら時間をおいて一括取得をやり直してください。
+
+If RTBBS reports a busy queue after listing the attachments, it cancels the pending transfer start. Leave the transfer client idle and retry the batch later from the prompt.
+
 中断した単体は `ZMAILRESUME 元の説明`、一括は `ZMAILRESUMEBATCH 説明`。元と同じファイル・内容・説明で再開してください。[転送と再開](transfers.md)も参照します。
 
 ## 添付の公開範囲と回収
