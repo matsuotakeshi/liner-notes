@@ -101,6 +101,8 @@
 /test-worker-lifecycle.exe
 /test-worker-start
 /test-worker-start.exe
+/test-board-start
+/test-board-start.exe
 /test-storage-relations
 /test-storage-relations.exe
 /test-storage-normalized

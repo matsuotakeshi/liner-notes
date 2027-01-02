@@ -281,6 +281,7 @@ clean:
 	rm -f test-vault-queue test-vault-queue.exe
 	rm -f test-worker-lifecycle test-worker-lifecycle.exe
 	rm -f test-worker-start test-worker-start.exe
+	rm -f test-board-start test-board-start.exe
 	rm -f test-link-adapter test-link-adapter.exe
 	rm -f test-vault-bridge test-vault-bridge.exe
 	rm -f test-terminal-codec
@@ -676,6 +677,12 @@ test-worker-start: tests/test_worker_start.c src/worker_thread.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -pthread -Isrc tests/test_worker_start.c -o test-worker-start
 	./test-worker-start
 check: test-worker-start
+
+.PHONY: test-board-start
+test-board-start: tests/test_board_start.c src/board.c src/board.h src/board_worker.h src/board_index.h src/board_store.h
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_start.c -o test-board-start
+	./test-board-start
+check: test-board-start
 
 .PHONY: test-board-topology-core test-board-deletions
 runtime test-adapters: src/board_topology_core.h src/board_topology_repository.h src/board_branch.h
