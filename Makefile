@@ -283,6 +283,7 @@ clean:
 	rm -f test-link-adapter test-link-adapter.exe
 	rm -f test-vault-bridge test-vault-bridge.exe
 	rm -f test-terminal-codec
+	rm -f test-connector-block test-connector-block.exe
 	rm -f test-ui-format test-ui-format.exe
 	rm -f test-display-catalog test-display-catalog.exe
 	rm -f test-display-template test-display-template.exe
@@ -911,7 +912,12 @@ runtime test-adapters test-session-ui-lifecycle test-connector-core test-vault-b
 test-connector-core: tests/test_connector_core.c src/connector_core.c src/connector_core.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_connector_core.c src/connector_core.c -o test-connector-core
 	./test-connector-core
-check: test-connector-core
+check: test-connector-core test-connector-block
+
+.PHONY: test-connector-block
+test-connector-block: tests/test_connector_block.c src/connector_core.c src/connector_core.h src/content_limits.h src/binary_v1.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_connector_block.c -o test-connector-block
+	./test-connector-block
 
 # Terminal input/display policy is independent of Session and business Core.
 runtime test-adapters: src/classic_input.h src/terminal_pager.h

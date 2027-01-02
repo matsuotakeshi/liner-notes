@@ -66,6 +66,8 @@
 /test-display-template.exe
 /test-terminal-codec
 /test-terminal-codec.exe
+/test-connector-block
+/test-connector-block.exe
 /test-article-core
 /test-vault-bridge
 /test-vault-bridge.exe
