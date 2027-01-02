@@ -45,6 +45,7 @@ PRIVATE_HEADERS = {
     'board_management.h',
     'members.h',
     'member_startup.h',
+    'runtime_limit_config.h',
     'member_index.h',
     'member_journal.h',
     'member_record.h',
@@ -776,6 +777,24 @@ class SessionBoundaries(unittest.TestCase):
             body = tokens(source.read_text(encoding='utf-8'))
             names = re.findall(r'(?<!-> )(?<!\. )\b(?:members|userlog)_\w+\b', body)
             self.assertEqual(set(names), expected.get(source.name, set()), source.name)
+
+    def test_quota_file_loading_is_confined_to_startup(self):
+        reader = SRC / 'runtime_limits.h'
+        site = SRC / 'runtime_site.c'
+        if not site.exists():  # Archived runtime loaded limits from the shared header.
+            self.assertIn('ln_limits_load', tokens(reader.read_text(encoding='utf-8')))
+            return
+        loader = 'runtime_limit_config.h'
+        self.assertIn(loader, reachable(site))
+        self.assertNotIn(loader, reachable(reader))
+        self.assertEqual(compile_recipe('runtime').count('src/runtime_limit_config.c'), 1)
+        self.assertNotRegex(
+            tokens(reader.read_text(encoding='utf-8')), r'\b(?:ln_limits_load|setenv|_putenv_s)\b'
+        )
+        for path in [*runtime_units(), *session_units()]:
+            if path.name not in {'runtime_site.c', 'runtime_limit_config.c'}:
+                self.assertNotIn(loader, reachable(path), path)
+                self.assertNotIn('ln_limits_load', tokens(path.read_text(encoding='utf-8')), path)
 
     def test_site_startup_does_not_own_listener_or_connection_state(self):
         runtime = SRC / 'runtime.c'
