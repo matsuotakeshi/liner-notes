@@ -135,6 +135,62 @@ static void binary_requests(void) {
     }
 }
 
+/* After decoding, size excludes the header. A queued worker owns its copy
+ * even when the next frame immediately reuses the reader buffer. */
+static void decoded_file_requests(void) {
+    static const struct {
+        unsigned char kind;
+        size_t size;
+        int accepted;
+    } cases[] = {
+        {'R', 0, 1},   {'R', 1, 0},        {'W', 0, 0},        {'W', 1, 1}, {'W', 768, 1},
+        {'W', 769, 0}, {'W', SIZE_MAX, 0}, {'R', SIZE_MAX, 0}, {'D', 1, 0}, {'Q', 0, 0},
+    };
+    BoardRequest *q = malloc(sizeof(*q));
+    assert(q);
+    unsigned char data[769];
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        memset(q, 0, sizeof(*q));
+        for (size_t j = 0; j < sizeof(data); j++) {
+            data[j] = (unsigned char)j;
+        }
+        ConnectorFrame frame = {cases[i].kind, 42, UINT32_MAX, data, cases[i].size};
+        assert(session_transfer_frame_request(&frame, q) == cases[i].accepted);
+        if (!cases[i].accepted) {
+            continue;
+        }
+        memset(data, 0xff, sizeof(data));
+        assert(q->op == '^' && q->action == frame.kind);
+        assert(q->number == 42 && q->cursor == UINT32_MAX && q->scope == (int)frame.size);
+        for (size_t j = 0; j < frame.size; j++) {
+            assert((unsigned char)q->body[j] == (unsigned char)j);
+        }
+    }
+    free(q);
+}
+
+static void decoded_line_requests(void) {
+    BoardRequest *q = calloc(1, sizeof(*q));
+    assert(q);
+    unsigned char data[CONNECTOR_FRAME_MAX];
+    memset(data, '7', sizeof(data));
+    memcpy(data, "FILEGET ", 8);
+    ConnectorFrame frame = {.kind = 'L', .data = data, .size = sizeof(data) - 1};
+    assert(session_transfer_frame_request(&frame, q));
+    memset(data, 0, sizeof(data));
+    assert(q->op == '$' && strlen(q->body) == sizeof(data) - 1);
+    assert(!memcmp(q->body, "FILEGET ", 8) && q->body[sizeof(data) - 2] == '7');
+    memset(data, '7', sizeof(data));
+    memcpy(data, "FILEGET ", 8);
+    const size_t rejected[] = {0, sizeof(data), SIZE_MAX};
+    for (size_t i = 0; i < sizeof(rejected) / sizeof(*rejected); i++) {
+        memset(q, 0, sizeof(*q));
+        frame.size = rejected[i];
+        assert(!session_transfer_frame_request(&frame, q));
+    }
+    free(q);
+}
+
 static void transfer_input_routes(void) {
     char line[] = "ZMAILUPLOADBATCH Mixed Case";
     RtbbsTransferInput input;
@@ -743,6 +799,8 @@ static void transfer_error_screens(void) {
 
 void session_transfer_test(void) {
     binary_requests();
+    decoded_file_requests();
+    decoded_line_requests();
     transfer_error_screens();
     transfer_routing();
     helper_requests();
