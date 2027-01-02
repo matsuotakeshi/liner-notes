@@ -90,6 +90,16 @@ class SourceInventoryTests(unittest.TestCase):
         ):
             self.assertIn(name, headers)
 
+    def test_board_reply_contracts_are_checked(self):
+        for name in (
+            "board_request.h",
+            "board_article_pages.h",
+            "board_member_pages.h",
+            "board_mail_pages.h",
+        ):
+            with self.subTest(name=name):
+                self.assertIn(name, api_docs.EXTRA_HEADERS)
+
     def test_board_and_storage_headers_are_checked(self):
         headers = api_docs.EXTRA_HEADERS
         for name in (
