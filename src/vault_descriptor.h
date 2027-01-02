@@ -14,7 +14,10 @@
 #include "storage_sqlite.h"
 #endif
 
-/** Borrow fd and return zero on successful sync. The caller still owns fd. */
+/** @brief Sync a file or commit pending storage changes.
+ * @param[in] fd Borrowed descriptor. The caller still owns it after failure.
+ * @return Zero on success, nonzero on failure. Closing does not replace this step.
+ */
 static inline int vault_sync_fd(int fd) {
 #ifdef _WIN32
     return _commit(fd);
@@ -23,7 +26,10 @@ static inline int vault_sync_fd(int fd) {
 #endif
 }
 
-/** Consume one owned descriptor. Return the backend result without retrying. */
+/** @brief Release an owned descriptor once without retrying.
+ * @param[in] fd Descriptor to consume. Unsynced storage changes roll back on close.
+ * @return Backend close result, zero on success. Do not reuse fd even on error.
+ */
 static inline int vault_close_fd(int fd) {
 #ifdef _WIN32
     return _close(fd);

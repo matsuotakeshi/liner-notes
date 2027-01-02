@@ -98,6 +98,7 @@ class SourceInventoryTests(unittest.TestCase):
             "vault_bridge.h",
             "vault_descriptor.h",
             "vault_payload.h",
+            "vault_staging.h",
             "board_dispatch.h",
             "board_features.h",
             "board_conference.h",
