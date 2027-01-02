@@ -8,37 +8,65 @@
  */
 #include "operation.h"
 
+/** @brief Legacy article listing formats. */
 typedef enum {
-    BOARD_PAGE_LIST,
-    BOARD_PAGE_SEARCH,
-    BOARD_PAGE_NEWS,
-    BOARD_PAGE_FIND
+    BOARD_PAGE_LIST,   /**< Plain listing with a total. */
+    BOARD_PAGE_SEARCH, /**< Search results with a query. */
+    BOARD_PAGE_NEWS,   /**< New articles with a board scope. */
+    BOARD_PAGE_FIND    /**< Filtered results with a board scope. */
 } BoardArticlePageFormat;
 
-/** Copy metadata only. The caller decides whether to publish this view. */
+/** @brief Copy metadata only. The caller decides whether to publish the view.
+ * @param[in,out] content Destination receiving the article fields.
+ * @param[in] view Authorized article snapshot.
+ */
 void board_reply_article_header(OperationContent *content, const ArticleView *view);
 
-/** Format a completed read using the worker's draft_body buffer.
- * Only structured reads publish metadata. The caller owns body cleanup and access logging. */
+/** @brief Format a completed read, including placeholders for withdrawn or concealed articles.
+ * @param[in,out] r Result holding the body in draft_body. Only structured reads publish metadata.
+ * @param[in] view Authorized read outcome. The caller owns body cleanup and access logging.
+ */
 void board_reply_article_body(BoardResult *r, const ArticleView *view);
 
-/** Use the query fields for the header only. NEWS and FIND include board IDs. */
+/** @brief Format article summaries, including board numbers in NEWS and FIND rows.
+ * @param[in,out] r Job result receiving text, cursor and optional structured rows.
+ * @param[in] page Authorized page in listing order.
+ * @param[in] q Request supplying only the query header fields.
+ * @param[in] format Listing family chosen by the caller.
+ */
 void board_reply_articles(BoardResult *r, const ArticlePage *page, const BoardRequest *q,
                           BoardArticlePageFormat format);
 
-/** Cap indentation without changing the actual depth or parent. */
+/** @brief Cap visual indentation without changing the actual depth or parent.
+ * @param[in,out] r Job result receiving the tree page and cursor.
+ * @param[in] page Authorized tree rows.
+ */
 void board_reply_tree(BoardResult *r, const ArticleTreePage *page);
 
-/** Preserve the distinction between an unavailable unread count and zero. */
+/** @brief Distinguish an unavailable unread count from zero.
+ * @param[in,out] r Job result receiving the notes and cursor.
+ * @param[in] page Authorized notes selected by the caller.
+ * @param[in] unread_only Nonzero to label an unread-only listing.
+ */
 void board_reply_notes(BoardResult *r, const ArticleNotesPage *page, int unread_only);
 
-/** Report unread rows without marking any as seen. */
+/** @brief Report unread rows without marking any as seen.
+ * @param[in,out] r Job result receiving the unread listing and cursor.
+ * @param[in] page Authorized unread rows.
+ */
 void board_reply_unread(BoardResult *r, const ArticleUnreadPage *page);
 
-/** Preserve the audit scope and the history action names. */
+/** @brief Preserve the audit scope and history action names.
+ * @param[in,out] r Job result receiving the audit page and cursor.
+ * @param[in] page Authorized history rows and scope.
+ */
 void board_reply_article_audit(BoardResult *r, const ArticleAuditPage *page);
 
-/** A flat list omits hierarchy in both formats without changing the source page. */
+/** @brief Publish a board page without changing the source hierarchy.
+ * @param[in,out] r Job result receiving the board listing and cursor.
+ * @param[in] page Authorized board rows in presentation order.
+ * @param[in] flat Nonzero to omit hierarchy in both the text and structured copy.
+ */
 void board_reply_boards(BoardResult *r, const ArticleBoardsPage *page, int flat);
 
 #endif

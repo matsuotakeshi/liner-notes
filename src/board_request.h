@@ -9,37 +9,71 @@
 #include "article_core.h"
 #include "member_core.h"
 
-/** Finish a bounded worker page with the same cursor in both result formats. */
+/** @brief Record the same continuation cursor in typed feedback and the legacy trailer.
+ * @param[in,out] result Job result containing the completed rows.
+ * @param[in] used Bytes already written. Leave room for the complete trailer and NUL.
+ * @param[in] next Continuation position, zero for the last page.
+ */
 void board_end_listing(BoardResult *result, size_t used, uint32_t next);
 
-/** Mark the job failed without discarding its other typed effects. */
+/** @brief Mark failure without discarding other typed effects.
+ * @param[in,out] result Job result whose feedback and reply text are updated.
+ * @param[in] message Borrowed terminated error text, separate from the result buffer.
+ */
 void board_fail(BoardResult *result, const char *message);
-/** Pair the legacy revocation error with the typed session effect.
- * Use only for requests that return both, after the caller checks the epoch. */
+/** @brief Pair a revocation error with the session effect after the caller checks the epoch.
+ * @param[in,out] result Job result for an operation that reports both effects.
+ */
 void board_fail_revoked(BoardResult *result);
-/** Report revocation or a shared article store failure. Return one when handled.
- * All other outcomes leave the result untouched for the operation-specific reply. */
+/** @brief Handle revocation and shared storage failures before operation-specific mapping.
+ * @param[in] outcome Article Core outcome.
+ * @param[in,out] result Job result, unchanged for an unhandled outcome.
+ * @return Nonzero if the error was recorded, zero if the caller must handle the outcome.
+ */
 int board_article_common_failure(ArticleOutcome outcome, BoardResult *result);
-/** Map rejected operations, including revocations, to legacy replies. */
+/** @brief Map a failed post or signature lookup to its legacy reply and typed effects.
+ * @param[in] outcome Rejected operation. The caller handles success.
+ * @param[in,out] result Job result receiving the failure.
+ */
 void board_post_result(ArticleOutcome outcome, BoardResult *result);
-/** Return zero without touching the result on success. On failure, set the
- * standard member error and return one. Callers handle operation-specific overrides. */
+/** @brief Map a member failure unless the caller requires a custom response.
+ * @param[in] outcome Member Core outcome.
+ * @param[in,out] result Job result, unchanged on success.
+ * @return Zero on success, one after recording a failure.
+ */
 int board_member_failed(MemberOutcome outcome, BoardResult *result);
-/** Publish only a confirmed setting. Draft revisions and unread counts are independent. */
+/** @brief Publish a confirmed mail setting without changing draft revisions or unread counts.
+ * @param[in,out] result Job result receiving the notification fields.
+ * @param[in] notification Confirmed user, denial setting and revision.
+ */
 void board_publish_mail_notify(BoardResult *result, MemberMailNotify notification);
 
-/* These operations target an existing article. Posting uses a parent instead. */
-typedef enum { BOARD_TARGET_READ, BOARD_TARGET_MODERATION, BOARD_TARGET_EDIT } BoardArticleTarget;
+/** @brief Existing article operations with different failure replies. */
+typedef enum {
+    BOARD_TARGET_READ,       /**< Read an article or its placeholder. */
+    BOARD_TARGET_MODERATION, /**< Hide or restore an article. */
+    BOARD_TARGET_EDIT        /**< Withdraw or retitle an article. */
+} BoardArticleTarget;
 
-/** Report a rejected read, HIDE/RESTORE or WITHDRAW/RETITLE. The caller handles
- * success and confirmation. This does not select, authorize or log an article. */
+/** @brief Report a rejected operation on an existing article without selecting or logging it.
+ * @param[in,out] result Job result receiving the failure.
+ * @param[in] target Operation family, distinct from posting with a parent.
+ * @param[in] status Failure after the caller handled success and confirmation.
+ */
 void board_article_failure(BoardResult *result, BoardArticleTarget target, ArticleOutcome status);
 
-/** Decode the lower bound. Use it only if this function succeeds. */
+/** @brief Decode the lower bound from an explicit range or a legacy date filter.
+ * @param[in] request Borrowed request with range fields or a date in the title.
+ * @param[out] since Caller-owned timestamp. Use only on success.
+ * @return Nonzero for an explicit range or a successfully decoded date.
+ */
 int board_request_since(const BoardRequest *request, uint64_t *since);
 
-/** Return the original body or the signed body in result->draft_body.
- * A null return means the failure is already recorded. Do not persist it.
+/** @brief Prepare the request body with the authenticated actor's optional signature.
+ * @param[in] request Borrowed request with the actor, body and opt-in flag.
+ * @param[in,out] result Supplies draft_body storage and records any failure.
+ * @return Borrowed request body or result draft_body. Consume before reusing either job buffer.
+ * A NULL return indicates a recorded failure. Do not persist a body in that case.
  */
 const char *board_signed_body(const BoardRequest *request, BoardResult *result);
 
