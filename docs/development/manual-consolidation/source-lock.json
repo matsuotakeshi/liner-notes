@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "abdca91b8806d50699fbfd4d358c072c55be8950b3c81fbeaec7d4abb4b509c5",
+  "Makefile": "82b2ef0640bdc7bbef5fd87b53a02c76de3de188481a72f43848aae885dd41cc",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "207b3de274b765753b7572ac0cbff59325628442674c8c37ebce919544145542",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -57,7 +57,7 @@
   "src/board_policy.c": "cdd3b1f6c6f0cec2e18c81bd133a3d6af39784cae5970b54f5341fa59db49f97",
   "src/catalog.c": "6125ad6ca462782230a921364111743b77db6508e4660758e3476e8be73c3e64",
   "src/doors.c": "782199cc503428de345e15dccd8d5147e0eb16ec8a765866b84718902a30d70c",
-  "src/members.c": "0309c110944f2d9c6d67e8f8dcc5de332d08ef0eefb63ba2bd95a18bdf6a9194",
+  "src/members.c": "05b2ea11861ec2a451cc86ff5077156a0416d40fd78e78d8428312a41a601f8e",
   "src/profile_store.c": "121a5fdf2bddef8159a82982e8e421a081b49e35fb5cd2835748cdc8d30c8ca0",
   "src/runtime.c": "672136558ab5c290685d7a5534fc0779c4a08a96ef0ec149bb18d3e3a82f4729",
   "src/runtime_limit_config.c": "44ec9ded9a8f8021b8b7c05697be488b6724602b67896641175775a9f8df87c3",

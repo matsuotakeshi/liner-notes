@@ -22,6 +22,10 @@
 
 When rebuilding mail indexes, the BBS checks the journal position against the sizes of the records it has read. If the position is unavailable or inconsistent, startup stops. Preserve the mail journal and check storage errors and backups.
 
+掲示板の下書きは、書き込みと同期が完了してから新しい版番号を返します。保存前に追記位置を取得できなかった場合は、前の版が残ります。通信が途切れて結果が分からない場合は、再送する前に保存済みの下書きを確認してください。
+
+The BBS returns a new board draft revision after writing and syncing the record. If it cannot locate the append position before writing, the previous revision remains. After a disconnect, check the saved draft before retrying.
+
 `*.features.sqlite` は設定の原本を含むため、単なる再構築可能キャッシュと考えて削除しません。BBS本体、Webの再開記録、リンクDBと秘密鍵、ゲームDBは別の保存領域です。
 
 ### 旧設定を引き継ぐとき
