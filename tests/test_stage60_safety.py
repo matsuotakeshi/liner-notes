@@ -65,6 +65,12 @@ def invalid_board_ids(moves):
 
 def reject_invalid_edits(binary, board, users, retention):
     """Exercise the real loaders with checksums and consecutive sequence IDs."""
+    # Failed startup must not publish a rebuilt prefix of either working index.
+    indexes = (
+        board.with_suffix('.article-index.sqlite'),
+        users.with_suffix('.profile-index.sqlite'),
+    )
+    saved = {index: index.read_bytes() for index in indexes}
     for path, magic, diagnostic, cases in (
         (
             board.with_suffix('.boardpolicy'),
@@ -90,6 +96,8 @@ def reject_invalid_edits(binary, board, users, retention):
                 result = probe_startup(binary, board, users)
                 assert result.returncode and diagnostic in result.stderr, (magic, reason)
                 assert path.read_bytes() == damaged, (magic, reason)
+                for index, contents in saved.items():
+                    assert index.read_bytes() == contents, (magic, reason, index.name)
         finally:
             path.write_bytes(original)
 
