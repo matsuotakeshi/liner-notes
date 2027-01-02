@@ -54,7 +54,7 @@ VaultResult vault_lock_destination(Vault *v, const Principal *p, const char *nam
 }
 
 VaultResult vault_board_check(Vault *v, const Principal *p, const char *category) {
-    if (!vault_capable(p, CAP_VAULT_UPLOAD) || !vault_capable(p, CAP_VAULT_READ)) {
+    if (!vault_capable(p, CAP_VAULT_UPLOAD | CAP_VAULT_READ)) {
         return VAULT_DENIED;
     }
     if (!vault_board_path_valid(category)) {

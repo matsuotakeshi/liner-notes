@@ -69,6 +69,60 @@ class SourceInventoryTests(unittest.TestCase):
             "runtime_lifecycle.h",
             "runtime_watch.h",
             "runtime_deadlines.h",
+            "runtime_socket.h",
+            "runtime_poll.h",
+            "zmodem_host.h",
+            "transfer_mode.h",
+            "transfer_line.h",
+            "transfer_payload.h",
+            "session.h",
+            "session_io.h",
+            "runtime_records.h",
+            "runtime_userlog.h",
+            "userlog_read.h",
+            "userlog.h",
+            "runtime_display.h",
+            "runtime_options.h",
+            "runtime_presentation.h",
+            "runtime_site.h",
+            "runtime_limits.h",
+            "runtime_limit_config.h",
+            "board.h",
+            "board_worker.h",
+            "board_store.h",
+            "board_journal.h",
+            "board_record.h",
+            "board_index.h",
+            "board_access.h",
+            "board_moves.h",
+            "mail_files.h",
+            "vault_bridge.h",
+            "vault_descriptor.h",
+            "vault_payload.h",
+            "vault_staging.h",
+            "vault_paths.h",
+            "vault_files.h",
+            "vault_disk_usage.h",
+            "vault_access.h",
+            "vault_index.h",
+            "vault.h",
+            "chat.h",
+            "board_feature_store.h",
+            "profile_store.h",
+            "transfer.h",
+            "upload_status.h",
+            "mailbox.h",
+            "mail_attachments.h",
+            "session_transfer_input.h",
+            "session_transfer_keys.h",
+            "board_dispatch.h",
+            "board_features.h",
+            "board_conference.h",
+            "vault_worker.h",
+            "vault_worker_session.h",
+            "download.h",
+            "download_line.h",
+            "download_report.h",
         ):
             self.assertIn(name, headers)
         with self.assertRaisesRegex(ValueError, "INPUT"):
@@ -384,6 +438,35 @@ class DocumentationTests(unittest.TestCase):
         for text in ("Write one record.", "Borrowed descriptor.", "Whether the write succeeded."):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 api_docs.check_function(ET.fromstring(CONTRACT.replace(text, "")))
+
+    def test_grouped_parameter_names_match_the_declaration_once_each(self):
+        function = ET.fromstring(CONTRACT)
+        second = ET.SubElement(function, "param")
+        ET.SubElement(second, "type").text = "int"
+        ET.SubElement(second, "declname").text = "size"
+        names = function.find(".//parameternamelist")
+        label = ET.SubElement(names, "parametername")
+        label.text = "size"
+        api_docs.check_function(function)
+        label.text = "fd"
+        with self.assertRaisesRegex(ValueError, "write_row: expected parameters"):
+            api_docs.check_function(function)
+
+    def test_incomplete_parameter_groups_cannot_borrow_a_valid_entry(self):
+        for case in ("empty list", "description only", "extra blank description"):
+            with self.subTest(case=case):
+                function = ET.fromstring(CONTRACT)
+                detail = function.find("detaileddescription")
+                if case == "extra blank description":
+                    item = detail.find("parameterlist/parameteritem")
+                    ET.SubElement(item, "parameterdescription").text = " "
+                else:
+                    group = ET.SubElement(detail, "parameterlist", kind="param")
+                    if case == "description only":
+                        item = ET.SubElement(group, "parameteritem")
+                        ET.SubElement(item, "parameterdescription").text = "No name."
+                with self.assertRaisesRegex(ValueError, "write_row: .*parameter"):
+                    api_docs.check_function(function)
 
     def test_void_placeholder_and_return_type_are_independent(self):
         function = ET.fromstring(

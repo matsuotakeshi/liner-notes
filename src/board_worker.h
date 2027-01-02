@@ -6,23 +6,45 @@
  */
 #include "operation.h"
 
-/** Open the wakeup channel before either worker starts. Return zero on failure. */
+/** @brief Prepare the wakeup channel before either worker starts.
+ * @return Nonzero for a ready nonblocking pipe or the Windows polling path.
+ * Zero on failure with no pipe left open.
+ */
 int board_completion_open(void);
-/** Close the channel after both producers stop, or during startup rollback. */
+
+/** @brief Release both ends after both producers stop or during startup rollback.
+ * @note Safe when the channel is already closed.
+ */
 void board_completion_close(void);
 
-/** Start the board thread. The caller owns the stores and wakeup channel. */
+/** @brief Clear conference slots and start the board thread once.
+ * @pre The caller owns the open stores and has initialized the wakeup mechanism.
+ * @return Nonzero if started and requiring a join. Zero on thread setup failure.
+ */
 int board_worker_start(void);
-/** Drain both queues and join before stopping the vault worker. */
+
+/** @brief Drain pending jobs and disconnect saves, then join the board thread.
+ * @pre Stop producers first. Join once after successful start, before vault shutdown.
+ * @note Uncollected replies are not delivered by this operation.
+ */
 void board_worker_join(void);
-/** Main-loop lifecycle gate. Submission starts only after both workers start. */
+
+/** @brief Read the main loop's lifecycle gate outside startup and shutdown.
+ * @return Nonzero after both workers start and until shutdown completes.
+ * @warning This flag does not synchronize concurrent lifecycle changes.
+ */
 int board_worker_running(void);
 
-/** Run without the queue lock. Both objects belong to the running slot.
- * The worker publishes the result unless the vault accepted the job.
+/** @brief Dispatch one running slot outside the queue lock and record the outcome.
+ * @param[in,out] q Worker-owned request. Both password buffers are cleared before return.
+ * @param[out] r Result owned by the same slot. If deferred, only the vault publishes a reply.
+ * @note Neither object may be borrowed after the worker recycles the slot.
  */
 void board_process_job(BoardRequest *q, BoardResult *r);
-/** Apply a borrowed disconnect save on the worker without publishing a reply. */
+
+/** @brief Attempt a disconnect preference save without publishing a reply.
+ * @param[in] q Borrowed queue copy, freed by the worker after this call.
+ */
 void board_process_disconnect(const BoardRequest *q);
 
 #endif

@@ -12,6 +12,7 @@
 #include "mmm_notes_repository.h"
 #include "storage_sqlite.h"
 #include "ui_profile.h"
+#include <errno.h>
 #include <stdio.h>
 #include <sys/stat.h>
 
@@ -56,30 +57,27 @@ int board_topology_repository_ready(void) {
     return feature_ready();
 }
 
-static int attach_legacy(const char *path) {
-    sqlite3_stmt *attach = feature_stmt("ATTACH DATABASE ? AS legacy");
-    if (!attach) {
-        return 0;
+/* Only SQLITE_DONE means a lookup found no row. An error must stop the
+ * import before an incomplete copy can be marked as complete. */
+static int import_step(const char *sql, const char *value) {
+    sqlite3_stmt *statement = feature_stmt(sql);
+    if (!statement) {
+        return SQLITE_ERROR;
     }
-    sqlite3_bind_text(attach, 1, path, -1, SQLITE_STATIC);
-    int ok = sqlite3_step(attach) == SQLITE_DONE;
-    sqlite3_finalize(attach);
-    return ok;
+    int result = sqlite3_bind_text(statement, 1, value, -1, SQLITE_STATIC);
+    if (result == SQLITE_OK) {
+        result = sqlite3_step(statement);
+    }
+    return sqlite3_finalize(statement) == SQLITE_OK ? result : SQLITE_ERROR;
 }
 
 /* Only names from the fixed import list may be interpolated as SQL identifiers.
  * Earlier installations can lack entire tables. Keep the shared row on conflict. */
 static int import_table(const char *table) {
-    sqlite3_stmt *query =
-        feature_stmt("SELECT 1 FROM legacy.sqlite_master WHERE type='table' AND name=?");
-    if (!query) {
-        return 0;
-    }
-    sqlite3_bind_text(query, 1, table, -1, SQLITE_STATIC);
-    int present = sqlite3_step(query) == SQLITE_ROW;
-    sqlite3_finalize(query);
-    if (!present) {
-        return 1;
+    int result =
+        import_step("SELECT 1 FROM legacy.sqlite_master WHERE type='table' AND name=?", table);
+    if (result != SQLITE_ROW) {
+        return result == SQLITE_DONE;
     }
     char command[256];
     snprintf(command, sizeof(command), "INSERT OR IGNORE INTO %s SELECT * FROM legacy.%s", table,
@@ -104,6 +102,22 @@ static int import_tables(void) {
     return 1;
 }
 
+/* Even absence is recorded once. Recovery must see a committed import.
+ * A failed COMMIT can leave a transaction open. Release it before DETACH. */
+static int copy_settings(int legacy) {
+    if (!feature_exec("BEGIN IMMEDIATE")) {
+        return 0;
+    }
+    if ((!legacy || import_tables()) &&
+        feature_exec("INSERT INTO storage_imports VALUES('features');COMMIT")) {
+        return 1;
+    }
+    if (!sqlite3_get_autocommit(features_db)) {
+        feature_exec("ROLLBACK");
+    }
+    return 0;
+}
+
 static int import_settings(const char *path) {
     if (!storage_database()) {
         return 1;
@@ -111,34 +125,20 @@ static int import_settings(const char *path) {
     if (!feature_exec("CREATE TABLE IF NOT EXISTS storage_imports(name TEXT PRIMARY KEY)")) {
         return 0;
     }
-    sqlite3_stmt *done = feature_stmt("SELECT 1 FROM storage_imports WHERE name='features'");
-    if (!done) {
-        return 0;
-    }
-    int exists = sqlite3_step(done) == SQLITE_ROW;
-    sqlite3_finalize(done);
-    if (exists) {
-        return 1;
+    int marker = import_step("SELECT 1 FROM storage_imports WHERE name=?", "features");
+    if (marker != SQLITE_DONE) {
+        return marker == SQLITE_ROW;
     }
     struct stat st;
-    int legacy = !lstat(path, &st);
-    if (legacy && (!S_ISREG(st.st_mode) || st.st_nlink != 1 || !attach_legacy(path))) {
+    if (lstat(path, &st)) {
+        return errno == ENOENT && copy_settings(0);
+    }
+    if (!S_ISREG(st.st_mode) || st.st_nlink != 1 ||
+        import_step("ATTACH DATABASE ? AS legacy", path) != SQLITE_DONE) {
         return 0;
     }
-    if (!feature_exec("BEGIN IMMEDIATE")) {
-        return 0;
-    }
-    /* Even absence is recorded once. Recovery must see a committed import. */
-    int ok = !legacy || import_tables();
-    if (ok) {
-        ok = feature_exec("INSERT INTO storage_imports VALUES('features');COMMIT");
-    } else {
-        feature_exec("ROLLBACK");
-    }
-    if (legacy && !feature_exec("DETACH DATABASE legacy")) {
-        return 0;
-    }
-    return ok;
+    int copied = copy_settings(1);
+    return feature_exec("DETACH DATABASE legacy") && copied;
 }
 
 static int create_settings_schema(void) {

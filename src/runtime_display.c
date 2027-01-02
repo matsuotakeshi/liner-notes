@@ -42,13 +42,13 @@ void runtime_display_restore(Session *s, Terminal *t, TerminalEncoding saved,
     }
 }
 
-/* Reject the wrong length or delimiter before taking a UI snapshot. */
+/* Only an exact command on an interactive transport needs an adapter snapshot. */
 static const char *display_argument(const Session *s, const Terminal *t, const char *key) {
-    size_t len = strlen(key);
-    if (t->size < len || (t->line[len] && t->line[len] != ' ') || !runtime_interactive_text(s, t)) {
+    if (t->size < strlen(key) || !runtime_interactive_transport(s, t)) {
         return NULL;
     }
-    return command_space_argument(t->line, key);
+    const char *value = command_space_argument(t->line, key);
+    return value && session_ui_snapshot(s).menu ? value : NULL;
 }
 
 static void list_charsets(Session *s, const char *current) {

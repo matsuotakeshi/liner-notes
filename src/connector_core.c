@@ -2,6 +2,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Both discard and successful transfer of ownership leave the receiver idle.
+ * The caller handles the contents before releasing or passing on the buffer. */
+static char *detach_block(ConnectorBlock *block) {
+    char *data = block->data;
+    memset(block, 0, sizeof(*block));
+    return data;
+}
+
 void connector_block_clear(ConnectorBlock *block) {
     /* A partially received update can contain private mail. */
     if (block->data && block->kind == CONNECTOR_UPDATE_BLOCK) {
@@ -10,17 +18,25 @@ void connector_block_clear(ConnectorBlock *block) {
             p[i] = 0;
         }
     }
-    free(block->data);
-    memset(block, 0, sizeof(*block));
+    free(detach_block(block));
 }
+
+static size_t block_limit(ConnectorBlockKind kind) {
+    switch (kind) {
+    case CONNECTOR_FILE_BLOCK:
+        return CONNECTOR_FILE_BLOCK_MAX;
+    case CONNECTOR_LINK_BLOCK:
+        return CONNECTOR_LINK_BLOCK_MAX;
+    case CONNECTOR_UPDATE_BLOCK:
+        return CONNECTOR_UPDATE_BLOCK_MAX;
+    }
+    return 0;
+}
+
 int connector_block_begin(ConnectorBlock *block, ConnectorBlockKind kind, size_t size,
                           uint64_t now) {
     connector_block_clear(block);
-    size_t maximum = kind == CONNECTOR_FILE_BLOCK     ? CONNECTOR_FILE_BLOCK_MAX
-                     : kind == CONNECTOR_LINK_BLOCK   ? CONNECTOR_LINK_BLOCK_MAX
-                     : kind == CONNECTOR_UPDATE_BLOCK ? CONNECTOR_UPDATE_BLOCK_MAX
-                                                      : 0;
-    if (!size || size > maximum) {
+    if (!size || size > block_limit(kind)) {
         return 0;
     }
     block->data = malloc(size + 1);
@@ -47,11 +63,9 @@ char *connector_block_take(ConnectorBlock *block, ConnectorBlockKind *kind) {
     if (!block->data || block->used != block->size) {
         return NULL;
     }
-    char *data = block->data;
-    data[block->used] = 0;
+    block->data[block->used] = 0;
     *kind = block->kind;
-    memset(block, 0, sizeof(*block));
-    return data;
+    return detach_block(block);
 }
 int connector_block_expired(const ConnectorBlock *block, uint64_t now) {
     return block->data && now >= block->deadline;

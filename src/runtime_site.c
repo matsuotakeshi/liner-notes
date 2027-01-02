@@ -3,7 +3,7 @@
  */
 #define _POSIX_C_SOURCE 200809L
 #include "runtime_site.h"
-#include "runtime_limits.h"
+#include "runtime_limit_config.h"
 #include "runtime_presentation.h"
 #include "board.h"
 #include "chat.h"

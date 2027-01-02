@@ -156,6 +156,33 @@ int mail_files_info(uint32_t user, uint32_t id, MailFileInfo *out) {
     memcpy(out->name, e.name, sizeof(out->name));
     return 1;
 }
+
+/** A readable attachment is not necessarily the caller's own upload.
+ * Publish the row only after checking ownership of committed entries. */
+static VaultResult owner_upload(uint32_t user, const Principal *actor, uint32_t id,
+                                MailFileInfo *row) {
+    VaultUpload upload;
+    VaultResult result = vault_upload_status(files, actor, id, &upload);
+    if (result != VAULT_OK) {
+        return result;
+    }
+    if (upload.state == VAULT_UPLOAD_CANCELLED) {
+        return VAULT_NOT_FOUND;
+    }
+    MailFileInfo item = {
+        .id = id, .size = upload.size, .active = upload.state == VAULT_UPLOAD_ACTIVE, .name = "-"};
+    if (upload.state == VAULT_UPLOAD_COMMITTED) {
+        VaultEntry stored;
+        result = entry(user, id, &stored, 1);
+        if (result != VAULT_OK) {
+            return result;
+        }
+        memcpy(item.name, stored.name, sizeof(item.name));
+    }
+    *row = item;
+    return VAULT_OK;
+}
+
 int mail_files_page(uint32_t user, uint32_t cursor, MailFilePage *out) {
     if (!out) {
         return 0;
@@ -164,33 +191,18 @@ int mail_files_page(uint32_t user, uint32_t cursor, MailFilePage *out) {
     if (!user || cursor > VAULT_ID_MAX || !ready()) {
         return 0;
     }
-    Principal p = member(user);
+    const Principal actor = member(user);
     MailFilePage page = {0};
+    const size_t capacity = sizeof(page.rows) / sizeof(page.rows[0]);
     uint32_t id = cursor ? cursor : 1;
-    for (; id <= vault_last_id(files) && page.count < 8; id++) {
-        VaultUpload upload;
-        VaultResult r = vault_upload_status(files, &p, id, &upload);
-        if (r == VAULT_STORAGE) {
+    for (; id <= vault_last_id(files) && page.count < capacity; id++) {
+        VaultResult result = owner_upload(user, &actor, id, &page.rows[page.count]);
+        if (result == VAULT_STORAGE) {
             return 0;
         }
-        if (r != VAULT_OK || upload.state == VAULT_UPLOAD_CANCELLED) {
-            continue;
+        if (result == VAULT_OK) {
+            page.count++;
         }
-        MailFileInfo item = {
-            .id = id, .size = upload.size, .active = upload.state == VAULT_UPLOAD_ACTIVE};
-        strcpy(item.name, "-");
-        if (upload.state == VAULT_UPLOAD_COMMITTED) {
-            VaultEntry e;
-            r = entry(user, id, &e, 1);
-            if (r == VAULT_STORAGE) {
-                return 0;
-            }
-            if (r != VAULT_OK) {
-                continue;
-            }
-            memcpy(item.name, e.name, sizeof(item.name));
-        }
-        page.rows[page.count++] = item;
     }
     page.next = id <= vault_last_id(files) ? id : 0;
     *out = page;

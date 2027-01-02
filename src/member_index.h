@@ -62,7 +62,7 @@ enum {
  * @retval 1 Both caches match the same journal and metadata.
  * @retval 0 Both caches were reset for replay. Both outputs remain untouched.
  * @note The indexes remain open in either case. Fatal working-index errors exit the worker.
- * @see member_index_close
+ * @see member_index_close, member_index_discard
  */
 int member_index_open(const char *path, int fd, uint32_t *count, int *profile_required);
 
@@ -79,6 +79,12 @@ void member_index_checkpoint(int fd, uint32_t count, int profile_required);
  * @post The caller still owns the journal descriptor.
  */
 void member_index_close(void);
+
+/** @brief Roll back both working indexes after a failed journal replay.
+ * @pre The caller still holds the journal lock.
+ * @post Statements and cells are released. Neither cache publishes partial rows.
+ */
+void member_index_discard(void);
 
 /** @brief Access a working account cell under the journal lock.
  * @param[in] slot Zero-based slot chosen by the caller.

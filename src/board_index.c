@@ -329,12 +329,20 @@ void board_index_checkpoint(const BoardJournal *journal, int moves_fd, int extra
     }
 }
 
-void board_index_close(void) {
+static void finish_indexes(void (*finish)(DbIndex *)) {
     board_thread_clear(&threads);
-    db_close(&moves_db);
+    finish(&moves_db);
     db_statements_finalize(&article_db, locations, LOCATION_STATEMENTS);
-    db_close(&article_db);
+    finish(&article_db);
     move_count = 0;
     move_replayed = 0;
     article_count = 0;
+}
+
+void board_index_discard(void) {
+    finish_indexes(db_discard);
+}
+
+void board_index_close(void) {
+    finish_indexes(db_close);
 }

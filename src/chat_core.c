@@ -282,11 +282,9 @@ static void trim_vacant_history(ChatCore *core) {
     core->history_count = kept;
 }
 
-void chat_core_leave(ChatCore *core, unsigned long id) {
-    ChatPeer *peer = find_peer(core, id);
-    if (!peer || !peer->room) {
-        return;
-    }
+/* A resident receives its own leave event before a disconnect removes it.
+ * A room-only peer is already gone when the remaining peers are notified. */
+static void leave_room(ChatCore *core, ChatPeer *peer) {
     ChatEvent event = peer->identity;
     event.kind = 'L';
     peer->room = 0;
@@ -297,21 +295,31 @@ void chat_core_leave(ChatCore *core, unsigned long id) {
     trim_vacant_history(core);
 }
 
+void chat_core_leave(ChatCore *core, unsigned long id) {
+    ChatPeer *peer = find_peer(core, id);
+    if (peer && peer->room) {
+        leave_room(core, peer);
+    }
+}
+
 void chat_core_disconnect(ChatCore *core, unsigned long id) {
     ChatPeer *peer = find_peer(core, id);
     if (!peer) {
         return;
     }
-    const int was_in_room = peer->room;
+    if (peer->room) {
+        leave_room(core, peer);
+        if (peer->resident) {
+            memset(peer, 0, sizeof(*peer));
+        }
+        return;
+    }
     ChatEvent event = peer->identity;
     event.kind = 'X';
-    chat_core_leave(core, id);
     memset(peer, 0, sizeof(*peer));
-    if (!was_in_room) {
-        for (int i = 0; i < CONNECTION_MAX; i++) {
-            if (core->peers[i].used) {
-                core->peers[i].notify(core->peers[i].context, &event);
-            }
+    for (int i = 0; i < CONNECTION_MAX; i++) {
+        if (core->peers[i].used) {
+            core->peers[i].notify(core->peers[i].context, &event);
         }
     }
 }
@@ -458,11 +466,9 @@ int chat_core_target(ChatCore *core, unsigned long from, unsigned long to) {
     return chat_core_target_generation(core, from, to) != 0;
 }
 
-int chat_core_private_scoped(ChatCore *core, unsigned long from, unsigned long to,
-                             uint64_t generation, const char *text, uint64_t now) {
-    ChatPeer *sender = find_peer(core, from);
-    ChatPeer *receiver = find_peer(core, to);
-    if (!sender || !receiver || from == to || receiver->generation != generation) {
+/* Use only slots resolved during this call. Callbacks cannot reenter the core. */
+static int deliver_private(ChatPeer *sender, ChatPeer *receiver, const char *text, uint64_t now) {
+    if (!sender || !receiver || sender == receiver) {
         return -2;
     }
     if (!accepts_private(receiver, sender->identity.login)) {
@@ -491,10 +497,18 @@ int chat_core_private_scoped(ChatCore *core, unsigned long from, unsigned long t
     return 1;
 }
 
+int chat_core_private_scoped(ChatCore *core, unsigned long from, unsigned long to,
+                             uint64_t generation, const char *text, uint64_t now) {
+    ChatPeer *receiver = find_peer(core, to);
+    if (!receiver || receiver->generation != generation) {
+        return -2;
+    }
+    return deliver_private(find_peer(core, from), receiver, text, now);
+}
+
 int chat_core_private(ChatCore *core, unsigned long from, unsigned long to, const char *text,
                       uint64_t now) {
-    return chat_core_private_scoped(core, from, to, chat_core_target_generation(core, from, to),
-                                    text, now);
+    return deliver_private(find_peer(core, from), find_peer(core, to), text, now);
 }
 
 int chat_core_restore_public(ChatCore *core, const ChatEvent *event) {

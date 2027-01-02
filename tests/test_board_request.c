@@ -191,6 +191,21 @@ static void signature_boundary(void) {
     assert(request.body[length] == 'b' && !request.body[length + 1]);
 }
 
+/* Even a last page has a result. Preserve unrelated operation effects. */
+static void listing_feedback(void) {
+    memset(&result, 0, sizeof(result));
+    result.feedback.seen = 1;
+    strcpy(result.text, "ROWS\r\n");
+    board_end_listing(&result, strlen(result.text), UINT32_MAX);
+    assert(result.feedback.page_found && result.feedback.page_next == UINT32_MAX);
+    assert(result.feedback.seen && !result.feedback.failed);
+    assert(!strcmp(result.text, "ROWS\r\nEND NEXT 4294967295\r\n"));
+
+    board_end_listing(&result, 0, 0);
+    assert(result.feedback.page_found && !result.feedback.page_next);
+    assert(result.feedback.seen && !strcmp(result.text, "END NEXT 0\r\n"));
+}
+
 int main(void) {
     extended_action_numbers();
     post_rejections();
@@ -199,6 +214,7 @@ int main(void) {
     mail_notification();
     signature_selection();
     signature_boundary();
+    listing_feedback();
     puts("PASS: signature opt-in, actor, lookup failures, exact limit and one byte over");
     return 0;
 }

@@ -598,6 +598,34 @@ static void test_fetch_replies(void) {
     assert(failed && !notified && !strcmp(line, "ERR vault storage\r\n"));
 }
 
+/* A receipt may already exist when retention fails. No completion event
+ * may escape until the live ticket passes both the guard and retention. */
+static void test_retention_notification(void) {
+    reset();
+    size = 0;
+    DownloadOpened opened = open_file(&alice);
+    char hash[65], command[160], reply[64];
+    vault_hex(opened.sha256, hash);
+    snprintf(command, sizeof(command), "FILEDONE %s %s", opened.token, hash);
+
+    for (unsigned attempt = 0; attempt < 4; attempt++) {
+        prune_ok = attempt != 0;
+        guard_ok = attempt != 1;
+        int failed = -1;
+        uint32_t file = 99;
+        assert(downloads_command_result(vault, &alice, command, "LINE", reply, sizeof(reply),
+                                        &failed, &file));
+        assert(commits == 1 && receipt_count == 1);
+        if (attempt < 2) {
+            assert(failed && !file && prune_calls == 1);
+            assert(!strcmp(reply, attempt ? "ERR vault denied\r\n" : "ERR vault storage\r\n"));
+        } else {
+            assert(!failed && file == 1 && prune_calls == 2);
+            assert(!strcmp(reply, "DOWNLOADED 1\r\n"));
+        }
+    }
+}
+
 static void test_ticket_notification(void) {
     reset();
     size = 0;
@@ -756,6 +784,7 @@ int main(void) {
     test_download_dispatch();
     test_fetch_replies();
     test_ticket_notification();
+    test_retention_notification();
     test_download_error_lines();
     test_command_responses();
     test_protocol_receipts();

@@ -2,6 +2,7 @@
  * Each trace has a single worker as its writer. Inspect it only after join. */
 #define _POSIX_C_SOURCE 200809L
 #include "board_worker.h"
+#include "board_conference.h"
 #include "vault_worker.h"
 #include "vault_bridge.h"
 #include <assert.h>
@@ -19,8 +20,10 @@ static unsigned board_count, vault_count;
 static unsigned checks, releases;
 static unsigned board_trace[PAIRS * 2], vault_trace[PAIRS * 2];
 
+static int accepting;
+
 int board_worker_running(void) {
-    return 1;
+    return accepting;
 }
 
 void board_completion_notify(void) {
@@ -84,11 +87,17 @@ void vault_bridge_binary(IdentityProvider identity, const BoardRequest *input,
     response->feedback.file_detail = 1;
     response->content.id = 123;
     response->page.kind = OPERATION_PAGE_FILES;
+    strcpy(response->draft_title, "guide");
     strcpy(response->draft_body, "partial");
-    strcpy(response->text, "binary");
+    strcpy(response->text, "binary payload longer than the revocation notice");
     response->binary_size = 7;
     /* Invalidate this identity during I/O, before publication. */
-    vault_worker_account(input->user, input->user_epoch + 1);
+    if (input->zcontrol) {
+        vault_worker_account(input->user, input->user_epoch + 1);
+    } else {
+        vault_worker_session(input->slot, input->session + 1, 1);
+        vault_worker_session(input->slot, input->session, 0);
+    }
     assert(!identity.resolve(identity.context, input->user, input->user_epoch, &principal));
 }
 
@@ -116,6 +125,17 @@ static void expect_reply(BoardRequest *q, Principal *p, const char *target, cons
     assert(r->zcontrol == q->zcontrol && !strcmp(r->text, text));
 }
 
+static void expect_revocation(BoardRequest *q, Principal *p) {
+    assert(vault_worker_submit(q, p, NULL));
+    const BoardResult *r = next_reply();
+    assert(r->revoked && r->feedback.failed && !r->feedback.file_detail && !r->content.id);
+    assert(r->page.kind == OPERATION_PAGE_NONE && !r->draft_body[0] && !r->binary_size);
+    assert(!strcmp(r->text, "ERR session revoked\r\n"));
+    assert(r->structured == q->structured && r->zcontrol == q->zcontrol);
+    assert(!r->draft_title[0] && !r->text[sizeof("ERR session revoked\r\n")]);
+    assert(!vault_worker_submit(q, p, NULL));
+}
+
 static void check_dispatch(BoardRequest *q, Principal *p) {
     q->structured = 1;
     strcpy(q->title, "title");
@@ -136,12 +156,26 @@ static void check_dispatch(BoardRequest *q, Principal *p) {
     q->zcontrol = 1;
     expect_reply(q, p, NULL, "line");
     q->op = '^';
-    assert(vault_worker_submit(q, p, NULL));
-    const BoardResult *r = next_reply();
-    assert(r->revoked && r->feedback.failed && !r->feedback.file_detail && !r->content.id);
-    assert(r->page.kind == OPERATION_PAGE_NONE && !r->draft_body[0] && !r->binary_size);
-    assert(!strcmp(r->text, "ERR session revoked\r\n"));
-    assert(!vault_worker_submit(q, p, NULL));
+    expect_revocation(q, p);
+    q->user_epoch++;
+    q->zcontrol = 0;
+    expect_revocation(q, p);
+}
+
+static void check_idle_queue(BoardRequest *request, BoardResult *result) {
+    ConferenceActor actor = {request->session, request->slot, request->user, request->user_epoch};
+    board_conference_session(actor.slot, actor.session, actor.user, actor.epoch);
+    assert(board_conference_current(&actor));
+    board_conference_session(actor.slot, actor.session, actor.user, actor.epoch + 1);
+    assert(!board_conference_current(&actor));
+    actor.epoch++;
+    assert(board_conference_current(&actor));
+    board_conference_session(actor.slot, 0, 0, 0);
+    assert(!board_conference_current(&actor));
+    request->user = 0;
+    assert(board_save_disconnect(request));
+    request->user = actor.user;
+    assert(!board_poll(result) && result->session == 42);
 }
 
 /* A separate process covers an immediate stop without assuming either
@@ -152,11 +186,20 @@ static void stop_idle_workers(void) {
     Principal principal = {.subject = "legacy-member:1"};
     request.user = request.user_epoch = 1;
     request.session = 7;
+    result.session = 42;
+    assert(!board_submit(&request));
+    assert(board_save_disconnect(&request));
+    assert(!board_poll(&result) && result.session == 42);
     assert(board_worker_start());
     assert(vault_worker_start());
+    accepting = 1;
     vault_worker_session(0, request.session, 1);
     board_worker_join();
     vault_worker_stop();
+    accepting = 0;
+    assert(!board_submit(&request));
+    assert(board_save_disconnect(&request));
+    assert(!board_poll(&result) && result.session == 42);
     assert(!board_count && !vault_count && !checks && !releases);
     assert(!vault_worker_poll(&result));
     assert(!vault_worker_submit(&request, &principal, NULL));
@@ -178,7 +221,11 @@ int main(int argc, char **argv) {
     request.op = 'Y';
     assert(vault_worker_start());
     assert(board_worker_start());
+    accepting = 1;
     vault_worker_session(0, request.session, 1);
+    static BoardResult result;
+    result.session = 42;
+    check_idle_queue(&request, &result);
     for (unsigned i = 0; i < PAIRS; i++) {
         request.number = i * 2 + 1;
         assert(board_submit(&request));
@@ -194,7 +241,7 @@ int main(int argc, char **argv) {
     }
     check_dispatch(&request, &principal);
     vault_worker_stop();
-    assert(checks == PAIRS * 2 + 8 && releases == checks);
+    assert(checks == PAIRS * 2 + 9 && releases == checks);
     assert(board_count == PAIRS * 2 && vault_count == PAIRS * 2);
     for (unsigned i = 0; i < PAIRS * 2; i++) {
         assert(board_trace[i] == i + 1 && vault_trace[i] == i + 1);

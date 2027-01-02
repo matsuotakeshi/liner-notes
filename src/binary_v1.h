@@ -39,17 +39,27 @@ static inline void binary_v1_write_u32(unsigned char *p, uint32_t value) {
 }
 
 /**
+ * @brief Validate the data span of a decoded file request without adding the header.
+ * @param[in] kind Request tag.
+ * @param[in] count Data bytes only, excluding both the frame prefix and file header.
+ * @return One for an empty R or a W with 1 to 768 bytes, zero otherwise.
+ */
+static inline int binary_v1_request_data_valid(unsigned char kind, size_t count) {
+    if (kind == 'R') {
+        return count == 0;
+    }
+    return kind == 'W' && count > 0 && count <= BINARY_V1_FILE_BYTES;
+}
+
+/**
  * @brief Check the file request shape before reading either integer.
  * @param[in] kind Request tag from the first byte of the payload.
  * @param[in] length Payload bytes including the file header, excluding the frame prefix.
  * @return One for a header-only R or a W with 1 to 768 data bytes, zero otherwise.
  */
 static inline int binary_v1_file_request(unsigned char kind, size_t length) {
-    if (kind == 'R') {
-        return length == BINARY_V1_FILE_HEADER;
-    }
-    return kind == 'W' && length > BINARY_V1_FILE_HEADER &&
-           length <= BINARY_V1_FILE_HEADER + BINARY_V1_FILE_BYTES;
+    return length >= BINARY_V1_FILE_HEADER &&
+           binary_v1_request_data_valid(kind, length - BINARY_V1_FILE_HEADER);
 }
 
 /**

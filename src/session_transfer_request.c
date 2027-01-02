@@ -54,8 +54,8 @@ int session_transfer_frame_request(const ConnectorFrame *frame, BoardRequest *re
         request->op = '$';
         return 1;
     }
-    if (frame->size > CONNECTOR_WRITE_MAX ||
-        !binary_v1_file_request(frame->kind, BINARY_V1_FILE_HEADER + frame->size)) {
+    _Static_assert(BINARY_V1_FILE_BYTES <= sizeof(request->body), "write must fit worker request");
+    if (!binary_v1_request_data_valid(frame->kind, frame->size)) {
         return 0;
     }
     request->op = '^';

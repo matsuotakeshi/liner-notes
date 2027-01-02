@@ -18,6 +18,14 @@
 /test-runtime-effects.exe
 /test-runtime-stream
 /test-runtime-stream.exe
+/test-runtime-display
+/test-runtime-display.exe
+/test-runtime-options
+/test-runtime-options.exe
+/test-runtime-limits
+/test-runtime-limits.exe
+/test-runtime-presentation
+/test-runtime-presentation.exe
 /test-runtime-door
 /test-runtime-door.exe
 /test-runtime-zmodem
@@ -66,6 +74,8 @@
 /test-display-template.exe
 /test-terminal-codec
 /test-terminal-codec.exe
+/test-connector-block
+/test-connector-block.exe
 /test-article-core
 /test-vault-bridge
 /test-vault-bridge.exe
@@ -78,6 +88,8 @@
 /test-member-fields.exe
 
 /test-mail-core
+/test-mail-files
+/test-mail-files.exe
 
 /test-bounded-text
 /test-bounded-text.exe
@@ -89,6 +101,18 @@
 /test-scanlist-core.exe
 /test-worker-lifecycle
 /test-worker-lifecycle.exe
+/test-worker-start
+/test-worker-start.exe
+/test-board-start
+/test-board-start.exe
+/test-vault-scan
+/test-vault-scan.exe
+/test-profile-store
+/test-profile-store.exe
+/test-mailbox-journal
+/test-mailbox-journal.exe
+/test-member-draft-position
+/test-member-draft-position.exe
 /test-storage-relations
 /test-storage-relations.exe
 /test-storage-normalized

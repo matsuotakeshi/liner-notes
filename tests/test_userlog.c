@@ -199,6 +199,32 @@ static void check_report_scope(uint64_t now) {
     assert(!sessions.count && !sessions.next);
 }
 
+/* A RAW response writes text only, even at the last page or on failure. */
+static void check_raw_pages(BoardResult *result, uint64_t now) {
+    static char expected[sizeof(result->text)];
+    const ActivityLogKind views[] = {ACTIVITY_TABLE, ACTIVITY_HISTORY};
+    const uint32_t cursors[] = {0, 1, UINT32_MAX};
+    for (size_t i = 0; i < sizeof(views) / sizeof(views[0]); ++i) {
+        for (size_t j = 0; j < sizeof(cursors) / sizeof(cursors[0]); ++j) {
+            memset(result, 0, sizeof(*result));
+            result->feedback.page_next = 17;
+            result->service_number = 6;
+            strcpy(result->service_text, "ALL");
+            result->userlog_request =
+                (ActivityLogRequest){.kind = views[i], .target = 5, .cursor = cursors[j]};
+            if (views[i] == ACTIVITY_TABLE) {
+                userlog_table(5, cursors[j], 0, now, expected, sizeof(expected));
+            } else {
+                userlog_report(5, cursors[j], 0, 0, now, expected, sizeof(expected));
+            }
+            runtime_userlog_result(result, now);
+            assert(*expected && !strcmp(result->text, expected));
+            assert(!result->feedback.failed && !result->feedback.page_found);
+            assert(result->feedback.page_next == 17 && !result->page.kind);
+        }
+    }
+}
+
 /* An unrelated service label or cursor cannot broaden the authorized scope. */
 static void check_runtime_reports(uint64_t now) {
     static BoardResult result;
@@ -211,6 +237,12 @@ static void check_runtime_reports(uint64_t now) {
     assert(!result.feedback.failed && result.page.kind == OPERATION_PAGE_USERTABLE);
     assert(result.feedback.page_found && !result.feedback.page_next);
     assert(result.page.data.usertable.count == 1 && result.page.data.usertable.rows[0].user == 5);
+    result.userlog_request.cursor = UINT32_MAX;
+    runtime_userlog_result(&result, now);
+    assert(result.feedback.failed && !strcmp(result.text, "ERR command\r\n"));
+    assert(result.feedback.page_found && !result.feedback.page_next);
+    assert(result.page.kind == OPERATION_PAGE_USERTABLE && result.page.data.usertable.count == 1);
+    assert(result.page.data.usertable.rows[0].user == 5);
 
     memset(&result, 0, sizeof(result));
     result.structured = 1;
@@ -240,6 +272,7 @@ static void check_runtime_reports(uint64_t now) {
     result.userlog_request.cursor = UINT32_MAX;
     runtime_userlog_result(&result, now);
     assert(!result.feedback.failed && !strcmp(result.text, "ERR command\r\n"));
+    check_raw_pages(&result, now);
 }
 
 /* Checkpoints consume the scan budget even though neither view displays them. */

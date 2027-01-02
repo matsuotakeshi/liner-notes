@@ -3,6 +3,11 @@
 
 #include "command_word.h"
 
+/** @file
+ * @brief Exact line-v1 verb recognition shared with the transfer router.
+ */
+
+/** Ticket commands, separate from other line-v1 file operations. */
 typedef enum {
     DOWNLOAD_OTHER,
     DOWNLOAD_OPEN,
@@ -12,14 +17,18 @@ typedef enum {
     DOWNLOAD_ABORT
 } DownloadVerb;
 
+/** Parsed command with a borrowed view into the original line. */
 typedef struct {
-    DownloadVerb verb;
-    const char *arguments;
+    DownloadVerb verb;     /**< Recognized command or DOWNLOAD_OTHER. */
+    const char *arguments; /**< Suffix after the first space, otherwise NULL. */
 } DownloadLine;
 
-/** The router accepts a bare verb. Only a space hands the line to the ticket
- * handler, even when the argument after that space is empty. Borrow the rest
- * unchanged so access checks still precede argument validation. */
+/** @brief Recognize a bare verb or a verb followed by one literal space.
+ * @param[in] line Borrowed, NUL-terminated input without the line ending.
+ * @return Case-sensitive verb or DOWNLOAD_OTHER. Only a matched separator
+ * produces a non-null argument, borrowed from line even if empty. The ticket
+ * handler checks access before validating that argument.
+ */
 static inline DownloadLine download_line_match(const char *line) {
     static const struct {
         const char *name;

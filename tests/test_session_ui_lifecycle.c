@@ -679,6 +679,51 @@ static void restore_last_profile(Session *s, SessionIO io, SessionUiConfig *conf
     session_dispose(s);
 }
 
+static void sparse_choices(Session *s, const char *const *names, unsigned count) {
+    assert(count == 2);
+    assert(!strcmp(names[0], s->ui_binding.config.adapters[0]->name));
+    assert(!strcmp(names[1], s->ui_binding.config.adapters[15]->name));
+    session_impl_queue_text(s, "CUSTOM CHOICES\r\n");
+}
+
+/* The protocol reports the configured list. Interactive menus also check
+ * whether a switch is possible for this connection at the point of use. */
+static void choice_views(Session *s, Captured *output) {
+    SessionUiConfig *config = &s->ui_binding.config;
+    uint32_t allowed = config->allowed;
+    config->allowed = UINT32_C(0x8001);
+    const char *first = config->adapters[0]->name;
+    const char *last = config->adapters[15]->name;
+    assert(session_ui_menu_choice_available(s));
+    *output = (Captured){0};
+    session_ui_list_choices_with(s, sparse_choices);
+    assert(strstr(output->text, "CUSTOM CHOICES\r\n"));
+    assert(!strstr(output->text, "UI RESET"));
+    assert(!strcmp(session_ui_choice_name(s, "2"), last));
+
+    config->policy = SESSION_UI_MEMBERS;
+    assert(!s->core.user && !session_ui_menu_choice_available(s));
+    *output = (Captured){0};
+    session_ui_list_choices_with(s, sparse_choices);
+    assert(!strstr(output->text, "CUSTOM CHOICES") && !strstr(output->text, "UI RESET"));
+    *output = (Captured){0};
+    session_ui_list_choices(s, 0);
+    char expected[256];
+    snprintf(expected, sizeof(expected), "UI %s / MEMBERS / DEFAULT %s\r\n  UI %s\r\n  UI %s\r\n",
+             last, last, first, last);
+    assert(!strcmp(output->text, expected));
+
+    config->policy = SESSION_UI_FIXED;
+    *output = (Captured){0};
+    session_ui_list_choices(s, 0);
+    snprintf(expected, sizeof(expected), "UI %s / FIXED / DEFAULT %s\r\n  UI %s\r\n", last, last,
+             last);
+    assert(!strcmp(output->text, expected));
+    assert(!session_ui_menu_choice_available(s));
+    config->allowed = allowed;
+    config->policy = SESSION_UI_ALL;
+}
+
 static void registration_limits(SessionIO io) {
     Session s;
     SessionUiConfig config = session_ui_default();
@@ -711,6 +756,7 @@ static void registration_limits(SessionIO io) {
     assert(strstr(output.text, last));
     assert(!strcmp(session_ui_choice_name(&s, "16"), names[15]));
     assert(!strcmp(session_ui_choice_name(&s, "17"), "17"));
+    choice_views(&s, &output);
     s.ui_binding.config.policy = SESSION_UI_FIXED;
     output = (Captured){0};
     session_ui_list_choices(&s, 1);
@@ -1117,6 +1163,52 @@ static void check_profile_restoration(Session *s, SessionIO io, SessionUiConfig 
     }
 }
 
+static void termination_contracts(Session *s, SessionIO io) {
+    unsigned before = cleaned;
+    assert(!session_init_ui(s, (SessionIO){0}, 77, 2, 1, 1, 1, LANGUAGE_EN, NULL));
+    assert(!s->core.active && !s->ui_binding.state);
+    session_dispose(s);
+    assert(cleaned == before);
+
+    session_init(s, io, 77, 2, 1, 1, 1, LANGUAGE_EN);
+    s->core.user = 12;
+    s->core.pending = 1;
+    assert(!session_logout(s) && s->core.user == 12 && s->core.pending);
+    assert(!session_line(s, "a\0b", 3, 100) && session_core_live(&s->core));
+    s->core.pending = 0;
+    assert(!session_line(s, "a\0b", 3, 101));
+    /* A transport abort retains the identity for disconnect bookkeeping. */
+    assert(!s->core.active && s->core.closing && s->core.user == 12);
+    session_dispose(s);
+    assert(!s->core.user && !s->ui_binding.state && cleaned == before + 1);
+    session_dispose(s);
+    assert(cleaned == before + 1);
+
+    session_init(s, io, 77, 2, 1, 1, 1, LANGUAGE_EN);
+    char oversized[INPUT_LINE_MAX + 1];
+    memset(oversized, 'x', sizeof(oversized));
+    assert(!session_line(s, oversized, sizeof(oversized), 102) && !s->core.active);
+    session_dispose(s);
+
+    for (unsigned mode = 0; mode < 4; mode++) {
+        session_init(s, io, 77, 2, 1, 1, 1, LANGUAGE_EN);
+        s->core.user = 12;
+        s->core.user_epoch = 3;
+        s->core.pending = 1;
+        s->core.wake = 123;
+        s->connection.zmodem_start = mode == 0;
+        s->connection.binary = mode == 1;
+        s->connection.zmodem = mode == 2;
+        s->connection.door = mode == 3;
+        assert(session_transfer_active(s) == (mode == 1 || mode == 2));
+        assert(session_binary_output(s) == (mode != 0));
+        session_revoke(s);
+        assert(!s->core.user && !s->core.user_epoch && !s->core.pending && !s->core.wake);
+        assert(s->core.closing && s->core.active == (mode == 0) && !session_ready(s));
+        session_dispose(s);
+    }
+}
+
 int main(int argc, char **argv) {
     chat_removal_targets();
     assert(argc > 0);
@@ -1168,6 +1260,7 @@ int main(int argc, char **argv) {
     charset_preferences(io);
     startup_languages();
     owned_submissions();
+    termination_contracts(&s, io);
     free(q);
     free(r);
     puts(

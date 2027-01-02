@@ -673,6 +673,27 @@ def checkpoint_signature(source):
     return signatures.pop()
 
 
+def failed_member_replay(memberctl, binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / 'members'
+        source.write_bytes(journal([account(1, b'owner'), account(2, b'other')]))
+        subprocess.run([binary, source, 'mark'], check=True)
+        original = source.read_bytes()
+        indexes = [Path(f'{source}.{kind}-index.sqlite') for kind in ('accounts', 'read')]
+        saved = [path.read_bytes() for path in indexes]
+        # Replay a different account and a read flag before hitting a truncated record.
+        partial = journal([account(1, b'partial'), row('R', values=[(8, 7), (12, 1)])])
+        for damaged in (partial + b'A', b'bad'):
+            compact(memberctl, source, damaged)
+            assert [path.read_bytes() for path in indexes] == saved
+            subprocess.run([binary, source, 'reject'], check=True)
+            assert source.read_bytes() == damaged
+            assert [path.read_bytes() for path in indexes] == saved
+        source.write_bytes(original)
+        subprocess.run([binary, source, 'seen'], check=True)
+        print('PASS: failed member replay releases both indexes without replacing checkpoints')
+
+
 def live_seen(binary):
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / 'members'
@@ -922,6 +943,7 @@ if __name__ == '__main__':
         live_removals(Path(sys.argv[3]).resolve())
         live_names(Path(sys.argv[3]).resolve())
         live_seen(Path(sys.argv[3]).resolve())
+        failed_member_replay(Path(sys.argv[1]).resolve(), Path(sys.argv[3]).resolve())
         live_preferences(Path(sys.argv[3]).resolve())
         live_drafts(Path(sys.argv[3]).resolve())
         replaced_draft(Path(sys.argv[3]).resolve())

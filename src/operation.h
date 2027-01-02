@@ -115,6 +115,17 @@ typedef struct {
     char children[VAULT_CHILD_SLOTS][VAULT_CATEGORY_BYTES + 1];
 } OperationFeedback;
 typedef OperationFeedback BoardFeedback;
+
+/**
+ * @brief Record pagination for a successful listing, including its final page.
+ * @param feedback Borrowed operation effects. Preserve all unrelated fields.
+ * @param next Continuation supplied by the producer. Zero ends the listing.
+ */
+static inline void operation_record_page(OperationFeedback *feedback, uint32_t next) {
+    feedback->page_found = 1;
+    feedback->page_next = next;
+}
+
 typedef struct {
     int kind, state; /* 1=article, 2=mail; article state uses ArticleViewState */
     uint32_t id, parent, board, sender, recipient, root;

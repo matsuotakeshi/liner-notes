@@ -380,9 +380,7 @@ int session_impl_authentication_result(Session *s, const BoardResult *completion
         notification_mail_reset(&rtbbs(s)->conversation.notifications);
     }
     if (completion->auth > 0) {
-        session_mail_notify_result(s, completion);
-    }
-    if (completion->auth > 0) {
+        session_ui_restore_mail_notify(s);
         rtbbs(s)->presentation.menu_mode = completion->menu_mode;
         rtbbs(s)->presentation.menu_shown = 0;
     }

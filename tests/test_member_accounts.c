@@ -366,7 +366,21 @@ static void check_name_index(const char *first, const char *second) {
     }
 }
 
+static void check_failed_replay(const char *path) {
+    assert(!members_open(path));
+    assert(!members_enabled());
+    assert(!members_find("partial"));
+    assert(!members_count());
+    /* The offline client closes even when opening failed. */
+    members_close();
+    assert(!members_enabled() && !members_count());
+}
+
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[2], "reject")) {
+        check_failed_replay(argv[1]);
+        return 0;
+    }
     assert((argc == 3 || argc == 4) && members_open(argv[1]));
     if (argc == 4 && (!strcmp(argv[2], "keys") || !strcmp(argv[2], "invalid-keys"))) {
         check_key_list(argv[3], !strcmp(argv[2], "keys"));

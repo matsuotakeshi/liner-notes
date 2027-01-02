@@ -186,6 +186,17 @@ static void file_frame_boundaries(void) {
     }
 }
 
+/* Validate the complete wire size before extracting either file identifier. */
+static void file_request_sizes(void) {
+    for (size_t length = 0; length <= 778; length++) {
+        assert(binary_v1_file_request('R', length) == (length == 9));
+        assert(binary_v1_file_request('W', length) == (length > 9 && length <= 777));
+        assert(!binary_v1_file_request('D', length));
+    }
+    assert(!binary_v1_file_request('R', SIZE_MAX));
+    assert(!binary_v1_file_request('W', SIZE_MAX));
+}
+
 static void invalid_frames(void) {
     ConnectorReader r = {0};
     ConnectorFrame f;
@@ -260,6 +271,7 @@ int main(void) {
     frame_progress();
     frames();
     file_frame_boundaries();
+    file_request_sizes();
     invalid_frames();
     data_payload();
     output();

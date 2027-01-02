@@ -65,8 +65,8 @@ runtime test-adapters: src/board_feature_store.h src/link_schema.h
 dbconvert: src/dbconvert.c src/storage_sqlite.c src/storage_sqlite.h src/storage_records.inc
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror src/dbconvert.c src/storage_sqlite.c -pthread -lcrypto $(SQLITE_LIBS) -o dbconvert
 
-runtime: Makefile src/ssh_transport.c src/ssh_transport.h src/member_keys.h src/session_internal.h src/session_web_response.h src/session_web_request.h src/session_web_frame.h src/doors.c src/door_core.c src/door_config.c src/door_protocol.c src/doors.h src/door_lock.c src/door_lock.h src/db_index.h src/board_feature_store.h src/mail_attachments.h src/profile_store.h src/download.h src/userlog.h src/userlog_read.h src/app_limits.h src/durable.h src/activity.h src/store_limits.h src/content_limits.h src/date_filter.h src/date_display.h src/zmodem_host.c src/zmodem_host.h src/runtime.c src/runtime_options.c src/runtime_presentation.c src/runtime_site.c src/runtime_socket.c src/runtime_io.c src/runtime_peers.c src/runtime_report.c src/runtime_services.c src/runtime_completion.c src/runtime_queue.c src/runtime_watch.c src/runtime_effects.c src/runtime_stream.c src/runtime_door.c src/runtime_zmodem.c src/runtime_deadlines.c src/runtime_records.c src/runtime_lifecycle.c src/runtime_interactive.c src/runtime_channel.c src/runtime_poll.c src/runtime_transfer.c src/runtime_display.c src/runtime_userlog.c src/runtime_userlog.h src/runtime_options.h src/runtime_presentation.h src/runtime_site.h src/runtime_socket.h src/runtime_io.h src/runtime_peers.h src/runtime_report.h src/runtime_services.h src/runtime_completion.h src/runtime_queue.h src/runtime_watch.h src/runtime_effects.h src/runtime_stream.h src/runtime_door.h src/runtime_zmodem.h src/runtime_deadlines.h src/runtime_records.h src/runtime_lifecycle.h src/runtime_interactive.h src/runtime_channel.h src/runtime_poll.h src/runtime_transfer.h src/runtime_display.h src/connection_core.c src/download.c src/download_core.c src/download_store.c src/userlog.c src/activity.c src/activity_core.c src/activity_store.c src/catalog_core.c src/catalog_group_core.c src/catalog_policy_core.c src/board_topology_core.c src/board_moves.h src/board_management.h src/board_request.h src/board_mail.h src/board_mail_pages.h src/board_article.h src/board_article_pages.h src/board_traversal.h src/board_member.h src/board_member_pages.h src/board_authentication.h src/board_chat.h src/board_vault.h src/board_conference.h src/board_worker.h src/board_dispatch.h src/board_record.h src/board_thread.h src/board_journal.h src/board_index.h src/board_store.h src/board_access.h $(BOARD_WORKER_SOURCES) $(ARTICLE_CORE_SOURCES) src/mmm_scan_cursor.c src/mmm_notes_core.c src/conference_core.c $(MEMBER_CORE_SOURCES) src/authentication_core.c src/authentication_form.c src/link_core.c src/mail_core.c src/board.h src/members.c src/member_startup.c src/member_index.c src/member_record.c src/member_snapshot.c $(MEMBER_JOURNAL_HEADERS) src/members.h src/member_startup.h src/profile_store.c src/member_fields.c src/board_policy.c src/board_policy.h src/catalog.c src/catalog.h $(UI_FORMAT_SOURCES) src/menu.c src/menu.h src/ui.h src/messages.c src/messages.h src/locales/ja.def src/locales/en.def $(SESSION_SOURCES) $(DISPLAY_SOURCES) $(CONNECTION_PROTOCOL_SOURCE) src/session_core.c src/session_policy_core.c src/form_flow_core.c src/message_flow_core.c src/list_navigation_core.c src/list_navigation_protocol.c src/mail_navigation_core.c src/preference_core.c src/traversal_core.c src/traversal_protocol.c src/batch_core.c src/batch_protocol.c src/editor_commands.c src/editor_view.c src/connector_protocol.c src/classic_input.c src/terminal_pager.c src/connector_core.c src/notification_core.c src/editor_core.c src/session.h $(TERMINAL_SOURCES) src/terminal.h $(TERMINAL_HEADERS) src/telnet.c src/telnet.h src/moderation.c src/extras.c $(VAULT_SOURCES) src/board_password.c src/vault_bridge.c src/vault_query_core.c src/vault_management_core.c src/identity_legacy.c src/vault_transfer.c src/transfer_line.c src/vault_worker.c src/chat.c src/chat_core.c src/moderation.h src/extras.h src/vault.h src/vault_bridge.h src/principal.h src/identity_legacy.h src/transfer.h src/transfer_line.h src/vault_worker.h src/vault_worker_session.h src/chat.h src/chat_preferences.h src/mail_files.c src/mail_files.h src/mailbox.c src/mailbox.h
-	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -pthread $(SSH_CFLAGS) src/ssh_transport.c src/doors.c src/door_core.c src/door_config.c src/door_protocol.c src/door_lock.c src/zmodem_host.c src/runtime.c src/runtime_options.c src/runtime_presentation.c src/runtime_site.c src/runtime_socket.c src/runtime_io.c src/runtime_peers.c src/runtime_report.c src/runtime_services.c src/runtime_completion.c src/runtime_queue.c src/runtime_watch.c src/runtime_effects.c src/runtime_stream.c src/runtime_door.c src/runtime_zmodem.c src/runtime_deadlines.c src/runtime_records.c src/runtime_lifecycle.c src/runtime_interactive.c src/runtime_channel.c src/runtime_poll.c src/runtime_transfer.c src/runtime_display.c src/runtime_userlog.c src/connection_core.c src/download.c src/download_core.c src/download_store.c src/userlog.c src/activity.c src/activity_core.c src/activity_store.c src/catalog_core.c src/catalog_group_core.c src/catalog_policy_core.c src/board_topology_core.c $(BOARD_WORKER_SOURCES) $(ARTICLE_CORE_SOURCES) src/mmm_scan_cursor.c src/mmm_notes_core.c src/conference_core.c $(MEMBER_CORE_SOURCES) src/authentication_core.c src/authentication_form.c src/link_core.c src/mail_core.c src/members.c src/member_startup.c src/member_index.c src/member_record.c src/member_snapshot.c src/profile_store.c src/member_fields.c src/board_policy.c src/catalog.c $(UI_FORMAT_SOURCES) src/menu.c src/messages.c $(SESSION_SOURCES) $(DISPLAY_SOURCES) $(CONNECTION_PROTOCOL_SOURCE) src/session_core.c src/session_policy_core.c src/form_flow_core.c src/message_flow_core.c src/list_navigation_core.c src/list_navigation_protocol.c src/mail_navigation_core.c src/preference_core.c src/traversal_core.c src/traversal_protocol.c src/batch_core.c src/batch_protocol.c src/editor_commands.c src/editor_view.c src/connector_protocol.c src/classic_input.c src/terminal_pager.c src/connector_core.c src/notification_core.c src/editor_core.c $(TERMINAL_SOURCES) src/telnet.c src/moderation.c src/extras.c $(VAULT_SOURCES) src/board_password.c src/vault_bridge.c src/vault_query_core.c src/vault_management_core.c src/identity_legacy.c src/vault_transfer.c src/transfer_line.c src/vault_worker.c src/chat.c src/chat_core.c src/mail_files.c src/mailbox.c $(PTY_LIBS) -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) $(SSH_LIBS) $(ICONV_LIBS) -o runtime
+runtime: Makefile src/ssh_transport.c src/ssh_transport.h src/member_keys.h src/session_internal.h src/session_web_response.h src/session_web_request.h src/session_web_frame.h src/doors.c src/door_core.c src/door_config.c src/door_protocol.c src/doors.h src/door_lock.c src/door_lock.h src/db_index.h src/board_feature_store.h src/mail_attachments.h src/profile_store.h src/download.h src/userlog.h src/userlog_read.h src/app_limits.h src/durable.h src/activity.h src/store_limits.h src/content_limits.h src/date_filter.h src/date_display.h src/zmodem_host.c src/zmodem_host.h src/runtime.c src/runtime_options.c src/runtime_presentation.c src/runtime_site.c src/runtime_limit_config.c src/runtime_socket.c src/runtime_io.c src/runtime_peers.c src/runtime_report.c src/runtime_services.c src/runtime_completion.c src/runtime_queue.c src/runtime_watch.c src/runtime_effects.c src/runtime_stream.c src/runtime_door.c src/runtime_zmodem.c src/runtime_deadlines.c src/runtime_records.c src/runtime_lifecycle.c src/runtime_interactive.c src/runtime_channel.c src/runtime_poll.c src/runtime_transfer.c src/runtime_display.c src/runtime_userlog.c src/runtime_userlog.h src/runtime_options.h src/runtime_presentation.h src/runtime_site.h src/runtime_limit_config.h src/runtime_socket.h src/runtime_io.h src/runtime_peers.h src/runtime_report.h src/runtime_services.h src/runtime_completion.h src/runtime_queue.h src/runtime_watch.h src/runtime_effects.h src/runtime_stream.h src/runtime_door.h src/runtime_zmodem.h src/runtime_deadlines.h src/runtime_records.h src/runtime_lifecycle.h src/runtime_interactive.h src/runtime_channel.h src/runtime_poll.h src/runtime_transfer.h src/runtime_display.h src/connection_core.c src/download.c src/download_core.c src/download_store.c src/userlog.c src/activity.c src/activity_core.c src/activity_store.c src/catalog_core.c src/catalog_group_core.c src/catalog_policy_core.c src/board_topology_core.c src/board_moves.h src/board_management.h src/board_request.h src/board_mail.h src/board_mail_pages.h src/board_article.h src/board_article_pages.h src/board_traversal.h src/board_member.h src/board_member_pages.h src/board_authentication.h src/board_chat.h src/board_vault.h src/board_conference.h src/board_worker.h src/board_dispatch.h src/board_record.h src/board_thread.h src/board_journal.h src/board_index.h src/board_store.h src/board_access.h $(BOARD_WORKER_SOURCES) $(ARTICLE_CORE_SOURCES) src/mmm_scan_cursor.c src/mmm_notes_core.c src/conference_core.c $(MEMBER_CORE_SOURCES) src/authentication_core.c src/authentication_form.c src/link_core.c src/mail_core.c src/board.h src/members.c src/member_startup.c src/member_index.c src/member_record.c src/member_snapshot.c $(MEMBER_JOURNAL_HEADERS) src/members.h src/member_startup.h src/profile_store.c src/member_fields.c src/board_policy.c src/board_policy.h src/catalog.c src/catalog.h $(UI_FORMAT_SOURCES) src/menu.c src/menu.h src/ui.h src/messages.c src/messages.h src/locales/ja.def src/locales/en.def $(SESSION_SOURCES) $(DISPLAY_SOURCES) $(CONNECTION_PROTOCOL_SOURCE) src/session_core.c src/session_policy_core.c src/form_flow_core.c src/message_flow_core.c src/list_navigation_core.c src/list_navigation_protocol.c src/mail_navigation_core.c src/preference_core.c src/traversal_core.c src/traversal_protocol.c src/batch_core.c src/batch_protocol.c src/editor_commands.c src/editor_view.c src/connector_protocol.c src/classic_input.c src/terminal_pager.c src/connector_core.c src/notification_core.c src/editor_core.c src/session.h $(TERMINAL_SOURCES) src/terminal.h $(TERMINAL_HEADERS) src/telnet.c src/telnet.h src/moderation.c src/extras.c $(VAULT_SOURCES) src/board_password.c src/vault_bridge.c src/vault_query_core.c src/vault_management_core.c src/identity_legacy.c src/vault_transfer.c src/transfer_line.c src/vault_worker.c src/chat.c src/chat_core.c src/moderation.h src/extras.h src/vault.h src/vault_bridge.h src/principal.h src/identity_legacy.h src/transfer.h src/transfer_line.h src/vault_worker.h src/vault_worker_session.h src/chat.h src/chat_preferences.h src/mail_files.c src/mail_files.h src/mailbox.c src/mailbox.h
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -pthread $(SSH_CFLAGS) src/ssh_transport.c src/doors.c src/door_core.c src/door_config.c src/door_protocol.c src/door_lock.c src/zmodem_host.c src/runtime.c src/runtime_options.c src/runtime_presentation.c src/runtime_site.c src/runtime_limit_config.c src/runtime_socket.c src/runtime_io.c src/runtime_peers.c src/runtime_report.c src/runtime_services.c src/runtime_completion.c src/runtime_queue.c src/runtime_watch.c src/runtime_effects.c src/runtime_stream.c src/runtime_door.c src/runtime_zmodem.c src/runtime_deadlines.c src/runtime_records.c src/runtime_lifecycle.c src/runtime_interactive.c src/runtime_channel.c src/runtime_poll.c src/runtime_transfer.c src/runtime_display.c src/runtime_userlog.c src/connection_core.c src/download.c src/download_core.c src/download_store.c src/userlog.c src/activity.c src/activity_core.c src/activity_store.c src/catalog_core.c src/catalog_group_core.c src/catalog_policy_core.c src/board_topology_core.c $(BOARD_WORKER_SOURCES) $(ARTICLE_CORE_SOURCES) src/mmm_scan_cursor.c src/mmm_notes_core.c src/conference_core.c $(MEMBER_CORE_SOURCES) src/authentication_core.c src/authentication_form.c src/link_core.c src/mail_core.c src/members.c src/member_startup.c src/member_index.c src/member_record.c src/member_snapshot.c src/profile_store.c src/member_fields.c src/board_policy.c src/catalog.c $(UI_FORMAT_SOURCES) src/menu.c src/messages.c $(SESSION_SOURCES) $(DISPLAY_SOURCES) $(CONNECTION_PROTOCOL_SOURCE) src/session_core.c src/session_policy_core.c src/form_flow_core.c src/message_flow_core.c src/list_navigation_core.c src/list_navigation_protocol.c src/mail_navigation_core.c src/preference_core.c src/traversal_core.c src/traversal_protocol.c src/batch_core.c src/batch_protocol.c src/editor_commands.c src/editor_view.c src/connector_protocol.c src/classic_input.c src/terminal_pager.c src/connector_core.c src/notification_core.c src/editor_core.c $(TERMINAL_SOURCES) src/telnet.c src/moderation.c src/extras.c $(VAULT_SOURCES) src/board_password.c src/vault_bridge.c src/vault_query_core.c src/vault_management_core.c src/identity_legacy.c src/vault_transfer.c src/transfer_line.c src/vault_worker.c src/chat.c src/chat_core.c src/mail_files.c src/mailbox.c $(PTY_LIBS) -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) $(SSH_LIBS) $(ICONV_LIBS) -o runtime
 
 test-adapters: src/session_internal.h src/session_web_response.h src/session_web_request.h src/session_web_frame.h src/db_index.h src/board_feature_store.h src/mail_attachments.h src/profile_store.h src/download.h src/userlog.h src/userlog_read.h src/app_limits.h src/durable.h src/activity.h src/store_limits.h src/content_limits.h src/date_filter.h src/date_display.h tests/test_adapters.c tests/test_session_operations.c tests/test_session_ui.c tests/test_web_view.c tests/test_web_request.c tests/test_web_update.c tests/test_session_connector.c tests/test_session_transfer.c tests/test_session_extended.c tests/test_session_menu.c tests/test_session_classic.c tests/test_session_editor.c tests/test_session_mail.c tests/test_session_reading.c tests/test_session_chat.c tests/test_session_services.c tests/test_session_vault.c tests/test_session_results.c $(SESSION_SOURCES) $(DISPLAY_SOURCES) $(CONNECTION_PROTOCOL_SOURCE) src/session_core.c src/session_policy_core.c src/form_flow_core.c src/message_flow_core.c src/list_navigation_core.c src/list_navigation_protocol.c src/mail_navigation_core.c src/preference_core.c src/traversal_core.c src/traversal_protocol.c src/batch_core.c src/batch_protocol.c src/editor_commands.c src/editor_view.c src/connector_protocol.c src/classic_input.c src/terminal_pager.c src/connector_core.c src/notification_core.c src/editor_core.c src/session.h $(TERMINAL_SOURCES) src/terminal.h $(TERMINAL_HEADERS) src/telnet.c src/telnet.h $(UI_FORMAT_SOURCES) src/menu.c src/menu.h src/messages.c src/messages.h src/locales/ja.def src/locales/en.def src/download.c src/download_core.c src/download_store.c src/userlog.c src/activity.c src/activity_core.c src/activity_store.c src/catalog_core.c src/catalog_group_core.c src/catalog_policy_core.c src/board_topology_core.c src/board_moves.h src/board_management.h src/board_request.h src/board_mail.h src/board_mail_pages.h src/board_article.h src/board_article_pages.h src/board_traversal.h src/board_member.h src/board_member_pages.h src/board_authentication.h src/board_chat.h src/board_vault.h src/board_conference.h src/board_worker.h src/board_dispatch.h src/board_record.h src/board_thread.h src/board_journal.h src/board_index.h src/board_store.h src/board_access.h $(BOARD_WORKER_SOURCES) $(ARTICLE_CORE_SOURCES) src/mmm_scan_cursor.c src/mmm_notes_core.c src/conference_core.c $(MEMBER_CORE_SOURCES) src/authentication_core.c src/authentication_form.c src/link_core.c src/mail_core.c src/members.c src/member_startup.c src/member_index.c src/member_record.c src/member_snapshot.c $(MEMBER_JOURNAL_HEADERS) src/profile_store.c src/member_fields.c src/board_policy.c src/board_policy.h src/catalog.c src/moderation.c src/extras.c $(VAULT_SOURCES) src/board_password.c src/vault_bridge.c src/vault_query_core.c src/vault_management_core.c src/identity_legacy.c src/vault_transfer.c src/transfer_line.c src/vault_worker.c src/chat.c src/chat_core.c src/moderation.h src/extras.h src/vault.h src/vault_bridge.h src/principal.h src/identity_legacy.h src/transfer.h src/transfer_line.h src/vault_worker.h src/vault_worker_session.h src/chat.h src/chat_preferences.h src/mail_files.c src/mail_files.h src/mailbox.c src/mailbox.h
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -pthread -Isrc tests/test_adapters.c tests/test_session_operations.c tests/test_session_ui.c tests/test_web_view.c tests/test_web_request.c tests/test_web_update.c tests/test_session_connector.c tests/test_session_transfer.c tests/test_session_extended.c tests/test_session_menu.c tests/test_session_classic.c tests/test_session_editor.c tests/test_session_mail.c tests/test_session_reading.c tests/test_session_chat.c tests/test_session_services.c tests/test_session_vault.c tests/test_session_results.c $(SESSION_SOURCES) $(DISPLAY_SOURCES) $(CONNECTION_PROTOCOL_SOURCE) src/session_core.c src/session_policy_core.c src/form_flow_core.c src/message_flow_core.c src/list_navigation_core.c src/list_navigation_protocol.c src/mail_navigation_core.c src/preference_core.c src/traversal_core.c src/traversal_protocol.c src/batch_core.c src/batch_protocol.c src/editor_commands.c src/editor_view.c src/connector_protocol.c src/classic_input.c src/terminal_pager.c src/connector_core.c src/notification_core.c src/editor_core.c $(TERMINAL_SOURCES) src/telnet.c $(UI_FORMAT_SOURCES) src/menu.c src/messages.c src/download.c src/download_core.c src/download_store.c src/userlog.c src/activity.c src/activity_core.c src/activity_store.c src/catalog_core.c src/catalog_group_core.c src/catalog_policy_core.c src/board_topology_core.c $(BOARD_WORKER_SOURCES) $(ARTICLE_CORE_SOURCES) src/mmm_scan_cursor.c src/mmm_notes_core.c src/conference_core.c $(MEMBER_CORE_SOURCES) src/authentication_core.c src/authentication_form.c src/link_core.c src/mail_core.c src/members.c src/member_startup.c src/member_index.c src/member_record.c src/member_snapshot.c src/profile_store.c src/member_fields.c src/board_policy.c src/catalog.c src/moderation.c src/extras.c $(VAULT_SOURCES) src/board_password.c src/vault_bridge.c src/vault_query_core.c src/vault_management_core.c src/identity_legacy.c src/vault_transfer.c src/transfer_line.c src/vault_worker.c src/chat.c src/chat_core.c src/mail_files.c src/mailbox.c $(PTY_LIBS) -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) $(ICONV_LIBS) -o test-adapters
@@ -178,10 +178,16 @@ test-vault-core: tests/test_vault_core.c $(VAULT_SOURCES) src/board_password.c s
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_vault_core.c $(VAULT_SOURCES) src/board_password.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o test-vault-core
 
 # Include the journal and payload stream together to inject I/O failures.
+.PHONY: test-vault-scan
+check: test-vault-scan
+test-vault-scan: tests/test_vault_scan.c src/vault_disk_usage.c src/vault_disk_usage.h src/vault_files.h src/vault_paths.h src/vault_policy.h src/vault_policy.c src/vault_types.h src/app_limits.h src/decimal_input.h src/content_limits.h src/group_bits.h src/utf8_plain.h src/principal.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_vault_scan.c src/vault_policy.c -o test-vault-scan
+	$(PYTHON) -c "import subprocess, tempfile; tmp = tempfile.TemporaryDirectory(); subprocess.run(['./test-vault-scan', tmp.name], check=True); tmp.cleanup()"
+
 .PHONY: test-vault-publication
 check: test-vault-publication
-test-vault-publication:
-	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_vault_publication.c src/vault_access.c src/vault_board_view.c src/vault_files.c src/vault_disk_usage.c src/vault_catalog.c src/vault_file_state.c src/vault_record.c src/vault_filter.c src/vault_policy.c src/board_password.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o test-vault-publication
+test-vault-publication: src/transfer.h src/vault_transfer.c src/upload_status.h
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_vault_publication.c src/vault_transfer.c src/vault_access.c src/vault_board_view.c src/vault_files.c src/vault_disk_usage.c src/vault_catalog.c src/vault_file_state.c src/vault_record.c src/vault_filter.c src/vault_policy.c src/board_password.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o test-vault-publication
 	$(PYTHON) -c "import subprocess, tempfile; tmp = tempfile.TemporaryDirectory(); subprocess.run(['./test-vault-publication', tmp.name], check=True); tmp.cleanup()"
 
 test-upload-core: tests/test_upload_core.c $(VAULT_SOURCES) src/board_password.c src/vault.h src/principal.h
@@ -230,10 +236,17 @@ test-posix-locks:
 	$(PYTHON) tests/test_posix_locks.py
 
 .PHONY: test-maintenance
-MEMBER_JOURNAL_SOURCES = src/members.c src/member_startup.c src/member_index.c src/member_record.c src/member_snapshot.c src/storage_sqlite.c
+MEMBER_JOURNAL_SUPPORT = src/member_startup.c src/member_index.c src/member_record.c src/member_snapshot.c src/storage_sqlite.c
+MEMBER_JOURNAL_SOURCES = src/members.c $(MEMBER_JOURNAL_SUPPORT)
 
 test-member-mutes: tests/test_member_mutes.c $(MEMBER_JOURNAL_SOURCES) $(MEMBER_JOURNAL_HEADERS)
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_mutes.c $(MEMBER_JOURNAL_SOURCES) -pthread -lcrypto $(SQLITE_LIBS) $(LDLIBS) -o test-member-mutes
+
+.PHONY: test-member-draft-position
+test-member-draft-position: tests/test_member_draft_position.c $(MEMBER_JOURNAL_SOURCES) $(MEMBER_JOURNAL_HEADERS)
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_draft_position.c $(MEMBER_JOURNAL_SUPPORT) -pthread -lcrypto $(SQLITE_LIBS) $(LDLIBS) -o test-member-draft-position
+	$(PYTHON) -c "import os, subprocess, tempfile; tmp = tempfile.TemporaryDirectory(); subprocess.run([os.path.abspath('test-member-draft-position'), '--temporary-directory'], cwd=tmp.name, check=True); tmp.cleanup()"
+check: test-member-draft-position
 
 test-member-accounts: tests/test_member_accounts.c $(MEMBER_JOURNAL_SOURCES) $(MEMBER_JOURNAL_HEADERS)
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_accounts.c $(MEMBER_JOURNAL_SOURCES) -pthread -lcrypto $(SQLITE_LIBS) $(LDLIBS) -o test-member-accounts
@@ -259,6 +272,10 @@ test-legacy-transfers: runtime vaultctl
 
 clean:
 	rm -f test-vault-publication test-vault-publication.exe
+	rm -f test-vault-scan test-vault-scan.exe
+	rm -f test-mailbox-journal test-mailbox-journal.exe
+	rm -f test-member-draft-position test-member-draft-position.exe
+	rm -f test-profile-store test-profile-store.exe
 	rm -f test-member-fields test-member-fields.exe test-member-mutes test-member-mutes.exe test-member-accounts test-member-accounts.exe
 	rm -f test-board-mail-pages test-board-mail-pages.exe
 	rm -f test-board-request test-board-request.exe
@@ -280,15 +297,19 @@ clean:
 	rm -f test-board-vault test-board-vault.exe
 	rm -f test-vault-queue test-vault-queue.exe
 	rm -f test-worker-lifecycle test-worker-lifecycle.exe
+	rm -f test-worker-start test-worker-start.exe
+	rm -f test-board-start test-board-start.exe
+	rm -f test-mail-files test-mail-files.exe
 	rm -f test-link-adapter test-link-adapter.exe
 	rm -f test-vault-bridge test-vault-bridge.exe
 	rm -f test-terminal-codec
+	rm -f test-connector-block test-connector-block.exe
 	rm -f test-ui-format test-ui-format.exe
 	rm -f test-display-catalog test-display-catalog.exe
 	rm -f test-display-template test-display-template.exe
 	rm -f test-session-conference test-erika-k-input test-wwiv-input test-mmm-input test-mmm-numbers test-ktbbs-input test-big-model-input test-conference-core test-wani-bbs-input test-net-cock-input test-vs-input
 	rm -f liner-notes-solaris-door-child
-	rm -f test-session-ui-lifecycle test-session-core test-session-policy-core test-form-flow-core test-message-flow-core test-list-navigation-core test-mail-navigation-core test-preference-core test-traversal-core test-batch-core test-editor-interface test-connector-protocol test-terminal-policy test-connector-core test-notification-core test-connection-core test-runtime-poll test-runtime-transfer test-runtime-io test-runtime-peers test-runtime-report test-runtime-effects test-runtime-stream test-runtime-door test-runtime-zmodem test-runtime-deadlines test-runtime-records test-runtime-watch test-runtime-queue test-runtime-lifecycle test-runtime-channel test-runtime-services test-chat-core test-door-core test-editor-core test-link-core test-authentication-core test-vault-management-core test-vault-query-core test-download-core test-download-store test-activity-core test-activity-store test-catalog-group-core test-catalog-group-store test-board-topology-core test-board-deletions test-catalog-policy-core test-catalog-core test-member-settings-store test-mail-core test-member-core test-article-core test-storage-init liner-notes-door-lock runtime vaultctl memberctl dbconvert generate-structured generate-scale generate-members test-adapters test-chat test-vault-core test-upload-core test-transfer-connector test-userlog test-stage61-userlog test-zhost
+	rm -f test-session-ui-lifecycle test-session-core test-session-policy-core test-form-flow-core test-message-flow-core test-list-navigation-core test-mail-navigation-core test-preference-core test-traversal-core test-batch-core test-editor-interface test-connector-protocol test-terminal-policy test-connector-core test-notification-core test-connection-core test-runtime-poll test-runtime-transfer test-runtime-io test-runtime-peers test-runtime-report test-runtime-effects test-runtime-stream test-runtime-display test-runtime-options test-runtime-limits test-runtime-presentation test-runtime-door test-runtime-zmodem test-runtime-deadlines test-runtime-records test-runtime-watch test-runtime-queue test-runtime-lifecycle test-runtime-channel test-runtime-services test-chat-core test-door-core test-editor-core test-link-core test-authentication-core test-vault-management-core test-vault-query-core test-download-core test-download-store test-activity-core test-activity-store test-catalog-group-core test-catalog-group-store test-board-topology-core test-board-deletions test-catalog-policy-core test-catalog-core test-member-settings-store test-mail-core test-member-core test-article-core test-storage-init liner-notes-door-lock runtime vaultctl memberctl dbconvert generate-structured generate-scale generate-members test-adapters test-chat test-vault-core test-upload-core test-transfer-connector test-userlog test-stage61-userlog test-zhost
 
 memberctl: src/db_index.h src/memberctl.c src/members.c src/member_startup.c src/member_index.c src/member_record.c src/member_snapshot.c $(MEMBER_JOURNAL_HEADERS) src/members.h src/member_startup.h src/app_limits.h src/store_limits.h
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror src/memberctl.c src/members.c src/member_startup.c src/member_index.c src/member_record.c src/member_snapshot.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o memberctl
@@ -514,6 +535,18 @@ test-member-fields: tests/test_member_fields.c src/member_fields.c src/member_fi
 	./test-member-fields
 check: test-member-fields
 
+.PHONY: test-mailbox-journal
+test-mailbox-journal: tests/test_mailbox_journal.c src/mailbox.c src/mailbox.h src/mail_attachments.h src/mail_record.h src/members.h src/db_index.h src/journal_lock.h src/journal_io.h src/storage_sqlite.h src/storage_sqlite.c src/content_limits.h src/store_limits.h src/vault.h src/record_bytes.h
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_mailbox_journal.c src/storage_sqlite.c -pthread -lcrypto $(SQLITE_LIBS) -o test-mailbox-journal
+	$(PYTHON) -c "import os, subprocess, tempfile; tmp = tempfile.TemporaryDirectory(); subprocess.run([os.path.abspath('test-mailbox-journal'), '--temporary-directory'], cwd=tmp.name, check=True); tmp.cleanup()"
+check: test-mailbox-journal
+
+.PHONY: test-profile-store
+test-profile-store: tests/test_profile_store.c src/profile_store.c src/profile_store.h src/member_fields.c src/member_fields.h src/durable.h src/db_index.h src/storage_sqlite.c src/storage_sqlite.h src/storage_records.inc src/journal_number.h src/journal_text.h src/journal_lock.h src/journal_io.h src/members.h src/extras.h src/moderation.h src/app_limits.h src/utf8_plain.h src/date_filter.h src/group_bits.h
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_profile_store.c src/profile_store.c src/member_fields.c src/storage_sqlite.c -pthread -lcrypto $(SQLITE_LIBS) -o test-profile-store
+	$(PYTHON) -c "import os, subprocess, tempfile; tmp = tempfile.TemporaryDirectory(); subprocess.run([os.path.abspath('test-profile-store'), '--temporary-directory'], cwd=tmp.name, check=True); tmp.cleanup()"
+check: test-profile-store
+
 .PHONY: test-member-core
 runtime test-adapters test-member-core test-catalog-group-core test-board-vault test-board-management: src/group_epoch.h
 runtime test-adapters test-member-core test-catalog-group-core test-board-vault: src/group_epoch_internal.h
@@ -536,6 +569,12 @@ test-mail-core: src/transfer.h src/vault.h src/principal.h src/store_limits.h te
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_mail_core.c src/mail_core.c -o test-mail-core
 	./test-mail-core
 check: test-mail-core
+
+.PHONY: test-mail-files
+test-mail-files: tests/test_mail_files.c src/mail_files.c src/mail_files.h src/mailbox.h src/mail_attachments.h src/vault.h src/vault_types.h src/transfer.h src/store_limits.h src/content_limits.h src/app_limits.h src/principal.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_mail_files.c src/mail_files.c -o test-mail-files
+	./test-mail-files
+check: test-mail-files
 
 .PHONY: test-scanlist-core
 test-scanlist-core: tests/test_scanlist_core.c tests/board_feature_fixture.inc src/mmm_notes_core.c src/mmm_notes_store.c src/mmm_notes_repository.h src/mmm_notes.h src/article_core.h src/board_feature_store.h src/identity_legacy.h src/principal.h src/catalog.h src/moderation.h src/app_limits.h src/catalog_types.h
@@ -668,6 +707,18 @@ test-worker-lifecycle: tests/test_worker_lifecycle.c src/board_worker.c src/vaul
 	./test-worker-lifecycle
 	./test-worker-lifecycle idle
 check: test-worker-lifecycle
+
+.PHONY: test-worker-start
+test-worker-start: tests/test_worker_start.c src/worker_thread.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -pthread -Isrc tests/test_worker_start.c -o test-worker-start
+	./test-worker-start
+check: test-worker-start
+
+.PHONY: test-board-start
+test-board-start: tests/test_board_start.c src/board.c src/board.h src/board_worker.h src/board_index.h src/board_store.h
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_start.c -o test-board-start
+	./test-board-start
+check: test-board-start
 
 .PHONY: test-board-topology-core test-board-deletions
 runtime test-adapters: src/board_topology_core.h src/board_topology_repository.h src/board_branch.h
@@ -807,7 +858,7 @@ test-runtime-poll: tests/test_runtime_poll.c src/runtime_poll.c src/runtime_poll
 check: test-runtime-poll
 
 .PHONY: test-runtime-transfer
-test-runtime-transfer: tests/test_runtime_transfer.c src/runtime_transfer.c src/runtime_transfer.h src/connection_core.c src/connection_core.h src/session.h src/terminal.h src/zmodem_host.h
+test-runtime-transfer: tests/test_runtime_transfer.c src/transfer_mode.h src/runtime_transfer.c src/runtime_transfer.h src/connection_core.c src/connection_core.h src/session.h src/terminal.h src/zmodem_host.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_runtime_transfer.c src/runtime_transfer.c src/connection_core.c -o test-runtime-transfer
 	./test-runtime-transfer
 check: test-runtime-transfer
@@ -835,6 +886,30 @@ test-runtime-effects: tests/test_runtime_effects.c src/runtime_services.h src/ss
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_runtime_effects.c src/runtime_completion.c src/runtime_effects.c src/runtime_peers.c src/session_core.c -lcrypto -o test-runtime-effects
 	./test-runtime-effects
 check: test-runtime-effects
+
+.PHONY: test-runtime-limits
+test-runtime-limits: tests/test_runtime_limits.c src/runtime_limit_config.c src/runtime_limit_config.h src/decimal_input.h src/runtime_limits.h src/app_limits.h src/content_limits.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_runtime_limits.c src/runtime_limit_config.c -o test-runtime-limits
+	$(PYTHON) -c "import pathlib, subprocess, tempfile; temp = tempfile.TemporaryDirectory(); subprocess.run(['./test-runtime-limits', str(pathlib.Path(temp.name)/'limits')], check=True); temp.cleanup()"
+check: test-runtime-limits
+
+.PHONY: test-runtime-options
+test-runtime-options: tests/test_runtime_options.c src/runtime_options.c src/runtime_options.h src/connection_core.c src/connection_core.h src/member_startup.c src/member_startup.h src/member_login.h src/member_id_format.h src/registration_policy.h src/terminal_charset.c $(TERMINAL_HEADERS) src/command_word.h src/decimal_input.h src/ssh_transport.h src/session_display.h src/board.h src/userlog.h src/store_limits.h src/doors.h src/activity.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_runtime_options.c src/runtime_options.c src/connection_core.c src/member_startup.c src/terminal_charset.c -lcrypto $(LDLIBS) $(ICONV_LIBS) -o test-runtime-options
+	./test-runtime-options
+check: test-runtime-options
+
+.PHONY: test-runtime-presentation
+test-runtime-presentation: tests/test_runtime_presentation.c src/runtime_presentation.c src/runtime_presentation.h src/runtime_options.h src/session_ui.h src/session_display.h src/display_resources.h src/menu.h src/messages.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_runtime_presentation.c src/runtime_presentation.c -o test-runtime-presentation
+	./test-runtime-presentation
+check: test-runtime-presentation
+
+.PHONY: test-runtime-display
+test-runtime-display: tests/test_runtime_display.c src/runtime_display.c src/runtime_display.h src/session_display_settings.c src/session_display.h src/session_io.h src/session.h src/session_core.h src/session_ui.h src/operation.h src/display_resources.h src/command_word.h $(TERMINAL_HEADERS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_runtime_display.c src/runtime_display.c src/session_display_settings.c -o test-runtime-display
+	./test-runtime-display
+check: test-runtime-display
 
 .PHONY: test-runtime-stream
 test-runtime-stream: tests/test_runtime_stream.c tests/test_runtime_interactive.c src/runtime_interactive.c src/runtime_stream.c src/runtime_stream.h src/runtime_interactive.h src/runtime_display.h src/runtime_peers.h src/runtime_io.c src/runtime_io.h src/runtime_transfer.h src/runtime_socket.h src/session.h src/session_core.h src/doors.h src/zmodem_host.h src/connection_core.c src/connection_core.h src/app_limits.h src/terminal_pager.c $(TERMINAL_SOURCES) src/terminal_pager.h src/terminal_limits.h $(TERMINAL_HEADERS) src/telnet.c src/telnet.h
@@ -911,7 +986,12 @@ runtime test-adapters test-session-ui-lifecycle test-connector-core test-vault-b
 test-connector-core: tests/test_connector_core.c src/connector_core.c src/connector_core.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_connector_core.c src/connector_core.c -o test-connector-core
 	./test-connector-core
-check: test-connector-core
+check: test-connector-core test-connector-block
+
+.PHONY: test-connector-block
+test-connector-block: tests/test_connector_block.c src/connector_core.c src/connector_core.h src/content_limits.h src/binary_v1.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_connector_block.c -o test-connector-block
+	./test-connector-block
 
 # Terminal input/display policy is independent of Session and business Core.
 runtime test-adapters: src/classic_input.h src/terminal_pager.h
@@ -1120,7 +1200,7 @@ test-member-accounts test-member-mutes: $(RECORD_FRAME_HEADERS)
 runtime test-adapters dbconvert vaultctl memberctl generate-structured generate-scale generate-members: $(RECORD_FRAME_HEADERS)
 test-vault-core test-vault-publication test-upload-core test-transfer-connector test-chat test-zhost: $(RECORD_FRAME_HEADERS)
 test-userlog test-stage61-userlog test-activity-store test-download-store: $(RECORD_FRAME_HEADERS)
-test-storage-init test-storage-relations test-storage-normalized: $(RECORD_FRAME_HEADERS)
+test-storage-init test-storage-relations test-storage-normalized test-profile-store: $(RECORD_FRAME_HEADERS)
 
 # Native journals and their SQLite projections share the byte order and checksum.
 test-record-bytes test-activity-store test-download-store test-storage-normalized: src/record_bytes.h

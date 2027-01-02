@@ -10,30 +10,36 @@
  */
 #include "runtime_options.h"
 
-/** Check the transfer helper, menus and member IDs before storage and limits.
+/** @brief Check the transfer helper, menus and member IDs before storage and limits.
  * Call after endpoint validation and before sizing the connection table.
  * Database shutdown, when needed, is registered for process exit.
+ * @param[in] options Parsed site options. A later limits error does not
+ *                    undo member ID setup or release database ownership.
  * @return Zero on success or exit status 2 on configuration failure.
  */
 int runtime_site_prepare(const RuntimeOptions *options);
 
-/** Apply time zone and site text, open the optional vault and check site accounts.
- * @param options Prepared site settings after the connection table is allocated.
- * @param stop_handler Process-lifetime SIGINT and SIGTERM handler. May already
- *                     be installed if account checks fail.
+/** @brief Apply time zone and site text, open the optional vault and check site accounts.
+ * @param[in] options Prepared site settings after the connection table is allocated.
+ * @param[in] stop_handler Process-lifetime SIGINT and SIGTERM handler. May already
+ *                         be installed if account checks fail.
  * @return Zero on success or exit status 2. No board worker has started yet.
  */
 int runtime_site_load(const RuntimeOptions *options, void (*stop_handler)(int));
 
-/** Start the configured board and journals after SSH setup, before announcing service.
- * @param options The default chat path may point into this object. Do not move it.
+/** @brief Start the configured board and journals after SSH setup.
+ * @param[in,out] options The derived chat path can point into this object.
+ *                        Keep it at the same address for the rest of startup.
  * @return Zero on success, 1 for board or journal failure, 2 for path overflow.
- * Journal open failures stop the board. A path error exits without opening chat.
+ * @warning Journal open failures stop the board. A path error returns before
+ *          opening chat, potentially with a running worker and an open ledger.
+ *          Return to main for process exit on any failure.
  */
 int runtime_site_start_board(RuntimeOptions *options);
 
-/** Close journals, worker and vault once, after all active connections and listeners
- * have been closed. Only for shutdown after successful startup.
+/** @brief Close journals, worker and vault once after successful startup.
+ * Close all connections and listeners first. Never use this for partial
+ * startup cleanup because board shutdown can commit the working index.
  */
 void runtime_site_close(void);
 

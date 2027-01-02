@@ -47,6 +47,19 @@ static void board_bytes(int version, size_t body_size, size_t length, const unsi
     assert(decoded.created == (version >= 2 ? record.created : 0));
     assert(decoded.board == (version == 4 ? record.board : 1));
     assert(decoded.body_size == body_size && !memcmp(decoded.body, body, body_size));
+    assert(decoded.title == (const char *)row.bytes + 16 && decoded.title_size == 1);
+    assert(decoded.body == (const char *)row.bytes + 96);
+    if (version >= 3) {
+        assert(decoded.author_size == 32 && !memcmp(decoded.author, "author", 6));
+        assert(decoded.author == (const char *)row.bytes + length - (version == 4 ? 40 : 36));
+    } else {
+        assert(!decoded.author && !decoded.author_size);
+    }
+    /* A rejected frame must not replace an existing view, even partially. */
+    BoardRecord previous = {.id = 73, .body = "previous", .body_size = 8};
+    assert(!board_record_decode(version, &row, length - 1, record.id, &previous));
+    assert(!board_record_decode(version, &row, length, record.id + 1, &previous));
+    assert(previous.id == 73 && previous.body_size == 8 && !strcmp(previous.body, "previous"));
     row.bytes[length - 1] ^= 0x80;
     decoded.id = 0;
     assert(!board_record_decode(version, &row, length, record.id, &decoded));

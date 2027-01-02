@@ -280,16 +280,23 @@ int userlog_open_file(const char *path) {
         return 0;
     }
     if (!dj_open(&journal, path, "LNUSER01", replay, NULL)) {
-        return 0;
+        goto fail;
     }
     /* A crash has no reliable end time. Keep only checkpointed duration. */
     for (unsigned i = 0; i < CONNECTION_MAX; i++) {
         if (live[i].id && !append('X', &live[i], live[i].elapsed, NULL, live[i].user)) {
-            return 0;
+            goto fail;
         }
     }
     enabled = 1;
-    return userlog_maintain();
+    if (userlog_maintain()) {
+        return 1;
+    }
+fail:
+    /* Replay can leave an accepted prefix in memory. No caller owns a
+     * failed open. Closing leaves any completed recovery records intact. */
+    userlog_close();
+    return 0;
 }
 void userlog_close(void) {
     dj_close(&journal);

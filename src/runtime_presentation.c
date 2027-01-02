@@ -6,14 +6,15 @@
 #include "menu.h"
 #include <stdio.h>
 
+typedef enum { CATALOG_REJECTED, CATALOG_READY, CATALOG_ALLOW_LANGUAGE_FALLBACK } CatalogStatus;
+
 /* A strict check must validate the requested catalogs without loading stock
  * menus or trying the standard directory on its own. Only startup can recover. */
-static int prepare_catalog(const RuntimeOptions *options, SessionUiConfig *ui, const char *program,
-                           int argc, int *allow_fallback) {
+static CatalogStatus prepare_catalog(const RuntimeOptions *options, const SessionUiConfig *ui,
+                                     const char *program, int argc) {
     const char *standard = options->display_standard;
     const char *local = options->display_local;
     int ready = 1;
-    *allow_fallback = 0;
     if (options->check_display || standard || local) {
         ready = session_display_configure(ui, standard, local);
     }
@@ -22,12 +23,11 @@ static int prepare_catalog(const RuntimeOptions *options, SessionUiConfig *ui, c
             fprintf(
                 stderr,
                 "usage: runtime --check-display-resources [--display-dir DIR] [--display-local-dir DIR]\n");
-            return 0;
+            return CATALOG_REJECTED;
         }
-        return ready;
+        return ready ? CATALOG_READY : CATALOG_REJECTED;
     }
     if (!ready) {
-        *allow_fallback = 1;
         if (standard && local && session_display_configure(ui, standard, NULL)) {
             fprintf(stderr, "display resources: using standard display without local overrides\n");
         } else {
@@ -35,7 +35,7 @@ static int prepare_catalog(const RuntimeOptions *options, SessionUiConfig *ui, c
         }
     }
     session_display_configure_stock(program, options->display_ansi);
-    return 1;
+    return ready ? CATALOG_READY : CATALOG_ALLOW_LANGUAGE_FALLBACK;
 }
 
 /* Return an exit status. Checking stops before Door, storage or network setup. */
@@ -50,12 +50,12 @@ int runtime_configure_presentation(RuntimeOptions *options, SessionUiConfig *ui,
         fprintf(stderr, "invalid option: invalid --lang (malformed language tag)\n");
         return 2;
     }
-    int allow_fallback;
-    if (!prepare_catalog(options, ui, program, argc, &allow_fallback)) {
+    CatalogStatus catalog = prepare_catalog(options, ui, program, argc);
+    if (catalog == CATALOG_REJECTED) {
         return 2;
     }
-    int lang_ready =
-        session_display_default_language(canonical_tag, &options->session.language, allow_fallback);
+    int lang_ready = session_display_default_language(canonical_tag, &options->session.language,
+                                                      catalog == CATALOG_ALLOW_LANGUAGE_FALLBACK);
     if (!lang_ready) {
         fprintf(stderr,
                 "invalid option: invalid --lang (language is unsupported or not registered)\n");

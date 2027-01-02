@@ -321,7 +321,18 @@ static void disconnect_during_drain(void) {
     expect("LMRX");
 }
 
+/* Keep personal receive and send distinct, including unsupported mode numbers. */
+static void personal_modes(void) {
+    for (int mode = -1; mode <= ZHOST_SEND_BINARY + 1; mode++) {
+        int receive = mode == ZHOST_RECEIVE_PERSONAL || mode == ZHOST_RECEIVE_BINARY;
+        assert(zhost_personal_receive(mode) == receive);
+        assert(zhost_personal_transfer(mode) == (receive || mode == ZHOST_SEND_BINARY));
+    }
+    assert(!zhost_personal_receive(INT_MIN) && !zhost_personal_transfer(INT_MAX));
+}
+
 int main(void) {
+    personal_modes();
     memcpy(session.core.username, "owner", sizeof("owner"));
     memcpy(session.connection.zmodem_text, "abcdefg", sizeof("abcdefg"));
     session.connection.zmodem_id = 42;

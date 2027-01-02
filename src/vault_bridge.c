@@ -372,8 +372,7 @@ static int finish_listing(BoardResult *response, ReplyText *out, uint32_t next) 
     if (!complete_reply(response, out)) {
         return 0;
     }
-    response->feedback.page_found = 1;
-    response->feedback.page_next = next;
+    operation_record_page(&response->feedback, next);
     return 1;
 }
 
@@ -612,8 +611,7 @@ static void download_report(const VaultCommand *cmd, BoardResult *response) {
         fail_line(response, "ERR download report unavailable\r\n");
         return;
     }
-    feedback->page_found = 1;
-    feedback->page_next = (uint32_t)download_report_next(&report);
+    operation_record_page(feedback, (uint32_t)download_report_next(&report));
     if (report.history) {
         OPERATION_PAGE(response, DOWNLOAD_HISTORY, download_history, report.data.history);
     } else {
@@ -699,8 +697,7 @@ static void file_text(const VaultCommand *cmd, BoardResult *response) {
     if (!complete_reply(response, &out)) {
         return;
     }
-    response->feedback.page_found = 1;
-    response->feedback.page_next = next;
+    operation_record_page(&response->feedback, next);
     if (response->structured) {
         response->page.kind = OPERATION_PAGE_FILE_TEXT;
         OperationFileText *page = &response->page.data.file_text;

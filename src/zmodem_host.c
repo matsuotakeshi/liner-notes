@@ -166,6 +166,16 @@ typedef struct {
     int control;
 } HelperChannels;
 
+/* A failed duplication can leave either endpoint absent. */
+static void close_channels(int wire, int control) {
+    if (wire >= 0) {
+        close(wire);
+    }
+    if (control >= 0) {
+        close(control);
+    }
+}
+
 /* Keep both child endpoints above stdio and descriptor 3, even with closed standard streams.
  * On failure neither the host nor the caller owns an open descriptor. */
 static int open_channels(ZHost *h, HelperChannels *child) {
@@ -180,17 +190,10 @@ static int open_channels(ZHost *h, HelperChannels *child) {
     }
     child->wire = fcntl(wire[1], F_DUPFD, 4);
     child->control = fcntl(control[1], F_DUPFD, 4);
-    close(wire[1]);
-    close(control[1]);
+    close_channels(wire[1], control[1]);
     if (child->wire < 0 || child->control < 0) {
-        if (child->wire >= 0) {
-            close(child->wire);
-        }
-        if (child->control >= 0) {
-            close(child->control);
-        }
-        close(wire[0]);
-        close(control[0]);
+        close_channels(child->wire, child->control);
+        close_channels(wire[0], control[0]);
         return 0;
     }
     h->wire = wire[0];
@@ -284,11 +287,9 @@ ZHost *zhost_start(const char *helper, int receive, unsigned id, const char *use
         }
         _exit(127);
     }
-    close(child.wire);
-    close(child.control);
+    close_channels(child.wire, child.control);
     if (pid < 0) {
-        close(h->wire);
-        close(h->control);
+        close_channels(h->wire, h->control);
         free(h);
         return NULL;
     }
@@ -307,7 +308,7 @@ int zhost_room(ZHost *h) {
     return h->input_size < sizeof(h->input);
 }
 int zhost_input(ZHost *h, unsigned char byte) {
-    if (h->input_size == sizeof(h->input)) {
+    if (!zhost_room(h)) {
         return 0;
     }
     h->input[h->input_size++] = byte;
@@ -622,8 +623,7 @@ void zhost_stop(ZHost *h) {
     if (!h) {
         return;
     }
-    close(h->wire);
-    close(h->control);
+    close_channels(h->wire, h->control);
     if (h->exited) {
         kill(-h->pid, SIGKILL);
         if (active) {

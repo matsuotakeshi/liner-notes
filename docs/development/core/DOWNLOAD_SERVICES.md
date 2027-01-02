@@ -75,19 +75,27 @@ and digest. A missing or expired history row cannot create another receipt.
 A replay is not a request to repair storage. A new transfer has a new ticket.
 Historical duplicates are not rewritten.
 
+At startup and on Windows snapshot reopen, a failed journal replay discards
+all in-memory detail rows and cumulative totals. A closed or broken journal
+cannot run retention, even when there are no rows. A policy lookup failure
+alone leaves the journal usable for another attempt. These paths do not
+truncate a damaged input or undo a committed receipt.
+
 ## Validation and limits
 
 - `make test-download-core`: real Core + legacy adapter with mocked vault/store,
-  clock and entropy. Six groups cover denial and zeroed results, partial/replayed
+  clock and entropy. The tests cover denial and zeroed results, partial/replayed
   reads, ACL/content change, final guard/storage failure, duplicate completion,
   cross-subject requests, abort, quotas/expiry/restart, 64KiB boundary, filtered
   history pagination, visibility/counts, error precedence and exact Base64/markers.
   The [v0.79 comparison](../quality/V079_DOWNLOAD.md) also covers retries after rotation
-  and journal errors during newest-first replay.
-- `make test-download-store`: real Core, journal and retention with vault fixtures. Four
-  groups cover old/new protocol replay, per-board retention/S summaries, totals
-  after restart, committed-receipt/prune failure, live retry and retry across restart, damaged-tail refusal without
-  truncation. The driver runs plain files and authoritative SQLite on POSIX;
+  and journal errors during newest-first replay. The typed FILEDONE result
+  carries no file ID on a retention failure or on a rejected retry.
+- `make test-download-store`: real Core, journal and retention with vault fixtures. Tests
+  cover old/new protocol replay, per-board retention/S summaries, totals
+  after restart, committed-receipt/prune failure, live retry, retry across
+  restart, partial replay cleanup and refusal to rotate a broken journal.
+  The driver runs plain files and authoritative SQLite on POSIX;
   Windows exercises the native file branch only. It does not simulate real disk
   exhaustion or establish production filesystem failure guarantees.
 - `tests/test_download_core.py` joins existing test-stage65: real RAW sockets,

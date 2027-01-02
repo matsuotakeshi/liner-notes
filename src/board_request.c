@@ -16,8 +16,7 @@ void board_fail_revoked(BoardResult *result) {
 }
 
 void board_end_listing(BoardResult *r, size_t used, uint32_t next) {
-    r->feedback.page_found = 1;
-    r->feedback.page_next = next;
+    operation_record_page(&r->feedback, next);
     snprintf(r->text + used, sizeof(r->text) - used, "END NEXT %u\r\n", next);
 }
 

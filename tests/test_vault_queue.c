@@ -83,7 +83,12 @@ static void check_admission(void) {
     assert(!jobs[ORDINARY_JOBS].request.body[0] && !jobs[ORDINARY_JOBS].principal.subject[0]);
     request.zcontrol = 0;
     vault_worker_health(1);
+    result.slot = -1;
     assert(next_ticket == first && !vault_worker_poll(&result));
+    assert(result.slot == -1);
+    vault_worker_session(-1, 8, 1);
+    vault_worker_session(CONNECTION_MAX, 8, 1);
+    assert(sessions[0].active && sessions[0].id == 7);
     assert(vault_worker_submit(&request, &principal, NULL));
     assert(jobs[0].state == JOB_PENDING && jobs[0].ticket == first);
     assert(!strcmp(jobs[0].request.body, request.body));

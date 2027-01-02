@@ -53,6 +53,10 @@ G / `MAIL GET 番号` による本文の取り込みだけでは既読になり�
 
 When you are signed in on multiple terminals with the same account, a change to mail notifications applies to your other sessions too. Each terminal may display the notice at a different time, for example while you edit a message. Turning notifications off clears notices waiting to appear. Turning them back on does not replay past notices. Check your inbox for unread messages.
 
+UIを切り替えても、同じ会員の新着通知設定が引き継がれます。
+
+Switching the terminal UI keeps the current member’s mail notification setting.
+
 ## 作成と下書き
 
 RTBBSでは `MAIL SEND` で宛先と題名を順に入力できます。宛先または題名を聞かれているときは `0` または `/CANCEL` で作成を中止できます。
@@ -90,6 +94,10 @@ WebUIではメール作成画面でファイルを選び、送信または下書
 一括取得では、メールに添付された順にファイル番号を転送処理に渡します。保管庫で選んだ一括取得の対象は変わりません。
 
 Batch retrieval sends file IDs to the transfer handler in attachment order and leaves the public vault selection unchanged.
+
+RTBBS で添付一覧の取得後に混雑で転送を開始できなかった場合は、転送開始待ちを解除します。転送ソフトは起動せず、プロンプトが戻ったら時間をおいて一括取得をやり直してください。
+
+If RTBBS reports a busy queue after listing the attachments, it cancels the pending transfer start. Leave the transfer client idle and retry the batch later from the prompt.
 
 中断した単体は `ZMAILRESUME 元の説明`、一括は `ZMAILRESUMEBATCH 説明`。元と同じファイル・内容・説明で再開してください。[転送と再開](transfers.md)も参照します。
 

@@ -1,6 +1,8 @@
 /* Exercise failures before and after the first index write with real files. */
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
+#include "transfer.h"
+#include "upload_status.h"
 #include "vault_files.h"
 #include "record_bytes.h"
 #include <openssl/evp.h>
@@ -135,7 +137,17 @@ static int test_root_sync(const char *root) {
 #undef _POSIX_C_SOURCE
 #include "../src/vault_payload.c"
 #include "../src/vault_staging.c"
+#include "journal_lock.h"
+
+static unsigned locks_left;
+
+static int test_index_lock(int fd) {
+    return !fail_now(&locks_left) && journal_try_lock(fd);
+}
+
+#define journal_try_lock test_index_lock
 #include "../src/vault_index.c"
+#undef journal_try_lock
 #include "../src/vault_snapshot.c"
 #include "../src/vault_browse.c"
 #include "../src/vault_upload.c"
@@ -372,6 +384,95 @@ static int allow_until(void *context) {
     return 1;
 }
 
+/* Check the borrowed descriptor contract below upload and download accounting.
+ * The caller publishes progress only on success, even after a partial read. */
+static void payload_boundaries(const char *source) {
+    int fd = vault_open_regular(source, O_RDONLY);
+    assert(fd >= 0);
+    unsigned char data[8] = {0};
+    size_t count = 99;
+    assert(vault_payload_read(fd, 7, 8, data, 1, &count) == VAULT_INVALID);
+    assert(vault_payload_read(fd, 7, 0, data, VAULT_BLOCK + 1, &count) == VAULT_INVALID);
+    assert(count == 99);
+    assert(vault_payload_read(fd, 8, 0, data, sizeof(data), &count) == VAULT_STORAGE);
+    assert(count == 99 && !memcmp(data, "payload", 7));
+    assert(vault_payload_read(fd, 7, 3, data, sizeof(data), &count) == VAULT_OK);
+    assert(count == 4 && !memcmp(data, "load", 4));
+    unsigned remaining = 1;
+    VaultPayloadGuard guard = {allow_until, &remaining};
+    data[0] = 'X';
+    assert(vault_payload_resume(&guard, fd, 7, 3, data, count) == VAULT_INVALID && remaining == 1);
+    data[0] = 'l';
+    assert(vault_payload_resume(&guard, fd, 7, 3, data, count) == VAULT_OK && !remaining);
+    assert(vault_payload_resume(&guard, fd, 7, 3, data, count) == VAULT_DENIED);
+    assert(vault_payload_read(fd, 7, 7, data, sizeof(data), &count) == VAULT_OK && !count);
+    assert(!vault_close_fd(fd));
+}
+
+/* Restoration requires exact EOF. Upload verification relies on the prior
+ * length check and distinguishes changed bytes from unreadable storage. */
+static void payload_verification(const char *source) {
+    VaultEntry upload = {.size = 7};
+    unsigned length = 0;
+    assert(EVP_Digest("payload", 7, upload.sha256, &length, EVP_sha256(), NULL) && length == 32);
+    int fd = vault_open_regular(source, O_RDONLY);
+    assert(fd >= 0);
+    unsigned remaining = 0;
+    VaultPayloadGuard guard = {allow_until, &remaining};
+    assert(vault_payload_restore(&guard, fd, 7, upload.sha256) == VAULT_STORAGE);
+    remaining = 1;
+    assert(vault_payload_restore(&guard, fd, 7, upload.sha256) == VAULT_OK && !remaining);
+    assert(vault_payload_upload(fd, &upload) == VAULT_STORAGE);
+    assert(!vault_close_fd(fd));
+
+    fd = vault_open_regular(source, O_RDONLY);
+    assert(fd >= 0);
+    upload.sha256[0] ^= 1;
+    assert(vault_payload_upload(fd, &upload) == VAULT_INVALID);
+    assert(!vault_close_fd(fd));
+
+    fd = vault_open_regular(source, O_RDONLY);
+    assert(fd >= 0);
+    assert(EVP_Digest("payloa", 6, upload.sha256, &length, EVP_sha256(), NULL) && length == 32);
+    remaining = 1;
+    assert(vault_payload_restore(&guard, fd, 6, upload.sha256) == VAULT_STORAGE && !remaining);
+    assert(!vault_close_fd(fd));
+}
+
+/* A failed block must not expose either an earlier reply or the bytes
+ * copied before the injected read error. Retry from the same offset. */
+static void transfer_replies(Vault *v, const Principal *owner, uint32_t id, unsigned header_reads) {
+    TransferBackend backend = vault_transfer_backend(v);
+    static TransferRequest request;
+    static TransferReply reply;
+    static const unsigned char empty[sizeof(reply)] = {0};
+    assert(backend.context == v && backend.execute);
+    memset(&request, 0, sizeof(request));
+    request.operation = TRANSFER_INFO;
+    request.id = id;
+    assert(backend.execute(v, owner, &request, &reply) == VAULT_OK);
+    assert(reply.entry.id == id && reply.entry.size == 7);
+
+    request.operation = TRANSFER_READ;
+    request.offset = 1;
+    reads_left = header_reads + 2;
+    assert(backend.execute(v, owner, &request, &reply) == VAULT_STORAGE);
+    assert(!reads_left && !memcmp(&reply, empty, sizeof(reply)));
+    assert(backend.execute(v, owner, &request, &reply) == VAULT_OK);
+    assert(!reply.entry.id && reply.count == 6 && !memcmp(reply.bytes, "ayload", 6));
+    request.count = VAULT_BLOCK + 1;
+    assert(backend.execute(v, owner, &request, &reply) == VAULT_INVALID);
+    assert(!memcmp(&reply, empty, sizeof(reply)));
+
+    request.operation = TRANSFER_STATUS;
+    assert(backend.execute(v, owner, &request, &reply) == VAULT_OK);
+    assert(reply.upload.id == id && reply.upload.received == 7);
+    assert(!strcmp(upload_status_label(reply.upload.state), "COMMITTED"));
+    assert(!strcmp(upload_status_label(VAULT_UPLOAD_ACTIVE), "ACTIVE"));
+    assert(!strcmp(upload_status_label(VAULT_UPLOAD_CANCELLED), "CANCELLED"));
+    assert(!strcmp(upload_status_label(-1), "CANCELLED"));
+}
+
 /* A failed overlap read must stop before the guard. A short suffix or a
  * failed sync can leave bytes on disk but cannot acknowledge them. */
 static void fragmented_resume(const char *root, const char *source) {
@@ -428,6 +529,7 @@ static void fragmented_resume(const char *root, const char *source) {
     assert(!reads_left && !count);
     assert(vault_read_block(v, &owner, id, 1, out, sizeof(out), &count) == VAULT_OK);
     assert(count == 6 && !memcmp(out, data + 1, count));
+    transfer_replies(v, &owner, id, header_reads);
     chunk_limit = 0;
     vault_close(v);
 }
@@ -573,6 +675,47 @@ static void quota_file(const char *dir, uint32_t id, VaultPayloadKind kind, cons
     assert(vault_payload_path(dir, id, kind, file));
     FILE *fp = fopen(file, "wb");
     assert(fp && fputs(text, fp) >= 0 && !fclose(fp));
+}
+
+/* Status looks up metadata before measuring an active upload. A corrupt
+ * partial file must not turn that metadata into a usable reply. */
+static void transfer_uploads(const char *root) {
+    Principal owner = {.subject = "test:owner", .capabilities = CAP_VAULT_READ | CAP_VAULT_UPLOAD};
+    Principal viewer = {.subject = "test:viewer", .capabilities = CAP_VAULT_READ};
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/transfer-uploads", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    TransferBackend backend = vault_transfer_backend(v);
+    static TransferRequest request = {.operation = TRANSFER_CHECK, .name = "test", .size = 3};
+    static TransferReply reply;
+    static const unsigned char empty[sizeof(reply)] = {0};
+    assert(backend.execute(v, &viewer, &request, &reply) == VAULT_DENIED);
+    assert(backend.execute(v, &owner, &request, &reply) == VAULT_OK);
+    request.operation = TRANSFER_START;
+    unsigned length;
+    assert(EVP_Digest("abc", 3, request.sha256, &length, EVP_sha256(), NULL) && length == 32);
+    assert(backend.execute(v, &owner, &request, &reply) == VAULT_OK && reply.id);
+    request.id = reply.id;
+    request.operation = TRANSFER_WRITE;
+    request.count = 3;
+    memcpy(request.bytes, "abc", 3);
+    assert(backend.execute(v, &owner, &request, &reply) == VAULT_OK && reply.received == 3);
+    quota_file(dir, request.id, VAULT_PART, "abcd");
+    request.operation = TRANSFER_STATUS;
+    assert(backend.execute(v, &owner, &request, &reply) == VAULT_STORAGE);
+    assert(!memcmp(&reply, empty, sizeof(reply)));
+    quota_file(dir, request.id, VAULT_PART, "abc");
+    assert(backend.execute(v, &owner, &request, &reply) == VAULT_OK);
+    assert(reply.upload.state == VAULT_UPLOAD_ACTIVE && reply.upload.received == 3);
+    request.operation = TRANSFER_FINISH;
+    assert(backend.execute(v, &owner, &request, &reply) == VAULT_OK);
+    assert(reply.entry.id == request.id && reply.entry.size == 3);
+    request.operation = TRANSFER_CANCEL;
+    assert(backend.execute(v, &owner, &request, &reply) == VAULT_INVALID);
+    assert(!memcmp(&reply, empty, sizeof(reply)));
+    vault_close(v);
 }
 
 /* Each disk name counts, but a reservation contributes only its missing bytes.
@@ -1055,6 +1198,45 @@ static void file_board_pairs(void) {
         assert(vault_access_copy(&v->catalog, &p, "Old/Missing", "New") == copy);
     }
     free(v);
+}
+
+static void invalid_principal(const VaultCatalog *catalog, const Principal *p) {
+    assert(!vault_capable(p, 0));
+    assert(!vault_access_or_manager(p, CAP_VAULT_UPLOAD));
+    assert(!vault_access_manage(catalog, p, -1));
+    assert(!vault_access_manage(catalog, p, 0));
+}
+
+static void operation_capabilities(void) {
+    VaultCatalog *catalog = calloc(1, sizeof(*catalog));
+    assert(catalog && vault_catalog_apply_policy(catalog, "-|all|all"));
+    Principal p = {.capabilities = CAP_VAULT_MANAGE};
+    invalid_principal(catalog, NULL);
+    invalid_principal(catalog, &p);
+    strcpy(p.subject, "test:\n");
+    invalid_principal(catalog, &p);
+    memset(p.subject, 'x', sizeof(p.subject));
+    invalid_principal(catalog, &p);
+    p.subject[VAULT_PUBLISHER_BYTES] = '\0';
+    assert(vault_access_or_manager(&p, CAP_VAULT_READ));
+    assert(vault_access_manage(catalog, &p, -1));
+
+    strcpy(catalog->boards[0].sigop, "test:operator");
+    for (unsigned mask = 0; mask < 8; mask++) {
+        p.capabilities = mask;
+        int global = !!(mask & CAP_VAULT_MANAGE);
+        strcpy(p.subject, "test:operator");
+        for (unsigned required = 0; required < 8; required++) {
+            int all = (mask & required) == required;
+            assert(vault_capable(&p, required) == all);
+            assert(vault_access_or_manager(&p, required) == (all || global));
+        }
+        assert(vault_access_manage(catalog, &p, -1) == global);
+        assert(vault_access_manage(catalog, &p, 0) == (global || (mask & CAP_VAULT_READ)));
+        strcpy(p.subject, "test:other");
+        assert(vault_access_manage(catalog, &p, 0) == global);
+    }
+    free(catalog);
 }
 
 /* Each request must check the current ancestor grants and policy. Only
@@ -1771,6 +1953,45 @@ static void index_initialization(const char *root) {
     assert(vault_init(dir) == VAULT_OK);
 }
 
+/* Losing the lock race leaves a reusable handle. Losing replay retires
+ * it. Neither failure may transfer the descriptor to the caller. */
+static void index_descriptors(const char *root) {
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/index-fd", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+
+    int fd = -99;
+    locks_left = reads_left = 1;
+    trace.index_fd = -1;
+    trace.count = 0;
+    trace.enabled = 1;
+    assert(vault_index_begin(v, &fd) == VAULT_BUSY);
+    assert(!locks_left && reads_left == 1 && !v->broken && fd == -99);
+    assert(trace.index_fd >= 0 && trace.count == 1 && trace.operations[0] == 'C');
+    assert(trace.descriptors[0] == trace.index_fd);
+
+    reads_left = 0;
+    trace.index_fd = -1;
+    assert(vault_index_begin(v, &fd) == VAULT_OK);
+    assert(fd >= 0 && trace.index_fd == fd && trace.count == 1);
+    assert(!vault_close_fd(fd) && trace.count == 2 && trace.descriptors[1] == fd);
+
+    fd = -99;
+    reads_left = 1;
+    trace.index_fd = -1;
+    assert(vault_index_begin(v, &fd) == VAULT_STORAGE);
+    assert(!reads_left && v->broken && fd == -99);
+    assert(trace.index_fd >= 0 && trace.count == 3 && !strcmp(trace.operations, "CCC"));
+    assert(trace.descriptors[2] == trace.index_fd);
+    trace.index_fd = -1;
+    assert(vault_index_begin(v, &fd) == VAULT_STORAGE && fd == -99);
+    assert(trace.index_fd == -1 && trace.count == 3);
+    trace.enabled = 0;
+    vault_close(v);
+}
+
 /* A missing path has not changed the cache. Losing the guard in a guide
  * sequence leaves a prefix that neither this handle nor a new one can use. */
 static void index_recovery_boundary(const char *root) {
@@ -1788,6 +2009,8 @@ static void index_recovery_boundary(const char *root) {
 
     VaultBoard board;
     assert(!rename(path, saved));
+    int fd = -99;
+    assert(vault_index_begin(v, &fd) == VAULT_STORAGE && fd == -99 && !v->broken);
     assert(vault_board_get(v, &manager, "", &board) == VAULT_STORAGE);
     assert(!v->broken && v->event_count == 1);
     assert(!rename(saved, path));
@@ -1928,7 +2151,7 @@ static void upload_file_selection(const char *root) {
     assert(vault_payload_path(dir, 1, VAULT_BIN, bin));
     assert(vault_payload_path(dir, 1, VAULT_PART, part));
     VaultUploadSource source = {.fd = -1};
-    VaultUploadPart resume;
+    VaultUploadPart resume = {.fd = -1, .size = 17};
     uint64_t size;
     uint32_t offset = 9;
     assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_OK && offset == 0);
@@ -1940,7 +2163,9 @@ static void upload_file_selection(const char *root) {
     assert(vault_file_size(bin, &size) == PAYLOAD_ABSENT);
     FILE *out = fopen(part, "wb");
     assert(out && fputs("abc", out) >= 0 && !fclose(out));
+    assert(vault_upload_received(v->root, 1, 2, &offset) == VAULT_STORAGE && !offset);
     assert(vault_open_upload_part(v->root, 1, 2, &resume) == VAULT_STORAGE);
+    assert(resume.fd == -1 && resume.size == 17);
     assert(vault_open_upload_part(v->root, 1, 3, &resume) == VAULT_OK);
     assert(resume.size == 3 && !vault_close_fd(resume.fd));
     assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_OK && offset == 3);
@@ -1948,15 +2173,20 @@ static void upload_file_selection(const char *root) {
     out = fopen(bin, "wb");
     assert(out && fputs("ok", out) >= 0 && !fclose(out));
     assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_OK && offset == 2);
+    resume = (VaultUploadPart){.fd = -1, .size = 19};
     assert(vault_open_upload_part(v->root, 1, 8, &resume) == VAULT_INVALID);
+    assert(resume.fd == -1 && resume.size == 19);
     assert(vault_open_upload_finish(v->root, 1, 8, &source) == VAULT_OK);
     assert(source.staged && vault_file_size(bin, &size) == PAYLOAD_PRESENT && size == 2);
     assert(vault_check_payload_length(source.fd, 8) == VAULT_INVALID);
     assert(vault_check_payload_length(source.fd, 2) == VAULT_OK && !vault_close_fd(source.fd));
     assert(!remove(bin) && !TEST_MKDIR(bin));
     assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_STORAGE && offset == 2);
+    source = (VaultUploadSource){.fd = -1, .staged = 1};
     assert(vault_open_upload_part(v->root, 1, 8, &resume) == VAULT_STORAGE);
+    assert(resume.fd == -1 && resume.size == 19);
     assert(vault_open_upload_finish(v->root, 1, 8, &source) == VAULT_STORAGE);
+    assert(source.fd == -1 && source.staged);
     vault_close(v);
 }
 
@@ -2212,6 +2442,7 @@ static void replay_and_catalog_cases(void) {
     replay_copy();
     delegated_categories();
     category_scopes();
+    operation_capabilities();
     board_access_paths();
     file_board_pairs();
     full_board_catalog();
@@ -2248,7 +2479,10 @@ int main(int argc, char **argv) {
         import_descriptors(argv[1], source, failure);
     }
     journal_boundaries(source);
+    payload_boundaries(source);
+    payload_verification(source);
     fragmented_resume(argv[1], source);
+    transfer_uploads(argv[1]);
     guarded_blocks(argv[1]);
     fragmented_transfers(argv[1], source);
     payload_before_index(argv[1], source);
@@ -2268,6 +2502,7 @@ int main(int argc, char **argv) {
     upload_after_change(argv[1], source);
     delegated_board_changes(argv[1], source);
     edits_after_delegation(argv[1], source);
+    index_descriptors(argv[1]);
     index_recovery_boundary(argv[1]);
     new_entry_order(argv[1], source);
     copy_budget(argv[1], source);

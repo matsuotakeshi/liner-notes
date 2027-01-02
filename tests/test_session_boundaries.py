@@ -45,6 +45,7 @@ PRIVATE_HEADERS = {
     'board_management.h',
     'members.h',
     'member_startup.h',
+    'runtime_limit_config.h',
     'member_index.h',
     'member_journal.h',
     'member_record.h',
@@ -366,6 +367,37 @@ class SessionBoundaries(unittest.TestCase):
             self.assertNotRegex(
                 text, r"->\s*core\s*\.\s*(?:board_grants|vault_grants)\s*\[[^]]+\]\s*=(?!=)", p.name
             )
+
+    def test_adapters_only_restore_accepted_mail_preferences(self):
+        writers = {'session_core_mail_notify', 'session_mail_notify', 'session_mail_notify_result'}
+        # The archived runtime predates Core acceptance. Match both guarded
+        # deliveries exactly, even after formatting. Extra writers still fail.
+        archived = {}
+        if not (SRC / 'runtime_site.c').exists():
+            core = tokens((SRC / 'session_core.h').read_text(encoding='utf-8'))
+            self.assertNotIn('session_core_mail_notify', core)
+            delivery = (
+                'session_mail_notify ( s , completion -> mail_notify_user , '
+                'completion -> mail_notify_deny , completion -> mail_notify_revision ) ;'
+            )
+            archived = {
+                'session_auth.c': 'if ( completion -> auth > 0 ) ' + delivery,
+                'session_results.c': 'if ( completion -> mail_notify_user ) ' + delivery,
+            }
+        for unit in session_units():
+            if unit.name in {'session_core.c', 'session_ui.c'}:
+                continue
+            body = code(unit.read_text(encoding='utf-8'))
+            if unit.name in archived:
+                expected = archived.pop(unit.name)
+                body = tokens(body)
+                self.assertEqual(body.count(expected), 1, unit.name)
+                body = body.replace(expected, '', 1)
+            self.assertFalse(writers.intersection(re.findall(r'\b\w+\b', body)), unit.name)
+            self.assertNotRegex(
+                body, r'->\s*core\s*\.\s*mail_notify_(?:deny|revision)\s*=(?!=)', unit.name
+            )
+        self.assertFalse(archived, 'missing historical mail delivery unit')
 
     def test_ui_result_dispatch_is_after_core_receive(self):
         source = tokens((SRC / "session_ui.c").read_text(encoding="utf-8"))
@@ -777,6 +809,24 @@ class SessionBoundaries(unittest.TestCase):
             names = re.findall(r'(?<!-> )(?<!\. )\b(?:members|userlog)_\w+\b', body)
             self.assertEqual(set(names), expected.get(source.name, set()), source.name)
 
+    def test_quota_file_loading_is_confined_to_startup(self):
+        reader = SRC / 'runtime_limits.h'
+        site = SRC / 'runtime_site.c'
+        if not site.exists():  # Archived runtime loaded limits from the shared header.
+            self.assertIn('ln_limits_load', tokens(reader.read_text(encoding='utf-8')))
+            return
+        loader = 'runtime_limit_config.h'
+        self.assertIn(loader, reachable(site))
+        self.assertNotIn(loader, reachable(reader))
+        self.assertEqual(compile_recipe('runtime').count('src/runtime_limit_config.c'), 1)
+        self.assertNotRegex(
+            tokens(reader.read_text(encoding='utf-8')), r'\b(?:ln_limits_load|setenv|_putenv_s)\b'
+        )
+        for path in [*runtime_units(), *session_units()]:
+            if path.name not in {'runtime_site.c', 'runtime_limit_config.c'}:
+                self.assertNotIn(loader, reachable(path), path)
+                self.assertNotIn('ln_limits_load', tokens(path.read_text(encoding='utf-8')), path)
+
     def test_site_startup_does_not_own_listener_or_connection_state(self):
         runtime = SRC / 'runtime.c'
         site = SRC / 'runtime_site.c'
@@ -1098,6 +1148,12 @@ class SessionBoundaries(unittest.TestCase):
             for name in compile_recipe('test-vault-publication')
             if name.startswith('src/vault')
         ]
+        # The real adapter exercises partial replies. It is outside VAULT_SOURCES
+        # and must be linked exactly once alongside the fault-injected storage.
+        adapter = 'src/vault_transfer.c'
+        self.assertEqual(linked.count(adapter), 1)
+        self.assertNotIn(adapter, injected)
+        linked.remove(adapter)
         units = injected + linked
         self.assertEqual(len(units), len(set(units)))
         expected = [name for name in reference if name.startswith('src/vault')]

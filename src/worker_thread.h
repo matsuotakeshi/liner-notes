@@ -102,11 +102,16 @@ static inline int worker_start(WorkerThread *thread, void (*consume)(void)) {
     return 1;
 #else
     pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, WORKER_STACK_BYTES);
-    int created = pthread_create(&thread->handle, &attr, worker_entry, thread);
+    if (pthread_attr_init(&attr) != 0) {
+        return 0;
+    }
+    int error = pthread_attr_setstacksize(&attr, WORKER_STACK_BYTES);
+    if (!error) {
+        error = pthread_create(&thread->handle, &attr, worker_entry, thread);
+    }
+    /* A started thread still needs joining if attribute disposal fails. */
     pthread_attr_destroy(&attr);
-    return created == 0;
+    return error == 0;
 #endif
 }
 

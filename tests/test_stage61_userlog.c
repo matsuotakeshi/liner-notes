@@ -5,6 +5,10 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#ifndef _WIN32
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 static void check_member_switch(uint64_t now, uint64_t seconds, int closed) {
     UserlogSessionPage page;
     assert(!userlog_session_page(3, 0, 0, now, &page));
@@ -122,6 +126,29 @@ static void check_summary_fields(const char *base) {
     puts("PASS: canonical connection totals and timestamp boundaries");
 }
 
+/* Test the existing physical lock file without recreating it. POSIX locks
+ * belong to a process, so opening and closing it in the owner would release
+ * the very lock being checked. Windows locks distinguish separate handles. */
+static void check_ledger_lock(const char *path, int available) {
+    char name[4120];
+    int n = snprintf(name, sizeof(name), "%s.lock", path);
+    assert(n > 0 && (size_t)n < sizeof(name));
+#ifdef _WIN32
+    int fd = _open(name, _O_RDWR | _O_BINARY);
+    assert(fd >= 0 && journal_try_lock(fd) == available);
+    assert(!_close(fd));
+#else
+    pid_t child = fork();
+    assert(child >= 0);
+    if (!child) {
+        int fd = open(name, O_RDWR);
+        _exit(fd >= 0 && journal_try_lock(fd) == available ? 0 : 1);
+    }
+    int status;
+    assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status));
+#endif
+}
+
 /* A valid login record can still exceed the accumulated login count.
  * It remains on disk. Do not accept a later row or expose partial statistics. */
 static void check_apply_failure(const char *base) {
@@ -142,9 +169,11 @@ static void check_apply_failure(const char *base) {
     UserlogReport report;
     const char *error = userlog_snapshot(1, 0, 0, 1, 1400, &report);
     assert(error && !strcmp(error, "ERR userlog storage\r\n"));
+    check_ledger_lock(path, 0);
     userlog_close();
 
     assert(!userlog_open_file(path));
+    check_ledger_lock(path, 1);
     userlog_close();
     FILE *input = fopen(path, "rb");
     assert(input && !fseek(input, 8 + 2 * DJ_ROW, SEEK_SET));

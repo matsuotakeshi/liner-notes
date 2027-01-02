@@ -31,6 +31,8 @@ static void entry_permissions(Vault *v, const Principal *p, int read, int upload
     VaultResult description = (read && upload) || manage ? VAULT_NOT_FOUND : VAULT_DENIED;
     VaultUpload status = {.id = 77};
     VaultEntry entry = {.id = 88};
+    assert(vault_board_check(v, p, "") == (read && upload ? VAULT_OK : VAULT_DENIED));
+    assert(vault_board_check(v, p, "-") == (read && upload ? VAULT_INVALID : VAULT_DENIED));
     assert(vault_hide(v, p, 1) == view);
     assert(vault_restore(v, p, 1) == view);
     assert(vault_category(v, p, 1, "Docs") == view);

@@ -9,6 +9,24 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <sys/socket.h>
+
+/* Fail the second channel after opening a real pair. Check both ends before
+ * any other descriptor can be assigned their numbers. */
+static int fail_control;
+static int first_pair[2];
+static int fixture_socketpair(int domain, int type, int protocol, int pair[2]) {
+    if (fail_control && --fail_control == 0) {
+        errno = EMFILE;
+        return -1;
+    }
+    int result = socketpair(domain, type, protocol, pair);
+    if (fail_control && !result) {
+        memcpy(first_pair, pair, sizeof(first_pair));
+    }
+    return result;
+}
 
 /* Exercise the real child startup with one failed descriptor operation. */
 static int reject_stderr;
@@ -21,9 +39,11 @@ static int fixture_dup2(int oldfd, int newfd) {
 }
 /* FreeBSD headers normalize this macro after choosing their API namespace. */
 #undef _POSIX_C_SOURCE
+#define socketpair fixture_socketpair
 #define dup2 fixture_dup2
 #include "../src/zmodem_host.c"
 #undef dup2
+#undef socketpair
 
 /* A private transfer may span several requests. Do not advance while a
  * response is pending, and terminate once, even for an empty snapshot. */
@@ -98,6 +118,9 @@ static void personal(const char *path, const char *body, int expected) {
         size_t size;
         const char *payload = zhost_personal_payload(host, &size);
         assert(payload && size == 3 && !memcmp(payload, "a\r\n", size));
+    } else {
+        size_t size;
+        assert(!zhost_personal_payload(host, &size));
     }
     zhost_stop(host);
     while (zhost_pending() && now() < limit) {
@@ -261,6 +284,43 @@ static void wait_for_slots(void) {
     assert(!zhost_pending());
 }
 
+static void failed_control_channel(const char *path) {
+    first_pair[0] = first_pair[1] = -1;
+    fail_control = 2;
+    assert(!zhost_start(path, VAULT_UPLOAD, 0, "alice", "", 1, now(), 0));
+    assert(!fail_control && !zhost_pending());
+    for (int i = 0; i < 2; i++) {
+        assert(first_pair[i] >= 0);
+        assert(fcntl(first_pair[i], F_GETFD) == -1 && errno == EBADF);
+    }
+}
+
+/* Input backpressure and snapshot lifetime must not depend on helper timing. */
+static void host_buffers(void) {
+    char storage[3];
+    char data[] = {'a', 0, 'b'};
+    ZHost h = {.personal = ZHOST_SEND_BINARY, .payload = storage};
+    assert(!zhost_personal_source(&h, data, ZHOST_PERSONAL_MAX + 1u));
+    assert(zhost_personal_source(&h, data, sizeof(data)));
+    data[0] = 'z';
+    assert(!zhost_personal_source(&h, data, sizeof(data)));
+    assert(!memcmp(storage, "a\0b", sizeof(data)));
+    size_t size;
+    assert(!zhost_personal_payload(&h, &size) && size == sizeof(data));
+    for (size_t i = 0; i < sizeof(h.input); i++) {
+        assert(zhost_room(&h) && zhost_input(&h, (unsigned char)i));
+    }
+    assert(h.input_size == sizeof(h.input));
+    assert(!zhost_room(&h));
+    for (size_t i = 0; i < h.input_size; i++) {
+        assert(h.input[i] == (unsigned char)i);
+    }
+    /* Give the optimizer an exact boundary for the independent refusal case. */
+    h.input_size = sizeof(h.input);
+    assert(!zhost_input(&h, 0));
+    assert(h.input_size == sizeof(h.input));
+}
+
 static void transfer_capacity(const char *path) {
     for (int round = 0; round < 2; round++) {
         ZHost *hosts[ZMODEM_MAX];
@@ -378,6 +438,8 @@ int main(void) {
     assert(write(fd, code, sizeof(code) - 1) == sizeof(code) - 1);
     assert(!fchmod(fd, 0700));
     close(fd);
+    host_buffers();
+    failed_control_channel(path);
     transfer_capacity(path);
     helper_arguments(path);
     puts("PASS: helper arguments, control limits and delayed progress until wire drain");

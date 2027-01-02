@@ -68,6 +68,7 @@ static int open_member_catalog(const char *path, const char *members, const char
         return 0;
     }
     if (!catalog_open_changes(path)) {
+        catalog_close_changes();
         fprintf(stderr, "catalog: cannot open/lock/validate online settings\n");
         members_close();
         return 0;
@@ -103,48 +104,31 @@ static int check_board_history(void) {
 
 static int open_article_store(const char *path) {
     if (!open_board_journals(path)) {
-        members_close();
         return 0;
     }
     if (!board_store_open(path, board_moves_descriptor())) {
         fprintf(stderr, "board: cannot open/lock/validate store; original bytes retained\n");
-        members_close();
         return 0;
     }
     if (!check_board_history()) {
-        board_store_close();
-        members_close();
         return 0;
     }
     uint32_t count = article_repository_count();
     if (!moderation_open(path, count, board_index_board_of, board_index_was_on)) {
         fprintf(stderr, "moderation: cannot open/lock/validate journal; original bytes retained\n");
-        board_store_close();
-        members_close();
         return 0;
     }
     if (!extras_open(path, count)) {
         fprintf(stderr, "extras: cannot open/lock/validate journal; original bytes retained\n");
-        moderation_close();
-        board_store_close();
-        members_close();
         return 0;
     }
     return 1;
-}
-
-static void close_article_stores(void) {
-    extras_close();
-    moderation_close();
-    members_close();
-    board_store_close();
 }
 
 static int open_board_services(const char *path, const char *members) {
     mail_files_config(members);
     if (!mailbox_open(members)) {
         fprintf(stderr, "mailbox: cannot open/lock/validate journal\n");
-        close_article_stores();
         return 0;
     }
     if (!profile_store_open(members)) {
@@ -164,8 +148,6 @@ static int open_board_services(const char *path, const char *members) {
     }
     if (!activity_open(path)) {
         fprintf(stderr, "activity: cannot open/lock/validate journal\n");
-        mailbox_close();
-        close_article_stores();
         return 0;
     }
     if (!board_access_compact()) {
@@ -176,6 +158,46 @@ static int open_board_services(const char *path, const char *members) {
     return 1;
 }
 
+/* Called only after the catalog is open and both workers are stopped.
+ * Journal owners tolerate an unopened or partially opened store. Replaying
+ * moves can allocate an index even before the article journal is opened. */
+static void release_board_stores(int complete) {
+    policy_close();
+    board_moves_close();
+    board_access_close();
+    board_feature_store_close();
+    profile_store_close();
+    catalog_close_changes();
+    activity_close();
+    mail_files_close();
+    mailbox_close();
+    extras_close();
+    moderation_close();
+    members_close();
+    if (complete) {
+        board_index_close();
+    } else {
+        board_index_discard();
+    }
+    board_store_close();
+}
+
+static int start_workers(void) {
+    if (!board_completion_open()) {
+        return 0;
+    }
+    if (!board_worker_start()) {
+        board_completion_close();
+        return 0;
+    }
+    if (!vault_worker_start()) {
+        board_worker_join();
+        board_completion_close();
+        return 0;
+    }
+    return 1;
+}
+
 int board_start_config(const char *path, const char *members, const char *catalog,
                        const char *admins) {
     /* Check before the journal open routines can create missing sidecars. */
@@ -183,23 +205,16 @@ int board_start_config(const char *path, const char *members, const char *catalo
         fprintf(stderr, "board policy: missing required stage60 sidecar\n");
         return 0;
     }
-    if (!open_member_catalog(path, members, catalog, admins) || !open_article_store(path)) {
+    if (!open_member_catalog(path, members, catalog, admins)) {
+        return 0;
+    }
+    if (!open_article_store(path)) {
+        release_board_stores(0);
         return 0;
     }
     board_store_restore_metadata();
-    if (!open_board_services(path, members) || !board_completion_open()) {
-        return 0;
-    }
-    if (!board_worker_start()) {
-        board_completion_close();
-        mail_files_close();
-        mailbox_close();
-        close_article_stores();
-        return 0;
-    }
-    if (!vault_worker_start()) {
-        running = 1;
-        board_stop();
+    if (!open_board_services(path, members) || !start_workers()) {
+        release_board_stores(0);
         return 0;
     }
     running = 1;
@@ -217,20 +232,6 @@ void board_stop(void) {
     if (moves_fd >= 0) {
         board_store_checkpoint(moves_fd);
     }
-    policy_close();
-    board_moves_close();
-    board_access_close();
-    board_feature_store_close();
-    profile_store_close();
-    catalog_close_changes();
-    activity_close();
-    mail_files_close();
-    mailbox_close();
-    extras_close();
-    moderation_close();
-    members_close();
-    /* Closing the working index commits it. Never do that on partial startup. */
-    board_index_close();
-    board_store_close();
+    release_board_stores(1);
     running = 0;
 }

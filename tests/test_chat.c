@@ -88,6 +88,52 @@ static void private_delivery(void) {
         "PASS: private routing has only two recipients, no shared history, shared rate limit and no stale target fallback");
 }
 
+/* A resident stays reachable after leaving. Reusing the same connection
+ * and member must never revive a previously selected destination. */
+static void deferred_delivery(void) {
+    ChatPreferences prefs = {0};
+    static ChatPresence peers;
+    n = 0;
+    assert(chat_register(70, 1, "alice", "Alice", notify, NULL, &prefs));
+    assert(chat_register(80, 2, "bob", "Bob", notify, NULL, &prefs));
+    uint64_t selected = chat_target_generation(70, 80);
+    assert(selected && chat_join(80, 2, "bob", "Bob", notify, NULL));
+    n = 0;
+    chat_leave(80);
+    assert(n == 2 && seen[0].kind == 'L' && seen[1].kind == 'L');
+    assert(chat_target_generation(70, 80) == selected);
+    assert(chat_presence(70, 1, 0, &peers) && peers.count == 2);
+    assert(!peers.rows[1].in_chat && peers.rows[1].generation == selected);
+    n = 0;
+    assert(chat_private_scoped(70, 80, selected, "outside", 30000) == 1);
+    assert(n == 2 && seen[0].kind == 'I' && seen[1].kind == 'O');
+    n = 0;
+    chat_disconnect(80);
+    chat_disconnect(80);
+    assert(n == 1 && seen[0].kind == 'X' && seen[0].connection == 80);
+    assert(!chat_target_generation(70, 80));
+
+    assert(chat_register(80, 2, "bob", "Bob", notify, NULL, &prefs));
+    uint64_t current = chat_target_generation(70, 80);
+    assert(current && current != selected);
+    n = 0;
+    assert(chat_private_scoped(70, 80, selected, "stale", 31000) == -2 && !n);
+    assert(chat_private_scoped(70, 80, 0, "missing", 31000) == -2 && !n);
+    assert(chat_private_scoped(70, 80, current, "fresh", 31000) == 1 && n == 2);
+    assert(chat_join(80, 2, "bob", "Bob", notify, NULL));
+    n = 0;
+    chat_disconnect(80);
+    assert(n == 2 && seen[0].kind == 'L' && seen[1].kind == 'L');
+    assert(!chat_target(70, 80));
+    assert(chat_join(80, 3, "carol", "Carol", notify, NULL));
+    n = 0;
+    chat_disconnect(80);
+    assert(n == 1 && seen[0].kind == 'L' && seen[0].user == 3);
+    assert(!chat_target(70, 80));
+    chat_disconnect(70);
+    puts("PASS: resident leave, disconnect notifications and generation-bound delivery");
+}
+
 static void preference_revisions(void) {
     n = 0;
     ChatPreferences prefs = {0};
@@ -131,6 +177,7 @@ static void connection_limit(void) {
 int main(void) {
     public_history();
     private_delivery();
+    deferred_delivery();
     preference_revisions();
     connection_limit();
     return 0;

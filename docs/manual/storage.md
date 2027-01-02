@@ -18,11 +18,21 @@
 
 本文全体を常駐させず、SQLの索引・全文検索と必要時の読み出しを使います。一方、件数に比例する索引・既読情報、起動検査・保守・一部集計や巡回処理は残ります。SQLiteを使うことだけで最大会員数・同時転送数の処理時間を保証しません。
 
+メールの索引を再構築するときは、読み出した記録の長さと実際の読み取り位置を照合します。位置を取得できない場合や両者が一致しない場合は起動を中止します。メールの原本を削除せず、保存媒体のエラーとバックアップの状態を確認してください。
+
+When rebuilding mail indexes, the BBS checks the journal position against the sizes of the records it has read. If the position is unavailable or inconsistent, startup stops. Preserve the mail journal and check storage errors and backups.
+
+掲示板の下書きは、書き込みと同期が完了してから新しい版番号を返します。保存前に追記位置を取得できなかった場合は、前の版が残ります。通信が途切れて結果が分からない場合は、再送する前に保存済みの下書きを確認してください。
+
+The BBS returns a new board draft revision after writing and syncing the record. If it cannot locate the append position before writing, the previous revision remains. After a disconnect, check the saved draft before retrying.
+
 `*.features.sqlite` は設定の原本を含むため、単なる再構築可能キャッシュと考えて削除しません。BBS本体、Webの再開記録、リンクDBと秘密鍵、ゲームDBは別の保存領域です。
 
 ### 旧設定を引き継ぐとき
 
 `--database` を使用する場合、起動時に設定の取り込み記録がなければ、掲示板の保存パスに `.features.sqlite` を付けた旧ファイルを確認します。取り込み対象の表で同じキーの行がすでに本体DBにあるときは、本体側の値を保ちます。
+
+旧ファイルの有無を判定できない場合や、取り込み対象の表を照会できない場合は起動を中止します。旧ファイルの保存先と親ディレクトリ、サービスのアクセス権、ディスクの状態を確認してください。取り込み完了の記録に失敗した場合は、未確定の取り込みを取り消します。
 
 **初回起動前に**、停止した状態で旧ファイルと本体DBを一緒に退避し、保存パスとファイルの有無を確認してください。旧ファイルがなくても取り込み済みと記録されるため、後から旧ファイルだけを戻しても再取り込みされません。起動に失敗した場合は、取り込み後の復旧処理で止まった可能性もあります。取り込み記録や旧ファイルを手動で削除せず、保存した一式を別の場所に復元して確認してください。
 

@@ -4,9 +4,19 @@
 #include <openssl/evp.h>
 #include <stdio.h>
 
-/** Finish a line-v1 data frame after snprintf wrote its header. The caller
- * supplies at most VAULT_BLOCK bytes, separate from the destination. Preserve
- * the legacy snprintf prefix even when capacity ends within a Base64 quartet. */
+/** @file
+ * @brief Bounded line-v1 data replies shared by file and download commands.
+ */
+
+/** @brief Append Base64 and CRLF, using a dash for an empty block.
+ * @param[in,out] out Caller-owned buffer containing the formatted header.
+ * @param[in] capacity Total output bytes including the terminator. Short buffers
+ *                     retain the snprintf prefix even within a Base64 quartet.
+ * @param[in] header Return value of the header snprintf. A negative result or
+ *                   a header that did not fit leaves the buffer untouched.
+ * @param[in] bytes Borrowed source block separate from out. Unused when empty.
+ * @param[in] count Valid source bytes, at most VAULT_BLOCK.
+ */
 static inline void transfer_payload_end(char *out, size_t capacity, int header,
                                         const unsigned char *bytes, size_t count) {
     if (header < 0 || (size_t)header >= capacity) {
