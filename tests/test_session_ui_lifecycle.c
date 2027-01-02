@@ -679,6 +679,51 @@ static void restore_last_profile(Session *s, SessionIO io, SessionUiConfig *conf
     session_dispose(s);
 }
 
+static void sparse_choices(Session *s, const char *const *names, unsigned count) {
+    assert(count == 2);
+    assert(!strcmp(names[0], s->ui_binding.config.adapters[0]->name));
+    assert(!strcmp(names[1], s->ui_binding.config.adapters[15]->name));
+    session_impl_queue_text(s, "CUSTOM CHOICES\r\n");
+}
+
+/* The protocol reports the configured list. Interactive menus also check
+ * whether a switch is possible for this connection at the point of use. */
+static void choice_views(Session *s, Captured *output) {
+    SessionUiConfig *config = &s->ui_binding.config;
+    uint32_t allowed = config->allowed;
+    config->allowed = UINT32_C(0x8001);
+    const char *first = config->adapters[0]->name;
+    const char *last = config->adapters[15]->name;
+    assert(session_ui_menu_choice_available(s));
+    *output = (Captured){0};
+    session_ui_list_choices_with(s, sparse_choices);
+    assert(strstr(output->text, "CUSTOM CHOICES\r\n"));
+    assert(!strstr(output->text, "UI RESET"));
+    assert(!strcmp(session_ui_choice_name(s, "2"), last));
+
+    config->policy = SESSION_UI_MEMBERS;
+    assert(!s->core.user && !session_ui_menu_choice_available(s));
+    *output = (Captured){0};
+    session_ui_list_choices_with(s, sparse_choices);
+    assert(!strstr(output->text, "CUSTOM CHOICES") && !strstr(output->text, "UI RESET"));
+    *output = (Captured){0};
+    session_ui_list_choices(s, 0);
+    char expected[256];
+    snprintf(expected, sizeof(expected), "UI %s / MEMBERS / DEFAULT %s\r\n  UI %s\r\n  UI %s\r\n",
+             last, last, first, last);
+    assert(!strcmp(output->text, expected));
+
+    config->policy = SESSION_UI_FIXED;
+    *output = (Captured){0};
+    session_ui_list_choices(s, 0);
+    snprintf(expected, sizeof(expected), "UI %s / FIXED / DEFAULT %s\r\n  UI %s\r\n", last, last,
+             last);
+    assert(!strcmp(output->text, expected));
+    assert(!session_ui_menu_choice_available(s));
+    config->allowed = allowed;
+    config->policy = SESSION_UI_ALL;
+}
+
 static void registration_limits(SessionIO io) {
     Session s;
     SessionUiConfig config = session_ui_default();
@@ -711,6 +756,7 @@ static void registration_limits(SessionIO io) {
     assert(strstr(output.text, last));
     assert(!strcmp(session_ui_choice_name(&s, "16"), names[15]));
     assert(!strcmp(session_ui_choice_name(&s, "17"), "17"));
+    choice_views(&s, &output);
     s.ui_binding.config.policy = SESSION_UI_FIXED;
     output = (Captured){0};
     session_ui_list_choices(&s, 1);
