@@ -48,7 +48,8 @@ static AttachmentState *attachment_at(uint32_t id) {
     return db_at(&attachment_db, id);
 }
 static uint32_t attachment_last;
-static uint64_t record_offset;
+static const unsigned char mail_header[] = "LNMAIL01";
+enum { MAIL_HEADER_BYTES = sizeof(mail_header) - 1 };
 static int remember(uint32_t id) {
     if (!id || id > VAULT_ID_MAX) {
         return 0;
@@ -283,7 +284,7 @@ static int decode_attachments(const unsigned char *row, size_t bytes, size_t bod
 }
 
 static int apply_message(const unsigned char *r, size_t row_size, char kind, uint32_t id,
-                         uint32_t actor, unsigned attach_count) {
+                         uint32_t actor, unsigned attach_count, uint64_t record_offset) {
     uint32_t from = record_get32(r + MAIL_SENDER_OFFSET);
     uint32_t to = record_get32(r + MAIL_RECIPIENT_OFFSET);
     uint32_t parent = record_get32(r + MAIL_PARENT_OFFSET);
@@ -382,7 +383,7 @@ static int apply_change(const unsigned char *r, size_t row_size, char kind, uint
     return 1;
 }
 
-static int apply(const unsigned char *r, size_t row_size) {
+static int apply(const unsigned char *r, size_t row_size, uint64_t record_offset) {
     int multiple = mail_record_has_count(r[0]);
     unsigned attach_count = mail_record_attachment_count(r);
     if (attach_count > MAIL_ATTACH_MAX || (multiple && attach_count < 2)) {
@@ -403,7 +404,7 @@ static int apply(const unsigned char *r, size_t row_size) {
         return 0;
     }
     if (kind == 'S' || kind == 'G' || kind == 'W') {
-        return apply_message(r, row_size, kind, id, actor, attach_count);
+        return apply_message(r, row_size, kind, id, actor, attach_count, record_offset);
     }
     return apply_change(r, row_size, kind, id, actor);
 }
@@ -442,12 +443,13 @@ static size_t journal_row_size(const unsigned char *row) {
 
 static int replay_journal(void) {
     unsigned char row[MAIL_MAX_ROW];
-    int n = journal_read_bytes(fd, row, 8);
+    uint64_t offset = MAIL_HEADER_BYTES;
+    int n = journal_read_bytes(fd, row, MAIL_HEADER_BYTES);
     if (!n) {
-        if (!journal_write_exact(fd, "LNMAIL01", 8) || SYNC(fd)) {
+        if (!journal_write_exact(fd, mail_header, MAIL_HEADER_BYTES) || SYNC(fd)) {
             return 0;
         }
-    } else if (n != 8 || memcmp(row, "LNMAIL01", 8)) {
+    } else if (n != MAIL_HEADER_BYTES || memcmp(row, mail_header, MAIL_HEADER_BYTES)) {
         return 0;
     }
     while ((n = journal_read_bytes(fd, row, MAIL_ROW_BASE)) != 0) {
@@ -458,14 +460,20 @@ static int replay_journal(void) {
         if (!row_size) {
             return 0;
         }
-        record_offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - MAIL_ROW_BASE;
+        /* Check the signed cursor before indexing a body. A stale positive
+         * position must not point the next message at an earlier row. */
+        int64_t position = SEEK(fd, 0, SEEK_CUR);
+        if (position < 0 || (uint64_t)position != offset + MAIL_ROW_BASE) {
+            return 0;
+        }
         size_t checksum_at = row_size - MAIL_CHECKSUM_BYTES;
         if (!journal_read_exact(fd, row + MAIL_ROW_BASE, row_size - MAIL_ROW_BASE) ||
             record_fnv1a(row, checksum_at) != record_get32(row + checksum_at) ||
             sequence == UINT32_MAX || record_get32(row + MAIL_SEQUENCE_OFFSET) != sequence + 1 ||
-            !apply(row, row_size)) {
+            !apply(row, row_size, offset)) {
             return 0;
         }
+        offset += row_size;
         sequence++;
     }
     return 1;
@@ -517,12 +525,11 @@ static int append(unsigned char *row, size_t capacity) {
     size_t checksum_at = row_size - MAIL_CHECKSUM_BYTES;
     record_put32(row + checksum_at, record_fnv1a(row, checksum_at));
     int64_t start = SEEK(fd, 0, SEEK_END);
-    record_offset = (uint64_t)start;
-    if (start < 0 || !journal_write_exact(fd, row, row_size) || SYNC(fd)) {
+    if (start < MAIL_HEADER_BYTES || !journal_write_exact(fd, row, row_size) || SYNC(fd)) {
         broken = 1;
         return 0;
     }
-    if (!apply(row, row_size)) {
+    if (!apply(row, row_size, (uint64_t)start)) {
         broken = 1;
         return 0;
     }
