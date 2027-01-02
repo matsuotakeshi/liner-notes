@@ -484,6 +484,29 @@ class DocumentationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "write_row: .*parameter"):
                     api_docs.check_function(function)
 
+    def test_contract_requires_types_even_with_matching_descriptions(self):
+        for path in ("type", "param/type"):
+            for value in (None, "  "):
+                with self.subTest(path=path, value=value):
+                    function = ET.fromstring(CONTRACT)
+                    node = function.find(path)
+                    if value is None:
+                        function.find(path + "/..").remove(node)
+                    else:
+                        node.text = value
+                    with self.assertRaisesRegex(ValueError, "write_row: missing .*type"):
+                        api_docs.check_function(function)
+
+    def test_type_reference_inside_xml_is_a_real_type(self):
+        function = ET.fromstring(CONTRACT.replace("<type>int</type>", "<type><ref>Id</ref></type>"))
+        api_docs.check_function(function)
+
+    def test_an_unnamed_void_cannot_hide_among_parameters(self):
+        function = ET.fromstring(CONTRACT)
+        ET.SubElement(ET.SubElement(function, "param"), "type").text = "void"
+        with self.assertRaisesRegex(ValueError, "write_row: expected parameters"):
+            api_docs.check_function(function)
+
     def test_void_placeholder_and_return_type_are_independent(self):
         function = ET.fromstring(
             '<memberdef kind="function"><name>flush</name><type>void</type>'
@@ -508,6 +531,20 @@ class DocumentationTests(unittest.TestCase):
             ET.SubElement(names, "parametername").text = code
             ET.SubElement(item, "parameterdescription").text = description
         return codes
+
+    def test_return_code_labels_are_unique_across_the_whole_function(self):
+        for separate in (False, True):
+            with self.subTest(separate=separate):
+                function = ET.fromstring(CONTRACT)
+                detail = function.find("detaileddescription")
+                first = self.add_return_codes(detail)
+                if separate:
+                    second = self.add_return_codes(detail)
+                    second.find(".//parametername").text = "-1"
+                else:
+                    first.find(".//parametername").text = "0"
+                with self.assertRaisesRegex(ValueError, "write_row: duplicate return value 0"):
+                    api_docs.check_function(function)
 
     def test_return_codes_need_individual_descriptions(self):
         function = ET.fromstring(CONTRACT)
