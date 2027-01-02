@@ -44,7 +44,8 @@ int members_store_draft(uint32_t user, const MemberDraft *draft, uint32_t expect
 /** @brief Open or create the journal and acquire the exclusive store lock.
  * @param[in] path Borrowed path for this open operation.
  * @pre No other member journal is open in this process.
- * @return One with both indexes ready, zero without an open descriptor.
+ * @retval 1 Both indexes are ready.
+ * @retval 0 No journal or index remains open. Partial replay results are discarded.
  * @note Opening may replay the journal if its checkpoints cannot be used.
  * @see members_close
  */

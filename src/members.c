@@ -475,18 +475,29 @@ static int replay_member_journal(void) {
     return 1;
 }
 
+static void release_member_journal(void) {
+    if (fd >= 0) {
+        CLOSE(fd);
+    }
+    fd = -1;
+    count = 0;
+    broken = 0;
+    profile_required = 0;
+}
+
 int members_open(const char *path) {
     fd = OPEN(path);
     if (fd < 0) {
         return 0;
     }
     /* Keep the journal locked through index recovery and subsequent writes. */
-    if (journal_lock_and_sync_parent(fd, path) &&
-        (member_index_open(path, fd, &count, &profile_required) || replay_member_journal())) {
-        return 1;
+    if (journal_lock_and_sync_parent(fd, path)) {
+        if (member_index_open(path, fd, &count, &profile_required) || replay_member_journal()) {
+            return 1;
+        }
+        member_index_discard();
     }
-    CLOSE(fd);
-    fd = -1;
+    release_member_journal();
     return 0;
 }
 
@@ -501,13 +512,7 @@ void members_close(void) {
         member_index_checkpoint(fd, count, profile_required);
     }
     member_index_close();
-    if (fd >= 0) {
-        CLOSE(fd);
-    }
-    fd = -1;
-    count = 0;
-    broken = 0;
-    profile_required = 0;
+    release_member_journal();
 }
 int members_active(uint32_t id) {
     return active_user(id) != NULL;

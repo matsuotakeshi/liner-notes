@@ -88,3 +88,9 @@ void member_index_close(void) {
     db_close(&account_db);
     db_close(&seen_db);
 }
+
+void member_index_discard(void) {
+    db_statements_finalize(&account_db, name_statements, NAME_STATEMENTS);
+    db_discard(&account_db);
+    db_discard(&seen_db);
+}
