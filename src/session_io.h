@@ -1,38 +1,62 @@
 #ifndef SESSION_IO_H
 #define SESSION_IO_H
+/** Version label shared by session presentations. */
 #define LINER_VERSION_TEXT "Liner notes 0.78"
 #include "session.h"
 #include "board_features.h"
 #include "notification_core.h"
 #include "transfer_mode.h"
 
+/** @file
+ * @brief Session-side transfer routing, authorized output and interactive menus.
+ * Recognition selects a worker route and never grants access to data.
+ */
+
 /** Worker route and borrowed text for a line-mode transfer. */
 typedef struct {
-    char op;
-    const char *body;
+    char op;          /**< Worker operation or zero when unhandled. */
+    const char *body; /**< View into the input line, NULL for an unhandled line. */
 } SessionTransferLine;
 
-/** Recognize a vault verb or the legacy MFILE prefix. A zero op is unhandled.
- * The connector must still validate the mail verb. No authorization is implied.
+/** @brief Recognize a vault verb or the legacy MFILE prefix.
+ * @param line Borrowed NUL-terminated command.
+ * @return A view into line or an empty route. Mail verbs require further validation.
  */
 SessionTransferLine session_transfer_line(const char *line);
-/** CONNECTOR TRANSFER accepts only mail-prefixed transfer verbs. */
+
+/** @brief Select a mail-prefixed transfer verb for CONNECTOR TRANSFER.
+ * @param line Borrowed NUL-terminated command.
+ * @return A view starting after the mail prefix, or an empty route.
+ */
 SessionTransferLine session_transfer_mail_line(const char *line);
-/** A completed file block needs a PUTBLOCK verb and its separator.
- * Set mail_only while editing. Both recognizers borrow the original line. */
+
+/** @brief Recognize a completed PUTBLOCK line with its separator.
+ * @param line Borrowed NUL-terminated command.
+ * @param mail_only Nonzero to exclude vault blocks while editing.
+ * @return A view into line or an empty route. The worker checks the arguments.
+ */
 SessionTransferLine session_transfer_block_line(const char *line, int mail_only);
-/** Copy a recognized line into a fresh request, preserving session and transport fields. */
+
+/** @brief Set just the operation and body of a worker request.
+ * @param request Caller-owned destination with session and transport fields preserved.
+ * @param line Recognized route. Supply a body that fits including the terminator.
+ */
 void session_transfer_assign(BoardRequest *request, SessionTransferLine line);
 
-/** Copy one decoded L/R/W frame into a zeroed worker request.
- * The reader owns the payload. Discard the request on failure.
- * Session control frames and helper-only commands are not transfers.
+/** @brief Copy a decoded L/R/W frame before the reader invalidates its payload.
+ * @param frame Borrowed frame from the connector reader.
+ * @param request Caller-owned zeroed destination. Discard partial output on failure.
+ * @return Nonzero for a prepared transfer, zero for unsupported or invalid input.
  */
 int session_transfer_frame_request(const ConnectorFrame *frame, BoardRequest *request);
 
-/** Prepare a worker request from a borrowed transfer helper line.
- * Only the helper accepts ADMIN and FILE here. Never use this for connector input.
- * On success the caller owns the complete request. On failure discard it.
+/** @brief Prepare a worker request with the current identity and transfer scope.
+ * @param s Borrowed session that owns the helper.
+ * @param generation Current transfer generation for matching the eventual reply.
+ * @param line Borrowed helper command. Never pass connector input here because
+ * the helper also accepts ADMIN and FILE queries.
+ * @param request Caller-owned destination. Discard partial output on failure.
+ * @return Nonzero for a prepared request, zero for a rejected command.
  */
 int session_transfer_helper_request(const Session *s, int generation, const char *line,
                                     BoardRequest *request);
@@ -97,28 +121,62 @@ static inline NotificationAudience session_notification_audience(const Session *
                                   .closing = s->core.closing};
 }
 
-/* Apply already authorized chat results. The join registers the Session as
- * callback context until disconnect. Both calls borrow the result only for
- * this call. Sending returns Chat Core's status unchanged (now in ms). */
+/** @brief Apply an authorized chat join and register the session as callback context.
+ * @param s Live session kept valid through chat disconnect.
+ * @param result Authorized identity and preferences borrowed for this call.
+ * @return One on joining the room, zero if registration failed.
+ */
 int session_chat_join_room(Session *s, const OperationResult *result);
+
+/** @brief Send an authorized private or public message without changing its audience.
+ * @param s Borrowed sending session.
+ * @param result Borrowed action, text and any private recipient identity and generation.
+ * @param now Current time in milliseconds.
+ * @return Chat Core status unchanged, or zero for an unrecognized action.
+ */
 int session_chat_send(const Session *s, const OperationResult *result, uint64_t now);
 
-/* Authorized adapter output. Queue/write failure invalidates the Session.
- * No RTBBS state, interpretation of text, or permission grant occurs here. */
-void session_impl_binary_frame(Session *, unsigned char, const void *, size_t);
-void session_impl_queue_text(Session *, const char *);
-/** Send the initial connection ID line once, even when terminal menus are disabled. */
+/** @brief Write a binary connector frame without interpreting the payload.
+ * @param s Live session. Encoding or write failure aborts it.
+ * @param kind Frame tag, or zero to omit the tag.
+ * @param data Borrowed bytes, required if size is nonzero.
+ * @param size Number of payload bytes excluding the tag.
+ */
+void session_impl_binary_frame(Session *s, unsigned char kind, const void *data, size_t size);
+
+/** @brief Write authorized text if the session is active.
+ * @param s Live session. Write failure aborts it.
+ * @param text NUL-terminated text borrowed for this call.
+ */
+void session_impl_queue_text(Session *s, const char *text);
+
+/** @brief Emit the connection ID line, independent of terminal menus.
+ * @param s Session whose adapter requests the initial probe.
+ */
 void session_send_probe(Session *s);
-/** Synchronous writer for borrowed text. Context is a Session; return 0 on disconnect. */
+
+/** @brief Forward text to the session writer synchronously.
+ * @param context Borrowed Session pointer.
+ * @param text Borrowed NUL-terminated text.
+ * @return Nonzero if the session remains active after the call.
+ */
 int session_queue_text_callback(void *context, const char *text);
-void session_impl_prompt(Session *);
+
+/** @brief Delegate prompting to the active UI.
+ * @param s Live session with an attached adapter.
+ */
+void session_impl_prompt(Session *s);
+
 /** @brief Borrowed display strings. The adapter owns the meaning of each key. */
 typedef struct {
-    const char *key, *en, *ja;
+    const char *key; /**< Command label. */
+    const char *en;  /**< English description. */
+    const char *ja;  /**< Japanese description. */
 } SessionMenuItem;
 
+/** Two cells from a panel, with zeroed entries for unused cells. */
 typedef struct {
-    SessionMenuItem items[2];
+    SessionMenuItem items[2]; /**< Left and right entries in display order. */
 } SessionPanelRow;
 
 /** @brief Split a rendered terminal panel in place without interpreting its commands.
@@ -133,10 +191,12 @@ typedef struct {
 int session_menu_panel_rows(char *text, SessionPanelRow *rows, size_t *count, size_t limit,
                             char **title);
 
+/** One localized group of authorized menu items. */
 typedef struct {
-    const char *en, *ja;
-    const SessionMenuItem *items;
-    size_t count;
+    const char *en;               /**< English group heading. */
+    const char *ja;               /**< Japanese group heading. */
+    const SessionMenuItem *items; /**< Borrowed display entries. */
+    size_t count;                 /**< Number of entries in items. */
 } SessionMenuGroup;
 
 /** @brief Wrap authorized text for the terminal, preserving empty lines.
@@ -171,9 +231,20 @@ void session_menu_items(Session *s, unsigned max_columns, const SessionMenuItem 
 void session_menu_groups(Session *s, const char *en, const char *ja, const SessionMenuGroup *groups,
                          size_t count);
 
-void session_ui_list_choices_with(Session *,
+/** @brief Render the interactive header and currently selectable UI choices.
+ * @param s Live session providing the current adapter and selection policy.
+ * @param display Optional synchronous renderer called only for a nonempty list.
+ * The names array is borrowed for the call. NULL selects standard rows and guide.
+ */
+void session_ui_list_choices_with(Session *s,
                                   void (*display)(Session *, const char *const *, unsigned));
-int session_ui_menu_choice_available(const Session *);
+
+/** @brief Check whether a switch hint is useful at this point in the session.
+ * @param s Borrowed session. Selection must recheck the policy and readiness.
+ * @return Nonzero when at least one other adapter is currently selectable.
+ */
+int session_ui_menu_choice_available(const Session *s);
+/** Render a temporary array of menu items synchronously. */
 #define SESSION_MENU_ITEMS(s, columns, ...)                                                        \
     do {                                                                                           \
         const SessionMenuItem items[] = {__VA_ARGS__};                                             \
