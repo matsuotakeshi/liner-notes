@@ -121,6 +121,8 @@ EXTRA_HEADERS = (
     "runtime_lifecycle.h",
     "runtime_watch.h",
     "runtime_deadlines.h",
+    "runtime_socket.h",
+    "runtime_poll.h",
     "vault_policy.h",
     "vault_record.h",
 )

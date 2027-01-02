@@ -7,10 +7,10 @@
 #include "app_limits.h"
 #include "runtime_socket.h"
 #ifdef _WIN32
-typedef WSAPOLLFD RuntimePollFd;
+typedef WSAPOLLFD RuntimePollFd; /**< Winsock poll entry. */
 #else
 #include <poll.h>
-typedef struct pollfd RuntimePollFd;
+typedef struct pollfd RuntimePollFd; /**< POSIX poll entry. */
 #endif
 
 /** Negative tags cannot name a connection. Board and transfer wakeups
@@ -26,10 +26,10 @@ enum {
 
 /** Only the prefix below count is live. */
 typedef struct {
-    RuntimePollFd fds[RUNTIME_POLL_CAPACITY];
-    int slots[RUNTIME_POLL_CAPACITY];
-    unsigned count;
-    int timeout_ms;
+    RuntimePollFd fds[RUNTIME_POLL_CAPACITY]; /**< Native entries in registration order. */
+    int slots[RUNTIME_POLL_CAPACITY]; /**< Connection slot or negative role for each entry. */
+    unsigned count;                   /**< Number of registered entries. */
+    int timeout_ms;                   /**< Wait budget for this pass, in milliseconds. */
 } RuntimePoll;
 
 /** Initialize remaining with a nonnegative poll result and zero all other fields.
@@ -38,26 +38,30 @@ typedef struct {
  * A NULL entry means no read event, even if other flags were reported.
  */
 typedef struct {
-    int remaining;
-    unsigned next;
-    int slot; /**< Valid together with events only on a successful advance. */
-    short events;
-    const RuntimePollFd *plain_ready;
-    const RuntimePollFd *ssh_ready;
+    int remaining; /**< Ready entries not visited yet, including notifications. */
+    unsigned next; /**< First unexamined index in the batch. */
+    int slot;      /**< Valid together with events only on a successful advance. */
+    short events;  /**< Native readiness flags for the current connection. */
+    const RuntimePollFd *plain_ready; /**< Borrowed readable plain listener, if any. */
+    const RuntimePollFd *ssh_ready;   /**< Borrowed readable SSH listener, if any. */
 } RuntimeReady;
 
-/** Start a fresh pass with the plain listener and the default wait budget.
+/** @brief Start a fresh pass with the plain listener and the default wait budget.
+ * @param batch Caller-owned storage. Reusing it invalidates the previous cursor.
+ * @param listener Borrowed plain listener registered for incoming connections.
  * @return Nonzero if the listener was registered.
  */
 int runtime_poll_begin(RuntimePoll *batch, RuntimeSocket listener);
 
-/** Register a board or transfer notification for the next pump, without
+/** @brief Register a board or transfer notification for the next pump, without
  * consuming it. A negative descriptor disables this source and uses no space.
+ * @param batch Current pass. A disabled source does not change the batch.
+ * @param fd Borrowed notification descriptor, or a negative value to skip it.
  * @return Zero only if a present source does not fit.
  */
 int runtime_poll_wakeup(RuntimePoll *batch, int fd);
 
-/** Append a socket or wakeup, clearing stale readiness from a previous pass.
+/** @brief Append a socket or wakeup, clearing stale readiness from a previous pass.
  * @param batch Partially prepared array owned by the event loop.
  * @param fd Borrowed descriptor. This module never closes it.
  * @param events Native poll interests.
@@ -66,19 +70,23 @@ int runtime_poll_wakeup(RuntimePoll *batch, int fd);
  */
 int runtime_poll_watch(RuntimePoll *batch, RuntimeSocket fd, short events, int slot);
 
+/** Result of one native wait, including a wait with no events. */
 typedef enum {
     RUNTIME_POLL_COMPLETE, /**< Ready descriptors or a normal timeout. */
     RUNTIME_POLL_RETRY,    /**< Check for shutdown and prepare a fresh batch. */
     RUNTIME_POLL_FAILED    /**< Fatal wait error. */
 } RuntimePollStatus;
 
-/** Wait once on the prepared prefix and classify the native result immediately.
+/** @brief Wait once on the prepared prefix and classify the native result immediately.
  * @param batch Prepared descriptors and timeout in milliseconds.
  * @param ready Reset on every call. Dispatch only on RUNTIME_POLL_COMPLETE.
+ * @retval RUNTIME_POLL_COMPLETE Readiness or a normal timeout.
+ * @retval RUNTIME_POLL_RETRY Retryable error. Start a fresh pass.
+ * @retval RUNTIME_POLL_FAILED Permanent wait failure.
  */
 RuntimePollStatus runtime_poll_wait(RuntimePoll *batch, RuntimeReady *ready);
 
-/** Visit ready connections in registration order without accepting new ones.
+/** @brief Visit ready connections in registration order without accepting new ones.
  * @param batch Unchanged since the successful wait.
  * @param ready Caller-owned cursor for this pass only.
  * @return Nonzero for one ready connection, zero when listeners may be accepted.
