@@ -138,6 +138,8 @@ EXTRA_HEADERS = (
     "runtime_site.h",
     "runtime_limits.h",
     "runtime_limit_config.h",
+    "vault_worker.h",
+    "vault_worker_session.h",
     "vault_policy.h",
     "vault_record.h",
 )
