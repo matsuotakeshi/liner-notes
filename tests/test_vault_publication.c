@@ -1190,6 +1190,45 @@ static void file_board_pairs(void) {
     free(v);
 }
 
+static void invalid_principal(const VaultCatalog *catalog, const Principal *p) {
+    assert(!vault_capable(p, 0));
+    assert(!vault_access_or_manager(p, CAP_VAULT_UPLOAD));
+    assert(!vault_access_manage(catalog, p, -1));
+    assert(!vault_access_manage(catalog, p, 0));
+}
+
+static void operation_capabilities(void) {
+    VaultCatalog *catalog = calloc(1, sizeof(*catalog));
+    assert(catalog && vault_catalog_apply_policy(catalog, "-|all|all"));
+    Principal p = {.capabilities = CAP_VAULT_MANAGE};
+    invalid_principal(catalog, NULL);
+    invalid_principal(catalog, &p);
+    strcpy(p.subject, "test:\n");
+    invalid_principal(catalog, &p);
+    memset(p.subject, 'x', sizeof(p.subject));
+    invalid_principal(catalog, &p);
+    p.subject[VAULT_PUBLISHER_BYTES] = '\0';
+    assert(vault_access_or_manager(&p, CAP_VAULT_READ));
+    assert(vault_access_manage(catalog, &p, -1));
+
+    strcpy(catalog->boards[0].sigop, "test:operator");
+    for (unsigned mask = 0; mask < 8; mask++) {
+        p.capabilities = mask;
+        int global = !!(mask & CAP_VAULT_MANAGE);
+        strcpy(p.subject, "test:operator");
+        for (unsigned required = 0; required < 8; required++) {
+            int all = (mask & required) == required;
+            assert(vault_capable(&p, required) == all);
+            assert(vault_access_or_manager(&p, required) == (all || global));
+        }
+        assert(vault_access_manage(catalog, &p, -1) == global);
+        assert(vault_access_manage(catalog, &p, 0) == (global || (mask & CAP_VAULT_READ)));
+        strcpy(p.subject, "test:other");
+        assert(vault_access_manage(catalog, &p, 0) == global);
+    }
+    free(catalog);
+}
+
 /* Each request must check the current ancestor grants and policy. Only
  * existing records can use delegated access to a missing destination. */
 static void board_access_paths(void) {
@@ -2352,6 +2391,7 @@ static void replay_and_catalog_cases(void) {
     replay_copy();
     delegated_categories();
     category_scopes();
+    operation_capabilities();
     board_access_paths();
     file_board_pairs();
     full_board_catalog();

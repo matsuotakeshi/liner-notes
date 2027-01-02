@@ -103,6 +103,7 @@ class SourceInventoryTests(unittest.TestCase):
             "vault_paths.h",
             "vault_files.h",
             "vault_disk_usage.h",
+            "vault_access.h",
             "board_feature_store.h",
             "profile_store.h",
             "transfer.h",
