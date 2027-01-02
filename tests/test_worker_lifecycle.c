@@ -84,11 +84,17 @@ void vault_bridge_binary(IdentityProvider identity, const BoardRequest *input,
     response->feedback.file_detail = 1;
     response->content.id = 123;
     response->page.kind = OPERATION_PAGE_FILES;
+    strcpy(response->draft_title, "guide");
     strcpy(response->draft_body, "partial");
-    strcpy(response->text, "binary");
+    strcpy(response->text, "binary payload longer than the revocation notice");
     response->binary_size = 7;
     /* Invalidate this identity during I/O, before publication. */
-    vault_worker_account(input->user, input->user_epoch + 1);
+    if (input->zcontrol) {
+        vault_worker_account(input->user, input->user_epoch + 1);
+    } else {
+        vault_worker_session(input->slot, input->session + 1, 1);
+        vault_worker_session(input->slot, input->session, 0);
+    }
     assert(!identity.resolve(identity.context, input->user, input->user_epoch, &principal));
 }
 
@@ -116,6 +122,17 @@ static void expect_reply(BoardRequest *q, Principal *p, const char *target, cons
     assert(r->zcontrol == q->zcontrol && !strcmp(r->text, text));
 }
 
+static void expect_revocation(BoardRequest *q, Principal *p) {
+    assert(vault_worker_submit(q, p, NULL));
+    const BoardResult *r = next_reply();
+    assert(r->revoked && r->feedback.failed && !r->feedback.file_detail && !r->content.id);
+    assert(r->page.kind == OPERATION_PAGE_NONE && !r->draft_body[0] && !r->binary_size);
+    assert(!strcmp(r->text, "ERR session revoked\r\n"));
+    assert(r->structured == q->structured && r->zcontrol == q->zcontrol);
+    assert(!r->draft_title[0] && !r->text[sizeof("ERR session revoked\r\n")]);
+    assert(!vault_worker_submit(q, p, NULL));
+}
+
 static void check_dispatch(BoardRequest *q, Principal *p) {
     q->structured = 1;
     strcpy(q->title, "title");
@@ -136,12 +153,10 @@ static void check_dispatch(BoardRequest *q, Principal *p) {
     q->zcontrol = 1;
     expect_reply(q, p, NULL, "line");
     q->op = '^';
-    assert(vault_worker_submit(q, p, NULL));
-    const BoardResult *r = next_reply();
-    assert(r->revoked && r->feedback.failed && !r->feedback.file_detail && !r->content.id);
-    assert(r->page.kind == OPERATION_PAGE_NONE && !r->draft_body[0] && !r->binary_size);
-    assert(!strcmp(r->text, "ERR session revoked\r\n"));
-    assert(!vault_worker_submit(q, p, NULL));
+    expect_revocation(q, p);
+    q->user_epoch++;
+    q->zcontrol = 0;
+    expect_revocation(q, p);
 }
 
 /* A separate process covers an immediate stop without assuming either
@@ -194,7 +209,7 @@ int main(int argc, char **argv) {
     }
     check_dispatch(&request, &principal);
     vault_worker_stop();
-    assert(checks == PAIRS * 2 + 8 && releases == checks);
+    assert(checks == PAIRS * 2 + 9 && releases == checks);
     assert(board_count == PAIRS * 2 && vault_count == PAIRS * 2);
     for (unsigned i = 0; i < PAIRS * 2; i++) {
         assert(board_trace[i] == i + 1 && vault_trace[i] == i + 1);
