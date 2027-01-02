@@ -263,6 +263,53 @@ class SourceInventoryTests(unittest.TestCase):
                 (root / folder).mkdir()
             yield root
 
+    def test_xml_cannot_change_whether_a_function_returns_a_value(self):
+        with self.documentation_root() as root:
+            self.write_function_pages(root, {"example.h": ["write_row"]})
+            header = root / "src/example.h"
+            path = root / "xml/page_0.xml"
+            document = ET.parse(path)
+            function = document.find(".//memberdef")
+            header.write_text("void write_row(int fd);\n", encoding="utf-8")
+            with self.subTest(result="void"), self.assertRaisesRegex(ValueError, "C return"):
+                api_docs.verify_pages(root, ("example.h",))
+            function.find("type").text = "void"
+            detail = function.find("detaileddescription")
+            detail.remove(detail.find("simplesect"))
+            document.write(path)
+            self.assertEqual(api_docs.verify_pages(root, ("example.h",)), 1)
+            for result in ("int", "void *", "const void **"):
+                header.write_text(f"{result} write_row(int fd);\n", encoding="utf-8")
+                with self.subTest(result=result), self.assertRaisesRegex(ValueError, "C return"):
+                    api_docs.verify_pages(root, ("example.h",))
+
+    def test_conditional_definitions_cannot_disagree_on_void(self):
+        with self.documentation_root() as root:
+            self.write_function_pages(root, {"example.h": ["write_row"]})
+            (root / "src/example.h").write_text(
+                "#ifdef ALT\nvoid write_row(int fd);\n#else\nint write_row(int fd);\n#endif\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "write_row: .*C return"):
+                api_docs.verify_pages(root, ("example.h",))
+
+    def test_coalesced_compaction_must_match_the_documented_declaration(self):
+        pages = {"members.h": ["members_compact"], "member_snapshot.c": []}
+        with self.documentation_root() as root:
+            self.write_function_pages(root, pages)
+            (root / "src/members.h").write_text("int members_compact(int fd);\n", encoding="utf-8")
+            for source in (
+                "int members_compact(int other) { return other; }",
+                "void members_compact(int fd) {}",
+                "int members_compact(int fd);",
+            ):
+                (root / "src/member_snapshot.c").write_text(source, encoding="utf-8")
+                with (
+                    self.subTest(source=source),
+                    self.assertRaisesRegex(ValueError, "members_compact"),
+                ):
+                    api_docs.verify_pages(root, tuple(pages))
+
     def test_consistent_xml_cannot_override_c_parameter_names_or_arity(self):
         with self.documentation_root() as root:
             self.write_function_pages(root, {"example.h": ["write_row"]})
