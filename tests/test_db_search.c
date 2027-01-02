@@ -270,7 +270,64 @@ static void check_checkpoint_group(void) {
     puts("PASS: checkpoint group restores only matching indexes with individual cell sizes");
 }
 
+typedef struct {
+    unsigned commits, rollbacks, writes;
+} IndexEvents;
+
+static int count_commit(void *context) {
+    IndexEvents *events = context;
+    events->commits++;
+    return 0;
+}
+
+static void count_rollback(void *context) {
+    IndexEvents *events = context;
+    events->rollbacks++;
+}
+
+static void count_write(void *context, int op, const char *db, const char *table,
+                        sqlite3_int64 id) {
+    (void)op;
+    (void)db;
+    (void)id;
+    IndexEvents *events = context;
+    if (!strcmp(table, "cells")) {
+        events->writes++;
+    }
+}
+
+/* A failed startup can own prepared searches, evicted data and dirty
+ * cells. Only orderly shutdown may publish any of these changes. */
+static void check_index_shutdown(void) {
+    DbIndex index = {0};
+    db_discard(&index);
+    for (int commit = 0; commit <= 1; commit++) {
+        IndexEvents events = {0};
+        db_open(&index, NULL, "", sizeof(uint32_t));
+        db_search_open(&index);
+        db_search_set(&index, 1, "working", "index", 5);
+        assert(db_search_next(&index, 1, "working", 0) == 1);
+        for (unsigned i = 0; i <= DB_CELLS; i++) {
+            *(uint32_t *)db_at(&index, i) = i + 1;
+        }
+        sqlite3_commit_hook(index.sql, count_commit, &events);
+        sqlite3_rollback_hook(index.sql, count_rollback, &events);
+        sqlite3_update_hook(index.sql, count_write, &events);
+        if (commit) {
+            db_close(&index);
+            assert(events.commits == 1 && !events.rollbacks && events.writes == DB_CELLS);
+        } else {
+            db_discard(&index);
+            assert(!events.commits && events.rollbacks == 1 && !events.writes);
+        }
+        assert(!index.sql && !index.get && !index.put && !index.cells[0].data);
+        db_discard(&index);
+    }
+    puts("PASS: failed startup rolls back without flushing working cells");
+}
+
 int main(void) {
+    check_index_shutdown();
     check_source_signatures();
     check_checkpoint_group();
     check_checkpoint();

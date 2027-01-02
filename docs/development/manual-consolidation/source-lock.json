@@ -741,7 +741,7 @@
   "src/db_index.h": "b417833337ca50104c47c3552020b323f828681cd1d5b1891c912a3aa60038cb",
   "src/extras.c": "614c8574d888d42e67063f9d9054a3f80d21c777415b374eba9a30042af2e50d",
   "src/extras.h": "b59e17a22db4ee914f984ec89a96941b02f87f681b316e115adcb1c3be140eed",
-  "tests/test_db_search.c": "91e9be9e3bd178f0839e30a711de8008c20626331d977d8c6090a1c62b444657",
+  "tests/test_db_search.c": "7600ec395fa26c762c8f2e01c793269b8b23f3a4caa0b043625b04fb5cc633ce",
   "tests/test_board_deletions.c": "b9a1291999e70d135f7723436a7fe5f64b9368d2859a0c2f133cf78a62382605",
   "tests/storage_codec_fixture.h": "cc6e0ecf719b9c2a52f509791c7e333c1290900d6cc0b2ece83b50d2b11c7957",
   "src/mail_record.h": "dc942fd6561058e8ee16a53acbb0462e1f37f5f8cd4ac5c75c218a14a746f02e",
