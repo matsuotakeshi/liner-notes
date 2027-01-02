@@ -29,14 +29,14 @@ int runtime_records_update(const SessionCore *core, uint64_t now, RuntimeRecordP
 }
 
 /* Probe before allocating a full request. The worker copies it on enqueue. */
-static int save_disconnect_preferences(const Session *s) {
+static RuntimeRecordResult save_disconnect_preferences(const Session *s) {
     if (!session_disconnect_preferences(s, NULL)) {
-        return 1;
+        return RUNTIME_RECORDS_OK;
     }
     BoardRequest *q = calloc(1, sizeof(*q));
     if (!q) {
         fprintf(stderr, "disconnect preferences: allocation failed\n");
-        return 0;
+        return RUNTIME_PREFERENCES_FAILED;
     }
     session_disconnect_preferences(s, q);
     int queued = board_save_disconnect(q);
@@ -44,7 +44,7 @@ static int save_disconnect_preferences(const Session *s) {
         fprintf(stderr, "disconnect preferences: queue failed\n");
     }
     free(q);
-    return queued;
+    return queued ? RUNTIME_RECORDS_OK : RUNTIME_PREFERENCES_FAILED;
 }
 
 /* Preserve the identity for both recording paths. A journal failure takes
@@ -54,13 +54,15 @@ RuntimeRecordResult runtime_records_finish(const Connection *c, uint64_t (*now_m
     if (core->id) {
         board_conference_session(core->slot, 0, 0, 0);
     }
-    int saved = save_disconnect_preferences(&c->app);
-    /* Close only a registered connection. Leave the journal for recovery
-     * if the final account update fails. */
-    if (c->userlog_registered && (!userlog_update(core->slot, core->user, now_ms()) ||
-                                  !userlog_disconnect(core->slot, now_ms()))) {
+    RuntimeRecordResult preferences = save_disconnect_preferences(&c->app);
+    if (!c->userlog_registered) {
+        return preferences;
+    }
+    /* Leave the journal for recovery if the final account update fails. */
+    if (!userlog_update(core->slot, core->user, now_ms()) ||
+        !userlog_disconnect(core->slot, now_ms())) {
         fprintf(stderr, "userlog: disconnect write failed\n");
         return RUNTIME_JOURNAL_FAILED;
     }
-    return saved ? RUNTIME_RECORDS_OK : RUNTIME_PREFERENCES_FAILED;
+    return preferences;
 }
