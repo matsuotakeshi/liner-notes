@@ -125,15 +125,23 @@ static int apply(void *unused, const DurableRow *row) {
     publish_receipt(r, row->time);
     return 1;
 }
+
+/* A failed replay can already have applied summaries and details. Discard
+ * both on startup and when reopening a replacement on Windows. */
+static int replay_journal(void) {
+    if (!dj_open(&journal, journal_path, "LNDOWN01", apply, NULL)) {
+        download_repository_close();
+        return 0;
+    }
+    return 1;
+}
+
 int download_repository_open(const char *directory) {
     download_repository_close();
-    char path[4096];
-    int n = snprintf(path, sizeof(path), "%s/downloads.dat", directory);
-    if (n > 0 && (size_t)n < sizeof(path)) {
-        strcpy(journal_path, path);
-    }
-    return n > 0 && (size_t)n < sizeof(path) && dj_open(&journal, path, "LNDOWN01", apply, NULL);
+    int n = snprintf(journal_path, sizeof(journal_path), "%s/downloads.dat", directory);
+    return n > 0 && (size_t)n < sizeof(journal_path) && replay_journal();
 }
+
 void download_repository_close(void) {
     dj_close(&journal);
     free(receipts);
@@ -262,7 +270,7 @@ static int publish_retention(Durable next, const char *temp, const Retention *pl
     (void)plan;
     count = 0;
     memset(totals, 0, total_capacity * sizeof(*totals));
-    return dj_open(&journal, journal_path, "LNDOWN01", apply, NULL);
+    return replay_journal();
 #else
     if (!dj_adopt_snapshot(&journal, &next, journal_path) || !journal_sync_parent(journal_path)) {
         journal.broken = 1;
@@ -294,6 +302,9 @@ static int replace_receipts(const Retention *plan) {
 }
 
 int downloads_prune(Vault *v) {
+    if (!download_repository_ready()) {
+        return 0;
+    }
     if (!count) {
         return 1;
     }

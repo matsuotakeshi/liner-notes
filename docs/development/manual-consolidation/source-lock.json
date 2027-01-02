@@ -199,7 +199,7 @@
   "src/download_core.h": "6f5d6a58fd0e2ca6fa38cb4ea0ab414941f47ee1d0cdba7676d208840b5c8a38",
   "src/download_protocol.h": "c9b91c3d4da05fee21d54e4014b1d89e39203b4c3977786d7b8fd93ac941acec",
   "src/download_repository.h": "f29afbc0aea73717278f4548b5ed28279abb2fdc9bdf8ccdb297f7c50cde7984",
-  "src/download_store.c": "25bed2ca8fd386dd8229efacaba93f9df9926e9bba75a33ff335061cda5bd8bb",
+  "src/download_store.c": "940e513b825c40c2a5b8fa8d4f9be551c174f2fddeba2cd43f6462cc0e6b60f6",
   "help/en/adminfiles.txt": "15ec1a0cb3112a67e140f5e726639bcf8626868a9d1d102a54fcd23d5fc3122a",
   "src/vault_query_core.h": "4652e67f3ff7809a49a60dfaebb85f9b81ef663aca14df5ed9070e7db531ea87",
   "src/vault_query_core.c": "7ae2e81bfba0f5e4739239789913c0272ab6df3c33edab16973e309f22a2105c",
