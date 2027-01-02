@@ -22,6 +22,8 @@
 /test-runtime-display.exe
 /test-runtime-options
 /test-runtime-options.exe
+/test-runtime-limits
+/test-runtime-limits.exe
 /test-runtime-presentation
 /test-runtime-presentation.exe
 /test-runtime-door

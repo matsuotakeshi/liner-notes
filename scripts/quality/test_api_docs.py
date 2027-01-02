@@ -81,6 +81,7 @@ class SourceInventoryTests(unittest.TestCase):
             "runtime_options.h",
             "runtime_presentation.h",
             "runtime_site.h",
+            "runtime_limits.h",
         ):
             self.assertIn(name, headers)
         with self.assertRaisesRegex(ValueError, "INPUT"):
