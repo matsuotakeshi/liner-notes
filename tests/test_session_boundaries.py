@@ -368,6 +368,17 @@ class SessionBoundaries(unittest.TestCase):
                 text, r"->\s*core\s*\.\s*(?:board_grants|vault_grants)\s*\[[^]]+\]\s*=(?!=)", p.name
             )
 
+    def test_adapters_only_restore_accepted_mail_preferences(self):
+        writers = {'session_core_mail_notify', 'session_mail_notify', 'session_mail_notify_result'}
+        for unit in session_units():
+            if unit.name in {'session_core.c', 'session_ui.c'}:
+                continue
+            body = code(unit.read_text(encoding='utf-8'))
+            self.assertFalse(writers.intersection(re.findall(r'\b\w+\b', body)), unit.name)
+            self.assertNotRegex(
+                body, r'->\s*core\s*\.\s*mail_notify_(?:deny|revision)\s*=(?!=)', unit.name
+            )
+
     def test_ui_result_dispatch_is_after_core_receive(self):
         source = tokens((SRC / "session_ui.c").read_text(encoding="utf-8"))
         dispatcher = source.split("void session_result (", 1)[1].split(
