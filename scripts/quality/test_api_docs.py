@@ -96,6 +96,7 @@ class SourceInventoryTests(unittest.TestCase):
             "board.h",
             "catalog.h",
             "catalog_update_scope.h",
+            "moderation.h",
             "worker_thread.h",
             "board_worker.h",
             "board_store.h",
