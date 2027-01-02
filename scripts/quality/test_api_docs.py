@@ -93,6 +93,7 @@ class SourceInventoryTests(unittest.TestCase):
         headers = api_docs.EXTRA_HEADERS
         for name in (
             "board.h",
+            "worker_thread.h",
             "board_worker.h",
             "board_store.h",
             "board_journal.h",
