@@ -26,14 +26,31 @@ typedef enum {
     VAULT_PART /**< Partial upload name. */
 } VaultPayloadKind;
 
+/** @brief Assemble a complete vault path without exposing a truncated name.
+ * @param[in] root Borrowed directory, separate from the destination.
+ * @param[in] tail Borrowed internal basename with a leading slash.
+ * @param[out] out Caller buffer of VAULT_PATH_CAPACITY bytes, unchanged on failure.
+ * @return Nonzero if the path and its terminator fit.
+ */
+static inline int vault_join_path(const char *root, const char *tail,
+                                  char out[VAULT_PATH_CAPACITY]) {
+    size_t prefix = strlen(root);
+    size_t suffix = strlen(tail);
+    if (prefix >= VAULT_PATH_CAPACITY || suffix >= VAULT_PATH_CAPACITY - prefix) {
+        return 0;
+    }
+    memcpy(out, root, prefix);
+    memcpy(out + prefix, tail, suffix + 1);
+    return 1;
+}
+
 /** @brief Build the vault index path.
  * @param[in] root Validated, borrowed vault root.
  * @param[out] out Caller buffer of VAULT_PATH_CAPACITY bytes. Use only on success.
- * @return Nonzero if the complete path fits, zero on truncation or formatting failure.
+ * @return Nonzero on success, zero without writing if the path is too long.
  */
 static inline int vault_index_path(const char *root, char out[VAULT_PATH_CAPACITY]) {
-    int n = snprintf(out, VAULT_PATH_CAPACITY, "%s/" VAULT_INDEX_NAME, root);
-    return n > 0 && n < VAULT_PATH_CAPACITY;
+    return vault_join_path(root, "/" VAULT_INDEX_NAME, out);
 }
 
 /** @brief Build a numbered payload path with a minimum of eight decimal digits.
@@ -41,7 +58,7 @@ static inline int vault_index_path(const char *root, char out[VAULT_PATH_CAPACIT
  * @param[in] id Nonzero file number. Allocation enforces the site limit separately.
  * @param[in] kind Final or partial payload name.
  * @param[out] out Caller buffer of VAULT_PATH_CAPACITY bytes. Use only on success.
- * @return Nonzero on success, zero for invalid input, truncation or formatting failure.
+ * @return Nonzero on success, zero without writing on invalid input or insufficient space.
  */
 static inline int vault_payload_path(const char *root, uint32_t id, VaultPayloadKind kind,
                                      char out[VAULT_PATH_CAPACITY]) {
@@ -49,9 +66,10 @@ static inline int vault_payload_path(const char *root, uint32_t id, VaultPayload
         return 0;
     }
     const char *suffix = kind == VAULT_PART ? VAULT_PART_SUFFIX : VAULT_BIN_SUFFIX;
-    int n = snprintf(out, VAULT_PATH_CAPACITY, "%s/%0*" PRIu32 "%s", root, VAULT_PAYLOAD_DIGITS, id,
-                     suffix);
-    return n > 0 && n < VAULT_PATH_CAPACITY;
+    /* UINT32_MAX with the longer of the two on-disk suffixes. */
+    char tail[sizeof("/4294967295" VAULT_PART_SUFFIX)];
+    int n = snprintf(tail, sizeof(tail), "/%0*" PRIu32 "%s", VAULT_PAYLOAD_DIGITS, id, suffix);
+    return n > 0 && (size_t)n < sizeof(tail) && vault_join_path(root, tail, out);
 }
 
 /** @brief Recognize a canonical disk name independently of allocation policy.
