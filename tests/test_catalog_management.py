@@ -63,6 +63,8 @@ def check_delegated_moves(sigop):
     expect(sigop, 'BOARDSET 5|3|all|member|Created|delegated', b'BOARD UPDATED 5')
     expect(sigop, 'BOARDSET 5|2|all|member|Moved|within scope', b'BOARD UPDATED 5')
     expect(sigop, 'BOARDSET 5|4|all|member|Escape|denied', b'ERR catalog syntax')
+    expect(sigop, 'BOARDSET 5|0|all|member|Move to root|denied', b'ERR catalog syntax')
+    expect(sigop, 'BOARDSET 7|0|all|member|New root|denied', b'ERR catalog syntax')
     expect(sigop, 'BOARDSET 4|2|all|member|Take over|denied', b'ERR catalog syntax')
     expect(sigop, 'BOARDSET 2|5|all|member|Cycle|denied', b'ERR catalog syntax')
     expect(sigop, 'BOARDINFO 5', b'BOARDSETTING 5|2|all|member|Moved|within scope')
