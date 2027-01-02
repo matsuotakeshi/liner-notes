@@ -123,6 +123,7 @@ EXTRA_HEADERS = (
     "runtime_deadlines.h",
     "runtime_socket.h",
     "runtime_poll.h",
+    "zmodem_host.h",
     "vault_policy.h",
     "vault_record.h",
 )
