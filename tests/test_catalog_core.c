@@ -199,6 +199,26 @@ static void update_authority_and_input(const char *text) {
     puts("PASS: invalid/oversized input and durable failures do not return an updated board ID");
 }
 
+static void root_authority(void) {
+    CatalogActor actor = reset();
+    uint32_t id = 99;
+    /* Editing a delegated root requires authority on that board, not a parent. */
+    config.parent = 0;
+    assert(catalog_core_update(&actor, "2|0|all|member|move|", &id) == CATALOG_CORE_INVALID);
+    assert(!id && !saves);
+    parents[2] = 0;
+    assert(catalog_core_update(&actor, "2|0|all|member|edit|", &id) == CATALOG_CORE_OK);
+    assert(id == 2 && saves == 1);
+
+    config.id = 4;
+    assert(catalog_core_update(&actor, "4|0|all|member|create|", &id) == CATALOG_CORE_INVALID);
+    assert(!id && saves == 1);
+    admin = 1;
+    assert(catalog_core_update(&actor, "4|0|all|member|create|", &id) == CATALOG_CORE_OK);
+    assert(id == 4 && saves == 2);
+    puts("PASS: delegation permits editing an existing root but not moving or creating a root");
+}
+
 static void role_list_visibility(void) {
     CatalogActor actor;
     CatalogRoles roles;
@@ -322,6 +342,7 @@ int main(void) {
     const char *text = "002|1|all|member|title|description";
     settings_snapshot();
     update_authority_and_input(text);
+    root_authority();
     role_list_visibility();
     history_page_boundaries();
     catalog_rejections(text);

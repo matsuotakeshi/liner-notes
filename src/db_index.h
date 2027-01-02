@@ -1,8 +1,10 @@
 #include "storage_sqlite.h"
 #ifndef LN_DB_INDEX_H
 #define LN_DB_INDEX_H
-/* Rebuildable SQLite working indexes. Durable journals remain authoritative.
- * Each cache has one owner. A borrowed cell may be reused after 128 other keys.
+/** @file
+ * @brief Rebuildable SQLite working indexes. Durable journals remain authoritative.
+ *
+ * Each cache has one owner. Borrowed cells expire on eviction, reset or release.
  * Index errors fail closed; no fall back to incomplete authorization state. */
 #include <sqlite3.h>
 #include <errno.h>
@@ -16,41 +18,52 @@
 #else
 #include <unistd.h>
 #endif
-#define DB_CELLS 128
+#define DB_CELLS 128 /**< Number of resident slots in each cache. */
 #ifndef _WIN32
 #include <sys/stat.h>
 #endif
+/** @brief One replaceable cache entry. */
 typedef struct {
-    uint64_t id, age;
-    void *data; /* NULL until this slot is populated. */
+    uint64_t id;  /**< Logical key. */
+    uint64_t age; /**< Last access counter. */
+    void *data;   /**< Owned bytes, NULL until populated. */
 } DbCell;
 
+/** @brief Prepared statements owned by the optional search table. */
 typedef enum {
-    DB_SEARCH_INSERT,
-    DB_SEARCH_RETITLE,
-    DB_SEARCH_ASCENDING,
-    DB_SEARCH_DESCENDING,
-    DB_SEARCH_OPERATIONS
+    DB_SEARCH_INSERT,     /**< Add a row. */
+    DB_SEARCH_RETITLE,    /**< Replace title only. */
+    DB_SEARCH_ASCENDING,  /**< Find the next candidate. */
+    DB_SEARCH_DESCENDING, /**< Find the preceding candidate. */
+    DB_SEARCH_OPERATIONS  /**< Number of statement slots. */
 } DbSearchOperation;
 
+/** @brief A single-owner working transaction and its replaceable cell cache. */
 typedef struct {
-    sqlite3 *sql;
-    sqlite3_stmt *get, *put;
-    sqlite3_stmt *search[DB_SEARCH_OPERATIONS];
-    size_t size;
-    uint64_t clock;
-    unsigned recent;
-    DbCell cells[DB_CELLS];
+    sqlite3 *sql;                               /**< Connection, NULL while closed. */
+    sqlite3_stmt *get;                          /**< Read statement. */
+    sqlite3_stmt *put;                          /**< Write statement. */
+    sqlite3_stmt *search[DB_SEARCH_OPERATIONS]; /**< Lazily allocated search queries. */
+    size_t size;                                /**< Bytes per cell. */
+    uint64_t clock;                             /**< Access counter. */
+    unsigned recent;                            /**< Last slot selected. */
+    DbCell cells[DB_CELLS];                     /**< Resident cache. */
 } DbIndex;
 
 #ifdef _WIN32
-typedef int64_t DbSourceOffset;
+typedef int64_t DbSourceOffset; /**< Platform source cursor type. */
 #else
-typedef off_t DbSourceOffset;
+typedef off_t DbSourceOffset; /**< Platform source cursor type. */
 #endif
 
 /* Borrow the locked source. POSIX descriptors may also name SQLite streams.
  * Issue one operation at a time so each caller retains its own retry policy. */
+/** @brief Seek a borrowed locked journal or storage stream.
+ * @param fd Source descriptor.
+ * @param offset Displacement in bytes.
+ * @param origin Seek origin understood by the backend.
+ * @return New offset, or a negative value on failure.
+ */
 static inline DbSourceOffset db_source_seek(int fd, DbSourceOffset offset, int origin) {
 #ifdef _WIN32
     return _lseeki64(fd, offset, origin);
@@ -59,6 +72,12 @@ static inline DbSourceOffset db_source_seek(int fd, DbSourceOffset offset, int o
 #endif
 }
 
+/** @brief Perform a single read without retrying.
+ * @param fd Borrowed locked source.
+ * @param buffer Writable memory for the requested bytes.
+ * @param bytes Maximum byte count.
+ * @return Bytes obtained, zero at EOF or a negative value on failure.
+ */
 static inline ssize_t db_source_read(int fd, void *buffer, uint32_t bytes) {
 #ifdef _WIN32
     return _read(fd, buffer, bytes);
@@ -69,6 +88,14 @@ static inline ssize_t db_source_read(int fd, void *buffer, uint32_t bytes) {
 
 /* Rebuildable cells carry offsets and byte counts. Validate them at the file
  * read boundary as well as when the authoritative journal is indexed. */
+/** @brief Read an indexed byte range, retrying interrupted reads.
+ * @param fd Borrowed source. The file position may change.
+ * @param offset First byte in the source.
+ * @param bytes Exact byte count, excluding the terminator.
+ * @param out Caller buffer, cleared on failure when writable.
+ * @param capacity Buffer size including space for the terminator.
+ * @return Nonzero for a complete terminated result or zero for invalid bounds or I/O failure.
+ */
 static inline int db_read_text(int fd, uint64_t offset, uint32_t bytes, char *out,
                                size_t capacity) {
     if (!out || !capacity) {
@@ -98,16 +125,30 @@ static inline int db_read_text(int fd, uint64_t offset, uint32_t bytes, char *ou
     return 1;
 }
 
+/** @brief Report the working-index error and terminate with failure.
+ * @param d Index whose connection may still be NULL.
+ */
 static inline void db_die(DbIndex *d) {
     fprintf(stderr, "SQLite working index failed: %s\n",
             d->sql ? sqlite3_errmsg(d->sql) : "allocation/open");
     exit(EXIT_FAILURE);
 }
+/** @brief Execute internal SQL or terminate on error.
+ * @param d Open index owning the connection.
+ * @param sql Borrowed statement text.
+ */
 static inline void db_exec(DbIndex *d, const char *sql) {
     if (sqlite3_exec(d->sql, sql, NULL, NULL, NULL) != SQLITE_OK) {
         db_die(d);
     }
 }
+/** @brief Begin a working transaction and prepare cell access, terminating on failure.
+ * @param d Zeroed destination, owned until close or discard.
+ * @param base Borrowed path prefix or NULL for a temporary database.
+ * @param suffix Internal filename component used with a non-NULL base.
+ * @param size Bytes in each cell.
+ * @param cached Nonzero to retain cells pending checkpoint validation.
+ */
 static inline void db_open_mode(DbIndex *d, const char *base, const char *suffix, size_t size,
                                 int cached) {
     char path[4096] = "";
@@ -145,18 +186,36 @@ static inline void db_open_mode(DbIndex *d, const char *base, const char *suffix
         db_die(d);
     }
 }
+/** @brief Open a fresh working index and clear previous cells and checkpoint.
+ * @param d Zeroed destination owned by the caller.
+ * @param base Borrowed prefix or NULL for temporary storage.
+ * @param suffix Index name appended to the prefix.
+ * @param size Byte width of one cell.
+ */
 static inline void db_open(DbIndex *d, const char *base, const char *suffix, size_t size) {
     db_open_mode(d, base, suffix, size, 0);
 }
+/** @brief Open an index for reuse. Validate the checkpoint before using its contents.
+ * @param d Zeroed destination owned by the caller.
+ * @param base Borrowed prefix or NULL for temporary storage.
+ * @param suffix Index name appended to the prefix.
+ * @param size Expected cell width in bytes.
+ */
 static inline void db_open_cached(DbIndex *d, const char *base, const char *suffix, size_t size) {
     db_open_mode(d, base, suffix, size, 1);
 }
+/** @brief Free all resident buffers without writing them.
+ * @param d Exclusive owner. Clear its slots before any further use.
+ */
 static inline void db_free_cells(DbIndex *d) {
     for (unsigned i = 0; i < DB_CELLS; i++) {
         free(d->cells[i].data);
     }
 }
 
+/** @brief Invalidate borrowed cells and erase the working rows and checkpoint.
+ * @param d Open index. Its separate search table is unaffected.
+ */
 static inline void db_reset(DbIndex *d) {
     db_free_cells(d);
     memset(d->cells, 0, sizeof(d->cells));
@@ -164,7 +223,7 @@ static inline void db_reset(DbIndex *d) {
     db_exec(d, "DELETE FROM cells;DELETE FROM checkpoint;");
 }
 
-/** Hash a source without a stored revision, including its byte count.
+/** @brief Hash a source without a stored revision, including its byte count.
  * @param h Borrowed digest context for this group of indexes.
  * @param fd Already locked descriptor. Do not reopen it or release its lock.
  * @return Zero on seek, read or digest failure. After rewinding, always
@@ -197,6 +256,11 @@ static inline int db_hash_contents(EVP_MD_CTX *h, int fd) {
 
 /* An unavailable revision permits a full read. A lookup error invalidates
  * the group and must never fall back to hashing a different source. */
+/** @brief Append the stored revision or, only if unavailable, the full source digest input.
+ * @param h Borrowed group digest context.
+ * @param fd Borrowed locked descriptor.
+ * @return Nonzero on success. Discard the digest on failure.
+ */
 static inline int db_hash_source(EVP_MD_CTX *h, int fd) {
     unsigned char revision[32];
     int stored = storage_signature(fd, revision);
@@ -209,7 +273,7 @@ static inline int db_hash_source(EVP_MD_CTX *h, int fd) {
     return db_hash_contents(h, fd);
 }
 
-/** Build a checkpoint key in descriptor order, using the caller's ABI marker.
+/** @brief Build a checkpoint key in descriptor order, using the caller's ABI marker.
  * @param fds Borrowed locked descriptors. Closing a duplicate can drop POSIX locks.
  * @param count Number of sources in the group.
  * @param digest Output for a successful computation only.
@@ -237,19 +301,30 @@ static inline int db_signature(const int *fds, unsigned count, unsigned char dig
     return ok;
 }
 
+/** @brief Signature shared by indexes backed by the same locked sources. */
 typedef struct {
-    unsigned char digest[32];
-    int valid;
+    unsigned char digest[32]; /**< Signature bytes when valid. */
+    int valid;                /**< Nonzero on successful computation. */
 } DbCheckpointSignature;
 
-/** Share one signature only within a locked load or store. A failed signature
- * invalidates the entire group. Always compute a fresh one at shutdown. */
+/** @brief Compute a fresh signature for one locked load or store.
+ * @param fds Borrowed source descriptors in stable order.
+ * @param count Number of descriptors.
+ * @return Signature by value. A false valid flag prevents reuse of the entire group.
+ */
 static inline DbCheckpointSignature db_checkpoint_signature(const int *fds, unsigned count) {
     DbCheckpointSignature signature = {0};
     signature.valid = db_signature(fds, count, signature.digest);
     return signature;
 }
 
+/** @brief Advance a checkpoint query once and compare its metadata layout.
+ * @param q Prepared query retained by the caller.
+ * @param signature Valid signature of the locked sources.
+ * @param size Expected metadata bytes.
+ * @param cell_size Expected bytes per cell.
+ * @return Nonzero only for a matching row, left positioned for reading.
+ */
 static inline int db_checkpoint_valid(sqlite3_stmt *q, const DbCheckpointSignature *signature,
                                       size_t size, size_t cell_size) {
     return sqlite3_step(q) == SQLITE_ROW &&
@@ -260,8 +335,14 @@ static inline int db_checkpoint_valid(sqlite3_stmt *q, const DbCheckpointSignatu
            sqlite3_column_int(q, 3) == 6501;
 }
 
-/** Borrow all indexes for this call. Use meta only on success: it holds the first
- * valid row while later rows are checked against it, before statement finalization. */
+/** @brief Require a matching checkpoint and identical metadata across all indexes.
+ * @param indexes Borrowed open indexes in group order.
+ * @param count Number of indexes.
+ * @param signature Signature computed while holding the source locks.
+ * @param meta Caller buffer. A failed comparison may leave the first row here.
+ * @param size Required metadata length in bytes.
+ * @return Nonzero for agreement. Otherwise rebuild the group. Prepare errors are fatal.
+ */
 static inline int db_checkpoint_load_group(DbIndex *const *indexes, size_t count,
                                            const DbCheckpointSignature *signature, void *meta,
                                            size_t size) {
@@ -292,11 +373,24 @@ static inline int db_checkpoint_load_group(DbIndex *const *indexes, size_t count
     return agree;
 }
 
+/** @brief Validate one checkpoint against the locked sources.
+ * @param d Open index.
+ * @param signature Borrowed source signature.
+ * @param meta Caller buffer, usable only on success.
+ * @param size Expected metadata bytes.
+ * @return Nonzero for a matching checkpoint, zero to rebuild.
+ */
 static inline int db_checkpoint_load(DbIndex *d, const DbCheckpointSignature *signature, void *meta,
                                      size_t size) {
     return db_checkpoint_load_group(&d, 1, signature, meta, size);
 }
 
+/** @brief Stage one checkpoint or erase it if the source signature is invalid.
+ * @param d Index to update. A closed index is skipped.
+ * @param signature Borrowed signature for this store.
+ * @param meta Metadata borrowed until the statement is finalized in this call.
+ * @param size Metadata length representable as an int.
+ */
 static inline void db_checkpoint_store(DbIndex *d, const DbCheckpointSignature *signature,
                                        const void *meta, size_t size) {
     if (!d->sql) {
@@ -320,7 +414,13 @@ static inline void db_checkpoint_store(DbIndex *d, const DbCheckpointSignature *
     sqlite3_finalize(q);
 }
 
-/** Write or invalidate all indexes in the same order used for restoration. */
+/** @brief Stage each checkpoint in restoration order, leaving commits to the owners.
+ * @param indexes Borrowed group of working indexes.
+ * @param count Number of indexes.
+ * @param signature Common signature, invalid to remove checkpoints.
+ * @param meta Shared metadata borrowed for this call.
+ * @param size Metadata length in bytes.
+ */
 static inline void db_checkpoint_store_group(DbIndex *const *indexes, size_t count,
                                              const DbCheckpointSignature *signature,
                                              const void *meta, size_t size) {
@@ -329,6 +429,10 @@ static inline void db_checkpoint_store_group(DbIndex *const *indexes, size_t cou
     }
 }
 
+/** @brief Stage a populated cell in the working transaction, retaining the allocation.
+ * @param d Open owner of the prepared write statement.
+ * @param c Borrowed slot, ignored if empty.
+ */
 static inline void db_save(DbIndex *d, DbCell *c) {
     if (!c->data) {
         return;
@@ -344,6 +448,11 @@ static inline void db_save(DbIndex *d, DbCell *c) {
 
 /* Fill from the end. Cells are never freed individually, so the first empty
  * cell ends the search. For a full cache prefer the lowest index on age ties. */
+/** @brief Select a cache hit, empty slot or least recently used slot without modifying it.
+ * @param d Open index to inspect.
+ * @param id Requested cell key.
+ * @return Slot number. Equal ages prefer the lowest index.
+ */
 static inline unsigned db_cell_slot(const DbIndex *d, uint64_t id) {
     const DbCell *last = &d->cells[d->recent];
     if (last->data && last->id == id) {
@@ -363,6 +472,11 @@ static inline unsigned db_cell_slot(const DbIndex *d, uint64_t id) {
     return oldest;
 }
 
+/** @brief Save the previous cell and reuse its buffer for a new key.
+ * @param d Owner of the working transaction.
+ * @param cell Selected slot. Prior borrows expire on replacement.
+ * @param id Key to load. Missing rows yield zeroed bytes.
+ */
 static inline void db_replace_cell(DbIndex *d, DbCell *cell, uint64_t id) {
     db_save(d, cell);
     if (!cell->data) {
@@ -387,6 +501,11 @@ static inline void db_replace_cell(DbIndex *d, DbCell *cell, uint64_t id) {
     cell->id = id;
 }
 
+/** @brief Obtain a mutable cell and refresh its age.
+ * @param d Open single-owner cache.
+ * @param id Cell key, independent of its slot.
+ * @return Borrowed bytes. Copy before another lookup can evict the slot or the cache is reset.
+ */
 static inline void *db_at(DbIndex *d, uint64_t id) {
     if (!d->sql) {
         db_die(d);
@@ -400,6 +519,9 @@ static inline void *db_at(DbIndex *d, uint64_t id) {
     return cell->data;
 }
 
+/** @brief Write resident cells to the working transaction without committing.
+ * @param d Borrowed index, ignored when closed.
+ */
 static inline void db_flush(DbIndex *d) {
     if (!d->sql) {
         return;
@@ -410,6 +532,12 @@ static inline void db_flush(DbIndex *d) {
 }
 
 /* Each slot belongs to one connection. Release it before replacing the table or closing. */
+/** @brief Reuse a cached statement or prepare it on first access.
+ * @param d Connection owner.
+ * @param slot Caller-owned slot dedicated to this connection and query.
+ * @param sql Borrowed SQL used only when the slot is empty.
+ * @return Borrowed statement or NULL on preparation failure.
+ */
 static inline sqlite3_stmt *db_statement_try_prepare(DbIndex *d, sqlite3_stmt **slot,
                                                      const char *sql) {
     if (!*slot && sqlite3_prepare_v2(d->sql, sql, -1, slot, NULL) != SQLITE_OK) {
@@ -418,6 +546,12 @@ static inline sqlite3_stmt *db_statement_try_prepare(DbIndex *d, sqlite3_stmt **
     return *slot;
 }
 
+/** @brief Require a reusable statement, terminating on preparation failure.
+ * @param d Open index owning the statement connection.
+ * @param slot Persistent slot for exactly one query.
+ * @param sql Borrowed SQL for initial preparation.
+ * @return Borrowed statement to reset after use and finalize before closing the owner.
+ */
 static inline sqlite3_stmt *db_statement_prepare(DbIndex *d, sqlite3_stmt **slot, const char *sql) {
     sqlite3_stmt *statement = db_statement_try_prepare(d, slot, sql);
     if (!statement) {
@@ -426,18 +560,29 @@ static inline sqlite3_stmt *db_statement_prepare(DbIndex *d, sqlite3_stmt **slot
     return statement;
 }
 
-/** Finish the cursor and release all borrowed SQLITE_STATIC text before returning.
- * Discard the statement on failure. */
+/** @brief Finish a cursor and clear its bindings on success.
+ * @param statement Borrowed statement. On failure finalize it before releasing bound data.
+ * @return Nonzero if reset and clear both succeeded, zero if the statement must be discarded.
+ */
 static inline int db_statement_try_reset(sqlite3_stmt *statement) {
     return sqlite3_reset(statement) == SQLITE_OK && sqlite3_clear_bindings(statement) == SQLITE_OK;
 }
 
+/** @brief Reset and clear bindings or terminate on error.
+ * @param d Connection owner used for error reporting.
+ * @param statement Borrowed statement, reusable when this returns.
+ */
 static inline void db_statement_reset(DbIndex *d, sqlite3_stmt *statement) {
     if (!db_statement_try_reset(statement)) {
         db_die(d);
     }
 }
 
+/** @brief Finalize each statement and clear its slot, terminating on error.
+ * @param d Connection owner for diagnostics.
+ * @param slots Writable array of statements or NULL entries.
+ * @param count Number of slots.
+ */
 static inline void db_statements_finalize(DbIndex *d, sqlite3_stmt **slots, unsigned count) {
     for (unsigned i = 0; i < count; i++) {
         if (sqlite3_finalize(slots[i]) != SQLITE_OK) {
@@ -449,6 +594,9 @@ static inline void db_statements_finalize(DbIndex *d, sqlite3_stmt **slots, unsi
 
 /* Release the remaining resources after ending the working transaction.
  * The owner finalizes any index-specific statements before either exit. */
+/** @brief Release internal statements and buffers after ending the transaction.
+ * @param d Owner with search and caller-specific statements finalized. Cleared on return.
+ */
 static inline void db_release(DbIndex *d) {
     sqlite3_finalize(d->get);
     sqlite3_finalize(d->put);
@@ -457,7 +605,9 @@ static inline void db_release(DbIndex *d) {
     memset(d, 0, sizeof(*d));
 }
 
-/** Commit on orderly shutdown, including cells still resident in memory. */
+/** @brief Flush resident cells, commit and release all cache storage.
+ * @param d Index with caller-specific statements finalized. A closed index is ignored.
+ */
 static inline void db_close(DbIndex *d) {
     if (!d->sql) {
         return;
@@ -468,7 +618,9 @@ static inline void db_close(DbIndex *d) {
     db_release(d);
 }
 
-/** Drop a partially built index without publishing cached or evicted cells. */
+/** @brief Rollback a failed rebuild without saving resident cells.
+ * @param d Index with caller-specific statements finalized. A closed index is ignored.
+ */
 static inline void db_discard(DbIndex *d) {
     if (!d->sql) {
         return;
@@ -480,6 +632,9 @@ static inline void db_discard(DbIndex *d) {
     db_release(d);
 }
 
+/** @brief Replace the search table and invalidate all borrowed search statements.
+ * @param d Open working index for the new trigram table.
+ */
 static inline void db_search_open(DbIndex *d) {
     db_statements_finalize(d, d->search, DB_SEARCH_OPERATIONS);
     db_exec(
@@ -487,8 +642,10 @@ static inline void db_search_open(DbIndex *d) {
         "DROP TABLE IF EXISTS search;CREATE VIRTUAL TABLE search USING fts5(title,body,tokenize='trigram case_sensitive 1');");
 }
 
-/** Borrow one statement from the owning index until db_statement_reset().
- * Prepare lazily because other working indexes have no search table.
+/** @brief Prepare or borrow one search statement from the index.
+ * @param d Open owner with a search table.
+ * @param operation Valid operation below DB_SEARCH_OPERATIONS.
+ * @return Borrowed statement, to reset before reuse.
  */
 static inline sqlite3_stmt *db_search_statement(DbIndex *d, DbSearchOperation operation) {
     static const char *const sql[DB_SEARCH_OPERATIONS] = {
@@ -502,6 +659,13 @@ static inline sqlite3_stmt *db_search_statement(DbIndex *d, DbSearchOperation op
     return db_statement_prepare(d, &d->search[operation], sql[operation]);
 }
 
+/** @brief Insert a search row and release the borrowed bindings.
+ * @param d Open search index.
+ * @param id New positive row number representable as an int.
+ * @param title Borrowed terminated title.
+ * @param body Borrowed body text.
+ * @param length Body size in bytes representable as an int.
+ */
 static inline void db_search_set(DbIndex *d, uint32_t id, const char *title, const char *body,
                                  size_t length) {
     sqlite3_stmt *q = db_search_statement(d, DB_SEARCH_INSERT);
@@ -514,6 +678,11 @@ static inline void db_search_set(DbIndex *d, uint32_t id, const char *title, con
     db_statement_reset(d, q);
 }
 
+/** @brief Update the title for a matching row without inserting a missing one.
+ * @param d Open search index.
+ * @param id Positive row number representable as an int.
+ * @param title New terminated title, borrowed for this call.
+ */
 static inline void db_search_title(DbIndex *d, uint32_t id, const char *title) {
     sqlite3_stmt *q = db_search_statement(d, DB_SEARCH_RETITLE);
     if (sqlite3_bind_text(q, 1, title, -1, SQLITE_STATIC) != SQLITE_OK ||
@@ -525,6 +694,10 @@ static inline void db_search_title(DbIndex *d, uint32_t id, const char *title) {
 
 /* FTS5 needs three characters. Short terms (including "*") leave the
  * starting candidate to the caller's normal matching rules. */
+/** @brief Count leading bytes in a validated UTF-8 query.
+ * @param query Borrowed terminated search text.
+ * @return Nonzero when at least three characters can form a trigram.
+ */
 static inline int db_search_has_trigram(const char *query) {
     unsigned chars = 0;
     for (const unsigned char *p = (const unsigned char *)query; *p; p++) {
@@ -539,10 +712,14 @@ static inline int db_search_has_trigram(const char *query) {
     return 0;
 }
 
-/* Leave space for a doubled quote, closing quote and terminator at each byte. */
+/** @brief Leave space for a doubled quote, closing quote and terminator at each byte. */
 enum { DB_SEARCH_PHRASE_SIZE = 2 * 80 + 4 };
 
-/* Quote a literal for MATCH and return its byte count without the terminator. */
+/** @brief Quote a bounded literal for MATCH, doubling embedded quotes.
+ * @param query Borrowed terminated text, limited by the phrase buffer.
+ * @param phrase Caller storage of DB_SEARCH_PHRASE_SIZE bytes.
+ * @return Encoded byte count excluding the terminator.
+ */
 static inline int db_search_phrase(const char *query, char phrase[DB_SEARCH_PHRASE_SIZE]) {
     int n = 0;
     phrase[n++] = '"';
@@ -557,6 +734,14 @@ static inline int db_search_phrase(const char *query, char phrase[DB_SEARCH_PHRA
     return n;
 }
 
+/** @brief Find a candidate for the caller to check against normal visibility and match rules.
+ * @param d Open index with a search table.
+ * @param start Inclusive starting row representable as an int.
+ * @param query Borrowed terminated plain-text query.
+ * @param descending Nonzero to search towards lower row numbers.
+ * @return Matching row, zero if none, or start unchanged for queries shorter than three
+ *     characters.
+ */
 static inline uint32_t db_search_next(DbIndex *d, uint32_t start, const char *query,
                                       int descending) {
     if (!db_search_has_trigram(query)) {

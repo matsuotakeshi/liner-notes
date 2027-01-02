@@ -15,33 +15,45 @@
 #include <pthread.h>
 #endif
 
+/** @brief Stack size in bytes requested for each queue consumer. */
 enum { WORKER_STACK_BYTES = 32 * 1024 * 1024 };
 
+/** @brief Queue-owned synchronization state. Keep its address stable through join. */
 typedef struct {
 #ifdef _WIN32
-    CRITICAL_SECTION mutex;
-    CONDITION_VARIABLE condition;
-    HANDLE handle;
+    CRITICAL_SECTION mutex;       /**< Protects queue data and stop predicate. */
+    CONDITION_VARIABLE condition; /**< Wakes the sole consumer. */
+    HANDLE handle;                /**< Valid only after startup and before join. */
 #else
-    pthread_mutex_t mutex;
-    pthread_cond_t condition;
-    pthread_t handle;
+    pthread_mutex_t mutex;    /**< Protects queue data and stop predicate. */
+    pthread_cond_t condition; /**< Wakes the sole consumer. */
+    pthread_t handle;         /**< Valid only after startup and before join. */
 #endif
-    void (*consume)(void);
+    void (*consume)(void); /**< Borrowed callback invoked once without holding the lock. */
 } WorkerThread;
 
 #ifdef _WIN32
+/** @brief Initial state for one static worker before the first start. */
 #define WORKER_THREAD_INITIALIZER {0}
 
+/** @brief Enter the consumer from the platform thread runtime.
+ * @param context Borrowed WorkerThread passed by worker_start, live until join.
+ * @return Zero for the Windows thread runtime.
+ */
 static unsigned __stdcall worker_entry(void *context) {
     WorkerThread *thread = context;
     thread->consume();
     return 0;
 }
 #else
+/** @brief Initial state for one static worker before the first start. */
 #define WORKER_THREAD_INITIALIZER                                                                  \
     {.mutex = PTHREAD_MUTEX_INITIALIZER, .condition = PTHREAD_COND_INITIALIZER}
 
+/** @brief Enter the consumer from the platform thread runtime.
+ * @param context Borrowed WorkerThread passed by worker_start, live until join.
+ * @return NULL for the joining POSIX thread.
+ */
 static void *worker_entry(void *context) {
     WorkerThread *thread = context;
     thread->consume();
@@ -49,7 +61,9 @@ static void *worker_entry(void *context) {
 }
 #endif
 
-/** Acquire this queue's lock. Pair with worker_unlock on the same thread. */
+/** @brief Acquire this queue's lock. Pair with worker_unlock on the same thread.
+ * @param thread Live queue whose lock the caller does not hold.
+ */
 static inline void worker_lock(WorkerThread *thread) {
 #ifdef _WIN32
     EnterCriticalSection(&thread->mutex);
@@ -58,7 +72,9 @@ static inline void worker_lock(WorkerThread *thread) {
 #endif
 }
 
-/** Release the calling thread's queue lock. */
+/** @brief Release the calling thread's queue lock.
+ * @param thread Live queue currently locked by this caller.
+ */
 static inline void worker_unlock(WorkerThread *thread) {
 #ifdef _WIN32
     LeaveCriticalSection(&thread->mutex);
@@ -67,7 +83,9 @@ static inline void worker_unlock(WorkerThread *thread) {
 #endif
 }
 
-/** Signal the consumer with its queue locked, after publishing a state change. */
+/** @brief Signal the consumer with its queue locked, after publishing a state change.
+ * @param thread Borrowed worker whose queue the producer has locked.
+ */
 static inline void worker_wake(WorkerThread *thread) {
 #ifdef _WIN32
     WakeConditionVariable(&thread->condition);
@@ -76,7 +94,9 @@ static inline void worker_wake(WorkerThread *thread) {
 #endif
 }
 
-/** Sleep with the lock released. Recheck the predicate under the reacquired lock. */
+/** @brief Sleep with the lock released. Recheck the predicate under the reacquired lock.
+ * @param thread Borrowed worker with the queue locked on entry and return.
+ */
 static inline void worker_wait(WorkerThread *thread) {
 #ifdef _WIN32
     SleepConditionVariableCS(&thread->condition, &thread->mutex, INFINITE);
@@ -85,8 +105,11 @@ static inline void worker_wait(WorkerThread *thread) {
 #endif
 }
 
-/** Start a non-NULL consumer on a static WORKER_THREAD_INITIALIZER instance.
- * The consumer enters unlocked. Join exactly once on success, never on failure.
+/** @brief Start a non-NULL consumer on a static WORKER_THREAD_INITIALIZER instance.
+ * The consumer enters unlocked and may run before this function returns.
+ * @param thread Idle queue worker, owned by the caller through join.
+ * @param consume Borrowed callback that stays valid until the consumer exits.
+ * @return Nonzero if started and requiring one join, zero if no thread was started.
  */
 static inline int worker_start(WorkerThread *thread, void (*consume)(void)) {
     thread->consume = consume;
@@ -115,7 +138,7 @@ static inline int worker_start(WorkerThread *thread, void (*consume)(void)) {
 #endif
 }
 
-/** Signal stop under the queue lock, then join without holding it.
+/** @brief Signal stop under the queue lock, then join without holding it.
  * Call once after producers stop. The consumer decides which jobs to drain or revoke.
  * @param thread Started worker owned by the calling thread.
  * @param ending Queue-owned flag, read under this lock until the consumer exits.

@@ -9,23 +9,26 @@
  */
 #include <stdint.h>
 
-enum { BOARD_BRANCH_SLOTS = 128 };
+/** @brief Bounded scratch space for one ascending scan. */
+enum { BOARD_BRANCH_SLOTS = 128 /**< Entries retained by ID modulo this size. */ };
 
+/** @brief A cached membership decision, valid only for the exact article ID. */
 typedef struct {
-    uint32_t id;
-    int selected;
+    uint32_t id;  /**< One-based article number, zero if unused. */
+    int selected; /**< Positive for a member of the branch, zero otherwise. */
 } BoardBranchEntry;
 
+/** @brief Caller-owned cache for one branch of an unchanged tree. */
 typedef struct {
-    uint32_t root;
-    BoardBranchEntry recent[BOARD_BRANCH_SLOTS];
+    uint32_t root; /**< First ID to inspect, included without a parent lookup. */
+    BoardBranchEntry recent[BOARD_BRANCH_SLOTS]; /**< Recently visited articles. */
 } BoardBranchScan;
 
-/** Select an article using the parent's result, including withdrawn parents.
- * @param scan Zero-initialized except for root. Discard before changing any parent.
- * @param id Current article, at or after the chosen root.
- * @param parent Parent ID from the current metadata, zero for a top-level article.
- * @param contains Test an older ancestor against the root if its slot was reused.
+/** @brief Select an article using the parent's result, including withdrawn parents.
+ * @param[in,out] scan Zero-initialized except for root. Discard before changing any parent.
+ * @param[in] id Current article in ascending ID order, at or after the chosen root.
+ * @param[in] parent Parent ID from the current metadata, zero for a top-level article.
+ * @param[in] contains Borrowed ancestry lookup for an evicted parent. Return negative on error.
  * @return One for members, zero for other articles, negative on invalid ancestry
  * or a failed lookup. Stop the scan on error.
  */

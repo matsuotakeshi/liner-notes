@@ -46,22 +46,40 @@ static inline int board_scan_append(MmmScanList *list, uint32_t board,
     return 1;
 }
 
-/** Handle BOARD_NOTE_VIEW, including MMM rules and the separate BIG-Model list. */
+/** @brief Handle BOARD_NOTE_VIEW using distinct MMM and BIG-Model lists.
+ * @param[in] request Borrowed note, signature, list or checkpoint operation.
+ * @param[in,out] result Worker reply. A window alone does not imply the list load succeeded.
+ */
 void board_note_execute(const BoardRequest *request, BoardResult *result);
 
-/** Handle BOARD_WWIV, keeping the menu flags independent of the file date. */
+/** @brief Handle BOARD_WWIV without conflating menu flags and the file date.
+ * @param[in] request Borrowed member and article operation.
+ * @param[in,out] result Worker reply with action, requested page or setting, and failure state.
+ */
 void board_wwiv_execute(const BoardRequest *request, BoardResult *result);
 
-/** Handle BOARD_ERIKA, including append pages and the member's display mode. */
+/** @brief Handle BOARD_ERIKA append pages, scan list and display mode.
+ * @param[in] request Borrowed action with the member epoch, grants and page cursor.
+ * @param[in,out] result Worker reply. A successful structured page receives a copy.
+ */
 void board_erika_execute(const BoardRequest *request, BoardResult *result);
 
-/** Handle BOARD_WANI queries, subscriptions, views and sequencer operations. */
+/** @brief Handle BOARD_WANI queries, board changes, settings and sequencer operations.
+ * @param[in] request Borrowed operation with the current identity and board grants.
+ * @param[in,out] result Worker reply. Honor failures even when window metadata is present.
+ */
 void board_wani_execute(const BoardRequest *request, BoardResult *result);
 
-/** Handle BOARD_NET_COCK header reads, subscriptions, mode and scan windows. */
+/** @brief Handle BOARD_NET_COCK without exposing hidden article headers.
+ * @param[in] request Borrowed header, withdrawal, lookup, subscription or scan operation.
+ * @param[in,out] result Worker reply. Check failure before consuming a header or scan list.
+ */
 void board_net_cock_execute(const BoardRequest *request, BoardResult *result);
 
-/** Handle BOARD_VS pages, target masks and per-board or global pointer updates. */
+/** @brief Handle BOARD_VS pages, target masks and pointer changes.
+ * @param[in] q Borrowed action with identity, grants and board or global target.
+ * @param[in,out] r Worker reply. Use page and pointer data only after success.
+ */
 void board_vs_execute(const BoardRequest *q, BoardResult *r);
 
 #endif

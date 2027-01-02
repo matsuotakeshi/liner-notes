@@ -1,4 +1,5 @@
 #include "catalog_core.h"
+#include "catalog_update_scope.h"
 #include "bounded_text.h"
 #include "members.h"
 #include "moderation.h"
@@ -56,20 +57,6 @@ CatalogOutcome catalog_core_info(const CatalogActor *actor, uint32_t board, Cata
     return CATALOG_CORE_OK;
 }
 
-/* A new board or a change of parent needs delegated authority at the
- * destination. An existing board also needs authority in its old scope. */
-static int can_update_board(uint32_t user, const CatalogConfig *config) {
-    if (moderation_admin(user)) {
-        return 1;
-    }
-    int exists = catalog_exists(config->id);
-    if ((!exists || catalog_parent(config->id) != config->parent) &&
-        !catalog_sigop(config->parent, user)) {
-        return 0;
-    }
-    return !exists || catalog_sigop(config->id, user);
-}
-
 CatalogOutcome catalog_core_update(const CatalogActor *actor, const char *specification,
                                    uint32_t *out_id) {
     if (!out_id) {
@@ -88,7 +75,7 @@ CatalogOutcome catalog_core_update(const CatalogActor *actor, const char *specif
     if (!catalog_decode(specification, &config)) {
         return CATALOG_CORE_INVALID;
     }
-    if (!can_update_board(actor->user, &config)) {
+    if (!catalog_update_in_scope(actor->user, config.id, config.parent)) {
         return CATALOG_CORE_INVALID;
     }
     uint32_t id = 0;

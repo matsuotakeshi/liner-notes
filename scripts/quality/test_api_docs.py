@@ -45,9 +45,8 @@ class SourceInventoryTests(unittest.TestCase):
         self.assertIn("group_epoch_internal.h", pages)
         self.assertIn("application_repository.h", pages)
 
-    def test_extra_headers_have_their_own_inventory(self):
+    def test_journal_and_runtime_headers_are_checked(self):
         headers = api_docs.EXTRA_HEADERS
-        self.assertTrue(set(headers).isdisjoint(api_docs.SOURCES))
         self.assertIn("vault_policy.h", headers)
         self.assertIn("vault_record.h", headers)
         self.assertIn("journal_io.h", headers)
@@ -65,6 +64,7 @@ class SourceInventoryTests(unittest.TestCase):
             "runtime_channel.h",
             "runtime_interactive.h",
             "runtime_door.h",
+            "doors.h",
             "runtime_peers.h",
             "runtime_lifecycle.h",
             "runtime_watch.h",
@@ -87,12 +87,36 @@ class SourceInventoryTests(unittest.TestCase):
             "runtime_site.h",
             "runtime_limits.h",
             "runtime_limit_config.h",
+        ):
+            self.assertIn(name, headers)
+
+    def test_board_reply_contracts_are_checked(self):
+        for name in (
+            "board_request.h",
+            "board_article_pages.h",
+            "board_member_pages.h",
+            "board_mail_pages.h",
+        ):
+            with self.subTest(name=name):
+                self.assertIn(name, api_docs.EXTRA_HEADERS)
+
+    def test_board_and_storage_headers_are_checked(self):
+        headers = api_docs.EXTRA_HEADERS
+        for name in (
             "board.h",
+            "catalog.h",
+            "catalog_update_scope.h",
+            "moderation.h",
+            "extras.h",
+            "worker_thread.h",
             "board_worker.h",
             "board_store.h",
             "board_journal.h",
             "board_record.h",
+            "db_index.h",
             "board_index.h",
+            "board_thread.h",
+            "board_branch.h",
             "board_access.h",
             "board_moves.h",
             "mail_files.h",
@@ -108,6 +132,8 @@ class SourceInventoryTests(unittest.TestCase):
             "vault.h",
             "chat.h",
             "board_feature_store.h",
+            "board_subscriptions.h",
+            "board_traversal.h",
             "profile_store.h",
             "transfer.h",
             "upload_status.h",
@@ -125,6 +151,11 @@ class SourceInventoryTests(unittest.TestCase):
             "download_report.h",
         ):
             self.assertIn(name, headers)
+
+    def test_extra_headers_have_their_own_inventory(self):
+        headers = api_docs.EXTRA_HEADERS
+        self.assertTrue(set(headers).isdisjoint(api_docs.SOURCES))
+        self.assertEqual(len(headers), len(set(headers)))
         with self.assertRaisesRegex(ValueError, "INPUT"):
             api_docs.documentation_files(self.config, self.index, headers)
 
@@ -233,6 +264,100 @@ class SourceInventoryTests(unittest.TestCase):
             for folder in ("src", "html", "xml"):
                 (root / folder).mkdir()
             yield root
+
+    def test_xml_cannot_change_whether_a_function_returns_a_value(self):
+        with self.documentation_root() as root:
+            self.write_function_pages(root, {"example.h": ["write_row"]})
+            header = root / "src/example.h"
+            path = root / "xml/page_0.xml"
+            document = ET.parse(path)
+            function = document.find(".//memberdef")
+            header.write_text("void write_row(int fd);\n", encoding="utf-8")
+            with self.subTest(result="void"), self.assertRaisesRegex(ValueError, "C return"):
+                api_docs.verify_pages(root, ("example.h",))
+            function.find("type").text = "void"
+            detail = function.find("detaileddescription")
+            detail.remove(detail.find("simplesect"))
+            document.write(path)
+            self.assertEqual(api_docs.verify_pages(root, ("example.h",)), 1)
+            for result in ("int", "void *", "const void **"):
+                header.write_text(f"{result} write_row(int fd);\n", encoding="utf-8")
+                with self.subTest(result=result), self.assertRaisesRegex(ValueError, "C return"):
+                    api_docs.verify_pages(root, ("example.h",))
+
+    def test_conditional_definitions_cannot_disagree_on_void(self):
+        with self.documentation_root() as root:
+            self.write_function_pages(root, {"example.h": ["write_row"]})
+            (root / "src/example.h").write_text(
+                "#ifdef ALT\nvoid write_row(int fd);\n#else\nint write_row(int fd);\n#endif\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "write_row: .*C return"):
+                api_docs.verify_pages(root, ("example.h",))
+
+    def test_coalesced_compaction_must_match_the_documented_declaration(self):
+        pages = {"members.h": ["members_compact"], "member_snapshot.c": []}
+        with self.documentation_root() as root:
+            self.write_function_pages(root, pages)
+            (root / "src/members.h").write_text("int members_compact(int fd);\n", encoding="utf-8")
+            for source in (
+                "int members_compact(int other) { return other; }",
+                "void members_compact(int fd) {}",
+                "int members_compact(int fd);",
+            ):
+                (root / "src/member_snapshot.c").write_text(source, encoding="utf-8")
+                with (
+                    self.subTest(source=source),
+                    self.assertRaisesRegex(ValueError, "members_compact"),
+                ):
+                    api_docs.verify_pages(root, tuple(pages))
+
+    def test_consistent_xml_cannot_override_c_parameter_names_or_arity(self):
+        with self.documentation_root() as root:
+            self.write_function_pages(root, {"example.h": ["write_row"]})
+            header = root / "src/example.h"
+            for args in ("int other", "int fd, int flags", "void", "int"):
+                header.write_text(f"int write_row({args});\n", encoding="utf-8")
+                with (
+                    self.subTest(args=args),
+                    self.assertRaisesRegex(ValueError, "write_row: .*C parameter"),
+                ):
+                    api_docs.verify_pages(root, ("example.h",))
+
+    def test_parameter_order_comes_from_c_not_doc_prose_or_callback_arguments(self):
+        with self.documentation_root() as root:
+            self.write_function_pages(root, {"example.h": ["write_row"]})
+            path = root / "xml/page_0.xml"
+            document = ET.parse(path)
+            function = document.find(".//memberdef")
+            second = ET.SubElement(function, "param")
+            ET.SubElement(second, "type").text = "int"
+            ET.SubElement(second, "declname").text = "flags"
+            names = function.find(".//parameternamelist")
+            label = ET.Element("parametername")
+            label.text = "flags"
+            names.insert(0, label)
+            document.write(path)
+            header = root / "src/example.h"
+            header.write_text("int write_row(int (*fd)(int arg), int flags);\n", encoding="utf-8")
+            self.assertEqual(api_docs.verify_pages(root, ("example.h",)), 1)
+            header.write_text("int write_row(int flags, int (*fd)(int arg));\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "write_row: .*C parameter"):
+                api_docs.verify_pages(root, ("example.h",))
+
+    def test_conditional_definitions_must_agree_on_documented_names(self):
+        with self.documentation_root() as root:
+            self.write_function_pages(root, {"example.h": ["write_row"]})
+            header = root / "src/example.h"
+            source = (
+                "#ifdef ALT\nint write_row(long fd) { return 0; }\n#else\n"
+                "int write_row(int fd) { return 1; }\n#endif\n"
+            )
+            header.write_text(source, encoding="utf-8")
+            self.assertEqual(api_docs.verify_pages(root, ("example.h",)), 1)
+            header.write_text(source.replace("long fd", "long handle"), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "write_row: .*C parameter"):
+                api_docs.verify_pages(root, ("example.h",))
 
     def test_matching_generated_files_cannot_invent_declarations(self):
         with self.documentation_root() as root:
@@ -468,6 +593,29 @@ class DocumentationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "write_row: .*parameter"):
                     api_docs.check_function(function)
 
+    def test_contract_requires_types_even_with_matching_descriptions(self):
+        for path in ("type", "param/type"):
+            for value in (None, "  "):
+                with self.subTest(path=path, value=value):
+                    function = ET.fromstring(CONTRACT)
+                    node = function.find(path)
+                    if value is None:
+                        function.find(path + "/..").remove(node)
+                    else:
+                        node.text = value
+                    with self.assertRaisesRegex(ValueError, "write_row: missing .*type"):
+                        api_docs.check_function(function)
+
+    def test_type_reference_inside_xml_is_a_real_type(self):
+        function = ET.fromstring(CONTRACT.replace("<type>int</type>", "<type><ref>Id</ref></type>"))
+        api_docs.check_function(function)
+
+    def test_an_unnamed_void_cannot_hide_among_parameters(self):
+        function = ET.fromstring(CONTRACT)
+        ET.SubElement(ET.SubElement(function, "param"), "type").text = "void"
+        with self.assertRaisesRegex(ValueError, "write_row: expected parameters"):
+            api_docs.check_function(function)
+
     def test_void_placeholder_and_return_type_are_independent(self):
         function = ET.fromstring(
             '<memberdef kind="function"><name>flush</name><type>void</type>'
@@ -492,6 +640,20 @@ class DocumentationTests(unittest.TestCase):
             ET.SubElement(names, "parametername").text = code
             ET.SubElement(item, "parameterdescription").text = description
         return codes
+
+    def test_return_code_labels_are_unique_across_the_whole_function(self):
+        for separate in (False, True):
+            with self.subTest(separate=separate):
+                function = ET.fromstring(CONTRACT)
+                detail = function.find("detaileddescription")
+                first = self.add_return_codes(detail)
+                if separate:
+                    second = self.add_return_codes(detail)
+                    second.find(".//parametername").text = "-1"
+                else:
+                    first.find(".//parametername").text = "0"
+                with self.assertRaisesRegex(ValueError, "write_row: duplicate return value 0"):
+                    api_docs.check_function(function)
 
     def test_return_codes_need_individual_descriptions(self):
         function = ET.fromstring(CONTRACT)
@@ -550,8 +712,13 @@ class DocumentationTests(unittest.TestCase):
             )
             parser = api_docs.c_metrics.new_parser()
             self.assertEqual(
-                api_docs.expected_functions(parser, header),
-                {"update", "names", "label", "ready"},
+                api_docs.declared_signatures(parser, header),
+                {
+                    "update": api_docs.Signature((), True),
+                    "names": api_docs.Signature((), False),
+                    "label": api_docs.Signature((), False),
+                    "ready": api_docs.Signature(("n",), False),
+                },
             )
 
     def test_broken_header_must_not_publish_a_partial_inventory(self):
@@ -562,7 +729,7 @@ class DocumentationTests(unittest.TestCase):
                 with self.subTest(suffix=suffix):
                     header.write_bytes(b"int saved(void);\n" + suffix)
                     with self.assertRaisesRegex(ValueError, "cannot establish"):
-                        api_docs.expected_functions(parser, header)
+                        api_docs.declared_signatures(parser, header)
 
     def test_disappearing_prototype(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -574,19 +741,20 @@ class DocumentationTests(unittest.TestCase):
             document = ET.Element("root")
             document.append(function)
             ET.ElementTree(document).write(root / "xml/api.xml", encoding="utf-8")
+            expected = {"write_row": api_docs.Signature(("fd",), False)}
             with self.assertRaisesRegex(ValueError, "HTML"):
-                api_docs.check_file(root, "api", {"write_row"}, set())
+                api_docs.check_file(root, "api", expected, set())
             page = root / "html/api.html"
             page.write_text("<html></html>", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "HTML target for write_row"):
-                api_docs.check_file(root, "api", {"write_row"}, set())
+                api_docs.check_file(root, "api", expected, set())
             page.write_text('<a id="write"></a>', encoding="utf-8")
-            api_docs.check_file(root, "api", {"write_row"}, set())
+            api_docs.check_file(root, "api", expected, set())
             header = root / "api.h"
             header.write_text("int write_row(int fd);\nvoid close_file(void);\n", encoding="utf-8")
-            names = api_docs.expected_functions(api_docs.c_metrics.new_parser(), header)
+            signatures = api_docs.declared_signatures(api_docs.c_metrics.new_parser(), header)
             with self.assertRaisesRegex(ValueError, "close_file"):
-                api_docs.check_file(root, "api", names, set())
+                api_docs.check_file(root, "api", signatures, set())
 
     def test_html_destinations_use_the_matching_page_and_fragment(self):
         function = ET.fromstring(CONTRACT)

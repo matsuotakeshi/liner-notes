@@ -3,6 +3,7 @@
 #include "app_limits.h"
 /* Board-worker-owned catalog. Online changes are durable overlays. */
 #include "catalog.h"
+#include "catalog_update_scope.h"
 #include "bounded_text.h"
 #include "decimal_input.h"
 #include "config_entry.h"
@@ -459,14 +460,8 @@ int catalog_set(uint32_t actor, const char *text, uint32_t *id) {
     if (!members_name(actor) || !decode_change(text, &board, id) || policy_deleted(*id)) {
         return 0;
     }
-    if (!moderation_admin(actor)) {
-        if ((!catalog_exists(*id) || boards[*id].parent != board.parent) &&
-            !catalog_sigop(board.parent, actor)) {
-            return 0;
-        }
-        if (catalog_exists(*id) && !catalog_sigop(*id, actor)) {
-            return 0;
-        }
+    if (!catalog_update_in_scope(actor, *id, board.parent)) {
+        return 0;
     }
     DurableRow row = {0};
     row.kind = 'B';
