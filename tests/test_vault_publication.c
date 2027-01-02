@@ -1,6 +1,8 @@
 /* Exercise failures before and after the first index write with real files. */
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
+#include "transfer.h"
+#include "upload_status.h"
 #include "vault_files.h"
 #include "record_bytes.h"
 #include <openssl/evp.h>
@@ -427,6 +429,40 @@ static void payload_verification(const char *source) {
     assert(!vault_close_fd(fd));
 }
 
+/* A failed block must not expose either an earlier reply or the bytes
+ * copied before the injected read error. Retry from the same offset. */
+static void transfer_replies(Vault *v, const Principal *owner, uint32_t id, unsigned header_reads) {
+    TransferBackend backend = vault_transfer_backend(v);
+    static TransferRequest request;
+    static TransferReply reply;
+    static const unsigned char empty[sizeof(reply)] = {0};
+    assert(backend.context == v && backend.execute);
+    memset(&request, 0, sizeof(request));
+    request.operation = TRANSFER_INFO;
+    request.id = id;
+    assert(backend.execute(v, owner, &request, &reply) == VAULT_OK);
+    assert(reply.entry.id == id && reply.entry.size == 7);
+
+    request.operation = TRANSFER_READ;
+    request.offset = 1;
+    reads_left = header_reads + 2;
+    assert(backend.execute(v, owner, &request, &reply) == VAULT_STORAGE);
+    assert(!reads_left && !memcmp(&reply, empty, sizeof(reply)));
+    assert(backend.execute(v, owner, &request, &reply) == VAULT_OK);
+    assert(!reply.entry.id && reply.count == 6 && !memcmp(reply.bytes, "ayload", 6));
+    request.count = VAULT_BLOCK + 1;
+    assert(backend.execute(v, owner, &request, &reply) == VAULT_INVALID);
+    assert(!memcmp(&reply, empty, sizeof(reply)));
+
+    request.operation = TRANSFER_STATUS;
+    assert(backend.execute(v, owner, &request, &reply) == VAULT_OK);
+    assert(reply.upload.id == id && reply.upload.received == 7);
+    assert(!strcmp(upload_status_label(reply.upload.state), "COMMITTED"));
+    assert(!strcmp(upload_status_label(VAULT_UPLOAD_ACTIVE), "ACTIVE"));
+    assert(!strcmp(upload_status_label(VAULT_UPLOAD_CANCELLED), "CANCELLED"));
+    assert(!strcmp(upload_status_label(-1), "CANCELLED"));
+}
+
 /* A failed overlap read must stop before the guard. A short suffix or a
  * failed sync can leave bytes on disk but cannot acknowledge them. */
 static void fragmented_resume(const char *root, const char *source) {
@@ -483,6 +519,7 @@ static void fragmented_resume(const char *root, const char *source) {
     assert(!reads_left && !count);
     assert(vault_read_block(v, &owner, id, 1, out, sizeof(out), &count) == VAULT_OK);
     assert(count == 6 && !memcmp(out, data + 1, count));
+    transfer_replies(v, &owner, id, header_reads);
     chunk_limit = 0;
     vault_close(v);
 }

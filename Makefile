@@ -186,8 +186,8 @@ test-vault-scan: tests/test_vault_scan.c src/vault_disk_usage.c src/vault_disk_u
 
 .PHONY: test-vault-publication
 check: test-vault-publication
-test-vault-publication:
-	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_vault_publication.c src/vault_access.c src/vault_board_view.c src/vault_files.c src/vault_disk_usage.c src/vault_catalog.c src/vault_file_state.c src/vault_record.c src/vault_filter.c src/vault_policy.c src/board_password.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o test-vault-publication
+test-vault-publication: src/transfer.h src/vault_transfer.c src/upload_status.h
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_vault_publication.c src/vault_transfer.c src/vault_access.c src/vault_board_view.c src/vault_files.c src/vault_disk_usage.c src/vault_catalog.c src/vault_file_state.c src/vault_record.c src/vault_filter.c src/vault_policy.c src/board_password.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o test-vault-publication
 	$(PYTHON) -c "import subprocess, tempfile; tmp = tempfile.TemporaryDirectory(); subprocess.run(['./test-vault-publication', tmp.name], check=True); tmp.cleanup()"
 
 test-upload-core: tests/test_upload_core.c $(VAULT_SOURCES) src/board_password.c src/vault.h src/principal.h
