@@ -1117,6 +1117,12 @@ class SessionBoundaries(unittest.TestCase):
             for name in compile_recipe('test-vault-publication')
             if name.startswith('src/vault')
         ]
+        # The real adapter exercises partial replies. It is outside VAULT_SOURCES
+        # and must be linked exactly once alongside the fault-injected storage.
+        adapter = 'src/vault_transfer.c'
+        self.assertEqual(linked.count(adapter), 1)
+        self.assertNotIn(adapter, injected)
+        linked.remove(adapter)
         units = injected + linked
         self.assertEqual(len(units), len(set(units)))
         expected = [name for name in reference if name.startswith('src/vault')]

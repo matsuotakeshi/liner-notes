@@ -667,6 +667,47 @@ static void quota_file(const char *dir, uint32_t id, VaultPayloadKind kind, cons
     assert(fp && fputs(text, fp) >= 0 && !fclose(fp));
 }
 
+/* Status looks up metadata before measuring an active upload. A corrupt
+ * partial file must not turn that metadata into a usable reply. */
+static void transfer_uploads(const char *root) {
+    Principal owner = {.subject = "test:owner", .capabilities = CAP_VAULT_READ | CAP_VAULT_UPLOAD};
+    Principal viewer = {.subject = "test:viewer", .capabilities = CAP_VAULT_READ};
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/transfer-uploads", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    TransferBackend backend = vault_transfer_backend(v);
+    static TransferRequest request = {.operation = TRANSFER_CHECK, .name = "test", .size = 3};
+    static TransferReply reply;
+    static const unsigned char empty[sizeof(reply)] = {0};
+    assert(backend.execute(v, &viewer, &request, &reply) == VAULT_DENIED);
+    assert(backend.execute(v, &owner, &request, &reply) == VAULT_OK);
+    request.operation = TRANSFER_START;
+    unsigned length;
+    assert(EVP_Digest("abc", 3, request.sha256, &length, EVP_sha256(), NULL) && length == 32);
+    assert(backend.execute(v, &owner, &request, &reply) == VAULT_OK && reply.id);
+    request.id = reply.id;
+    request.operation = TRANSFER_WRITE;
+    request.count = 3;
+    memcpy(request.bytes, "abc", 3);
+    assert(backend.execute(v, &owner, &request, &reply) == VAULT_OK && reply.received == 3);
+    quota_file(dir, request.id, VAULT_PART, "abcd");
+    request.operation = TRANSFER_STATUS;
+    assert(backend.execute(v, &owner, &request, &reply) == VAULT_STORAGE);
+    assert(!memcmp(&reply, empty, sizeof(reply)));
+    quota_file(dir, request.id, VAULT_PART, "abc");
+    assert(backend.execute(v, &owner, &request, &reply) == VAULT_OK);
+    assert(reply.upload.state == VAULT_UPLOAD_ACTIVE && reply.upload.received == 3);
+    request.operation = TRANSFER_FINISH;
+    assert(backend.execute(v, &owner, &request, &reply) == VAULT_OK);
+    assert(reply.entry.id == request.id && reply.entry.size == 3);
+    request.operation = TRANSFER_CANCEL;
+    assert(backend.execute(v, &owner, &request, &reply) == VAULT_INVALID);
+    assert(!memcmp(&reply, empty, sizeof(reply)));
+    vault_close(v);
+}
+
 /* Each disk name counts, but a reservation contributes only its missing bytes.
  * The orphan also advances the next ID beyond the journal's highest ID. */
 static void copy_disk_usage(const char *root, const char *source) {
@@ -2350,6 +2391,7 @@ int main(int argc, char **argv) {
     payload_boundaries(source);
     payload_verification(source);
     fragmented_resume(argv[1], source);
+    transfer_uploads(argv[1]);
     guarded_blocks(argv[1]);
     fragmented_transfers(argv[1], source);
     payload_before_index(argv[1], source);
