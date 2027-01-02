@@ -2,6 +2,7 @@
  * Each trace has a single worker as its writer. Inspect it only after join. */
 #define _POSIX_C_SOURCE 200809L
 #include "board_worker.h"
+#include "board_conference.h"
 #include "vault_worker.h"
 #include "vault_bridge.h"
 #include <assert.h>
@@ -19,8 +20,10 @@ static unsigned board_count, vault_count;
 static unsigned checks, releases;
 static unsigned board_trace[PAIRS * 2], vault_trace[PAIRS * 2];
 
+static int accepting;
+
 int board_worker_running(void) {
-    return 1;
+    return accepting;
 }
 
 void board_completion_notify(void) {
@@ -159,6 +162,22 @@ static void check_dispatch(BoardRequest *q, Principal *p) {
     expect_revocation(q, p);
 }
 
+static void check_idle_queue(BoardRequest *request, BoardResult *result) {
+    ConferenceActor actor = {request->session, request->slot, request->user, request->user_epoch};
+    board_conference_session(actor.slot, actor.session, actor.user, actor.epoch);
+    assert(board_conference_current(&actor));
+    board_conference_session(actor.slot, actor.session, actor.user, actor.epoch + 1);
+    assert(!board_conference_current(&actor));
+    actor.epoch++;
+    assert(board_conference_current(&actor));
+    board_conference_session(actor.slot, 0, 0, 0);
+    assert(!board_conference_current(&actor));
+    request->user = 0;
+    assert(board_save_disconnect(request));
+    request->user = actor.user;
+    assert(!board_poll(result) && result->session == 42);
+}
+
 /* A separate process covers an immediate stop without assuming either
  * consumer has reached its first wait or supporting in-process restart. */
 static void stop_idle_workers(void) {
@@ -167,11 +186,20 @@ static void stop_idle_workers(void) {
     Principal principal = {.subject = "legacy-member:1"};
     request.user = request.user_epoch = 1;
     request.session = 7;
+    result.session = 42;
+    assert(!board_submit(&request));
+    assert(board_save_disconnect(&request));
+    assert(!board_poll(&result) && result.session == 42);
     assert(board_worker_start());
     assert(vault_worker_start());
+    accepting = 1;
     vault_worker_session(0, request.session, 1);
     board_worker_join();
     vault_worker_stop();
+    accepting = 0;
+    assert(!board_submit(&request));
+    assert(board_save_disconnect(&request));
+    assert(!board_poll(&result) && result.session == 42);
     assert(!board_count && !vault_count && !checks && !releases);
     assert(!vault_worker_poll(&result));
     assert(!vault_worker_submit(&request, &principal, NULL));
@@ -193,7 +221,11 @@ int main(int argc, char **argv) {
     request.op = 'Y';
     assert(vault_worker_start());
     assert(board_worker_start());
+    accepting = 1;
     vault_worker_session(0, request.session, 1);
+    static BoardResult result;
+    result.session = 42;
+    check_idle_queue(&request, &result);
     for (unsigned i = 0; i < PAIRS; i++) {
         request.number = i * 2 + 1;
         assert(board_submit(&request));
