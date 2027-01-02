@@ -45,9 +45,8 @@ class SourceInventoryTests(unittest.TestCase):
         self.assertIn("group_epoch_internal.h", pages)
         self.assertIn("application_repository.h", pages)
 
-    def test_extra_headers_have_their_own_inventory(self):
+    def test_journal_and_runtime_headers_are_checked(self):
         headers = api_docs.EXTRA_HEADERS
-        self.assertTrue(set(headers).isdisjoint(api_docs.SOURCES))
         self.assertIn("vault_policy.h", headers)
         self.assertIn("vault_record.h", headers)
         self.assertIn("journal_io.h", headers)
@@ -87,6 +86,12 @@ class SourceInventoryTests(unittest.TestCase):
             "runtime_site.h",
             "runtime_limits.h",
             "runtime_limit_config.h",
+        ):
+            self.assertIn(name, headers)
+
+    def test_board_and_storage_headers_are_checked(self):
+        headers = api_docs.EXTRA_HEADERS
+        for name in (
             "board.h",
             "board_worker.h",
             "board_store.h",
@@ -125,6 +130,11 @@ class SourceInventoryTests(unittest.TestCase):
             "download_report.h",
         ):
             self.assertIn(name, headers)
+
+    def test_extra_headers_have_their_own_inventory(self):
+        headers = api_docs.EXTRA_HEADERS
+        self.assertTrue(set(headers).isdisjoint(api_docs.SOURCES))
+        self.assertEqual(len(headers), len(set(headers)))
         with self.assertRaisesRegex(ValueError, "INPUT"):
             api_docs.documentation_files(self.config, self.index, headers)
 
