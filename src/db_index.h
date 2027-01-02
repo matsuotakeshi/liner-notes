@@ -447,6 +447,17 @@ static inline void db_statements_finalize(DbIndex *d, sqlite3_stmt **slots, unsi
     }
 }
 
+/* Release the remaining resources after ending the working transaction.
+ * The owner finalizes any index-specific statements before either exit. */
+static inline void db_release(DbIndex *d) {
+    sqlite3_finalize(d->get);
+    sqlite3_finalize(d->put);
+    sqlite3_close(d->sql);
+    db_free_cells(d);
+    memset(d, 0, sizeof(*d));
+}
+
+/** Commit on orderly shutdown, including cells still resident in memory. */
 static inline void db_close(DbIndex *d) {
     if (!d->sql) {
         return;
@@ -454,11 +465,19 @@ static inline void db_close(DbIndex *d) {
     db_flush(d);
     db_statements_finalize(d, d->search, DB_SEARCH_OPERATIONS);
     db_exec(d, "COMMIT");
-    sqlite3_finalize(d->get);
-    sqlite3_finalize(d->put);
-    sqlite3_close(d->sql);
-    db_free_cells(d);
-    memset(d, 0, sizeof(*d));
+    db_release(d);
+}
+
+/** Drop a partially built index without publishing cached or evicted cells. */
+static inline void db_discard(DbIndex *d) {
+    if (!d->sql) {
+        return;
+    }
+    db_statements_finalize(d, d->search, DB_SEARCH_OPERATIONS);
+    if (!sqlite3_get_autocommit(d->sql)) {
+        db_exec(d, "ROLLBACK");
+    }
+    db_release(d);
 }
 
 static inline void db_search_open(DbIndex *d) {
