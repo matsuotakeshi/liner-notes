@@ -75,6 +75,7 @@ EXTRA_HEADERS = (
     "door_protocol.h",
     "catalog.h",
     "catalog_update_scope.h",
+    "moderation.h",
     "catalog_core.h",
     "catalog_policy_core.h",
     "authentication_core.h",
