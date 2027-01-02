@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "b2a301f4e069f491d059423d0961274b06ead0f6ddf6d9972882130ce3a35d88",
+  "Makefile": "903b55a56f1d758ef58f6678780a4b26e81000ead7d642ab48178b807b205fdb",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "207b3de274b765753b7572ac0cbff59325628442674c8c37ebce919544145542",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -172,8 +172,8 @@
   "src/mail_core.h": "de6a73492dc107632033dc6473148f8648ba97d80754c6fc1babec6974100b51",
   "src/mail_repository.h": "a2a704478b66d35002a580d5daed7c7cfe3a5cd2eb93839c365cc00292d6125a",
   "help/en/mail.txt": "631f413c03bce57e4689a255f5dbfc96e6f4f6194eade38329e439d8dc7f5471",
-  "src/mail_files.c": "151339321914a736776e4e812545684468928f9affc9260784a533bca85ada15",
-  "src/mail_files.h": "5e4d6cd7182485c543ddf724e892d94ffa9ea431a3a5f745bebd409107ed3957",
+  "src/mail_files.c": "4ce3d9081041ef65b0c8389f3cea6eb570f23bee37a6fad1770344d253a6fb24",
+  "src/mail_files.h": "5b5ba8dadec4002ad5635db057f0d0a55cd487f4aaca1b0ce98cbffb1e9717dc",
   "src/member_settings_repository.h": "63b6fcdc23e6e86ca6e735ee5b028e56c53ce5055d76cf8089b37bdc69748c1a",
   "src/catalog.h": "9f81ec8705c29771d4148673655820b236c457bbe01bed1af046fffd77beb4c3",
   "src/catalog_core.c": "f5c4517257f60a23b83812903b7bb45efe660fc62eb8e00fab2fb44c2089b8ff",
