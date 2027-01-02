@@ -184,6 +184,13 @@ SessionUiSelection session_ui_preflight(const Session *s, const char *name) {
     return check_selection(s, name, NULL);
 }
 
+void session_ui_restore_mail_notify(Session *s) {
+    if (s->core.user) {
+        s->ui_binding.active->mail_notify(s, s->core.user, s->core.mail_notify_deny,
+                                          s->core.mail_notify_revision);
+    }
+}
+
 SessionUiSelection session_ui_select(Session *s, const char *name) {
     unsigned i;
     SessionUiSelection result = check_selection(s, name, &i);
@@ -200,10 +207,7 @@ SessionUiSelection session_ui_select(Session *s, const char *name) {
     s->ui_binding.state = s->ui_binding.states[i];
     s->core.login_required = s->ui_binding.active->login_required;
     s->ui_binding.active->enter(s, 0, view.menu, view.language);
-    if (s->core.user) {
-        s->ui_binding.active->mail_notify(s, s->core.user, s->core.mail_notify_deny,
-                                          s->core.mail_notify_revision);
-    }
+    session_ui_restore_mail_notify(s);
     return SESSION_UI_SELECTED;
 }
 
@@ -673,7 +677,7 @@ void session_mail_arrived(Session *s, uint32_t user) {
 }
 void session_mail_notify(Session *s, uint32_t user, int deny, uint32_t revision) {
     if (session_core_mail_notify(&s->core, user, deny, revision)) {
-        s->ui_binding.active->mail_notify(s, user, deny, revision);
+        session_ui_restore_mail_notify(s);
     }
 }
 

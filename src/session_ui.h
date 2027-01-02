@@ -347,6 +347,13 @@ int session_ui_config_valid(const SessionUiConfig *config);
 SessionUiSelection session_ui_select(Session *s, const char *name);
 
 /**
+ * @brief Refresh the active view from the current member's accepted mail preference.
+ * @param[in,out] s Session with a live adapter and its initialized view state.
+ * @note Does nothing for guests. Does not reapply a worker result to Session Core.
+ */
+void session_ui_restore_mail_notify(Session *s);
+
+/**
  * @brief Identify the active adapter.
  * @param[in] s Session whose binding is inspected.
  * @return Borrowed adapter name or NULL if no adapter is bound.

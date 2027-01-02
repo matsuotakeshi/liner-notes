@@ -55,9 +55,6 @@ static int finish_interaction(Session *s, const OperationResult *completion, Ses
 }
 
 static void observe_navigation(Session *s, const OperationResult *completion) {
-    if (completion->mail_notify_user) {
-        session_mail_notify_result(s, completion);
-    }
     if (vault_navigation_complete(&rtbbs(s)->files.vault, completion->feedback.file_board_info)) {
         rtbbs(s)->files.file_selected = 0;
         rtbbs(s)->files.vault_mode = 1;
