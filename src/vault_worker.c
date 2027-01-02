@@ -87,6 +87,14 @@ static void dispatch_request(IdentityProvider identity, const BoardRequest *q, B
     }
 }
 
+static void set_reply_route(const BoardRequest *q, BoardResult *r) {
+    r->structured = q->structured;
+    r->sigop = -1;
+    r->session = q->session;
+    r->slot = q->slot;
+    r->zcontrol = q->zcontrol;
+}
+
 static void mark_revoked(BoardResult *r) {
     r->revoked = 1;
     r->feedback.failed = 1;
@@ -99,11 +107,7 @@ static void process_job(Job *j) {
     BoardRequest *q = &j->request;
     BoardResult *r = &j->result;
     memset(r, 0, sizeof(*r));
-    r->structured = q->structured;
-    r->sigop = -1;
-    r->session = q->session;
-    r->slot = q->slot;
-    r->zcontrol = q->zcontrol;
+    set_reply_route(q, r);
 
     IdentityProvider identity = {j, resolve};
     vault_bridge_guard(guard, j);
@@ -116,14 +120,18 @@ static void process_job(Job *j) {
     if (q->op == 'Y' && (q->action == VAULT_CMD_PASSWORD || q->action == VAULT_CMD_UNLOCK)) {
         OPENSSL_cleanse(q->body, sizeof(q->body));
     }
-    if (!guard(j)) {
-        memset(&r->feedback, 0, sizeof(r->feedback));
-        memset(&r->content, 0, sizeof(r->content));
-        memset(&r->page, 0, sizeof(r->page));
-        OPENSSL_cleanse(r->draft_body, sizeof(r->draft_body));
-        r->binary_size = 0;
-        mark_revoked(r);
+}
+
+/* Check and publish under one lock. A revoked reply carries only its route
+ * and failure notification, never a partial binary frame or editor data. */
+static void publish_locked(Job *j) {
+    if (!valid_locked(&j->request)) {
+        OPENSSL_cleanse(&j->result, sizeof(j->result));
+        set_reply_route(&j->request, &j->result);
+        mark_revoked(&j->result);
     }
+    j->state = JOB_READY;
+    board_completion_notify();
 }
 
 static void run_queue(void) {
@@ -141,8 +149,7 @@ static void run_queue(void) {
         worker_unlock(&worker);
         process_job(j);
         worker_lock(&worker);
-        j->state = JOB_READY;
-        board_completion_notify();
+        publish_locked(j);
     }
     worker_unlock(&worker);
 }

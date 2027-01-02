@@ -325,7 +325,7 @@
   "src/transfer_line.h": "143cc996c2ae2c2584a103ef8574f5fb29cbb7c0a6fa028f95216fff2871c329",
   "src/transfer_mode.h": "7267fda352366b8109eb6167c96239bf38e059b051c80ccb5e097032c2810651",
   "src/vault_bridge.h": "79fdda53a9351dd7f5f642fe4f162dbe88c9e14fc7fadd0b5d14f619aa5917b6",
-  "src/vault_worker.c": "14dfaa8ff19b24685868f1f2c9ac08815ea5ede1f5099013c96930fec7d0abfa",
+  "src/vault_worker.c": "0c29331bfd9cd5352f050766648e2c20b67d50d8b7bd534741941371e4f04795",
   "src/session_core.c": "270532ed483e06ad4fca7386ff07ba778e2953359d4ac05c5380082c2031d087",
   "src/session_core.h": "5057205239d2fe7b86e532cb83b1d382e1a63d8ddb3ba040ae0125566254d1c6",
   "src/session_state.h": "22ca6aab8f4fce87ab8f20ddc8f1d498b360c63af08f6572d620b614084bb347",
