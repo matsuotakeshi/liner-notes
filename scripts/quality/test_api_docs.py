@@ -95,6 +95,7 @@ class SourceInventoryTests(unittest.TestCase):
         for name in (
             "board.h",
             "catalog.h",
+            "catalog_update_scope.h",
             "worker_thread.h",
             "board_worker.h",
             "board_store.h",
