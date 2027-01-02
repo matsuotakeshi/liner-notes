@@ -624,7 +624,7 @@
   "tests/test_scanlist_core.c": "3cba040584ddc1c9609cecf41973a70d8ea85f0407e30dd52f07f5e172029c98",
   "tests/test_worker_start.c": "c3065549726e2285050e7e65a7c681b309fef5d1c6888f587d473360ff803b92",
   "tests/test_worker_lifecycle.c": "064e7d923df57c0fa611bbbd6dca89c6f54be08881a6855702048c3ce8586bd9",
-  "src/worker_thread.h": "b8a74493b3f9b712de4e77ee6f93f856649f6e7104c97b99079beb8a2c20e43a",
+  "src/worker_thread.h": "27a0af9e56798c55156ea75ffb607c29ef72a65b9acfc1817b4547f2dc41f854",
   "src/command_word.h": "1e70c0868d3c87d4506fe40b30694ca1d2ec2955bf8ef32d95461e866a0f305f",
   "src/session_mmm_editor.c": "a760660413842f9ed7c07f78e614e8dc936d18b03338952d105fa99ad6d9faf3",
   "src/erika_k_input.c": "f2561e6f38c91322afe28db19047505164cf65173546a1815612c80d6eefe70c",
