@@ -425,6 +425,34 @@ static void copy_request(void) {
     assert(!strcmp(request.body, "dest/sub"));
 }
 
+static void batch_input_views(void) {
+    static const struct {
+        const char *suffix;
+        RtbbsBatchAction action;
+        uint32_t id;
+    } cases[] = {
+        {NULL, RT_BATCH_LIST, 0},           {"LIST", RT_BATCH_LIST, 0},
+        {"SEND", RT_BATCH_SEND, 0},         {"CLEAR", RT_BATCH_CLEAR, 0},
+        {"ADD 0007", RT_BATCH_ADD, 7},      {"REMOVE 2147483646", RT_BATCH_REMOVE, VAULT_ID_MAX},
+        {"", RT_BATCH_INVALID, 0},          {"ADD 2147483647", RT_BATCH_INVALID, 0},
+        {"REMOVE 7 ", RT_BATCH_INVALID, 0}, {"MATCH", RT_BATCH_INVALID, 0},
+        {"COPY", RT_BATCH_INVALID, 0},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        RtbbsBatchInput result = session_batch_input(cases[i].suffix);
+        assert(result.action == cases[i].action && result.id == cases[i].id && !result.text);
+    }
+    char match[] = "MATCH  Mixed*";
+    char copy[] = "COPY docs/sub";
+    RtbbsBatchInput pattern = session_batch_input(match);
+    RtbbsBatchInput path = session_batch_input(copy);
+    assert(pattern.action == RT_BATCH_MATCH && !pattern.id && pattern.text == match + 6);
+    assert(path.action == RT_BATCH_COPY && !path.id && path.text == copy + 5);
+    assert(!strcmp(pattern.text, " Mixed*") && !strcmp(path.text, "docs/sub"));
+    RtbbsBatchInput blank = session_batch_input("MATCH ");
+    assert(blank.action == RT_BATCH_MATCH && blank.text && !*blank.text);
+}
+
 static void batch_routing(Session *s) {
     run_command(s, "BATCHX", ROUTE_UNHANDLED);
     run_command(s, "BATCH\tLIST", ROUTE_UNHANDLED);
@@ -853,6 +881,7 @@ void session_transfer_test(void) {
     transfer_capabilities(s);
     match_request();
     copy_request();
+    batch_input_views();
     batch_routing(s);
     batch_commands(s);
     raw_commands(s);
