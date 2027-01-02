@@ -135,6 +135,9 @@ static void blocked_replacement(const char *directory) {
     assert(!download_repository_ready());
     DownloadReceipt extra = receipt(4, 1, "LINE");
     assert(!download_repository_append(&extra));
+    /* A broken journal must not start a second replacement. */
+    unsigned calls = policy_calls;
+    assert(!downloads_prune(NULL) && policy_calls == calls);
     download_repository_close();
 #ifdef _WIN32
     assert(!_close(held));
@@ -358,6 +361,16 @@ static void check_saturated_replay(const char *directory, const char *path, cons
     puts("PASS: receipt replay validation, sparse totals and saturation");
 }
 
+/* Failed replay must discard both partial summaries and receipt rows
+ * before the caller can inspect or rotate them. */
+static void check_discarded_replay(void) {
+    assert(!download_repository_ready());
+    assert(!download_repository_count());
+    assert(!downloads_count(1) && !downloads_count(2) && !downloads_count(65));
+    unsigned calls = policy_calls;
+    assert(!downloads_prune(NULL) && policy_calls == calls);
+}
+
 /* All rows have a correct envelope and checksum. Refusal must come from the
  * receipt store rather than from the generic journal reader. */
 static void check_replay(const char *directory) {
@@ -415,6 +428,7 @@ static void check_replay(const char *directory) {
         dj_close(&log);
         assert(!download_repository_open(directory));
         assert(!download_repository_ready());
+        check_discarded_replay();
         download_repository_close();
         assert(!remove(path));
     }
@@ -423,6 +437,7 @@ static void check_replay(const char *directory) {
     assert(dj_snapshot(&log, 'S', 0, 2, 0, "1"));
     dj_close(&log);
     assert(!download_repository_open(directory));
+    check_discarded_replay();
     download_repository_close();
     assert(!remove(path));
 
@@ -575,6 +590,7 @@ static void check_damaged_tail(const char *directory, const char *path) {
     /* Rows preceding the damaged tail must remain inaccessible. */
     assert(!download_repository_ready());
     check_refused_receipt(0);
+    check_discarded_replay();
     download_repository_close();
     fd = DJ_OPEN(path);
     assert(fd >= 0 && (long long)DJ_SEEK(fd, 0, SEEK_END) == before + 3);
