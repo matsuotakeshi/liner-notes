@@ -711,7 +711,12 @@ class DocumentationTests(unittest.TestCase):
             parser = api_docs.c_metrics.new_parser()
             self.assertEqual(
                 api_docs.declared_signatures(parser, header),
-                {"update": (), "names": (), "label": (), "ready": ("n",)},
+                {
+                    "update": api_docs.Signature((), True),
+                    "names": api_docs.Signature((), False),
+                    "label": api_docs.Signature((), False),
+                    "ready": api_docs.Signature(("n",), False),
+                },
             )
 
     def test_broken_header_must_not_publish_a_partial_inventory(self):
@@ -734,14 +739,15 @@ class DocumentationTests(unittest.TestCase):
             document = ET.Element("root")
             document.append(function)
             ET.ElementTree(document).write(root / "xml/api.xml", encoding="utf-8")
+            expected = {"write_row": api_docs.Signature(("fd",), False)}
             with self.assertRaisesRegex(ValueError, "HTML"):
-                api_docs.check_file(root, "api", {"write_row": ("fd",)}, set())
+                api_docs.check_file(root, "api", expected, set())
             page = root / "html/api.html"
             page.write_text("<html></html>", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "HTML target for write_row"):
-                api_docs.check_file(root, "api", {"write_row": ("fd",)}, set())
+                api_docs.check_file(root, "api", expected, set())
             page.write_text('<a id="write"></a>', encoding="utf-8")
-            api_docs.check_file(root, "api", {"write_row": ("fd",)}, set())
+            api_docs.check_file(root, "api", expected, set())
             header = root / "api.h"
             header.write_text("int write_row(int fd);\nvoid close_file(void);\n", encoding="utf-8")
             signatures = api_docs.declared_signatures(api_docs.c_metrics.new_parser(), header)

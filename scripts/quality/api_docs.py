@@ -1,6 +1,7 @@
 """Check the member journal API contract against C declarations and generated documentation."""
 
 import argparse
+from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
 import re
@@ -249,9 +250,12 @@ def check_parameters(function, name, source_names):
         raise ValueError(f"{name}: expected parameters {parameters}, documented {documented}")
 
 
-def check_returns(function, name):
+def check_returns(function, name, signature):
     """Accept a return section or individual return codes for a non-void function."""
-    if declared_type(function, name, "return") == "void":
+    is_void = declared_type(function, name, "return") == "void"
+    if signature is not None and is_void != signature.is_void:
+        raise ValueError(f"{name}: XML disagrees with C return contract")
+    if is_void:
         return
     returns = function.findall(".//simplesect[@kind='return']")
     codes = function.findall(".//parameterlist[@kind='retval']")
@@ -266,13 +270,13 @@ def check_returns(function, name):
             seen.add(label)
 
 
-def check_function(function, source_names=None):
+def check_function(function, signature=None):
     """Check documented parameter names, descriptions and return contracts in the XML."""
     name = function.findtext("name")
     if not has_text(function.find("briefdescription")):
         raise ValueError(f"{name}: missing brief")
-    check_parameters(function, name, source_names)
-    check_returns(function, name)
+    check_parameters(function, name, signature.parameters if signature else None)
+    check_returns(function, name, signature)
 
 
 def parameter_names(symbol):
@@ -286,6 +290,25 @@ def parameter_names(symbol):
     if "<unresolved>" in names:
         raise ValueError(f"{name}: unnamed or unsupported C parameter")
     return names
+
+
+@dataclass(frozen=True)
+class Signature:
+    """Parts of the C declaration that determine required documentation."""
+
+    parameters: tuple[str, ...]
+    is_void: bool
+
+
+def declares_void(symbol):
+    """Only a direct void return has no value. A pointer to void is a value."""
+    outer = symbol.parent.parent
+    if outer.type == "pointer_declarator":
+        return False
+    result = outer.child_by_field_name("type")
+    if result is None:
+        raise ValueError(f"{c_metrics.declared_name(symbol)}: missing C return type")
+    return result.text == b"void"
 
 
 def declared_signatures(parser, path):
@@ -305,9 +328,12 @@ def declared_signatures(parser, path):
     signatures = {}
     for symbol in symbols:
         name = c_metrics.declared_name(symbol)
-        params = parameter_names(symbol)
-        if signatures.setdefault(name, params) != params:
+        current = Signature(parameter_names(symbol), declares_void(symbol))
+        previous = signatures.setdefault(name, current)
+        if current.parameters != previous.parameters:
             raise ValueError(f"{name}: conflicting C parameter lists in {path}")
+        if current.is_void != previous.is_void:
+            raise ValueError(f"{name}: conflicting C return contracts in {path}")
     return signatures
 
 
@@ -457,12 +483,14 @@ def verify_pages(output, sources):
     files = documentation_files(ET.parse(output / "xml" / "Doxyfile.xml"), index, sources)
     pages, targets = function_index(index)
     parser = c_metrics.new_parser()
-    symbols = set()
+    symbols = {}
     for name in sources:
         signatures = declared_signatures(parser, ROOT / "src" / name)
         # Doxygen may coalesce the definition with its documented public declaration.
         optional = ()
         if name == "member_snapshot.c" and "members_compact" in symbols:
+            if signatures.get("members_compact") != symbols["members_compact"]:
+                raise ValueError("members_compact: expected definition matching the header")
             optional = ("members_compact",)
         page = files[name]
         check_declared_names(page, pages[page], signatures)
