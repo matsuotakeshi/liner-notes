@@ -38,7 +38,11 @@ static RuntimeRecordResult save_disconnect_preferences(const Session *s) {
         fprintf(stderr, "disconnect preferences: allocation failed\n");
         return RUNTIME_PREFERENCES_FAILED;
     }
-    session_disconnect_preferences(s, q);
+    if (!session_disconnect_preferences(s, q)) {
+        fprintf(stderr, "disconnect preferences: preparation failed\n");
+        free(q);
+        return RUNTIME_PREFERENCES_FAILED;
+    }
     int queued = board_save_disconnect(q);
     if (!queued) {
         fprintf(stderr, "disconnect preferences: queue failed\n");

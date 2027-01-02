@@ -45,7 +45,8 @@ int runtime_records_update(const SessionCore *core, uint64_t now, RuntimeRecordP
  * @param now_ms Monotonic clock sampled separately for each attempted journal operation.
  * @return RUNTIME_JOURNAL_FAILED if the final identity update or disconnect failed,
  *         even if preference submission failed too. Otherwise RUNTIME_PREFERENCES_FAILED
- *         on allocation or queue failure, or RUNTIME_RECORDS_OK on success.
+ *         if allocation, request preparation or queuing fails after a positive probe.
+ *         RUNTIME_RECORDS_OK means no immediate error.
  */
 RuntimeRecordResult runtime_records_finish(const Connection *connection, uint64_t (*now_ms)(void));
 
