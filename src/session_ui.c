@@ -408,44 +408,48 @@ void session_ui_menu_hint(Session *s) {
     }
 }
 
+/* The line protocol describes the station's configured choices, even when
+ * the current connection cannot switch interactively. */
+static void list_protocol_choices(Session *s, const char *policy) {
+    const SessionUiConfig *c = &s->ui_binding.config;
+    char line[128];
+    snprintf(line, sizeof(line), "UI %s / %s / DEFAULT %s\r\n", session_ui_name(s), policy,
+             c->adapters[c->default_index]->name);
+    session_impl_queue_text(s, line);
+    for (unsigned i = 0; i < c->count; i++) {
+        if (!(c->allowed & (UINT32_C(1) << i)) ||
+            (c->policy == SESSION_UI_FIXED && i != c->default_index)) {
+            continue;
+        }
+        snprintf(line, sizeof(line), "  UI %s\r\n", c->adapters[i]->name);
+        session_impl_queue_text(s, line);
+    }
+}
+
 static void list_ui_choices(Session *s, int interactive,
                             void (*display)(Session *, const char *const *, unsigned)) {
     const SessionUiConfig *c = &s->ui_binding.config;
     static const char *const policies[] = {"FIXED", "MEMBERS", "ALL"};
-    char line[128];
-    if (interactive) {
-        const DisplayMenuView view = {.ui_policy = policies[c->policy],
-                                      .default_ui = c->adapters[c->default_index]->name};
-        session_display_menu_or_notice(s, DISPLAY_UI_CHOICES_HEADER, &view);
-    } else {
-        snprintf(line, sizeof(line), "UI %s / %s / DEFAULT %s\r\n", session_ui_name(s),
-                 policies[c->policy], c->adapters[c->default_index]->name);
-        session_impl_queue_text(s, line);
+    if (!interactive) {
+        list_protocol_choices(s, policies[c->policy]);
+        return;
     }
+    const DisplayMenuView view = {.ui_policy = policies[c->policy],
+                                  .default_ui = c->adapters[c->default_index]->name};
+    session_display_menu_or_notice(s, DISPLAY_UI_CHOICES_HEADER, &view);
     const char *choices[SESSION_UI_MAX];
     unsigned number = 0;
     for (unsigned i = 0; i < c->count; i++) {
         const char *name = c->adapters[i]->name;
-        if (interactive) {
-            if (c->policy == SESSION_UI_FIXED || !choice_is_available(s, name)) {
-                continue;
-            }
-            if (display) {
-                choices[number++] = name;
-                continue;
-            }
-            const DisplayListRow row = {.number = ++number, .title = name};
-            session_display_menu_or_notice(s, DISPLAY_UI_CHOICE_ROW,
-                                           &(DisplayMenuView){.row = &row});
+        if (c->policy == SESSION_UI_FIXED || !choice_is_available(s, name)) {
             continue;
-        } else {
-            if (!(c->allowed & (UINT32_C(1) << i)) ||
-                (c->policy == SESSION_UI_FIXED && i != c->default_index)) {
-                continue;
-            }
-            snprintf(line, sizeof(line), "  UI %s\r\n", name);
         }
-        session_impl_queue_text(s, line);
+        if (display) {
+            choices[number++] = name;
+            continue;
+        }
+        const DisplayListRow row = {.number = ++number, .title = name};
+        session_display_menu_or_notice(s, DISPLAY_UI_CHOICE_ROW, &(DisplayMenuView){.row = &row});
     }
     if (number && display) {
         display(s, choices, number);
