@@ -1,6 +1,7 @@
 """LN-SV-056: exercise all BBS transfer slots, including the 1 GiB file limit."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -21,6 +22,7 @@ from test_zmodem_menu import (
     spool_contents,
     transfer,
 )
+from zmodem_fixture import signal_failure
 from zmodem_host_fixture import write_transfer_helper
 
 SLOTS = 24
@@ -136,6 +138,54 @@ def report_slots(binary, overlap, intervals, expected):
     )
 
 
+@contextmanager
+def slot_client(port, failed, barrier):
+    # map() yields in slot order, so a later worker must signal its own failure.
+    client = None
+    try:
+        with signal_failure(failed, barrier):
+            client = Paced(port)
+            yield client
+    finally:
+        if client is not None:
+            with signal_failure(failed, barrier):
+                client.close()
+
+
+def _synchronize_receiver(client, names, slot, barrier):
+    enter_vault(client, names, slot)
+    barrier.wait()
+    start_receiver(client)
+    barrier.wait()
+
+
+def _send_and_confirm(client, slot, sender, name, path):
+    if slot == 0:
+        print('All 24 receivers ready', file=sys.stderr, flush=True)
+    client.start = time.monotonic()
+    code, out, _ = transfer(
+        client,
+        sender,
+        ['--', name + '.bin'],
+        path,
+        deadline_seconds=1500,
+        publication_seconds=2700 if client.size == MAXIMUM else 1500,
+    )
+    published = time.monotonic()
+    # PING must not extend the last send timestamp used for common traffic.
+    start, client.start = client.start, None
+    check_publication(client, slot, code, out, start, published)
+    return start, client.last_send, published
+
+
+def _wire_overlap(intervals):
+    assert len(intervals) == SLOTS, 'incomplete transfer intervals'
+    assert all(start <= end <= published for start, end, published in intervals), intervals
+    overlap = min(end for _, end, _ in intervals) - max(start for start, _, _ in intervals)
+    assert overlap >= INTERVAL
+    return overlap
+
+
 def run(binary, ctl, receiver, sender):
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix='zslots-') as tmp:
@@ -148,6 +198,8 @@ def run(binary, ctl, receiver, sender):
         names = [f'probe{slot:02}' for slot in range(SLOTS)]
         expected = prepare_uploads(binary, data, members, vault, names, path)
 
+        barrier = threading.Barrier(SLOTS, timeout=120)
+        failed = threading.Event()
         server = Server(
             binary,
             data,
@@ -159,44 +211,17 @@ def run(binary, ctl, receiver, sender):
             language='en',
             options=['--idle-seconds', '1800'],
         )
-        barrier = threading.Barrier(SLOTS, timeout=120)
-        failed = threading.Event()
 
         def upload(slot):
-            client = Paced(server.port)
-            try:
-                enter_vault(client, names, slot)
-                barrier.wait()
-                start_receiver(client)
-                barrier.wait()
+            with slot_client(server.port, failed, barrier) as client:
+                _synchronize_receiver(client, names, slot, barrier)
                 client.count, client.size, client.failed = 0, expected[slot][0], failed
-                if slot == 0:
-                    print('All 24 receivers ready', file=sys.stderr, flush=True)
-                client.start = time.monotonic()
-                code, out, _ = transfer(
-                    client,
-                    sender,
-                    ['--', names[slot] + '.bin'],
-                    path,
-                    deadline_seconds=1500,
-                    publication_seconds=2700 if expected[slot][0] == MAXIMUM else 1500,
-                )
-                published = time.monotonic()
-                start, client.start = client.start, None
-                check_publication(client, slot, code, out, start, published)
-                return start, client.last_send, published
-            except BaseException:
-                failed.set()
-                barrier.abort()
-                raise
-            finally:
-                client.close()
+                return _send_and_confirm(client, slot, sender, names[slot], path)
 
         try:
-            with ThreadPoolExecutor(max_workers=SLOTS) as pool:
+            with ThreadPoolExecutor(max_workers=SLOTS) as pool, signal_failure(failed, barrier):
                 intervals = list(pool.map(upload, range(SLOTS)))
-            overlap = min(end for _, end, _ in intervals) - max(start for start, _, _ in intervals)
-            assert overlap >= INTERVAL
+            overlap = _wire_overlap(intervals)
             check_vault(server, names, expected, spool)
         finally:
             server.close()

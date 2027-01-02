@@ -1,16 +1,13 @@
 """Real TCP restart and occupied-port regression; no BBS data or root needed."""
 
+from contextlib import ExitStack, closing
 import os
 from pathlib import Path
 import socket
 import subprocess
 import sys
-import threading
 
-
-def kill_and_wait(process):
-    process.kill()
-    process.wait()
+from connection_fixture import startup_lines, stop_peer
 
 
 def start(binary, address, port):
@@ -20,33 +17,37 @@ def start(binary, address, port):
         stderr=subprocess.PIPE,
         text=True,
     )
-    lines = []
-    reader = threading.Thread(target=lambda: lines.append(p.stdout.readline()), daemon=True)
-    reader.start()
-    reader.join(10)
-    if not lines or not lines[0].startswith('LISTEN '):
-        kill_and_wait(p)
+    with ExitStack() as failed:
+        failed.callback(p.stderr.close)
+        failed.callback(p.stdout.close)
+        try:
+            lines = startup_lines(p.stdout, timeout=10)
+            if lines and lines[0].startswith('LISTEN '):
+                bound = announced_port(lines, address, port)
+                failed.pop_all()
+                return p, bound
+        except BaseException:
+            stop_peer(p, terminate_first=False)
+            raise
+        stop_peer(p, terminate_first=False)
         raise AssertionError((address, port, lines, p.stderr.read()))
-    try:
-        bound = int(lines[0].split()[-1])
-        assert 0 < bound <= 65535 and (not port or port == bound), (port, lines)
-        assert lines[0] == f'LISTEN {address} {bound}\n', lines
-    except (ValueError, AssertionError):
-        kill_and_wait(p)
-        raise
-    return p, bound
+
+
+def announced_port(lines, address, port):
+    bound = int(lines[0].split()[-1])
+    assert 0 < bound <= 65535 and (not port or port == bound), (port, lines)
+    assert lines[0] == f'LISTEN {address} {bound}\n', lines
+    return bound
 
 
 def stop(p):
-    if p.poll() is None:
-        p.terminate()
-    try:
-        p.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        kill_and_wait(p)
-        raise
-    errors = p.stderr.read()
-    assert p.returncode == 0 and not errors, (p.returncode, errors)
+    with closing(p.stdout), closing(p.stderr):
+        if p.poll() is None:
+            stop_peer(p, terminate_first=True, initial_timeout=10)
+        else:
+            p.wait(timeout=10)
+        errors = p.stderr.read()
+        assert p.returncode == 0 and not errors, (p.returncode, errors)
 
 
 def check_bind_collision(binary, address, port):
@@ -84,7 +85,8 @@ def run(binary):
         port = 0
         for iteration in range(4):
             p, port = start(binary, address, port)
-            try:
+            with ExitStack() as pending:
+                pending.callback(stop, p)
                 if iteration == 0:
                     occupied_listener(binary, address, port)
                 with socket.create_connection(('127.0.0.1', port), timeout=5) as client:
@@ -93,11 +95,8 @@ def run(binary):
                     assert client.recv(4096) == b'PONG\r\n'
                     # Server closes first. Client then acknowledges the FIN and
                     # closes, leaving the server-side connection in TIME_WAIT.
-                    stop(p)
+                    pending.close()
                     assert client.recv(4096) == b''
-            finally:
-                if p.poll() is None:
-                    stop(p)
         print(
             f'PASS listener {address}: occupied-port diagnostic and four immediate restarts after accepted TCP sessions'
         )

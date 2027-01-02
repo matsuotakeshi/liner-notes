@@ -9,8 +9,9 @@ from member_fixture import login_member
 from test_members import PASSWORD
 from test_telnet import Client as Telnet
 from test_zmodem_menu import transfer
+from zmodem_fixture import count_sent_bytes
 from zmodem_mail_fixture import (
-    MailSessions,
+    mail_sessions,
     check_batch_download,
     check_revocation,
     check_single_download,
@@ -58,16 +59,8 @@ def interrupt_upload(session, sender, source, spool):
 def check_resume(session, sender, source, spool, writer, small, large):
     login_member(session, 'bob', PASSWORD)
     session.cmd('ZMAILRESUMEBATCH private-resume', b'16 GiB total.\r\n')
-    sent = [0]
-    original = session.send
-
-    def counted(data):
-        sent[0] += len(data)
-        return original(data)
-
-    session.send = counted
-    code, out, err = transfer(session, sender, ['--', 'resume-a.bin', 'resume-b.bin'], source)
-    session.send = original
+    with count_sent_bytes(session) as sent:
+        code, out, err = transfer(session, sender, ['--', 'resume-a.bin', 'resume-b.bin'], source)
     assert code == 0 and b'Private mail batch ready: 2 files' in out, (code, out, err)
     assert sent[0] < len(large), (sent[0], len(large))
     assert writer.info(17) == (len(small), hashlib.sha256(small).hexdigest())
@@ -83,8 +76,7 @@ def run(binary, ctl, receiver, sender):
     with tempfile.TemporaryDirectory(prefix='mail-zmodem-') as directory:
         workspace = pathlib.Path(directory)
         server, spool, source, target = start_mail_server(binary, workspace, root, receiver, sender)
-        clients = MailSessions(server)
-        try:
+        with mail_sessions(server) as clients:
             clients.login()
             extras, names = prepare_attachments(source)
             name = names[0]
@@ -100,9 +92,6 @@ def run(binary, ctl, receiver, sender):
             clients.bob = Telnet(server.port)
             check_resume(clients.bob, sender, source, spool, clients.writer, small, large)
             check_revocation(clients.bob, clients.sysop)
-        finally:
-            clients.close()
-            server.close()
     print(
         'PASS stage65: real 16-attachment ZMODEM batch, batch upload/download, SYSOP batch denial, private batch TCP-cut resume, receipt, SHA256, public-vault independence, SYSOP denial and revocation'
     )

@@ -43,10 +43,15 @@ def check_other_member_notices(client, name, password, hidden_notices):
         assert notice.encode() not in out
 
 
-def member_server_factory(binary, store, *, members, admins, database, vault=None):
+def member_server_factory(
+    binary, store, *, members, admins, database, vault=None, userlog_keep=None
+):
     """Recheck the admin file on each start, including the first restart after registration."""
 
     def start():
+        options = ['--database', str(database)] if database is not None else []
+        if userlog_keep is not None:
+            options.extend(['--userlog-keep', str(userlog_keep)])
         return Server(
             binary,
             store,
@@ -54,7 +59,7 @@ def member_server_factory(binary, store, *, members, admins, database, vault=Non
             vault=vault,
             language='en',
             admins=admins if admins.exists() else None,
-            options=['--database', str(database)] if database is not None else [],
+            options=options,
         )
 
     return start

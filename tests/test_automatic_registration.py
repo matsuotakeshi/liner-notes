@@ -68,7 +68,7 @@ def _check_receipt(result, ui, ja, approval):
         assert ("登録完了".encode() if ja else b"Registration complete") not in result
 
 
-def profiles(binary, root, language, output, display=None):
+def profiles(binary, root, language, output, display=None, *, site_options=()):
     ja = language == "ja"
     for number, (ui, (command, gate)) in enumerate(UI.items(), 1):
         for approval in (False, True):
@@ -80,7 +80,7 @@ def profiles(binary, root, language, output, display=None):
             target = b"Keep your ID " if approval else b"Your ID is "
             if ja:
                 target = ("会員ID " if approval else "会員IDは ").encode()
-            options = AUTO + ["--registration", mode]
+            options = [*site_options, *AUTO, "--registration", mode]
             if display is not None:
                 options.extend(["--display-dir", str(display)])
             capture = output / f"{ui}-{language}-{mode}.txt" if output else None
@@ -90,7 +90,7 @@ def profiles(binary, root, language, output, display=None):
     print("PASS ten UIs: no requested ID, open and pending receipts", language)
 
 
-def verify_approvals(binary, root, language, display):
+def verify_approvals(binary, root, language, display, *, site_options=()):
     """Use the actual pending accounts, then reconnect after a process restart."""
     admins = root / "admins"
     admins.write_text("1\n", encoding="ascii")
@@ -108,7 +108,7 @@ def verify_approvals(binary, root, language, display):
                 admins=admins,
                 bind="127.0.0.1",
                 language="en",
-                options=[*AUTO, "--registration", "approval"],
+                options=[*site_options, *AUTO, "--registration", "approval"],
             )
         ) as server:
             with closing(Raw(server.port)) as admin, closing(Raw(server.port)) as pending:
@@ -120,7 +120,16 @@ def verify_approvals(binary, root, language, display):
 
         # Use a known board title for the WWIV prompt. Registration is now
         # closed, so a login cannot silently create another account.
-        options = [*AUTO, "--registration", "closed", "--ui-default", ui, "--ui-allow", ui]
+        options = [
+            *site_options,
+            *AUTO,
+            "--registration",
+            "closed",
+            "--ui-default",
+            ui,
+            "--ui-allow",
+            ui,
+        ]
         if display is not None:
             options.extend(["--display-dir", str(display)])
         with closing(

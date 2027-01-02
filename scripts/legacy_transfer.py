@@ -83,6 +83,48 @@ class Wire:
         if self.read(1) != c:
             raise TransferFailure('Unexpected protocol response')
 
+    def read_mlink_trailer(self):
+        """Consume the optional end-of-batch reply before closing the duplex wire."""
+        # Each file already required E. A receiver may also acknowledge the
+        # final CR, optionally after requesting another header. An unread
+        # reply can reset the runtime's socket when the helper exits.
+        end = min(self.deadline, time.monotonic() + 1)
+        for request_allowed in (True, False):
+            remaining = end - time.monotonic()
+            if remaining <= 0 or not select.select([self.readfd], [], [], remaining)[0]:
+                return
+            reply = os.read(self.readfd, 1)
+            if reply in (b'', b'E'):
+                return
+            if not request_allowed or reply != b'M':
+                raise TransferFailure('Unexpected protocol response')
+
+
+class _ReceiveLimits:
+    """Check each declared size before creating the corresponding staged file."""
+
+    def __init__(self, protocol, batch):
+        self.protocol = protocol
+        self.batch = batch
+        self.count = 0
+        self.total = 0
+
+    def add(self, size):
+        if (
+            size > MAX_BYTES
+            or self.total + size > MAX_BATCH_BYTES
+            or self.count >= MAX_BATCH_FILES
+            or (not self.batch and self.count)
+        ):
+            raise TransferFailure(f'{self.protocol} batch limit')
+        self.count += 1
+        self.total += size
+
+
+def _sync_received(f):
+    f.flush()
+    os.fsync(f.fileno())
+
 
 class LegacyEngine:
     def __init__(
@@ -116,34 +158,36 @@ class LegacyEngine:
             elif self.protocol == 'm':
                 self._m_receive(directory, wire, batch)
             elif self.protocol == 't':
-                path = directory / safe_name(self.filename or 'received.txt')
-                size = 0
-                with path.open('xb') as f:
-                    while True:
-                        byte = wire.read(1)
-                        if byte == b'\x1a':
-                            break
-                        if byte in (b'\x18', b'\x1b') or size >= MAX_BYTES:
-                            raise TransferFailure('Text cancelled or oversized')
-                        f.write(byte)
-                        size += 1
-                    if self.expected_size and size != self.expected_size:
-                        raise TransferFailure('Text size mismatch')
-                    f.flush()
-                    os.fsync(f.fileno())
+                self._text_receive(directory, wire)
             else:
                 raise TransferFailure('Unsupported protocol')
         authorize()
         return staged_files(directory, True) if batch else [staged_file(directory, True)]
 
-    def _m_receive(self, directory, wire, batch):
-        total = 0
-        count = 0
+    def _text_receive(self, directory, wire):
+        path = directory / safe_name(self.filename or 'received.txt')
+        size = 0
+        with path.open('xb') as f:
+            while True:
+                byte = wire.read(1)
+                if byte == b'\x1a':
+                    break
+                if byte in (b'\x18', b'\x1b') or size >= MAX_BYTES:
+                    raise TransferFailure('Text cancelled or oversized')
+                f.write(byte)
+                size += 1
+            if self.expected_size and size != self.expected_size:
+                raise TransferFailure('Text size mismatch')
+            _sync_received(f)
+
+    @staticmethod
+    def _m_receive(directory, wire, batch):
+        limits = _ReceiveLimits('M-LINK', batch)
         while True:
             wire.write(b'M')
             header = wire.until(b'\r', 200)
             if not header:
-                if not count:
+                if not limits.count:
                     raise TransferFailure('Empty M-LINK transfer')
                 wire.write(b'E')
                 return
@@ -152,15 +196,7 @@ class LegacyEngine:
                 raise TransferFailure('Invalid M-LINK header')
             name = safe_name(fields[0].decode('utf-8'))
             size = int(fields[1])
-            total += size
-            count += 1
-            if (
-                size > MAX_BYTES
-                or total > MAX_BATCH_BYTES
-                or count > MAX_BATCH_FILES
-                or (not batch and count > 1)
-            ):
-                raise TransferFailure('M-LINK batch limit')
+            limits.add(size)
             with (directory / name).open('xb') as f:
                 wire.write(b'M')
                 left = size
@@ -168,8 +204,7 @@ class LegacyEngine:
                     block = wire.read(min(left, 65536))
                     f.write(block)
                     left -= len(block)
-                f.flush()
-                os.fsync(f.fileno())
+                _sync_received(f)
             wire.write(b'E')
             if not batch:
                 # A legacy sender terminates the batch with CR after the final E.
@@ -192,49 +227,44 @@ class LegacyEngine:
             raise TransferFailure('YMODEM-g CRC error')
         return seq, data
 
-    def _yg_receive(self, directory, wire, batch):
-        count = total = 0
+    def _yg_header(self, wire):
+        wire.write(b'G')
+        packet = self._packet(wire)
+        if packet is None or packet[0] != 0:
+            raise TransferFailure('Missing YMODEM-g header')
+        name, sep, meta = packet[1].partition(b'\0')
+        if not name:
+            return None
+        fields = meta.split(b'\0', 1)[0].split()
+        if not sep or not fields or not fields[0].isdigit():
+            raise TransferFailure('Missing file size')
+        return safe_name(name.decode('utf-8')), int(fields[0])
+
+    def _yg_payload(self, wire, f, remaining):
+        wire.write(b'G')
+        sequence = 1
         while True:
-            wire.write(b'G')
             packet = self._packet(wire)
-            if packet is None or packet[0] != 0:
-                raise TransferFailure('Missing YMODEM-g header')
-            name, sep, meta = packet[1].partition(b'\0')
-            if not name:
+            if packet is None:
+                if remaining:
+                    raise TransferFailure('Premature YMODEM-g EOF')
                 return
-            fields = meta.split(b'\0', 1)[0].split()
-            if not sep or not fields or not fields[0].isdigit():
-                raise TransferFailure('Missing file size')
-            name = safe_name(name.decode('utf-8'))
-            length = int(fields[0])
-            total += length
-            count += 1
-            if (
-                length > MAX_BYTES
-                or total > MAX_BATCH_BYTES
-                or count > MAX_BATCH_FILES
-                or (not batch and count > 1)
-            ):
-                raise TransferFailure('YMODEM-g batch limit')
+            seq, data = packet
+            if seq != sequence or remaining <= 0:
+                raise TransferFailure('YMODEM-g sequence mismatch')
+            f.write(data[:remaining])
+            remaining -= min(remaining, len(data))
+            sequence = (sequence + 1) & 255
+
+    def _yg_receive(self, directory, wire, batch):
+        limits = _ReceiveLimits('YMODEM-g', batch)
+        while (header := self._yg_header(wire)) is not None:
+            name, length = header
+            limits.add(length)
             with (directory / name).open('xb') as f:
-                wire.write(b'G')
-                remaining = length
-                sequence = 1
-                while True:
-                    packet = self._packet(wire)
-                    if packet is None:
-                        if remaining:
-                            raise TransferFailure('Premature YMODEM-g EOF')
-                        f.flush()
-                        os.fsync(f.fileno())
-                        wire.write(b'\x06')
-                        break
-                    seq, data = packet
-                    if seq != sequence or remaining <= 0:
-                        raise TransferFailure('YMODEM-g sequence mismatch')
-                    f.write(data[:remaining])
-                    remaining -= min(remaining, len(data))
-                    sequence = (sequence + 1) & 255
+                self._yg_payload(wire, f, length)
+                _sync_received(f)
+                wire.write(b'\x06')
 
     def send(self, path, readfd, writefd, authorize):
         return self.send_many([path], readfd, writefd, authorize)
@@ -252,62 +282,77 @@ class LegacyEngine:
         wire = Wire(readfd, writefd, self.timeout, authorize)
         with raw_terminal(readfd):
             if self.protocol == 'g':
-
-                def packet(seq, data, size):
-                    data = data.ljust(size, b'\x1a')
-                    wire.write(
-                        (b'\x01' if size == 128 else b'\x02')
-                        + bytes((seq, 255 - seq))
-                        + data
-                        + binascii.crc_hqx(data, 0).to_bytes(2, 'big')
-                    )
-
-                for path in paths:
-                    wire.expect(b'G')
-                    header = path.name.encode() + b'\0' + str(path.stat().st_size).encode() + b'\0'
-                    if len(header) > 128:
-                        raise TransferFailure('YMODEM header too long')
-                    packet(0, header.ljust(128, b'\0'), 128)
-                    wire.expect(b'G')
-                    sequence = 1
-                    with path.open('rb') as f:
-                        while block := f.read(1024):
-                            packet(sequence, block, 1024)
-                            sequence = (sequence + 1) & 255
-                    wire.write(b'\x04')
-                    wire.expect(b'\x06')
-                    if completed:
-                        completed(path)
-                wire.expect(b'G')
-                packet(0, b'\0' * 128, 128)
+                self._yg_send(paths, wire, completed)
             elif self.protocol == 't':
-                if len(paths) != 1:
-                    raise TransferFailure('Text batch unsupported')
-                # Validate before exposing any content or falsely delimiting a file.
-                with paths[0].open('rb') as f:
-                    while block := f.read(65536):
-                        if any(x < 32 and x not in (9, 10, 13) or x == 127 for x in block):
-                            raise TransferFailure('Not a text file')
-                with paths[0].open('rb') as f:
-                    while block := f.read(65536):
-                        wire.write(block)
-                wire.write(b'\x1a')
+                self._text_send(paths, wire)
             elif self.protocol == 'm':
-                for path in paths:
-                    if ' ' in path.name:
-                        raise TransferFailure('M-LINK filename cannot contain spaces')
-                    wire.expect(b'M')
-                    wire.write(
-                        f'{path.name} {path.stat().st_size} {datetime.datetime.now(datetime.timezone.utc):%Y%m%d%H%M}\r'.encode()
-                    )
-                    wire.expect(b'M')
-                    with path.open('rb') as f:
-                        while block := f.read(65536):
-                            wire.write(block)
-                    wire.expect(b'E')
-                    if completed:
-                        completed(path)
-                wire.write(b'\r')
+                self._m_send(paths, wire, completed)
             else:
                 raise TransferFailure('Unsupported protocol')
         authorize()
+
+    @staticmethod
+    def _yg_send(paths, wire, completed):
+        for path in paths:
+            wire.expect(b'G')
+            header = path.name.encode() + b'\0' + str(path.stat().st_size).encode() + b'\0'
+            if len(header) > 128:
+                raise TransferFailure('YMODEM header too long')
+            _write_yg_packet(wire, 0, header.ljust(128, b'\0'), 128)
+            wire.expect(b'G')
+            sequence = 1
+            with path.open('rb') as f:
+                while block := f.read(1024):
+                    _write_yg_packet(wire, sequence, block, 1024)
+                    sequence = (sequence + 1) & 255
+            wire.write(b'\x04')
+            wire.expect(b'\x06')
+            if completed:
+                completed(path)
+        wire.expect(b'G')
+        _write_yg_packet(wire, 0, b'\0' * 128, 128)
+
+    @staticmethod
+    def _text_send(paths, wire):
+        if len(paths) != 1:
+            raise TransferFailure('Text batch unsupported')
+        # Validate before exposing any content or falsely delimiting a file.
+        with paths[0].open('rb') as f:
+            while block := f.read(65536):
+                if any(x < 32 and x not in (9, 10, 13) or x == 127 for x in block):
+                    raise TransferFailure('Not a text file')
+        _write_file(wire, paths[0])
+        wire.write(b'\x1a')
+
+    @staticmethod
+    def _m_send(paths, wire, completed):
+        for path in paths:
+            if ' ' in path.name:
+                raise TransferFailure('M-LINK filename cannot contain spaces')
+            wire.expect(b'M')
+            size = path.stat().st_size
+            timestamp = datetime.datetime.now(datetime.timezone.utc)
+            wire.write(f'{path.name} {size} {timestamp:%Y%m%d%H%M}\r'.encode())
+            wire.expect(b'M')
+            _write_file(wire, path)
+            wire.expect(b'E')
+            if completed:
+                completed(path)
+        wire.write(b'\r')
+        wire.read_mlink_trailer()
+
+
+def _write_file(wire, path):
+    with path.open('rb') as f:
+        while block := f.read(65536):
+            wire.write(block)
+
+
+def _write_yg_packet(wire, sequence, data, size):
+    data = data.ljust(size, b'\x1a')
+    wire.write(
+        (b'\x01' if size == 128 else b'\x02')
+        + bytes((sequence, 255 - sequence))
+        + data
+        + binascii.crc_hqx(data, 0).to_bytes(2, 'big')
+    )

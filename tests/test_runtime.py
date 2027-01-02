@@ -1,6 +1,6 @@
 """Black-box socket checks. Runs the same probe on Windows and FreeBSD."""
 
-from contextlib import contextmanager
+from contextlib import ExitStack, closing, contextmanager
 import math
 import os
 import pathlib
@@ -155,12 +155,16 @@ def pipelined_timers(port):
     print('PASS: idle and buffered timers, ordered replies and drained quit')
 
 
+def _probe_clients(port, count):
+    # Keep Client importable in the confined Door test without probe fixtures.
+    from connection_fixture import connected_clients
+
+    return connected_clients(Client, port, count)
+
+
 def simultaneous_timers(port):
     """Several sleeping slots must resume buffered work without more input."""
-    peers = []
-    try:
-        for _ in range(4):
-            peers.append(Client(port))
+    with _probe_clients(port, 4) as peers:
         for index, delay in enumerate((80, 20, 60, 40)):
             peers[index].send(f'WAIT {delay}\nECHO slot-{index}\nWAIT 15\nPING\nQUIT\n'.encode())
         # Assert ordering within each stream only. The OS can wake peers together.
@@ -170,18 +174,12 @@ def simultaneous_timers(port):
             for line in (b'WAITING', b'AWAKE', marker, b'WAITING', b'AWAKE', b'PONG'):
                 peer.expect(line)
             peer.expect_goodbye()
-    finally:
-        for peer in peers:
-            peer.close()
     print('PASS: independent timers resume buffered replies and drain four closing slots')
 
 
 def slot_counts(port, anchor):
     """WHO follows live sockets even when a gap opens below an existing slot."""
-    peers = []
-    try:
-        for _ in range(3):
-            peers.append(Client(port))
+    with _probe_clients(port, 3) as peers:
         anchor.send(b'WHO\n')
         anchor.expect(b'WHO 4')
         peers[1].quit()
@@ -205,19 +203,12 @@ def slot_counts(port, anchor):
             peers[index].quit()
             anchor.send(b'WHO\n')
             anchor.expect(f'WHO {remaining}'.encode())
-    finally:
-        for peer in peers:
-            peer.close()
     print('PASS: online count across slot reuse, peer EOF and drained quit')
 
 
 def slot_tail(port):
     """Keep the last socket live across holes, drain all slots and fill again."""
-    peers = []
-
-    try:
-        for _ in range(8):
-            peers.append(Client(port))
+    with _probe_clients(port, 8) as peers:
         tail = peers[-1]
         for peer in peers[:-1]:
             peer.quit()
@@ -243,18 +234,12 @@ def slot_tail(port):
             latest.expect(f'WHO {number}'.encode())
         for peer in reversed(peers[-8:]):
             peer.quit()
-    finally:
-        for peer in peers:
-            peer.close()
     print('PASS: highest live slot, empty listener and refill after draining')
 
 
 def sparse_peers(port):
     """A few active sockets must keep their own replies among idle peers."""
-    peers = []
-    try:
-        for _ in range(8):
-            peers.append(Client(port))
+    with _probe_clients(port, 8) as peers:
         for index in (0, 3, 7):
             peers[index].send(f'ECHO peer-{index}'.encode())
         for index in (7, 0, 3):
@@ -274,48 +259,48 @@ def sparse_peers(port):
         for index in (1, 2, 4, 5, 6):
             peers[index].send(b'PING\n')
             peers[index].expect(b'PONG')
-    finally:
-        for peer in peers:
-            peer.close()
     print('PASS: sparse socket activity, timer and listener across a gap')
+
+
+def _send_churn_lines(peers, turn):
+    for index, peer in enumerate(peers):
+        tag = f'{turn}-{index}'.encode()
+        suffix = b'' if index % 2 else b'\r\nQUIT\r\n'
+        peer.send(b'ECHO ' + tag + suffix)
+
+
+def _check_churn_replies(peers, incoming, turn):
+    for index, peer in enumerate(peers):
+        tag = f'{turn}-{index}'.encode()
+        if index % 2:
+            peer.send(b'-tail\n')
+            peer.expect(tag + b'-tail')
+        else:
+            peer.expect(tag)
+            peer.expect_goodbye()
+            # Move ownership before close so even a failed close cannot be repeated.
+            peers[index] = incoming.pop(0)
+            peer.close()
 
 
 def listener_churn(port):
     """New connections must not consume pending bytes or hangups on older slots."""
-    peers = []
-    incoming = []
-    try:
-        for _ in range(4):
-            peers.append(Client(port))
+    from connection_fixture import connection_group
+
+    with connection_group() as incoming, _probe_clients(port, 4) as peers:
         for turn in range(9):
-            for index, peer in enumerate(peers):
-                tag = f'{turn}-{index}'.encode()
-                suffix = b'' if index % 2 else b'\r\nQUIT\r\n'
-                peer.send(b'ECHO ' + tag + suffix)
+            _send_churn_lines(peers, turn)
             # Accepts can precede or follow the old sockets draining. Check
             # payloads and counts after EOF without assuming a slot number.
             for _ in range(2):
                 incoming.append(Client(port))
-            for index, peer in enumerate(peers):
-                tag = f'{turn}-{index}'.encode()
-                if index % 2:
-                    peer.send(b'-tail\n')
-                    peer.expect(tag + b'-tail')
-                else:
-                    peer.expect(tag)
-                    peer.expect_goodbye()
-                    peer.close()
-            peers[::2] = incoming
-            incoming.clear()
+            _check_churn_replies(peers, incoming, turn)
             for peer in peers[::2]:
                 peer.send(b'PING\nWHO\n')
                 peer.expect(b'PONG')
                 peer.expect(b'WHO 4')
         for peer in peers:
             peer.quit()
-    finally:
-        for peer in peers + incoming:
-            peer.close()
     print('PASS: concurrent accepts, half-lines and drained disconnects')
 
 
@@ -676,8 +661,29 @@ def startup_log_failures(binary):
     print('PASS: startup log paths, disabled user log and journal failure order')
 
 
+def _stop_probe(process):
+    from connection_fixture import stop_peer
+
+    try:
+        process.terminate()
+        process.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        # The probe permits a forced stop after its grace period.
+        stop_peer(process, terminate_first=False)
+    except BaseException:
+        if process.poll() is None:
+            stop_peer(process, terminate_first=False)
+        raise
+    errors = process.stderr.read()
+    if errors:
+        print(errors, file=sys.stderr)
+
+
 @contextmanager
 def probe(binary, env=None, *, options=(), files=()):
+    # The confined Door consumer imports Client without the probe fixtures.
+    from connection_fixture import connection_group, startup_lines
+
     process = subprocess.Popen(
         [str(pathlib.Path(binary).resolve()), *options, '0', *files],
         env=env,
@@ -685,30 +691,16 @@ def probe(binary, env=None, *, options=(), files=()):
         stderr=subprocess.PIPE,
         text=True,
     )
-    clients = []
-    try:
+    with ExitStack() as cleanup:
+        cleanup.callback(process.stderr.close)
+        cleanup.callback(process.stdout.close)
+        cleanup.callback(_stop_probe, process)
+        clients = cleanup.enter_context(connection_group())
         # Bound startup even if the executable never announces its port.
-        startup = []
-        reader = threading.Thread(
-            target=lambda: startup.append(process.stdout.readline()), daemon=True
-        )
-        reader.start()
-        reader.join(5)
+        startup = startup_lines(process.stdout, timeout=5)
         assert startup and startup[0].startswith('LISTEN 127.0.0.1 '), startup
         port = int(startup[0].split()[-1])
         yield port, clients
-    finally:
-        for c in clients:
-            c.close()
-        process.terminate()
-        try:
-            process.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-        errors = process.stderr.read()
-        if errors:
-            print(errors, file=sys.stderr)
 
 
 def listener_startup(binary):
@@ -813,8 +805,18 @@ def early_input(binary):
     print('PASS: early commands follow the greeting on each fresh single-slot session')
 
 
+def _expect_capacity_rejection(port):
+    with socket.create_connection(('127.0.0.1', port), timeout=2) as excess:
+        try:
+            assert excess.recv(1) == b''
+        except ConnectionResetError:
+            pass
+
+
 def slot_capacity(binary):
     """Reject excess connections without disturbing a queued line or stealing a slot."""
+    from connection_fixture import retire_client
+
     env = {**os.environ, 'LINER_LIMIT_CONNECTIONS': '3'}
     with probe(binary, env) as (port, peers):
         for session_id in range(1, 4):
@@ -825,19 +827,15 @@ def slot_capacity(binary):
             tag = f'queued-{turn}'.encode()
             anchor.send(b'WHO\nECHO ' + tag)
             anchor.expect(b'WHO 3')
-            with socket.create_connection(('127.0.0.1', port), timeout=2) as excess:
-                try:
-                    assert excess.recv(1) == b''
-                except ConnectionResetError:
-                    pass
+            _expect_capacity_rejection(port)
             slot = 2 if turn % 2 else 0
             old = peers[slot]
             old.quit()
-            old.close()
+            retire_client(peers, old)
             anchor.send(b'-tail\nWHO\n')
             anchor.expect(tag + b'-tail')
             anchor.expect(b'WHO 2')
-            peers[slot] = Client(port)
+            peers.insert(slot, Client(port))
             assert peers[slot].greeting != old.greeting
             # A rejected connection must not consume the next session ID.
             assert peers[slot].greeting == f'RTBBS-PROBE {turn + 4}'.encode()
@@ -952,8 +950,7 @@ def check_echo_sequence(peer):
 def check_timer_reconnect(first, connect):
     first.send(b'WAIT 1200\n')
     first.expect(b'WAITING')
-    first.close()
-    fresh = connect()
+    fresh = connect(replacing=first)
     fresh.send(b'ECHO fresh\n')
     fresh.expect(b'fresh')
     time.sleep(1.3)
@@ -974,29 +971,35 @@ def check_overlong_input(connect, peer):
     print('PASS: bounded input failure is isolated')
 
 
-def check_slow_reader(connect, peer):
-    slow = connect()
-    failures = []
+def _flood_slow_reader(slow, failures):
+    try:
+        for _ in range(10000):
+            slow.send(b'ECHO ' + b'x' * 900 + b'\n')
+    except (OSError, TimeoutError):
+        pass
+    except Exception as exc:
+        failures.append(str(exc))
 
-    def flood():
-        try:
-            for _ in range(10000):
-                slow.send(b'ECHO ' + b'x' * 900 + b'\n')
-        except (OSError, TimeoutError):
-            pass
-        except Exception as exc:
-            failures.append(str(exc))
 
-    writer = threading.Thread(target=flood, daemon=True)
-    writer.start()
-    time.sleep(0.2)
-    start = time.monotonic()
-    for _ in range(10):
-        peer.send(b'PING\n')
-        peer.expect(b'PONG')
-    assert time.monotonic() - start < 1, 'slow reader starved peer'
-    slow.close()
+def _join_writer(writer):
     writer.join(3)
+    assert not writer.is_alive(), 'slow reader writer did not exit'
+
+
+def check_slow_reader(connect, peer):
+    """Own the stalled connection until its writer has stopped."""
+    failures = []
+    # Close the socket before waiting, including when a peer assertion fails.
+    with ExitStack() as writers, closing(connect()) as slow:
+        writer = threading.Thread(target=_flood_slow_reader, args=(slow, failures), daemon=True)
+        writer.start()
+        writers.callback(_join_writer, writer)
+        time.sleep(0.2)
+        start = time.monotonic()
+        for _ in range(10):
+            peer.send(b'PING\n')
+            peer.expect(b'PONG')
+        assert time.monotonic() - start < 1, 'slow reader starved peer'
     assert not failures, failures
     print('PASS: stalled output/flood does not block peer')
 
@@ -1014,10 +1017,14 @@ def check_pipelines_and_peers(port):
 
 
 def run(binary):
+    from connection_fixture import retire_client
+
     check_startup_and_limits(binary)
     with probe(binary) as (port, clients):
 
-        def connect():
+        def connect(*, replacing=None):
+            if replacing is not None:
+                retire_client(clients, replacing)
             fresh = Client(port)
             clients.append(fresh)
             return fresh
@@ -1033,7 +1040,7 @@ def run(binary):
         check_echo_sequence(peer)
         check_timer_reconnect(first, connect)
         check_overlong_input(connect, peer)
-        check_slow_reader(connect, peer)
+        check_slow_reader(lambda: Client(port), peer)
         peer.quit()
         print('PASS: graceful quit drains output')
         check_pipelines_and_peers(port)

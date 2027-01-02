@@ -1,12 +1,39 @@
 """Shared ZMODEM test clients, registration and download accounting."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager
+from unittest.mock import patch
 import select
 import subprocess
 import time
 
+from connection_fixture import stop_peer
 from member_fixture import register_in_order
 from test_board import Server
+
+
+@contextmanager
+def signal_failure(failed, barrier):
+    """Cancel transfers and release waiting peers before the pool joins."""
+    try:
+        yield
+    except BaseException:
+        failed.set()
+        barrier.abort()
+        raise
+
+
+@contextmanager
+def count_sent_bytes(terminal):
+    """Measure resume traffic, restoring the original sender even on peer failure."""
+    sent = [0]
+    original = terminal.send
+
+    def counted(data):
+        sent[0] += len(data)
+        return original(data)
+
+    with patch.object(terminal, 'send', counted):
+        yield sent
 
 
 def start_upload_sender(right, sender, source, names):
@@ -18,6 +45,10 @@ def start_upload_sender(right, sender, source, names):
         stdout=right,
         stderr=subprocess.DEVNULL,
     )
+
+
+def stop_upload_sender(proc, *, disconnect):
+    stop_peer(proc, terminate_first=disconnect)
 
 
 def relay_until_cut(c, left, pending, cut, deadline, *, poll_interval):

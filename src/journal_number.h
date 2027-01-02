@@ -6,7 +6,7 @@
 
 #include "decimal_input.h"
 
-/** Read one field without accepting signs, padding or optional whitespace.
+/** @brief Read one field without accepting signs, padding or optional whitespace.
  * @param[in,out] cursor Borrowed NUL-terminated input. Advance past a space
  * or stop at the terminator only after validating the whole component.
  * @param limit Inclusive upper bound.
@@ -30,8 +30,13 @@ static inline int journal_number64(const char **cursor, uint64_t limit, char sep
     return 1;
 }
 
-/** Apply the same canonical spelling to a field with a 32-bit bound.
- * The inclusive limit is checked before narrowing the value. */
+/** @brief Apply the canonical spelling and check the bound before narrowing.
+ * @param[in,out] cursor Borrowed NUL-terminated input. Advance only on success.
+ * @param limit Inclusive upper bound.
+ * @param separator Expected space or NUL.
+ * @param[out] out Receives the value on success only.
+ * @return Nonzero when the entire component is valid, including a single zero.
+ */
 static inline int journal_number32(const char **cursor, uint32_t limit, char separator,
                                    uint32_t *out) {
     uint64_t value;
@@ -42,7 +47,13 @@ static inline int journal_number32(const char **cursor, uint32_t limit, char sep
     return 1;
 }
 
-/** Read a one-based ID. A zero field must also leave the cursor untouched. */
+/** @brief Read a one-based ID without consuming an invalid or zero field.
+ * @param[in,out] cursor Borrowed NUL-terminated input. Advance only on success.
+ * @param limit Largest permitted ID.
+ * @param separator Expected space or NUL.
+ * @param[out] out Receives the ID on success only.
+ * @return Nonzero for a canonical decimal ID in the inclusive range 1 to limit.
+ */
 static inline int journal_id32(const char **cursor, uint32_t limit, char separator, uint32_t *out) {
     return **cursor != '0' && journal_number32(cursor, limit, separator, out);
 }

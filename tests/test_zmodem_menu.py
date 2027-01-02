@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from connection_fixture import close_in_order, connected_clients, tracked_connections
+from connection_fixture import close_in_order, connected_clients, stop_peer, tracked_connections
 from zmodem_host_fixture import write_transfer_helper
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts'))
@@ -34,13 +34,33 @@ PERSONAL_PRESERVED = b'Existing text kept.'
 CANCEL_TRANSFER = b'\x18' * 8 + b'\x08' * 8
 
 
+def _write_peer_input(peer_input, pending):
+    """Keep unwritten bytes for the next poll or for the terminal after a broken pipe."""
+    try:
+        n = os.write(peer_input, pending)
+    except BlockingIOError:
+        return True
+    except BrokenPipeError:
+        return False
+    del pending[:n]
+    return True
+
+
+def _forward_peer_output(peer_output, send, send_rate=None):
+    """Forward one ready block and report whether the peer pipe is still open."""
+    data = os.read(peer_output, 65536)
+    if not data:
+        return False
+    send(data)
+    if send_rate:
+        time.sleep(len(data) / send_rate)
+    return True
+
+
 def _drain_peer_output(peer_output, output_open, send):
     # Drain the final OO/ack bytes emitted immediately before process exit.
     while output_open and select.select([peer_output], [], [], 0.05)[0]:
-        data = os.read(peer_output, 65536)
-        if not data:
-            break
-        send(data)
+        output_open = _forward_peer_output(peer_output, send)
 
 
 def _wait_for_transfer_reply(c, prompt, deadline_seconds, publication_seconds):
@@ -74,21 +94,9 @@ def _relay_peer(c, proc, peer_input, peer_output, pending, send, *, deadline, se
         writers = [peer_input] if input_open and pending else []
         reads, writes, _ = select.select(readers, writers, [], 0.02)
         if peer_input in writes:
-            try:
-                n = os.write(peer_input, pending)
-                del pending[:n]
-            except BlockingIOError:
-                pass
-            except BrokenPipeError:
-                input_open = False
+            input_open = _write_peer_input(peer_input, pending)
         if peer_output in reads:
-            data = os.read(peer_output, 65536)
-            if data:
-                send(data)
-                if send_rate:
-                    time.sleep(len(data) / send_rate)
-            else:
-                output_open = False
+            output_open = _forward_peer_output(peer_output, send, send_rate)
         if c.sock in reads:
             c.receive()
             pending.extend(c.buf)
@@ -120,8 +128,7 @@ def _transfer_peer(executable, args, directory, base_options):
     finally:
         try:
             if proc.poll() is None:
-                proc.kill()
-                proc.wait()
+                stop_peer(proc, terminate_first=False)
         finally:
             close_in_order((proc.stdin, proc.stdout, proc.stderr))
 
@@ -377,9 +384,7 @@ def ssh_personal_check(binary, root, data, members, helper, spool, sender, sourc
         language='en',
         options=options,
     )
-    transport = None
-    try:
-        transport = loopback_transport(ssh_port)
+    with closing(server), closing(loopback_transport(ssh_port)) as transport:
         transport.start_client(timeout=10)
         assert (
             transport.get_remote_server_key().get_base64()
@@ -403,10 +408,6 @@ def ssh_personal_check(binary, root, data, members, helper, spool, sender, sourc
         assert code == 0 and b'Personal file received.' in output, (code, output, error)
         assert 'SSHで受信\r\n'.encode() in session.cmd('pfile -t', main)
         assert_spool_empty(spool)
-    finally:
-        if transport is not None:
-            transport.close()
-        server.close()
 
 
 def register_users(binary, data, members, vault):

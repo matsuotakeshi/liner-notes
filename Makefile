@@ -195,6 +195,7 @@ LRZ?=lrz
 LSZ?=lsz
 test-zmodem: runtime vaultctl test-zhost
 	$(PYTHON) tests/test_zmodem_cleanup_wait.py
+	$(PYTHON) tests/test_transfer_fixture_cleanup.py
 	$(PYTHON) tests/test_transfer_terminal.py
 	./test-zhost
 	$(PYTHON) tests/test_system_control.py ./runtime ./vaultctl
@@ -245,6 +246,8 @@ test-stage61-userlog: tests/test_stage61_userlog.c src/userlog.c src/userlog.h s
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_stage61_userlog.c src/userlog.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o test-stage61-userlog
 
 test-stage61: runtime vaultctl test-stage61-userlog
+	$(PYTHON) tests/test_legacy_send.py
+	$(PYTHON) tests/test_legacy_receive.py
 	$(PYTHON) tests/test_userlog.py ./test-stage61-userlog
 	$(PYTHON) tests/test_stage61.py ./runtime ./vaultctl
 	$(PYTHON) tests/test_stage61_ui.py ./runtime
@@ -266,6 +269,7 @@ clean:
 	rm -f test-board-wani test-board-wani.exe
 	rm -f test-board-subscriptions test-board-subscriptions.exe
 	rm -f test-record-bytes test-record-bytes.exe
+	rm -f test-journal-text test-journal-text.exe
 	rm -f test-bounded-text test-bounded-text.exe
 	rm -f test-scanlist-core test-scanlist-core.exe
 	rm -f test-db-search test-db-search.exe
@@ -290,9 +294,15 @@ memberctl: src/db_index.h src/memberctl.c src/members.c src/member_startup.c src
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror src/memberctl.c src/members.c src/member_startup.c src/member_index.c src/member_record.c src/member_snapshot.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o memberctl
 
 .PHONY: test-stage63
+.PHONY: test-verification-entrypoints
+test-verification-entrypoints:
+	$(PYTHON) tests/test_verification_entrypoints.py
+check: test-verification-entrypoints
+
 .PHONY: test-server-diagnostics
 test-server-diagnostics:
 	$(PYTHON) tests/test_server_diagnostics.py
+	$(PYTHON) tests/test_load_diagnostics.py
 
 test-stage63: test-server-diagnostics runtime vaultctl memberctl generate-scale
 	$(PYTHON) tests/test_state_compact.py
@@ -318,7 +328,7 @@ generate-members: tests/generate_members.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror tests/generate_members.c src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o generate-members
 
 test-stage64-scale: runtime generate-scale generate-members
-	env LINER_TEST_START_TIMEOUT=180 python3 tests/test_stage63_memory.py ./runtime ./generate-scale
+	env LINER_TEST_START_TIMEOUT=180 $(PYTHON) tests/test_stage63_memory.py ./runtime ./generate-scale
 	$(PYTHON) tests/test_stage64_members.py ./runtime ./generate-members
 
 test-stage64-zmodem: runtime vaultctl test-zhost
@@ -378,18 +388,28 @@ runtime test-adapters test-userlog test-stage61-userlog test-download-store: src
 test-chat test-userlog test-stage61-userlog test-activity-store test-download-store: src/journal_lock.h src/journal_io.h
 runtime test-adapters vaultctl test-vault-core test-upload-core test-transfer-connector test-chat test-zhost test-userlog test-stage61-userlog memberctl generate-scale generate-members: src/storage_records.inc src/storage_sqlite.c src/storage_sqlite.h src/runtime_limits.h src/session_internal.h
 
-.PHONY: test-stage67
+.PHONY: test-stage67 test-stage67-mail-transfer
+test-stage67-mail-transfer: runtime
+	$(PYTHON) tests/test_stage67_mail_transfer.py ./runtime $(LRZ) $(LSZ)
+
 test-stage67: all
 	$(PYTHON) tests/test_stage67.py ./runtime ./vaultctl
+	$(PYTHON) tests/test_stage67_db_vault.py ./runtime ./vaultctl
 	$(PYTHON) tests/test_stage67_database.py ./runtime
 	$(PYTHON) tests/test_stage67_ui.py ./runtime ./vaultctl
 	$(PYTHON) tests/test_stage67_limits_checks.py ./runtime ./vaultctl
 
-.PHONY: test-stage68
+.PHONY: test-stage68 test-stage68-batch
+test-stage68-batch: runtime vaultctl
+	$(PYTHON) tests/test_stage68_batch.py ./runtime ./vaultctl $(LRZ) $(LSZ)
+
 test-stage68: all
 	$(PYTHON) tests/test_stage68.py ./runtime
 
-.PHONY: test-stage69
+.PHONY: test-stage69 test-stage69-transfer
+test-stage69-transfer: runtime vaultctl
+	$(PYTHON) tests/test_stage69_transfer.py ./runtime ./vaultctl $(LRZ) $(LSZ)
+
 test-stage69: all
 	$(PYTHON) tests/test_stage69.py ./runtime ./vaultctl
 	$(PYTHON) tests/test_stage69_ui.py ./runtime ./vaultctl
@@ -405,12 +425,21 @@ generate-structured: tests/generate_structured.c src/storage_sqlite.c src/storag
 test-stage70-scale: all generate-structured
 	$(PYTHON) tests/test_stage70_scale.py ./runtime ./generate-structured
 
-.PHONY: test-stage71
+.PHONY: test-stage71 test-stage71-receipt
+test-stage71-receipt:
+	$(PYTHON) tests/test_stage71_receipt.py $(LRZ) $(LSZ)
+
 test-stage71: all
 	$(PYTHON) tests/test_resume_receipt.py
 	$(PYTHON) tests/test_stage71.py ./runtime
 	$(PYTHON) tests/test_stage71_reconcile.py ./runtime ./vaultctl
 check: test-stage71
+
+# The two ten-minute mixed workloads are separate from the ordinary regression run.
+.PHONY: test-stage71-load
+test-stage71-load: runtime vaultctl
+	$(PYTHON) tests/test_stage71_load.py ./runtime ./vaultctl 600 blocks
+	$(PYTHON) tests/test_stage71_load.py ./runtime ./vaultctl 600 structured
 
 .PHONY: install-linux
 install-linux: all
@@ -441,6 +470,8 @@ test-stage73: all
 	$(PYTHON) tests/test_db_backup_inventory.py
 	$(PYTHON) tests/test_backup_snapshot.py
 	$(PYTHON) tests/test_stage73_database.py ./runtime
+	$(PYTHON) tests/test_serial_states.py
+	$(PYTHON) tests/test_serial_fixture_cleanup.py
 	$(PYTHON) tests/test_serial_connector.py ./runtime
 	$(PYTHON) tests/test_web_reports.py
 	$(PYTHON) tests/test_link_store.py
@@ -580,6 +611,12 @@ test-board-subscriptions: tests/test_board_subscriptions.c src/wani_core.h tests
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_subscriptions.c src/board_subscriptions.c $(SQLITE_LIBS) -o test-board-subscriptions
 	./test-board-subscriptions
 check: test-board-subscriptions
+
+.PHONY: test-journal-text
+test-journal-text: tests/test_journal_text.c src/journal_text.h src/utf8_scalar.h src/durable.h src/event_frame.h src/record_bytes.h src/journal_lock.h src/journal_io.h src/storage_sqlite.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_journal_text.c -o test-journal-text
+	./test-journal-text
+check: test-journal-text
 
 .PHONY: test-record-bytes
 test-record-bytes: tests/test_record_bytes.c src/decimal_input.h src/journal_number.h src/board_record.c src/member_record.c src/board_record.h src/content_limits.h
@@ -1273,10 +1310,15 @@ quality-baseline:
 	$(PYTHON) -B scripts/quality/test_format_sources.py
 	$(PYTHON) -B scripts/quality/audit.py
 
-.PHONY: api-docs
-api-docs:
+.PHONY: test-api-docs api-docs api-docs-extra
+test-api-docs:
 	$(PYTHON) -B scripts/quality/test_api_docs.py
+
+api-docs: test-api-docs
 	$(PYTHON) -B scripts/quality/api_docs.py
+
+api-docs-extra: test-api-docs
+	$(PYTHON) -B scripts/quality/api_docs.py --extra-headers
 
 .PHONY: behavior-check
 behavior-check:

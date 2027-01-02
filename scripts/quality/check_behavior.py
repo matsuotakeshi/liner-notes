@@ -42,8 +42,16 @@ def observation_timezone(start):
     return f"UTC{time.gmtime(start).tm_hour - 13:+d}"
 
 
+def station_timezone(zone):
+    """Map the fixed POSIX offset to an IANA zone accepted by both BBS builds."""
+    offset = int(zone.removeprefix("UTC"))
+    return f"Etc/GMT{offset:+d}" if offset else "UTC"
+
+
 def run(root, args, *, zone=None):
-    env = {**os.environ, "TZ": zone} if zone else None
+    env = None
+    if zone:
+        env = {**os.environ, "TZ": zone, "LINER_BEHAVIOR_ZONE": station_timezone(zone)}
     subprocess.run(args, cwd=root, check=True, timeout=300, env=env)
 
 
@@ -192,6 +200,7 @@ def check_pair(tmp, report):
     # Choose once, after both builds. Keep the actual greeting in each byte comparison.
     zone = observation_timezone(time.time())
     report["observation_timezone"] = zone
+    report["station_timezone"] = station_timezone(zone)
     run(previous, [sys.executable, "-B", DRIVER, "seed", seed], zone=zone)
     initial = manifest(seed)
     for root in (previous, current):

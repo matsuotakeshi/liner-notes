@@ -21,7 +21,13 @@ from test_telnet import Client as Telnet
 from test_zmodem_menu import transfer
 from zmodem_host_fixture import write_transfer_helper
 from transfer_connectors import LineConnector
-from zmodem_fixture import prepare_transfer_dirs, relay_until_cut, start_upload_sender
+from zmodem_fixture import (
+    count_sent_bytes,
+    prepare_transfer_dirs,
+    relay_until_cut,
+    start_upload_sender,
+    stop_upload_sender,
+)
 from posix_locks import file_lock
 
 
@@ -64,29 +70,31 @@ def interrupt(c, sender, source, name, *, spool, cut=1400000):
             left.close()
         finally:
             if proc is not None:
-                proc.terminate()
-                proc.wait(timeout=5)
+                stop_upload_sender(proc, disconnect=True)
+
+
+def _partial_mismatch(spool, files, expected):
+    """Return a retry reason, or None if the receiver released this exact batch."""
+    if sorted(p.name for p in files) != expected or len({p.parent for p in files}) != 1:
+        return 'file set mismatch'
+    with file_lock(files[0].parents[1] / 'lock', create=False):
+        if sorted(spool.glob('pending-*/data/*')) != files:
+            return 'file set changed'
+    return None
 
 
 def wait_for_partials(spool, names, timeout=30):
     # The receiver may still be draining buffered data after the TCP interruption.
-    # Keep exact file expectations and wait for its existing lease to be released.
     deadline = time.monotonic() + timeout
     expected = sorted(names)
-    state = 'not ready'
     while True:
         files = sorted(spool.glob('pending-*/data/*'))
         sizes = []
         try:
             sizes = [(str(p.relative_to(spool)), p.stat().st_size) for p in files]
-            if sorted(p.name for p in files) == expected and len({p.parent for p in files}) == 1:
-                with file_lock(files[0].parents[1] / 'lock', create=False):
-                    current = sorted(spool.glob('pending-*/data/*'))
-                    if current == files:
-                        return files
-                    state = 'file set changed'
-            else:
-                state = 'file set mismatch'
+            state = _partial_mismatch(spool, files, expected)
+            if state is None:
+                return files
         except OSError as error:
             if error.errno not in (errno.EACCES, errno.EAGAIN, errno.ENOENT):
                 raise
@@ -177,16 +185,8 @@ def interrupt_upload(terminal, sender, source, spool):
 
 def check_resumed_upload(terminal, sender, name, source, api, payload, retained, spool):
     terminal.cmd('ZRESUME open|resume description', b'1 GiB.\r\n')
-    sent = [0]
-    original_send = terminal.send
-
-    def counted(data):
-        sent[0] += len(data)
-        return original_send(data)
-
-    terminal.send = counted
-    code, out, err = transfer(terminal, sender, ['--', name], source)
-    terminal.send = original_send
+    with count_sent_bytes(terminal) as sent:
+        code, out, err = transfer(terminal, sender, ['--', name], source)
     assert code == 0 and b'published' in out, (code, out, err)
     assert api.info(3) == (len(payload), hashlib.sha256(payload).hexdigest())
     assert sent[0] < len(payload), (retained, sent[0], len(payload))

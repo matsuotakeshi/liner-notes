@@ -68,15 +68,37 @@ def _terminal_reader(fd, client):
     return until
 
 
+def _signal_client(pid, sig):
+    try:
+        os.kill(pid, sig)
+    except ProcessLookupError:
+        pass  # Closing the PTY may already have stopped the child.
+
+
+def _wait_client(pid):
+    deadline = time.monotonic() + 5
+    while os.waitpid(pid, os.WNOHANG)[0] == 0:
+        if time.monotonic() >= deadline:
+            raise TimeoutError('native Telnet client did not exit within 5 seconds')
+        time.sleep(0.01)
+
+
 def _reap_client(pid, fd):
     try:
         os.close(fd)
     finally:
         try:
-            os.kill(pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-        os.waitpid(pid, 0)
+            _signal_client(pid, signal.SIGTERM)
+            _wait_client(pid)
+        except ChildProcessError:
+            raise  # Never signal a PID that is no longer our child.
+        except BaseException:
+            # Only force a still-running child. A successful reap does not
+            # turn the initial timeout or interruption into a passing test.
+            if os.waitpid(pid, os.WNOHANG)[0] == 0:
+                _signal_client(pid, signal.SIGKILL)
+                _wait_client(pid)
+            raise
 
 
 def run(binary, entry=None):

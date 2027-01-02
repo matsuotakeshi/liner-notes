@@ -1,8 +1,8 @@
 """Native flock and Solaris-compatible process leases, without private hosts."""
 
+from contextlib import ExitStack, closing, contextmanager
 import os
 from pathlib import Path
-import select
 import signal
 import subprocess
 import sys
@@ -10,8 +10,9 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+from connection_fixture import read_peer_line
 from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -36,6 +37,231 @@ def child_mode():
         game.wait()
     finally:
         lease.close()
+
+
+def reap_if_running(child, *, group=False):
+    if child.poll() is not None:
+        return
+    if group:
+        os.killpg(child.pid, signal.SIGKILL)
+    else:
+        child.kill()
+    child.wait(timeout=5)
+
+
+def finish_client(child, *, owner):
+    with closing(child.stderr), closing(child.stdout):
+        if owner:
+            # Release the game through EOF even when the owner has already died.
+            try:
+                child.stdin.close()
+            finally:
+                reap_if_running(child, group=True)
+        else:
+            with closing(child.stdin):
+                reap_if_running(child)
+
+
+@contextmanager
+def ready_client(child, *, owner):
+    """Wait for the complete announcement even if only a prefix was readable."""
+    try:
+        line = read_peer_line(child.stdout, timeout=5)
+        if line != b'READY\n':
+            raise AssertionError(('expected READY', line))
+        yield
+    finally:
+        finish_client(child, owner=owner)
+
+
+@contextmanager
+def waiting_holder(path):
+    """Close inherited ends and signal EOF before waiting for a lock reply."""
+    with ExitStack() as pending:
+        with ExitStack() as eof, ExitStack() as inherited:
+            fd = os.open(path, os.O_RDWR)
+            inherited.callback(os.close, fd)
+            watch, lease = os.pipe()
+            inherited.callback(os.close, watch)
+            eof.callback(os.close, lease)
+            answer, ack = os.pipe()
+            pending.callback(os.close, answer)
+            inherited.callback(os.close, ack)
+            child = subprocess.Popen(
+                [
+                    sys.executable,
+                    '-I',
+                    '-B',
+                    str(ROOT / 'scripts/posix_locks.py'),
+                    '--hold',
+                    str(fd),
+                    str(watch),
+                    str(ack),
+                    '0',
+                ],
+                pass_fds=(fd, watch, ack),
+                start_new_session=True,
+            )
+            pending.callback(reap_if_running, child)
+        yield child, answer
+
+
+class WaitingHolderCleanupTests(unittest.TestCase):
+    def setUp(self):
+        self.ends = Mock()
+        self.ends.open.return_value = 10
+        self.ends.pipe.side_effect = [(11, 12), (13, 14)]
+        self.child = Mock()
+        self.child.poll.return_value = None
+        self.path = Path("test-lock")
+        for hook in (
+            patch(__name__ + '.os', self.ends),
+            patch.object(subprocess, 'Popen', return_value=self.child),
+        ):
+            self.addCleanup(hook.stop)
+            hook.start()
+
+    def closed(self):
+        return [item.args[0] for item in self.ends.close.call_args_list]
+
+    def test_only_read_end_survives_startup(self):
+        with waiting_holder(self.path) as (child, answer):
+            self.assertIs(child, self.child)
+            self.assertEqual(answer, 13)
+            self.assertCountEqual(self.closed(), [10, 11, 12, 14])
+            subprocess.Popen.assert_called_once_with(
+                [
+                    sys.executable,
+                    '-I',
+                    '-B',
+                    str(ROOT / 'scripts/posix_locks.py'),
+                    '--hold',
+                    '10',
+                    '11',
+                    '14',
+                    '0',
+                ],
+                pass_fds=(10, 11, 14),
+                start_new_session=True,
+            )
+            child.poll.return_value = 0
+        self.assertCountEqual(self.closed(), range(10, 15))
+        child.kill.assert_not_called()
+
+    def test_pipe_failure_releases_completed_pairs_and_file(self):
+        for opened in ([], [(11, 12)]):
+            with self.subTest(opened=opened):
+                self.ends.close.reset_mock()
+                self.ends.pipe.side_effect = [*opened, OSError('pipe')]
+                with self.assertRaisesRegex(OSError, 'pipe'), waiting_holder(self.path):
+                    self.fail('unexpected child')
+                self.assertCountEqual(self.closed(), range(10, 11 + 2 * len(opened)))
+                subprocess.Popen.assert_not_called()
+
+    def test_failed_spawn_closes_every_descriptor(self):
+        subprocess.Popen.side_effect = OSError('launch')
+        with self.assertRaisesRegex(OSError, 'launch'), waiting_holder(self.path):
+            self.fail('unexpected child')
+        self.assertCountEqual(self.closed(), range(10, 15))
+
+    def test_close_failure_still_reaps_child_and_closes_other_ends(self):
+        def release(fd):
+            if fd == 14:
+                raise OSError('release')
+
+        self.ends.close.side_effect = release
+        with self.assertRaisesRegex(OSError, 'release'), waiting_holder(self.path):
+            self.fail('unexpected wait')
+        self.assertCountEqual(self.closed(), range(10, 15))
+        self.child.kill.assert_called_once_with()
+        self.child.wait.assert_called_once_with(timeout=5)
+
+    def test_interrupted_wait_reaps_and_closes_read_end(self):
+        with self.assertRaisesRegex(RuntimeError, 'wait'), waiting_holder(self.path):
+            raise RuntimeError('wait')
+        self.assertCountEqual(self.closed(), range(10, 15))
+        self.child.kill.assert_called_once_with()
+        self.child.wait.assert_called_once_with(timeout=5)
+
+    def test_ready_client_keeps_the_pipes_until_the_operation_finishes(self):
+        self.child.stdout.readline.return_value = b'READY\n'
+        with ready_client(self.child, owner=False):
+            self.child.stdin.close.assert_not_called()
+            self.child.stdout.close.assert_not_called()
+            self.child.poll.return_value = 0
+        self.child.kill.assert_not_called()
+        self.child.stdout.close.assert_called_once_with()
+        self.child.stderr.close.assert_called_once_with()
+
+    def test_ready_client_rejects_incomplete_or_incorrect_announcements(self):
+        for line in (b'', b'READY', b'READY\r\n', b'NOT READY\n'):
+            with self.subTest(line=line):
+                self.child.reset_mock()
+                self.child.stdout.readline.return_value = line
+                with (
+                    self.assertRaisesRegex(AssertionError, 'READY'),
+                    ready_client(self.child, owner=False),
+                ):
+                    self.fail('unexpected readiness')
+                self.child.kill.assert_called_once_with()
+                self.child.wait.assert_called_once_with(timeout=5)
+
+    def test_failed_read_does_not_skip_legacy_client_cleanup(self):
+        self.child.stdout.readline.side_effect = OSError('owner pipe')
+        with self.assertRaisesRegex(OSError, 'owner pipe'), ready_client(self.child, owner=False):
+            self.fail('unexpected readiness')
+        self.child.kill.assert_called_once_with()
+        self.child.wait.assert_called_once_with(timeout=5)
+        self.child.stdout.close.assert_called_once_with()
+
+    def test_incomplete_line_still_has_a_deadline_and_releases_the_game(self):
+        events = []
+        self.child.stdin.close.side_effect = lambda: events.append('eof')
+        self.ends.killpg.side_effect = lambda *args: events.append('killpg')
+        self.child.wait.side_effect = lambda **kwargs: events.append('wait')
+        self.child.stdout.close.side_effect = lambda: events.append('close')
+        with (
+            patch(__name__ + '.signal') as signals,
+            patch.object(threading, 'Thread') as reader,
+            self.assertRaises(TimeoutError),
+            ready_client(self.child, owner=True),
+        ):
+            self.fail('unexpected readiness')
+        reader.return_value.join.assert_called_once_with(5)
+        self.assertEqual(events, ['eof', 'killpg', 'wait', 'close'])
+        self.ends.killpg.assert_called_once_with(self.child.pid, signals.SIGKILL)
+        self.child.kill.assert_not_called()
+
+    def test_legacy_client_killed_before_input_close(self):
+        order = []
+        self.child.stdin.close.side_effect = lambda: order.append('close')
+        self.child.kill.side_effect = lambda: order.append('kill')
+        finish_client(self.child, owner=False)
+        self.assertEqual(order, ['kill', 'close'])
+        self.child.wait.assert_called_once_with(timeout=5)
+        self.child.stdout.close.assert_called_once_with()
+        self.child.stderr.close.assert_called_once_with()
+
+    def test_owner_group_cleanup_runs_even_if_input_close_fails(self):
+        self.child.stdin.close.side_effect = OSError('pipe')
+        with patch(__name__ + '.signal') as signals:
+            with self.assertRaisesRegex(OSError, 'pipe'):
+                finish_client(self.child, owner=True)
+            self.ends.killpg.assert_called_once_with(self.child.pid, signals.SIGKILL)
+        self.child.kill.assert_not_called()
+        self.child.wait.assert_called_once_with(timeout=5)
+        self.child.stdout.close.assert_called_once_with()
+        self.child.stderr.close.assert_called_once_with()
+
+    def test_reaped_owner_is_not_signalled_again(self):
+        self.child.poll.return_value = 0
+        finish_client(self.child, owner=True)
+        self.ends.killpg.assert_not_called()
+        self.child.kill.assert_not_called()
+        self.child.wait.assert_not_called()
+        self.child.stdin.close.assert_called_once_with()
+        self.child.stdout.close.assert_called_once_with()
+        self.child.stderr.close.assert_called_once_with()
 
 
 @unittest.skipUnless(os.name == 'posix', 'POSIX descriptors required')
@@ -95,9 +321,7 @@ class LockTests(unittest.TestCase):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
             )
-            try:
-                self.assertTrue(select.select([old.stdout], [], [], 5)[0])
-                self.assertEqual(old.stdout.readline(), b'READY\n')
+            with ready_client(old, owner=False):
                 with self.assertRaises(BlockingIOError):
                     locks.file_lock(path)
                 old.stdin.write(b'X')
@@ -111,48 +335,14 @@ class LockTests(unittest.TestCase):
                         timeout=5,
                     )
                     self.assertNotEqual(result.returncode, 0)
-            finally:
-                if old.poll() is None:
-                    old.kill()
-                    old.wait()
-                old.stdin.close()
-                old.stdout.close()
-                old.stderr.close()
 
     def test_waiting_holder_exits_on_lease_eof(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(locks, 'RECORD_LOCKS', True):
             path = Path(tmp) / 'lock'
             with locks.file_lock(path):
-                fd = os.open(path, os.O_RDWR)
-                watch, lease = os.pipe()
-                answer, ack = os.pipe()
-                child = subprocess.Popen(
-                    [
-                        sys.executable,
-                        '-I',
-                        '-B',
-                        str(ROOT / 'scripts/posix_locks.py'),
-                        '--hold',
-                        str(fd),
-                        str(watch),
-                        str(ack),
-                        '0',
-                    ],
-                    pass_fds=(fd, watch, ack),
-                    start_new_session=True,
-                )
-                os.close(watch)
-                os.close(ack)
-                os.close(fd)
-                try:
-                    os.close(lease)
+                with waiting_holder(path) as (child, answer):
                     self.assertEqual(child.wait(timeout=5), 0)
                     self.assertEqual(os.read(answer, 4), b'')
-                finally:
-                    os.close(answer)
-                    if child.poll() is None:
-                        child.kill()
-                        child.wait()
 
     def test_owner_group_death_preserves_explicit_exec_lease(self):
         for record in self.modes():
@@ -176,9 +366,7 @@ class LockTests(unittest.TestCase):
                     stderr=subprocess.PIPE,
                     start_new_session=True,
                 )
-                try:
-                    self.assertTrue(select.select([owner.stdout], [], [], 5)[0])
-                    self.assertEqual(owner.stdout.readline(), b'READY\n')
+                with ready_client(owner, owner=True):
                     os.killpg(owner.pid, signal.SIGKILL)
                     self.assertEqual(owner.wait(timeout=5), -signal.SIGKILL)
                     for _ in range(5):
@@ -197,13 +385,6 @@ class LockTests(unittest.TestCase):
                             if time.monotonic() >= deadline:
                                 raise
                             time.sleep(0.02)
-                finally:
-                    owner.stdin.close()
-                    if owner.poll() is None:
-                        os.killpg(owner.pid, signal.SIGKILL)
-                        owner.wait()
-                    owner.stdout.close()
-                    owner.stderr.close()
 
     def test_namespace_metadata_validation_and_stable_inode(self):
         import transfer_spool

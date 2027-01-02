@@ -67,14 +67,52 @@ def check_personal_file(client):
     assert b"private text" not in cleared and b"kept edit" not in cleared
 
 
+_TERM_CASES = (
+    ("alice", "ja", "ON"),
+    ("bob", "en", "OFF"),
+    ("carol", "ja", "OFF"),
+    ("dan", "en", "ON"),
+)
+
+
+def _seed_pagers(port):
+    """Use RAW to seed the pager state inherited by TERM."""
+    for name, _, pager in _TERM_CASES:
+        with closing(RawClient(port)) as client:
+            auth(client, name, create=True, password=SECRET)
+            expect(client, "PAGER " + pager, "PAGER " + pager)
+            expect(client, "PREFS SAVE", "PREFS SAVED en " + pager)
+
+
+def _check_term_save_load(client, profile, name, language):
+    login(client, name)
+    client.cmd("term", TERM)
+    client.cmd("lang " + language, TERM)
+    client.cmd("size 100 30", TERM)
+    # Unlike a terminal report, an explicit size must be valid on both axes.
+    for invalid in ("19 31", "241 31", "101 4", "101 101"):
+        client.cmd("size " + invalid, TERM)
+    expected = f"LANG {language}  SIZE 100 30".encode()
+    assert expected in client.cmd("save", TERM)
+    client.cmd("lang en" if language == "ja" else "lang ja", TERM)
+    client.cmd("size 80 24", TERM)
+    assert expected in client.cmd("load", TERM), (profile, name, language)
+    client.cmd(".", MAIN)
+    client.send(b"off\r\n")
+    disconnected(client)
+
+
+def _verify_stored_preferences(port):
+    """SAVE echoes the current connection. Only a fresh reader proves persistence."""
+    for name, language, pager in _TERM_CASES:
+        with closing(RawClient(port)) as client:
+            auth(client, name, password=SECRET)
+            expect(client, "PREFS", f"PREFS STORED {language} {pager}")
+            expect(client, "PAGER", "PAGER " + pager)
+
+
 def check_terminal_preferences(binary, profile):
     """Cross-check TERM against the stored RTBBS values, including unequal flag pairs."""
-    cases = (
-        ("alice", "ja", "ON"),
-        ("bob", "en", "OFF"),
-        ("carol", "ja", "OFF"),
-        ("dan", "en", "ON"),
-    )
     with tempfile.TemporaryDirectory(prefix="ln-mmm-term-") as tmp:
         root = Path(tmp)
 
@@ -92,40 +130,14 @@ def check_terminal_preferences(binary, profile):
                 options=options,
             )
 
-        # TERM preserves the pager inherited from another UI.
         with closing(start()) as server:
-            for name, _, pager in cases:
-                with closing(RawClient(server.port)) as client:
-                    auth(client, name, create=True, password=SECRET)
-                    expect(client, "PAGER " + pager, "PAGER " + pager)
-                    expect(client, "PREFS SAVE", "PREFS SAVED en " + pager)
-
+            _seed_pagers(server.port)
         with closing(start(terminal=True)) as server:
-            for name, language, _ in cases:
+            for name, language, _ in _TERM_CASES:
                 with closing(Client(server.port)) as client:
-                    login(client, name)
-                    client.cmd("term", TERM)
-                    client.cmd("lang " + language, TERM)
-                    client.cmd("size 100 30", TERM)
-                    # Unlike a terminal report, an explicit size must be valid on both axes.
-                    for invalid in ("19 31", "241 31", "101 4", "101 101"):
-                        client.cmd("size " + invalid, TERM)
-                    expected = f"LANG {language}  SIZE 100 30".encode()
-                    assert expected in client.cmd("save", TERM)
-                    client.cmd("lang en" if language == "ja" else "lang ja", TERM)
-                    client.cmd("size 80 24", TERM)
-                    assert expected in client.cmd("load", TERM), (profile, name, language)
-                    client.cmd(".", MAIN)
-                    client.send(b"off\r\n")
-                    disconnected(client)
-
-        # SAVE echoes the current connection. Only a fresh reader proves persistence.
+                    _check_term_save_load(client, profile, name, language)
         with closing(start()) as server:
-            for name, language, pager in cases:
-                with closing(RawClient(server.port)) as client:
-                    auth(client, name, password=SECRET)
-                    expect(client, "PREFS", f"PREFS STORED {language} {pager}")
-                    expect(client, "PAGER", "PAGER " + pager)
+            _verify_stored_preferences(server.port)
         print(f"PASS: {profile} TERM save/load and restart, ja/en x pager ON/OFF")
 
 

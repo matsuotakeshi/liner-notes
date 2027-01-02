@@ -42,7 +42,8 @@ runuser -u bbstest -- bash -c '
   export LINER_NOTES_REQUIRE_CHARSETS=1
   .web-venv/bin/python tests/test_ssh_transport.py ./runtime
   make PYTHON="$PWD/.web-venv/bin/python" test-doctor
-  make CC=clang PYTHON="$PWD/.web-venv/bin/python" SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-stage73 test-stage74
+  make CC=clang PYTHON="$PWD/.web-venv/bin/python" SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 \
+    test-stage73 test-stage74 test-stage74-scale
   archive_args=()
   if [ -f /source/build/lrzsz-source/lrzsz-0.13.1.tar.gz ]; then
     archive_args=(--archive /source/build/lrzsz-source/lrzsz-0.13.1.tar.gz)
@@ -53,7 +54,10 @@ runuser -u bbstest -- bash -c '
     fi
     exit 1
   fi
-  LINER_TEST_ZMODEM_SSH=1 make CC=clang PYTHON="$PWD/.web-venv/bin/python" SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-zmodem LRZ=/home/bbstest/lrzsz-check/local/bin/lrz LSZ=/home/bbstest/lrzsz-check/local/bin/lsz
+  LINER_TEST_ZMODEM_SSH=1 make CC=clang PYTHON="$PWD/.web-venv/bin/python" SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 \
+    test-zmodem test-legacy-transfers test-stage64-zmodem test-stage65-zmodem test-stage67-mail-transfer \
+    test-stage68-batch test-stage69-transfer test-stage71-receipt \
+    LRZ=/home/bbstest/lrzsz-check/local/bin/lrz LSZ=/home/bbstest/lrzsz-check/local/bin/lsz
   .web-venv/bin/python tests/test_zmodem_soak.py /home/bbstest/lrzsz-check/local/bin/lrz /home/bbstest/lrzsz-check/local/bin/lsz
   # Match native Linux stack limits; Docker may inherit an unlimited stack.
   ulimit -s 8192

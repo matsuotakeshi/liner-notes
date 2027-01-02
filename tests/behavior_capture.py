@@ -2,6 +2,7 @@
 
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -26,6 +27,11 @@ LANGUAGES = ("ja", "en")
 WIDTHS = (40, 80, 120)
 
 
+def station_options():
+    # Both runtimes set their own TZ before greeting the member.
+    return ["--timezone", os.environ.get("LINER_BEHAVIOR_ZONE", "UTC")]
+
+
 def station(root, mode):
     flag = STORES[mode]
     options = [flag, str(root / "store.sqlite")] if flag else []
@@ -35,7 +41,7 @@ def station(root, mode):
         members=root / "members",
         catalog=root / "catalog" if (root / 'catalog').exists() else None,
         bind="127.0.0.1",
-        options=options,
+        options=station_options() + options,
     )
 
 
@@ -63,6 +69,7 @@ def seed(folder):
                     root / "notes",
                     members=root / "members",
                     language=language,
+                    options=station_options(),
                     bind="127.0.0.1",
                 )
             ) as server,
@@ -136,9 +143,11 @@ def capture_session(client, language, width, output):
 def terminals(folder, work, language, output):
     root = work / language
     root.mkdir()
-    profiles(BINARY, root, language, output, DISPLAY)
-    verify_approvals(BINARY, root, language, DISPLAY)
+    site = station_options()
+    profiles(BINARY, root, language, output, DISPLAY, site_options=site)
+    verify_approvals(BINARY, root, language, DISPLAY, site_options=site)
     options = [
+        *site,
         "--ui-policy",
         "MEMBERS",
         "--ui-allow",

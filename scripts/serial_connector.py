@@ -51,8 +51,13 @@ def flow_flag(platform):
 
 
 class Telnet:
+    # Keep the parser state across socket reads, including a split IAC SE.
+    DATA, COMMAND, OPTION, SUBNEGOTIATION, SUBCOMMAND = range(5)
+    SE, SB, WILL, WONT, DO, DONT, IAC = 240, 250, 251, 252, 253, 254, 255
+    BINARY, ECHO, SUPPRESS_GO_AHEAD = 0, 1, 3
+
     def __init__(self):
-        self.mode = 0
+        self.mode = self.DATA
         self.verb = 0
         self.length = 0
         self.offered = set()
@@ -61,41 +66,53 @@ class Telnet:
         data = bytearray()
         answer = bytearray()
         for b in raw:
-            if self.mode == 0:
-                if b == 255:
-                    self.mode = 1
+            if self.mode == self.DATA:
+                if b == self.IAC:
+                    self.mode = self.COMMAND
                 else:
                     data.append(b)
-            elif self.mode == 1:
-                if b == 255:
-                    data.append(b)
-                    self.mode = 0
-                elif b in (251, 252, 253, 254):
-                    self.verb = b
-                    self.mode = 2
-                elif b == 250:
-                    self.mode = 3
-                    self.length = 0
-                else:
-                    self.mode = 0
-            elif self.mode == 2:
-                key = (self.verb, b)
-                if key not in self.offered:
-                    self.offered.add(key)
-                    if self.verb == 251:
-                        answer.extend((255, 253 if b in (0, 1, 3) else 254, b))
-                    elif self.verb == 253:
-                        answer.extend((255, 251 if b in (0, 3) else 252, b))
-                self.mode = 0
+            elif self.mode == self.COMMAND:
+                self._command(b, data)
+            elif self.mode == self.OPTION:
+                self._negotiate(b, answer)
+                self.mode = self.DATA
             else:
-                self.length += 1
-                if self.length > 4096:
-                    raise ValueError('Oversized Telnet subnegotiation')
-                if self.mode == 4:
-                    self.mode = 0 if b == 240 else 3
-                elif b == 255:
-                    self.mode = 4
+                self._consume_subnegotiation(b)
         return data, answer
+
+    def _command(self, command, data):
+        if command == self.IAC:
+            data.append(command)
+        elif command in (self.WILL, self.WONT, self.DO, self.DONT):
+            self.verb = command
+            self.mode = self.OPTION
+            return
+        elif command == self.SB:
+            self.mode = self.SUBNEGOTIATION
+            self.length = 0
+            return
+        self.mode = self.DATA
+
+    def _negotiate(self, option, answer):
+        key = (self.verb, option)
+        if key in self.offered:
+            return
+        self.offered.add(key)
+        if self.verb == self.WILL:
+            accept = option in (self.BINARY, self.ECHO, self.SUPPRESS_GO_AHEAD)
+            answer.extend((self.IAC, self.DO if accept else self.DONT, option))
+        elif self.verb == self.DO:
+            accept = option in (self.BINARY, self.SUPPRESS_GO_AHEAD)
+            answer.extend((self.IAC, self.WILL if accept else self.WONT, option))
+
+    def _consume_subnegotiation(self, byte):
+        self.length += 1
+        if self.length > 4096:
+            raise ValueError('Oversized Telnet subnegotiation')
+        if self.mode == self.SUBCOMMAND:
+            self.mode = self.DATA if byte == self.SE else self.SUBNEGOTIATION
+        elif byte == self.IAC:
+            self.mode = self.SUBCOMMAND
 
 
 def carrier_present(fd):
@@ -109,48 +126,43 @@ def dtr(fd, enabled):
     )
 
 
+def _configure_device(fd, baud, flow, platform):
+    settings = termios.tcgetattr(fd)
+    settings[0] = 0
+    settings[1] = 0
+    settings[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+    settings[3] = 0
+    if flow == 'rtscts':
+        flag = flow_flag(platform)
+        if not flag:
+            raise ValueError('RTS/CTS is not supported by this platform')
+        settings[2] |= flag
+    speed = getattr(termios, 'B' + str(baud), None)
+    if speed is None:
+        raise ValueError('Unsupported baud rate')
+    settings[4] = settings[5] = speed
+    settings[6][termios.VMIN] = 0
+    settings[6][termios.VTIME] = 0
+    termios.tcsetattr(fd, termios.TCSANOW, settings)
+    termios.tcflush(fd, termios.TCIOFLUSH)
+
+
 @contextlib.contextmanager
 def device(path, baud, flow, platform='auto'):
+    """Own a single line. Register each release only after acquiring its resource."""
     platform = platform_profile(platform)
-    fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK | os.O_NOFOLLOW)
-    saved = None
-    exclusive = False
-    try:
+    with contextlib.ExitStack() as cleanup:
+        fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        cleanup.callback(os.close, fd)
         if not stat.S_ISCHR(os.fstat(fd).st_mode):
             raise ValueError('Serial device must be a character device')
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         fcntl.ioctl(fd, termios.TIOCEXCL)
-        exclusive = True
+        cleanup.callback(fcntl.ioctl, fd, termios.TIOCNXCL)
         saved = termios.tcgetattr(fd)
-        settings = termios.tcgetattr(fd)
-        settings[0] = 0
-        settings[1] = 0
-        settings[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
-        settings[3] = 0
-        if flow == 'rtscts':
-            flag = flow_flag(platform)
-            if not flag:
-                raise ValueError('RTS/CTS is not supported by this platform')
-            settings[2] |= flag
-        speed = getattr(termios, 'B' + str(baud), None)
-        if speed is None:
-            raise ValueError('Unsupported baud rate')
-        settings[4] = settings[5] = speed
-        settings[6][termios.VMIN] = 0
-        settings[6][termios.VTIME] = 0
-        termios.tcsetattr(fd, termios.TCSANOW, settings)
-        termios.tcflush(fd, termios.TCIOFLUSH)
+        cleanup.callback(termios.tcsetattr, fd, termios.TCSANOW, saved)
+        _configure_device(fd, baud, flow, platform)
         yield fd
-    finally:
-        try:
-            if saved is not None:
-                termios.tcsetattr(fd, termios.TCSANOW, saved)
-        finally:
-            try:
-                if exclusive:
-                    fcntl.ioctl(fd, termios.TIOCNXCL)
-            finally:
-                os.close(fd)
 
 
 def write_all(fd, data, timeout=10):
@@ -168,21 +180,11 @@ def write_all(fd, data, timeout=10):
         data = data[n:]
 
 
-def modem_answer(fd, initialize, timeout=60):
-    """No modem result-code parsing after CONNECT: DCD owns hangup detection."""
-    if (
-        not initialize
-        or len(initialize) > 120
-        or not initialize.startswith('AT')
-        or any(ord(c) < 32 or ord(c) > 126 for c in initialize)
-    ):
-        raise ValueError('Use one printable AT initialization command')
-    write_all(fd, initialize.encode('ascii') + b'\r')
+def _modem_response(fd, deadline):
+    # Only the idle wait for a ring has no deadline.
     line = bytearray()
-    state = 'initialize'
-    deadline = time.monotonic() + timeout
     while True:
-        if state != 'ring' and time.monotonic() >= deadline:
+        if deadline is not None and time.monotonic() >= deadline:
             raise TimeoutError('Modem response timeout')
         if not select.select([fd], [], [], 1)[0]:
             continue
@@ -196,9 +198,25 @@ def modem_answer(fd, initialize, timeout=60):
                 raise ValueError('Oversized modem response')
             continue
         text = bytes(line).strip()
+        if text:
+            return text
         line.clear()
-        if not text:
-            continue
+
+
+def modem_answer(fd, initialize, timeout=60):
+    """No modem result-code parsing after CONNECT: DCD owns hangup detection."""
+    if (
+        not initialize
+        or len(initialize) > 120
+        or not initialize.startswith('AT')
+        or any(ord(c) < 32 or ord(c) > 126 for c in initialize)
+    ):
+        raise ValueError('Use one printable AT initialization command')
+    write_all(fd, initialize.encode('ascii') + b'\r')
+    state = 'initialize'
+    deadline = time.monotonic() + timeout
+    while True:
+        text = _modem_response(fd, None if state == 'ring' else deadline)
         if state == 'initialize' and text == b'OK':
             state = 'ring'
         elif state == 'ring' and text == b'RING':
@@ -211,6 +229,38 @@ def modem_answer(fd, initialize, timeout=60):
             if state == 'initialize':
                 raise ConnectionError('Modem initialization rejected')
             state = 'ring'
+
+
+def _relay_ready(fd, connection, terminal, network, eof):
+    readers = []
+    writers = []
+    # Both inputs can generate network traffic. Reserve two bytes per input byte.
+    if not eof and len(network) < LIMIT - 8192:
+        readers.append(fd)
+        if len(terminal) < LIMIT - 8192:
+            readers.append(connection)
+    if terminal:
+        writers.append(fd)
+    if network:
+        writers.append(connection)
+    readable, writable, _ = select.select(readers, writers, [], 0.25)
+    return readable, writable
+
+
+def _flush_relay(target, fd, connection, terminal, network):
+    """Return False on closed output. A blocked write keeps the entire queue."""
+    to_terminal = target == fd
+    pending = terminal if to_terminal else network
+    # Reading EOF can invalidate the same poll's network write readiness.
+    # Sending an empty buffer would report zero and discard the serial tail.
+    if not pending:
+        return True
+    try:
+        n = os.write(fd, pending) if to_terminal else connection.send(pending)
+        del pending[:n]
+    except BlockingIOError:
+        return True
+    return n > 0
 
 
 def relay(fd, connection, *, carrier=False, timeout=300):
@@ -227,19 +277,9 @@ def relay(fd, connection, *, carrier=False, timeout=300):
             return 'carrier lost'
         if timeout and time.monotonic() - last > timeout:
             return 'inactivity timeout'
-        readers = []
-        writers = []
         if eof and not terminal:
             return 'BBS closed'
-        if not eof and len(network) < LIMIT - 8192:
-            readers.append(fd)
-        if not eof and len(terminal) < LIMIT - 8192 and len(network) < LIMIT - 8192:
-            readers.append(connection)
-        if terminal:
-            writers.append(fd)
-        if network:
-            writers.append(connection)
-        readable, writable, _ = select.select(readers, writers, [], 0.25)
+        readable, writable = _relay_ready(fd, connection, terminal, network, eof)
         for target in readable:
             try:
                 raw = os.read(fd, 4096) if target == fd else connection.recv(4096)
@@ -259,50 +299,71 @@ def relay(fd, connection, *, carrier=False, timeout=300):
                 terminal.extend(data)
                 network.extend(answer)
         for target in writable:
-            try:
-                if target == fd:
-                    n = os.write(fd, terminal)
-                    del terminal[:n]
-                else:
-                    n = connection.send(network)
-                    del network[:n]
-            except BlockingIOError:
-                continue
-            if n <= 0:
+            if not _flush_relay(target, fd, connection, terminal, network):
                 return 'write closed'
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument(
+def _session(fd, options):
+    """Reset the line after each call, even when the modem or connection fails."""
+    try:
+        if not options.ignore_carrier:
+            dtr(fd, True)
+        if options.mode == 'modem':
+            modem_answer(fd, options.init)
+        with socket.create_connection((options.host, options.port), timeout=10) as connection:
+            logging.info('Serial session connected')
+            reason = relay(
+                fd, connection, carrier=not options.ignore_carrier, timeout=options.timeout
+            )
+            logging.info('Serial session ended: %s', reason)
+    finally:
+        if not options.ignore_carrier:
+            dtr(fd, False)
+        termios.tcflush(fd, termios.TCIOFLUSH)
+
+
+def _option_parser():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
         '--platform',
         choices=('auto', 'freebsd', 'linux'),
         default='auto',
         help='Select the FreeBSD or Linux serial profile (default: detect running OS)',
     )
-    p.add_argument('--device', required=True)
-    p.add_argument('--host', default='127.0.0.1')
-    p.add_argument('--port', type=int, default=2222)
-    p.add_argument('--baud', type=int, default=115200)
-    p.add_argument('--flow', choices=('none', 'rtscts'), default='rtscts')
-    p.add_argument('--mode', choices=('direct', 'modem'), default='direct')
-    p.add_argument('--init', default='ATE0Q0V1&C1&D2S0=0')
-    p.add_argument(
+    parser.add_argument('--device', required=True)
+    parser.add_argument('--host', default='127.0.0.1')
+    parser.add_argument('--port', type=int, default=2222)
+    parser.add_argument('--baud', type=int, default=115200)
+    parser.add_argument('--flow', choices=('none', 'rtscts'), default='rtscts')
+    parser.add_argument('--mode', choices=('direct', 'modem'), default='direct')
+    parser.add_argument('--init', default='ATE0Q0V1&C1&D2S0=0')
+    parser.add_argument(
         '--ignore-carrier',
         action='store_true',
         help='PTY/test or direct cable only; disables DCD and DTR handling',
     )
-    p.add_argument('--timeout', type=int, default=300)
-    p.add_argument('--once', action='store_true')
-    a = p.parse_args()
+    parser.add_argument('--timeout', type=int, default=300)
+    parser.add_argument('--once', action='store_true')
+    return parser
+
+
+def _parse_options(parser):
+    """Resolve the local platform and check the listener before touching the line."""
+    options = parser.parse_args()
     try:
-        platform = platform_profile(a.platform)
+        platform = platform_profile(options.platform)
     except ValueError as error:
-        p.error(str(error))
-    if not ipaddress.ip_address(a.host).is_loopback:
-        p.error('BBS listener must be loopback')
-    if not 1 <= a.port <= 65535 or a.timeout < 0:
-        p.error('Invalid port or timeout')
+        parser.error(str(error))
+    if not ipaddress.ip_address(options.host).is_loopback:
+        parser.error('BBS listener must be loopback')
+    if not 1 <= options.port <= 65535 or options.timeout < 0:
+        parser.error('Invalid port or timeout')
+    return options, platform
+
+
+def main():
+    parser = _option_parser()
+    options, platform = _parse_options(parser)
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
 
     def stop(*_):
@@ -312,30 +373,16 @@ def main():
     signal.signal(signal.SIGINT, stop)
     try:
         logging.info('Serial platform: %s', platform)
-        with device(a.device, a.baud, a.flow, platform) as fd:
+        with device(options.device, options.baud, options.flow, platform) as fd:
             while True:
-                try:
-                    if not a.ignore_carrier:
-                        dtr(fd, True)
-                    if a.mode == 'modem':
-                        modem_answer(fd, a.init)
-                    with socket.create_connection((a.host, a.port), timeout=10) as connection:
-                        logging.info('Serial session connected')
-                        reason = relay(
-                            fd, connection, carrier=not a.ignore_carrier, timeout=a.timeout
-                        )
-                        logging.info('Serial session ended: %s', reason)
-                finally:
-                    if not a.ignore_carrier:
-                        dtr(fd, False)
-                    termios.tcflush(fd, termios.TCIOFLUSH)
-                if a.once:
+                _session(fd, options)
+                if options.once:
                     break
                 time.sleep(1)
     except KeyboardInterrupt:
         return
     except (OSError, ValueError) as error:
-        p.exit(1, str(error) + '\n')
+        parser.exit(1, str(error) + '\n')
 
 
 if __name__ == '__main__':

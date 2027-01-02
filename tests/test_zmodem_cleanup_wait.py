@@ -156,6 +156,85 @@ class Clock:
         self.callback()
 
 
+class InheritedReceiverTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = pathlib.Path(temporary.name)
+        self.marker = self.root / 'stop'
+        self.owner = Mock()
+        self.owner.wait.return_value = 0
+        self.owner.poll.return_value = 0
+        self.active = {'id': 'pending', 'phase': 'active'}
+        self.released = {'id': 'pending', 'phase': 'interrupted'}
+        self.snapshots = []
+        self.removals = []
+        self.delay = 1
+
+    def manage(self, root, action, name=None, apply=False):
+        self.assertEqual(root, self.root)
+        if action == 'list':
+            stopping = self.marker.exists()
+            self.snapshots.append(stopping)
+            if not stopping:
+                return [self.active]
+            if self.delay > 0:
+                self.delay -= 1
+                return [self.active]
+            return [self.released]
+        self.assertEqual(action, 'remove')
+        self.removals.append((name, apply))
+        return {'applied': apply}
+
+    def check(self, notice='1234\n'):
+        with (
+            patch.object(workflows.subprocess, 'Popen', return_value=self.owner),
+            patch.object(workflows, 'read_peer_line', side_effect=[notice]),
+            patch.object(workflows, 'manage', side_effect=self.manage),
+            patch.object(workflows, 'time', Clock()),
+        ):
+            workflows.check_inherited_receiver(self.root)
+
+    def test_only_remove_same_transfer_after_release_and_preview(self):
+        self.check()
+        self.assertEqual(self.snapshots, [False, True, True])
+        self.assertEqual(self.removals, [('pending', False), ('pending', True)])
+        self.owner.wait.assert_called_once_with(timeout=5)
+        self.owner.kill.assert_not_called()
+        self.assertFalse(self.marker.exists())
+
+    def test_failed_announcement_still_signals_receiver_and_reaps_owner(self):
+        self.owner.poll.return_value = None
+        self.owner.stdout.close.side_effect = lambda: self.assertTrue(self.owner.wait.called)
+        with self.assertRaises(TimeoutError):
+            self.check(TimeoutError('startup'))
+        self.owner.kill.assert_called_once_with()
+        self.owner.wait.assert_called_once_with(timeout=5)
+        self.assertEqual(self.snapshots, [True, True])
+        self.assertEqual(self.removals, [])
+        self.assertFalse(self.marker.exists())
+
+    def test_owner_exit_failure_never_removes_data(self):
+        self.owner.wait.return_value = 7
+        with self.assertRaises(AssertionError):
+            self.check()
+        self.assertEqual(self.snapshots, [True, True])
+        self.assertFalse(self.removals)
+
+    def test_changed_identity_cannot_authorize_removal(self):
+        self.released['id'] = 'other'
+        with self.assertRaises(AssertionError):
+            self.check()
+        self.assertFalse(self.removals)
+
+    def test_active_receiver_has_a_deadline_and_is_not_removed(self):
+        self.delay = 1000
+        with self.assertRaises(AssertionError):
+            self.check()
+        self.assertLessEqual(len(self.snapshots), 252)
+        self.assertFalse(self.removals)
+
+
 class TransferTerminalTests(unittest.TestCase):
     def test_terminal_closes_once_on_either_side_of_the_cut(self):
         for cut in (False, True):
@@ -197,6 +276,85 @@ class CleanupWait(unittest.TestCase):
         self.data = self.root / 'pending-test' / 'data'
         self.data.mkdir(parents=True)
         (self.data / 'one.bin').write_bytes(b'one')
+
+    def test_mixed_work_areas_are_not_locked_as_one_batch(self):
+        other = self.root / 'pending-other' / 'data'
+        other.mkdir(parents=True)
+        (other / 'two.bin').write_bytes(b'two')
+        clock = Clock()
+        with (
+            patch.object(target, 'time', clock),
+            patch.object(target, 'file_lock') as lock,
+            self.assertRaisesRegex(AssertionError, 'file set mismatch'),
+        ):
+            target.wait_for_partials(self.root, ['one.bin', 'two.bin'], timeout=0.04)
+        lock.assert_not_called()
+        self.assertEqual(clock.now, 0.04)
+
+    def test_changed_while_acquiring_lock_is_checked_again_before_return(self):
+        extra = self.data / 'extra'
+        events = []
+
+        @contextlib.contextmanager
+        def lease(path, *, create):
+            self.assertEqual((path, create), (self.data.parent / 'lock', False))
+            events.append('lock')
+            if len(events) == 1:
+                extra.touch()
+            try:
+                yield
+            finally:
+                events.append('unlock')
+
+        def retry():
+            events.append('sleep')
+            extra.unlink()
+
+        with patch.object(target, 'time', Clock(retry)), patch.object(target, 'file_lock', lease):
+            files = target.wait_for_partials(self.root, ['one.bin'])
+        self.assertEqual(files, [self.data / 'one.bin'])
+        self.assertEqual(events, ['lock', 'unlock', 'sleep', 'lock', 'unlock'])
+
+    def test_missing_file_during_stat_starts_a_fresh_snapshot(self):
+        original = pathlib.Path.stat
+        path = self.data / 'one.bin'
+        clock = Clock()
+
+        def stat(entry, *args, **kwargs):
+            if entry == path and clock.now == 0:
+                raise FileNotFoundError(errno.ENOENT, 'removed')
+            return original(entry, *args, **kwargs)
+
+        with (
+            patch.object(target, 'time', clock),
+            patch.object(pathlib.Path, 'stat', stat),
+            patch.object(target, 'file_lock', return_value=contextlib.nullcontext()) as lock,
+        ):
+            self.assertEqual(target.wait_for_partials(self.root, ['one.bin']), [path])
+        lock.assert_called_once_with(self.data.parent / 'lock', create=False)
+        self.assertEqual(clock.now, 0.1)
+
+    def test_disconnect_waits_for_last_payload_to_exceed_threshold(self):
+        path = self.data / 'two.bin'
+        path.write_bytes(b'x' * 1024)
+        (self.data.parent / 'liner-zmodem-log-test').mkdir()
+        clock = Clock(lambda: path.write_bytes(b'x' * 1025))
+        with patch.object(target, 'time', clock):
+            target._wait_for_staged_receiver(self.root, ['one.bin', 'two.bin'], 1)
+        self.assertEqual(clock.now, 0.05)
+
+    def test_ready_partial_requires_one_journal_in_same_work_area(self):
+        (self.data / 'one.bin').write_bytes(b'x' * 1025)
+        for count in range(3):
+            with self.subTest(count=count):
+                if count:
+                    (self.data.parent / f'liner-zmodem-log-{count}').mkdir()
+                with patch.object(target, 'time', Clock()):
+                    if count == 1:
+                        target._wait_for_staged_receiver(self.root, 'one.bin', 1)
+                    else:
+                        with self.assertRaisesRegex(AssertionError, 'receiver journal'):
+                            target._wait_for_staged_receiver(self.root, 'one.bin', 1)
 
     def test_ready_returns_immediately(self):
         clock = Clock()

@@ -156,6 +156,35 @@ static int test_root_sync(const char *root) {
 #undef storage_close
 #endif
 
+/* No descriptor access for empty or oversized records. A short final
+ * read is a valid count for payloads but cannot be replayed as a record. */
+static void journal_boundaries(const char *source) {
+    unsigned char bytes[8] = {0};
+    size_t oversized = (size_t)INT_MAX + 1;
+    int fd = vault_open_regular(source, O_RDONLY);
+    assert(fd >= 0);
+    reads_left = writes_left = 1;
+    assert(journal_read_exact(fd, bytes, 0));
+    assert(journal_write_exact(fd, bytes, 0));
+    assert(journal_read_bytes(fd, bytes, oversized) == -1);
+    assert(journal_write_bytes(fd, bytes, oversized) == -1);
+    assert(!journal_read_exact(fd, bytes, oversized));
+    assert(!journal_write_exact(fd, bytes, oversized));
+    assert(reads_left == 1 && writes_left == 1);
+    reads_left = writes_left = 0;
+
+    chunk_limit = 2;
+    assert(journal_read_bytes(fd, bytes, sizeof(bytes)) == 7);
+    assert(!memcmp(bytes, "payload", 7) && bytes[7] == 0);
+    assert(journal_read_bytes(fd, bytes, sizeof(bytes)) == 0);
+    assert(test_close(fd) == 0);
+    fd = vault_open_regular(source, O_RDONLY);
+    assert(fd >= 0);
+    assert(!journal_read_exact(fd, bytes, sizeof(bytes)));
+    assert(test_close(fd) == 0);
+    chunk_limit = 0;
+}
+
 /* Force short transfers for the index and payload. After a positive prefix,
  * an I/O error must stop the operation without publishing a partial copy. */
 static void fragmented_transfers(const char *root, const char *source) {
@@ -2218,6 +2247,7 @@ int main(int argc, char **argv) {
     for (unsigned failure = 0; failure <= 2; failure++) {
         import_descriptors(argv[1], source, failure);
     }
+    journal_boundaries(source);
     fragmented_resume(argv[1], source);
     guarded_blocks(argv[1]);
     fragmented_transfers(argv[1], source);

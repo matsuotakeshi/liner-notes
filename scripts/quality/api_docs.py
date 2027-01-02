@@ -37,6 +37,13 @@ SOURCES = (
 # Build these separately. They must not change the member API archive.
 EXTRA_HEADERS = (
     "storage_sqlite.h",
+    "journal_io.h",
+    "journal_lock.h",
+    "record_bytes.h",
+    "journal_retention.h",
+    "journal_text.h",
+    "journal_number.h",
+    "durable.h",
     "display_template.h",
     "terminal_pager.h",
     "batch_core.h",
@@ -103,6 +110,19 @@ EXTRA_HEADERS = (
     "runtime_effects.h",
     "runtime_services.h",
     "runtime_report.h",
+    "runtime_transfer.h",
+    "runtime_zmodem.h",
+    "runtime_io.h",
+    "runtime_stream.h",
+    "runtime_channel.h",
+    "runtime_interactive.h",
+    "runtime_door.h",
+    "runtime_peers.h",
+    "runtime_lifecycle.h",
+    "runtime_watch.h",
+    "runtime_deadlines.h",
+    "vault_policy.h",
+    "vault_record.h",
 )
 COMPACTION = {
     "members_compact",
@@ -133,14 +153,30 @@ def check_parameters(function, name):
         raise ValueError(f"{name}: expected parameters {parameters}, documented {documented}")
 
 
+def check_return_codes(codes, name):
+    """Each listed code must carry a label and its own description."""
+    items = codes.findall("parameteritem")
+    if not items:
+        raise ValueError(f"{name}: empty return value list")
+    for item in items:
+        labels = item.findall("parameternamelist/parametername")
+        if not labels or not all(map(has_text, labels)):
+            raise ValueError(f"{name}: unnamed return value")
+        descriptions = item.findall("parameterdescription")
+        if not descriptions or not all(map(has_text, descriptions)):
+            raise ValueError(f"{name}: missing return value description")
+
+
 def check_returns(function, name):
     """Accept a return section or individual return codes for a non-void function."""
     if function.findtext("type") == "void":
         return
     returns = function.findall(".//simplesect[@kind='return']")
-    returns.extend(function.findall(".//parameterlist[@kind='retval']//parameterdescription"))
-    if not returns or not all(map(has_text, returns)):
+    codes = function.findall(".//parameterlist[@kind='retval']")
+    if not (returns or codes) or not all(map(has_text, returns)):
         raise ValueError(f"{name}: missing return value")
+    for group in codes:
+        check_return_codes(group, name)
 
 
 def check_function(function):

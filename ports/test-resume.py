@@ -2,6 +2,7 @@
 """Prove actual ZCRC resume on a partial file, optionally write a private receipt."""
 
 import argparse
+from contextlib import ExitStack, contextmanager
 import hashlib
 import json
 import pathlib
@@ -91,6 +92,75 @@ def save_receipt(path, receipt):
                 lease.close()
 
 
+def _reap(proc):
+    try:
+        if proc.poll() is None:
+            proc.kill()
+    finally:
+        proc.wait(timeout=5)
+
+
+@contextmanager
+def _peers(src, dst, sender, receiver):
+    # Close the inherited endpoints before relaying. On any failure release
+    # both socket pairs before waiting for whichever children actually started.
+    with ExitStack() as workers, ExitStack() as relay, ExitStack() as inherited:
+        sa, sb = socket.socketpair()
+        relay.callback(sa.close)
+        inherited.callback(sb.close)
+        ra, rb = socket.socketpair()
+        relay.callback(ra.close)
+        inherited.callback(rb.close)
+        tx = subprocess.Popen(
+            [sender, '--binary', '--quiet', '--escape', '--syslog=off', '--', 'sample.bin'],
+            cwd=src,
+            stdin=sb,
+            stdout=sb,
+            stderr=subprocess.DEVNULL,
+        )
+        workers.callback(_reap, tx)
+        rx = subprocess.Popen(
+            [receiver, '--binary', '--quiet', '--escape', '--syslog=off', '--resume', '--resume'],
+            cwd=dst,
+            stdin=rb,
+            stdout=rb,
+            stderr=subprocess.DEVNULL,
+        )
+        workers.callback(_reap, rx)
+        inherited.close()
+        yield sa, ra, tx, rx
+
+
+def _relay(sa, ra, tx, rx):
+    sa.setblocking(False)
+    ra.setblocking(False)
+    buffers = {sa: bytearray(), ra: bytearray()}
+    open_read = {sa, ra}
+    wire = 0
+    deadline = time.monotonic() + 30
+    while (
+        tx.poll() is None or rx.poll() is None or any(buffers.values())
+    ) and time.monotonic() < deadline:
+        reads, writes, _ = select.select(
+            list(open_read), [s for s, b in buffers.items() if b], [], 0.02
+        )
+        for s in writes:
+            try:
+                n = s.send(buffers[s])
+                del buffers[s][:n]
+            except BrokenPipeError:
+                buffers[s].clear()
+        for s in reads:
+            chunk = s.recv(65536)
+            if not chunk:
+                open_read.remove(s)
+                continue
+            if s is sa:
+                wire += len(chunk)
+            buffers[ra if s is sa else sa] += chunk
+    return wire
+
+
 def check(receiver, sender):
     receiver = str(pathlib.Path(receiver).resolve())
     sender = str(pathlib.Path(sender).resolve())
@@ -104,64 +174,14 @@ def check(receiver, sender):
         dst.mkdir()
         (src / 'sample.bin').write_bytes(payload)
         (dst / 'sample.bin').write_bytes(payload[:786432])
-        sa, sb = socket.socketpair()
-        ra, rb = socket.socketpair()
-        tx = subprocess.Popen(
-            [sender, '--binary', '--quiet', '--escape', '--syslog=off', '--', 'sample.bin'],
-            cwd=src,
-            stdin=sb,
-            stdout=sb,
-            stderr=subprocess.DEVNULL,
-        )
-        rx = subprocess.Popen(
-            [receiver, '--binary', '--quiet', '--escape', '--syslog=off', '--resume', '--resume'],
-            cwd=dst,
-            stdin=rb,
-            stdout=rb,
-            stderr=subprocess.DEVNULL,
-        )
-        sb.close()
-        rb.close()
-        sa.setblocking(False)
-        ra.setblocking(False)
-        buffers = {sa: bytearray(), ra: bytearray()}
-        open_read = {sa, ra}
-        wire = 0
-        deadline = time.monotonic() + 30
-        try:
-            while (
-                tx.poll() is None or rx.poll() is None or any(buffers.values())
-            ) and time.monotonic() < deadline:
-                reads, writes, _ = select.select(
-                    list(open_read), [s for s, b in buffers.items() if b], [], 0.02
-                )
-                for s in writes:
-                    try:
-                        n = s.send(buffers[s])
-                        del buffers[s][:n]
-                    except BrokenPipeError:
-                        buffers[s].clear()
-                for s in reads:
-                    chunk = s.recv(65536)
-                    if not chunk:
-                        open_read.remove(s)
-                        continue
-                    if s is sa:
-                        wire += len(chunk)
-                    buffers[ra if s is sa else sa] += chunk
+        with _peers(src, dst, sender, receiver) as (sa, ra, tx, rx):
+            wire = _relay(sa, ra, tx, rx)
             if tx.wait(timeout=2) != 0 or rx.wait(timeout=2) != 0:
                 raise ValueError('Transfer failed')
             if (dst / 'sample.bin').read_bytes() != payload:
                 raise ValueError('Completed content mismatch')
             if not 0 < wire < len(payload):
                 raise ValueError(f'No real resume: sender wrote {wire} for {len(payload)} bytes')
-        finally:
-            sa.close()
-            ra.close()
-            for proc in (tx, rx):
-                if proc.poll() is None:
-                    proc.kill()
-                proc.wait()
     if hashlib.sha256(pathlib.Path(receiver).read_bytes()).hexdigest() != before:
         raise ValueError('Receiver changed during test')
     return dict(patch='crc32-lp64-v1', sha256=before), dict(

@@ -15,59 +15,102 @@
  * Keep this object off the stack. Neither the session nor the transport owns it.
  */
 typedef struct {
-    uint64_t rx_bytes, tx_bytes;
-    size_t used;
-    ConnectionOutput pending;
+    /** Confirmed bytes received during this connection. */
+    uint64_t rx_bytes, tx_bytes; /**< Confirmed bytes sent during this connection. */
+    size_t used;                 /**< Length of the received prefix. */
+    ConnectionOutput pending;    /**< Unsent range and extent to erase on discard. */
+    /** Transport input, including bytes waiting for a consumer. */
     unsigned char input[INPUT_LINE_MAX + 4096];
+    /** Output storage shared by the terminal and binary pumps. */
     unsigned char output[CONTENT_DISPLAY * 2];
 } RuntimeIo;
 
-/** Use the same producer threshold for UI output, Door and transfer pumps. */
+/**
+ * @brief Check the common output threshold for UI, Door and transfer producers.
+ * @param[in] io Borrowed connection buffers.
+ * @return Nonzero at or below half capacity. A specific write must still fit.
+ */
 static inline int runtime_io_output_ready(const RuntimeIo *io) {
     return connection_output_ready(io->pending.queued, sizeof(io->output));
 }
 
-/** Terminal sink. Context is a RuntimeIo. Copy all bytes or none.
- * @return Zero if there is insufficient room, nonzero on success.
+/**
+ * @brief Copy a whole terminal write into the output queue, compacting if necessary.
+ * @param[in,out] context Stable RuntimeIo slot supplied to the terminal.
+ * @param[in] data Borrowed bytes outside the output buffer.
+ * @param[in] size Number of bytes to append.
+ * @return Nonzero on success, zero without appending if there is not enough space.
  */
 int runtime_io_queue(void *context, const unsigned char *data, size_t size);
 
-/** Input space for one read before applying output pressure. */
+/**
+ * @brief Measure input space before applying output pressure.
+ * @param[in] io Borrowed connection buffers.
+ * @return Maximum bytes for one read, or zero for a full buffer.
+ */
 size_t runtime_io_window(const RuntimeIo *io);
 
-/** Ask Connection Core to plan a poll from one buffer snapshot. A full input
- * buffer is distinct from a read paused by output pressure. Do not consume
- * input or change the output queue.
+/**
+ * @brief Ask Connection Core to plan a poll without consuming or queuing bytes.
+ * @param[in] io Current input and output state.
+ * @param[in] closing Nonzero to stop plain reads and drain pending writes.
+ * @param[in] ssh_input_held Nonzero if SSH control processing defers input.
+ * @param[in] zmodem Nonzero while a transfer owns input.
+ * @return Teardown decision and plain socket interests for this snapshot.
  */
 ConnectionPollPlan runtime_io_poll_plan(const RuntimeIo *io, int closing, int ssh_input_held,
                                         int zmodem);
 
-/** Consume at most io->used bytes. Erase the vacated tail after moving any suffix. */
+/**
+ * @brief Move any input suffix to the front and erase the vacated tail.
+ * @param[in,out] io Connection buffers containing the consumed prefix.
+ * @param[in] consumed Prefix length in bytes. Must not exceed io->used.
+ */
 void runtime_io_consume(RuntimeIo *io, size_t consumed);
 
 /**
- * Drop all received bytes without disturbing output or terminal negotiation.
- * @return Nonzero if any input was discarded, for the transfer quiet timer.
+ * @brief Clear received bytes without changing output or terminal negotiation.
+ * @param[in,out] io Connection buffers.
+ * @return Nonzero if input was discarded, for the transfer quiet timer.
  */
 int runtime_io_discard_input(RuntimeIo *io);
 
-/** Erase output including previously sent bytes, retaining input and counters. */
+/**
+ * @brief Erase queued and previously sent output through the high-water mark.
+ * @param[in,out] io Connection buffers. Input and traffic counters are preserved.
+ */
 void runtime_io_discard_output(RuntimeIo *io);
 
-/** Discard both directions on revocation. Keep traffic totals for this connection. */
+/**
+ * @brief Discard both directions on revocation.
+ * @param[in,out] io Connection buffers. Traffic counters are preserved.
+ */
 void runtime_io_discard(RuntimeIo *io);
 
-/** Release the buffers for slot reuse. Also reset traffic totals. */
+/**
+ * @brief Clear both buffers and reset traffic counters for slot reuse.
+ * @param[in,out] io Caller-owned slot. Its storage is not freed.
+ */
 void runtime_io_dispose(RuntimeIo *io);
 
-/** Flush before reading according to the plain socket's poll interests.
- * @return Zero to disconnect. The caller handles hangup after this exchange.
+/**
+ * @brief Attempt a pending write before reading from a plain socket.
+ * @param[in,out] io Connection buffers and traffic counters.
+ * @param[in] fd Borrowed socket selected by the event loop.
+ * @param[in] readable Nonzero for a read event with input space available.
+ * @param[in] writable Nonzero for a write event with queued data.
+ * @return Zero to disconnect. A retry without progress is not an error.
+ *     The caller handles hangup after this exchange.
  */
 int runtime_io_plain(RuntimeIo *io, RuntimeSocket fd, int readable, int writable);
 
-/** Exchange data on a borrowed ready SSH channel. Recheck pressure after writing.
- * @param input_held Nonzero while preceding control requests still need processing.
- * @return Zero to disconnect. No control messages are handled here.
+/**
+ * @brief Flush queued bytes and recheck output pressure before an SSH read.
+ * @param[in,out] io Connection buffers and traffic counters.
+ * @param[in,out] ssh Borrowed, ready SSH transport.
+ * @param[in] input_held Nonzero to defer reads until pending controls are processed.
+ * @return Zero to disconnect, nonzero to continue even if no bytes moved.
+ *     The caller remains responsible for processing control messages.
  */
 int runtime_io_ssh(RuntimeIo *io, LnSsh *ssh, int input_held);
 

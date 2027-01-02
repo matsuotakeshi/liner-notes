@@ -7,9 +7,13 @@
 
 #include "vault_types.h"
 
+/** Effective file, journal and byte limits after parsing the site configuration. */
 typedef struct {
+    /** Highest allocatable file number. */
     uint32_t files;
+    /** Maximum records including outstanding outcomes. */
     uint32_t events;
+    /** Maximum stored and reserved bytes. */
     uint64_t bytes;
 } VaultQuota;
 
@@ -32,46 +36,87 @@ int vault_quota_apply(const char *line, VaultQuota *quota, unsigned *seen);
  */
 int vault_quota_events(uint32_t limit, uint32_t recorded, unsigned active, size_t additional);
 
-/** Check the persistent identifier range, independent of local quotas. */
+/**
+ * @brief Check the persistent ID range independently of site quotas.
+ * @param id Candidate journal identifier.
+ * @return One for IDs from 1 through VAULT_ID_MAX.
+ */
 int vault_file_id_valid(uint32_t id);
 
-/* Initialize highest with the last journal ID and bytes with zero. */
+/** Initialize highest with the last journal ID and bytes with zero. */
 typedef struct {
+    /** Largest file number encountered so far. */
     uint32_t highest;
+    /** Measured bytes plus unsatisfied reservations. */
     uint64_t bytes;
 } VaultUsage;
 
-/** Count a measured file with a validated ID. Overflow leaves usage unchanged. */
+/**
+ * @brief Count a measured payload and track the highest file ID.
+ * @param[in,out] usage Accumulator initially seeded with the last journal ID and zero bytes.
+ * @param number Previously validated file ID.
+ * @param bytes Measured length, including bytes already covered by a reservation.
+ * @return One on success. Overflow leaves both fields unchanged.
+ */
 int vault_usage_payload(VaultUsage *usage, uint32_t number, uint64_t bytes);
 
-/** Add only the missing bytes of one reservation. Overflow leaves usage unchanged. */
+/**
+ * @brief Count only the part of an upload reservation still missing on disk.
+ * @param[in,out] usage Accumulator including the measured payloads.
+ * @param reserved Total promised bytes.
+ * @param bin Bytes already counted for the published file.
+ * @param part Bytes already counted for the partial file.
+ * @return One if covered or charged successfully. Overflow leaves usage unchanged.
+ */
 int vault_usage_reservation(VaultUsage *usage, uint32_t reserved, uint64_t bin, uint64_t part);
 
-/** Set id only if both the next number and the new payload fit the configured quotas. */
+/**
+ * @brief Check file number and payload capacity without reserving either.
+ * @param quota Validated limits with zero settings expanded to their maxima.
+ * @param usage Highest ID and total bytes including outstanding reservations.
+ * @param size Requested payload bytes.
+ * @param[out] id Receives the next ID on success only.
+ * @return One if both limits permit the request. Check journal capacity separately.
+ */
 int vault_quota_next(const VaultQuota *quota, const VaultUsage *usage, uint32_t size, uint32_t *id);
 
+/** One board rule with an explicit refusal, minimum level and required groups. */
 typedef struct {
+    /** Nonzero rejects the request regardless of claims. */
     int deny;
+    /** Minimum allowed level. */
     unsigned level;
+    /** All required group bits. */
     uint32_t groups[4];
 } VaultAcl;
 
-/* Retain the spelling used for audit, display and idempotent updates. */
+/** Retain the spelling used for audit, display and idempotent updates. */
 typedef struct {
+    /** Relative path or an empty root. */
     char name[VAULT_CATEGORY_BYTES + 1];
+    /** Original read rule. */
     char read[65];
+    /** Original upload rule. */
     char upload[65];
+    /** Decoded read rule. */
     VaultAcl read_acl;
+    /** Decoded upload rule. */
     VaultAcl upload_acl;
 } VaultPolicy;
 
-/** Check a NUL-terminated vault field for valid UTF-8, byte length and controls. */
+/**
+ * @brief Validate plain single-line UTF-8 without changing the field.
+ * @param text Borrowed NUL-terminated field.
+ * @param maximum Byte limit excluding the terminator.
+ * @param allow_empty Nonzero to accept an empty field.
+ * @return One for allowed text within the bound. Missing text is invalid.
+ */
 int vault_text_valid(const char *text, size_t maximum, int allow_empty);
 
 /** Publisher label in stored records, excluding the terminator. */
 enum { VAULT_PUBLISHER_BYTES = 79 };
 
-/* Values are the existing single-byte journal actions. */
+/** Values are the existing single-byte journal actions. */
 typedef enum {
     VAULT_EDIT_DESCRIPTION = 'E',
     VAULT_EDIT_NAME = 'N',
@@ -79,19 +124,42 @@ typedef enum {
     VAULT_EDIT_ASCII = 'T'
 } VaultProperty;
 
-/** Check a borrowed property value for both live edits and replay. NULL is invalid. */
+/**
+ * @brief Check a file edit using the same rules for live writes and replay.
+ * @param kind Journal property selector.
+ * @param value Borrowed NUL-terminated replacement. NULL is invalid.
+ * @return One for a recognized property and an admissible value.
+ */
 int vault_property_valid(VaultProperty kind, const char *value);
 
-/** Accept legacy category text, including the empty root but excluding the "-" sentinel. */
+/**
+ * @brief Check legacy category text without interpreting it as a board path.
+ * @param value Borrowed NUL-terminated field. Empty denotes the root.
+ * @return One for bounded single-line text other than the reserved dash.
+ */
 int vault_category_valid(const char *value);
 
-/** Check a single vault filename, excluding directory components. */
+/**
+ * @brief Check one filename component.
+ * @param name Borrowed NUL-terminated name.
+ * @return One for a valid component excluding dot entries, path separators and colons.
+ */
 int vault_file_name_valid(const char *name);
 
-/** Apply the same text rules to new entries and journal replay. */
+/**
+ * @brief Apply the shared text rules for new and replayed entries.
+ * @param name Single filename component.
+ * @param description Plain description, possibly empty.
+ * @param publisher Nonempty publisher label.
+ * @return One if all three fields pass. The caller checks the ID, size and board.
+ */
 int vault_entry_text_valid(const char *name, const char *description, const char *publisher);
 
-/** A board name is a relative path. Only the root is empty. */
+/**
+ * @brief Validate a relative vault board path without consulting the catalog.
+ * @param name Borrowed NUL-terminated path. Only the root has an empty name.
+ * @return One for the root or a valid sequence of slash-separated components.
+ */
 int vault_board_path_valid(const char *name);
 
 /**
@@ -102,11 +170,22 @@ int vault_board_path_valid(const char *name);
  */
 int vault_policy_parse(const char *text, VaultPolicy *out);
 
-/** Encode bounded fields (48/64/64 bytes) into a caller-owned event payload. */
+/**
+ * @brief Encode a validated board policy using the original rule spellings.
+ * @param[out] text Caller-owned event payload buffer.
+ * @param name Board path up to 48 bytes. The empty root is encoded as a dash.
+ * @param read Read rule up to 64 bytes.
+ * @param upload Upload rule up to 64 bytes.
+ */
 void vault_policy_format(char text[VAULT_EVENT_TEXT_BYTES + 1], const char *name, const char *read,
                          const char *upload);
 
-/** Match a single rule against provider claims. The caller checks ancestor rules and grants. */
+/**
+ * @brief Match one rule. The caller checks ancestor policies and capabilities.
+ * @param acl Parsed read or upload rule.
+ * @param principal Borrowed level and group claims from the provider.
+ * @return One if the rule permits the level and all required groups are present.
+ */
 int vault_acl_allows(const VaultAcl *acl, const Principal *principal);
 
 #endif

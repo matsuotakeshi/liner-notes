@@ -1,6 +1,7 @@
 """Telnet integration over real sockets, with independent client-side decoding."""
 
 import pathlib
+import re
 import socket
 import struct
 import sys
@@ -15,6 +16,9 @@ SB, SE = 250, 240
 BINARY, ECHO, SUPPRESS_GO_AHEAD, NAWS = 0, 1, 3, 31
 
 _DATA, _COMMAND, _OPTION, _SUBNEGOTIATION, _SUBCOMMAND = range(5)
+# A doubled IAC is one payload byte. Stop at the first unpaired IAC,
+# including one at the end of a read whose command byte is still pending.
+_PAYLOAD = re.compile(rb'[^\xff]*(?:\xff\xff[^\xff]*)*')
 
 
 def naws_frame(columns, rows):
@@ -57,25 +61,35 @@ class Client:
             self.send(bytes([IAC, WILL if accept else WONT, option]))
         self.state = _DATA
 
+    def _read_control(self, byte):
+        if self.state == _COMMAND:
+            self._read_command(byte)
+        elif self.state == _OPTION:
+            self._read_option(byte)
+        elif self.state == _SUBNEGOTIATION:
+            if byte == IAC:
+                self.state = _SUBCOMMAND
+        elif self.state == _SUBCOMMAND:
+            self.state = _DATA if byte == SE else _SUBNEGOTIATION
+
     def receive(self):
         data = self.sock.recv(8192)
         assert data, 'unexpected disconnect'
         self.wire += data
-        for b in data:
-            if self.state == _DATA:
-                if b == IAC:
-                    self.state = _COMMAND
-                else:
-                    self.buf += bytes([b])
-            elif self.state == _COMMAND:
-                self._read_command(b)
-            elif self.state == _OPTION:
-                self._read_option(b)
-            elif self.state == _SUBNEGOTIATION:
-                if b == IAC:
-                    self.state = _SUBCOMMAND
-            elif self.state == _SUBCOMMAND:
-                self.state = _DATA if b == SE else _SUBNEGOTIATION
+        offset = 0
+        while offset < len(data):
+            if self.state != _DATA:
+                self._read_control(data[offset])
+                offset += 1
+                continue
+
+            # Flush the decoded prefix before an option reply can fail.
+            span = _PAYLOAD.match(data, offset)
+            self.buf += span[0].replace(b'\xff\xff', b'\xff')
+            offset = span.end()
+            if offset < len(data):
+                self.state = _COMMAND
+                offset += 1
 
     def until(self, marker=b'] > '):
         while marker not in self.buf:

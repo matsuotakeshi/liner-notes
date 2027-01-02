@@ -48,6 +48,29 @@ class SourceInventoryTests(unittest.TestCase):
     def test_extra_headers_have_their_own_inventory(self):
         headers = api_docs.EXTRA_HEADERS
         self.assertTrue(set(headers).isdisjoint(api_docs.SOURCES))
+        self.assertIn("vault_policy.h", headers)
+        self.assertIn("vault_record.h", headers)
+        self.assertIn("journal_io.h", headers)
+        self.assertIn("journal_lock.h", headers)
+        for name in (
+            "durable.h",
+            "record_bytes.h",
+            "journal_text.h",
+            "journal_number.h",
+            "journal_retention.h",
+            "runtime_transfer.h",
+            "runtime_zmodem.h",
+            "runtime_io.h",
+            "runtime_stream.h",
+            "runtime_channel.h",
+            "runtime_interactive.h",
+            "runtime_door.h",
+            "runtime_peers.h",
+            "runtime_lifecycle.h",
+            "runtime_watch.h",
+            "runtime_deadlines.h",
+        ):
+            self.assertIn(name, headers)
         with self.assertRaisesRegex(ValueError, "INPUT"):
             api_docs.documentation_files(self.config, self.index, headers)
 
@@ -73,12 +96,14 @@ class SourceInventoryTests(unittest.TestCase):
                 api_docs.documentation_files(self.config, self.index)
 
     def test_each_configured_file_requires_a_page(self):
-        for pos, page in enumerate(list(self.index)):
-            with self.subTest(name=page.findtext("name")):
-                self.index.remove(page)
-                with self.assertRaisesRegex(ValueError, "missing from documentation"):
-                    api_docs.documentation_files(self.config, self.index)
-                self.index.insert(pos, page)
+        for sources in (api_docs.SOURCES, api_docs.EXTRA_HEADERS):
+            self.populate(sources)
+            for pos, page in enumerate(list(self.index)):
+                with self.subTest(name=page.findtext("name")):
+                    self.index.remove(page)
+                    with self.assertRaisesRegex(ValueError, "missing from documentation"):
+                        api_docs.documentation_files(self.config, self.index, sources)
+                    self.index.insert(pos, page)
 
     def test_index_rejects_duplicate_or_unreviewed_files(self):
         for name in (self.index[0].findtext("name"), "foreign.h"):
@@ -375,16 +400,21 @@ class DocumentationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "flush: expected parameters"):
             api_docs.check_function(function)
 
-    def test_return_codes_need_individual_descriptions(self):
-        function = ET.fromstring(CONTRACT)
-        detail = function.find("detaileddescription")
-        detail.remove(detail.find("simplesect"))
+    @staticmethod
+    def add_return_codes(detail):
         codes = ET.SubElement(detail, "parameterlist", kind="retval")
         for code, description in (("1", "Written."), ("0", "Failed.")):
             item = ET.SubElement(codes, "parameteritem")
             names = ET.SubElement(item, "parameternamelist")
             ET.SubElement(names, "parametername").text = code
             ET.SubElement(item, "parameterdescription").text = description
+        return codes
+
+    def test_return_codes_need_individual_descriptions(self):
+        function = ET.fromstring(CONTRACT)
+        detail = function.find("detaileddescription")
+        detail.remove(detail.find("simplesect"))
+        codes = self.add_return_codes(detail)
         api_docs.check_function(function)
         for node in codes.findall(".//parameterdescription"):
             original = node.text
@@ -392,6 +422,30 @@ class DocumentationTests(unittest.TestCase):
             with self.subTest(code=original), self.assertRaisesRegex(ValueError, "return value"):
                 api_docs.check_function(function)
             node.text = original
+
+    def test_one_return_code_cannot_hide_an_incomplete_neighbor(self):
+        function = ET.fromstring(CONTRACT)
+        codes = self.add_return_codes(function.find("detaileddescription"))
+        item = codes.findall("parameteritem")[-1]
+        label = item.find("parameternamelist/parametername")
+        label.text = None
+        ET.SubElement(label, "ref").text = "ZERO"
+        api_docs.check_function(function)
+        for tag in ("parameternamelist", "parameterdescription"):
+            child = item.find(tag)
+            item.remove(child)
+            with self.subTest(tag=tag), self.assertRaisesRegex(ValueError, "return value"):
+                api_docs.check_function(function)
+            item.append(child)
+        label.clear()
+        with self.assertRaisesRegex(ValueError, "return value"):
+            api_docs.check_function(function)
+
+    def test_empty_return_code_list_cannot_borrow_a_general_description(self):
+        function = ET.fromstring(CONTRACT)
+        ET.SubElement(function.find("detaileddescription"), "parameterlist", kind="retval")
+        with self.assertRaisesRegex(ValueError, "return value"):
+            api_docs.check_function(function)
 
     def test_parameter_names(self):
         for value in ("output", "", "fd</parametername><parametername>fd"):

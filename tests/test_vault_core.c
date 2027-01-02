@@ -1106,6 +1106,51 @@ static void payload_publication(const char *root, const char *source, const Prin
     puts("PASS: import and copy discard rejected payloads without consuming a file ID");
 }
 
+/* Account for every pending outcome even when testing a different upload. */
+static void record_budget(void) {
+    unsigned char row[VAULT_RECORD_BYTES] = {0};
+    for (const char *tag = "Rr"; *tag; tag++) {
+        row[0] = (unsigned char)*tag;
+        size_t cost = vault_record_slots(row, 1);
+        assert(cost == 2);
+        assert(vault_quota_events(10, 7, 1, cost));
+        assert(!vault_quota_events(10, 8, 1, cost));
+    }
+    for (const char *tag = "PX"; *tag; tag++) {
+        row[0] = (unsigned char)*tag;
+        assert(vault_record_slots(row, 0) == 1);
+        assert(vault_record_slots(row, 1) == 0);
+    }
+    row[0] = 'a';
+    assert(vault_record_slots(row, 1) == 1);
+    char guide[VAULT_GUIDE_COPY_BYTES + 2];
+    memset(guide, 'g', sizeof(guide));
+    guide[sizeof(guide) - 1] = 0;
+    assert(vault_metadata_slots('i', guide) == 4);
+    assert(vault_metadata_slots('i', guide + 1) == 3);
+    assert(vault_metadata_slots('i', "") == 2);
+    assert(vault_metadata_slots('v', "MENU 0 0") == 1);
+}
+
+/* The caller supplies the sequence and decoded tag. Validate the rest before replay. */
+static void file_event_replay(void) {
+    VaultEvent input = {.file = 2, .action = 'N', .actor = "writer", .after = "new.txt"};
+    unsigned char row[VAULT_RECORD_BYTES];
+    vault_record_event(row, &input);
+    assert(vault_record_seal(row));
+    VaultEvent decoded = {.action = 'N'};
+    assert(vault_record_read_file_event(row, &decoded, 2));
+    assert(decoded.file == 2 && !strcmp(decoded.actor, "writer"));
+    assert(!strcmp(decoded.after, "new.txt"));
+    decoded = (VaultEvent){.action = 'N'};
+    assert(!vault_record_read_file_event(row, &decoded, 1));
+    decoded = (VaultEvent){.action = 'E'};
+    assert(!vault_record_read_file_event(row, &decoded, 2));
+    row[VAULT_PAYLOAD_BYTES] ^= 1;
+    decoded = (VaultEvent){.action = 'N'};
+    assert(!vault_record_read_file_event(row, &decoded, 2));
+}
+
 static void quota_policy(void) {
     assert(vault_quota_events(0, 0, 0, 0));
     assert(!vault_quota_events(0, 0, 1, 0));
@@ -2050,6 +2095,8 @@ int main(int argc, char **argv) {
     policy_value();
     board_layout();
     quota_policy();
+    record_budget();
+    file_event_replay();
     digest_text();
     index_lengths();
     entry_tags();

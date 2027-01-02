@@ -14,7 +14,13 @@ import tarfile
 import tempfile
 from unittest.mock import patch
 
-from connection_fixture import connected_clients, reconnect_client, tracked_connections
+from connection_fixture import (
+    connected_clients,
+    read_peer_line,
+    reconnect_client,
+    stop_peer,
+    tracked_connections,
+)
 from liner_test_paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -186,7 +192,8 @@ def check_archive_integrity(workspace, archive):
         rejected(lambda: tool.inspect_archive(bad))
 
 
-def check_busy_source(workspace, root):
+@contextmanager
+def locked_members(root):
     # The daemon's fcntl / Windows byte-range lock must be respected.
     process = subprocess.Popen(
         [
@@ -202,12 +209,29 @@ def check_busy_source(workspace, root):
         stdout=subprocess.PIPE,
         text=True,
     )
-    try:
-        assert process.stdout.readline().strip() == 'LOCKED'
+    with closing(process.stdout), closing(process.stdin):
+        try:
+            line = read_peer_line(process.stdout, timeout=30)
+        except BaseException:
+            stop_peer(process, terminate_first=False)
+            raise
+        try:
+            assert line.strip() == 'LOCKED', line
+            yield
+        finally:
+            try:
+                process.communicate('\n', timeout=10)
+            except BaseException:
+                if process.poll() is None:
+                    stop_peer(process, terminate_first=False)
+                raise
+        assert process.returncode == 0, ('lock holder', process.returncode)
+
+
+def check_busy_source(workspace, root):
+    with locked_members(root):
         rejected(lambda: tool.backup(root, 'board', 'members', workspace / 'busy.tar.gz'))
         assert not (workspace / 'busy.tar.gz').exists()
-    finally:
-        process.communicate('\n', timeout=10)
 
 
 def check_source_changed_during_backup(workspace, root):
