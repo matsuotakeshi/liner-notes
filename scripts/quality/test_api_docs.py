@@ -73,6 +73,7 @@ class SourceInventoryTests(unittest.TestCase):
             "runtime_poll.h",
             "zmodem_host.h",
             "session_io.h",
+            "runtime_records.h",
         ):
             self.assertIn(name, headers)
         with self.assertRaisesRegex(ValueError, "INPUT"):

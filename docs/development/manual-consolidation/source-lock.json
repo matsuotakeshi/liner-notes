@@ -799,7 +799,7 @@
   "tests/test_runtime_deadlines.c": "c11ad0ebc18f373d05430b5b80e66bc213154f0f7d33b3df2a0e21e0abfb715b",
   "src/runtime_records.c": "9c6f6360423381daa7f3fa3170d1567c680055df6d710f2d9507648a2f2eab05",
   "src/runtime_records.h": "4286e2570d589e2fc74b7ea8025cb06e0cbfe33e758a8d4a69cac77adc12cfa3",
-  "tests/test_runtime_records.c": "9a930348f61734b9f1e1679cce4898164a299b53721d309b8452fa7032a99e65",
+  "tests/test_runtime_records.c": "1cdf7d957452ee46e25b7034a229d870122c32fa0d87466bbfe3b5b019714500",
   "src/runtime_lifecycle.c": "85215ef79aa1e7127330bd9b7509dde8efe892dd9e747b502b59a139bfe786a1",
   "src/runtime_lifecycle.h": "2966dfb8e85019866b0dd3caca131cb6f3910589117c8a1fa33d34edcec9449b",
   "src/vault_worker_session.h": "b1c14ad97cf053a689acaedf802050c4e8b6d855fe413ac4455acb2fbc26179a",

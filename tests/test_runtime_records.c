@@ -114,23 +114,41 @@ static void active_session(void) {
     expect("UU");
 }
 
-static void disconnect(void) {
-    for (unsigned i = 0; i < 8; ++i) {
+static void preferences_without_journal(void) {
+    for (int blocked = 0; blocked <= 1; ++blocked) {
         reset();
         peer.app.core.id = 8;
         peer.app.core.user = 9;
         save = 1;
+        refuse = blocked;
+        RuntimeRecordResult result = runtime_records_finish(&peer, clock_ms);
+        expect("B?PQ");
+        assert(ticks == 20);
+        assert(result == (blocked ? RUNTIME_PREFERENCES_FAILED : RUNTIME_RECORDS_OK));
+    }
+}
+
+static void disconnect(void) {
+    for (unsigned i = 0; i < 16; ++i) {
+        reset();
+        peer.app.core.id = 8;
+        peer.app.core.user = 9;
+        save = i & 8;
         refuse = i & 1;
         fail_update = i & 2;
         fail_close = i & 4;
         assert(runtime_records_start(&peer, 10));
         RuntimeRecordResult result = runtime_records_finish(&peer, clock_ms);
-        expect(fail_update ? "CB?PQU" : "CB?PQUD");
+        if (save) {
+            expect(fail_update ? "CB?PQU" : "CB?PQUD");
+        } else {
+            expect(fail_update ? "CB?U" : "CB?UD");
+        }
         assert(ticks == (fail_update ? 21u : 22u));
         if (fail_update || fail_close) {
             assert(result == RUNTIME_JOURNAL_FAILED);
         } else {
-            assert(result == (refuse ? RUNTIME_PREFERENCES_FAILED : RUNTIME_RECORDS_OK));
+            assert(result == (save && refuse ? RUNTIME_PREFERENCES_FAILED : RUNTIME_RECORDS_OK));
         }
     }
 }
@@ -139,6 +157,7 @@ int main(void) {
     expected_slot = 3;
     partial_start();
     active_session();
+    preferences_without_journal();
     disconnect();
     /* Slot zero is valid, including the transition from guest to member. */
     expected_slot = 0;
