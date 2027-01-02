@@ -261,6 +261,53 @@ class SourceInventoryTests(unittest.TestCase):
                 (root / folder).mkdir()
             yield root
 
+    def test_consistent_xml_cannot_override_c_parameter_names_or_arity(self):
+        with self.documentation_root() as root:
+            self.write_function_pages(root, {"example.h": ["write_row"]})
+            header = root / "src/example.h"
+            for args in ("int other", "int fd, int flags", "void", "int"):
+                header.write_text(f"int write_row({args});\n", encoding="utf-8")
+                with (
+                    self.subTest(args=args),
+                    self.assertRaisesRegex(ValueError, "write_row: .*C parameter"),
+                ):
+                    api_docs.verify_pages(root, ("example.h",))
+
+    def test_parameter_order_comes_from_c_not_doc_prose_or_callback_arguments(self):
+        with self.documentation_root() as root:
+            self.write_function_pages(root, {"example.h": ["write_row"]})
+            path = root / "xml/page_0.xml"
+            document = ET.parse(path)
+            function = document.find(".//memberdef")
+            second = ET.SubElement(function, "param")
+            ET.SubElement(second, "type").text = "int"
+            ET.SubElement(second, "declname").text = "flags"
+            names = function.find(".//parameternamelist")
+            label = ET.Element("parametername")
+            label.text = "flags"
+            names.insert(0, label)
+            document.write(path)
+            header = root / "src/example.h"
+            header.write_text("int write_row(int (*fd)(int arg), int flags);\n", encoding="utf-8")
+            self.assertEqual(api_docs.verify_pages(root, ("example.h",)), 1)
+            header.write_text("int write_row(int flags, int (*fd)(int arg));\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "write_row: .*C parameter"):
+                api_docs.verify_pages(root, ("example.h",))
+
+    def test_conditional_definitions_must_agree_on_documented_names(self):
+        with self.documentation_root() as root:
+            self.write_function_pages(root, {"example.h": ["write_row"]})
+            header = root / "src/example.h"
+            source = (
+                "#ifdef ALT\nint write_row(long fd) { return 0; }\n#else\n"
+                "int write_row(int fd) { return 1; }\n#endif\n"
+            )
+            header.write_text(source, encoding="utf-8")
+            self.assertEqual(api_docs.verify_pages(root, ("example.h",)), 1)
+            header.write_text(source.replace("long fd", "long handle"), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "write_row: .*C parameter"):
+                api_docs.verify_pages(root, ("example.h",))
+
     def test_matching_generated_files_cannot_invent_declarations(self):
         with self.documentation_root() as root:
             header = root / "src/example.h"
