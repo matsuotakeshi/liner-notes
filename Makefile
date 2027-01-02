@@ -275,6 +275,7 @@ clean:
 	rm -f test-vault-scan test-vault-scan.exe
 	rm -f test-mailbox-journal test-mailbox-journal.exe
 	rm -f test-member-draft-position test-member-draft-position.exe
+	rm -f test-extras-journal test-extras-journal.exe
 	rm -f test-profile-store test-profile-store.exe
 	rm -f test-member-fields test-member-fields.exe test-member-mutes test-member-mutes.exe test-member-accounts test-member-accounts.exe
 	rm -f test-board-mail-pages test-board-mail-pages.exe
@@ -540,6 +541,12 @@ test-mailbox-journal: tests/test_mailbox_journal.c src/mailbox.c src/mailbox.h s
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_mailbox_journal.c src/storage_sqlite.c -pthread -lcrypto $(SQLITE_LIBS) -o test-mailbox-journal
 	$(PYTHON) -c "import os, subprocess, tempfile; tmp = tempfile.TemporaryDirectory(); subprocess.run([os.path.abspath('test-mailbox-journal'), '--temporary-directory'], cwd=tmp.name, check=True); tmp.cleanup()"
 check: test-mailbox-journal
+
+.PHONY: test-extras-journal
+test-extras-journal: tests/test_extras_journal.c src/extras.c src/extras.h src/moderation.h src/members.h src/event_frame.h src/durable.h src/db_index.h src/storage_sqlite.c src/storage_sqlite.h src/storage_records.inc src/journal_lock.h src/journal_io.h src/content_limits.h src/store_limits.h src/app_limits.h src/record_bytes.h
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_extras_journal.c src/extras.c src/storage_sqlite.c -pthread -lcrypto $(SQLITE_LIBS) $(LDLIBS) -o test-extras-journal
+	$(PYTHON) -c "import os, subprocess, tempfile; tmp = tempfile.TemporaryDirectory(); subprocess.run([os.path.abspath('test-extras-journal'), '--temporary-directory'], cwd=tmp.name, check=True); tmp.cleanup()"
+check: test-extras-journal
 
 .PHONY: test-profile-store
 test-profile-store: tests/test_profile_store.c src/profile_store.c src/profile_store.h src/member_fields.c src/member_fields.h src/durable.h src/db_index.h src/storage_sqlite.c src/storage_sqlite.h src/storage_records.inc src/journal_number.h src/journal_text.h src/journal_lock.h src/journal_io.h src/members.h src/extras.h src/moderation.h src/app_limits.h src/utf8_plain.h src/date_filter.h src/group_bits.h
