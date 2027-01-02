@@ -1,10 +1,9 @@
 #include "transfer.h"
 #include "vault.h"
 #include <string.h>
-static VaultResult execute(void *context, const Principal *p, const TransferRequest *q,
-                           TransferReply *r) {
-    Vault *v = context;
-    memset(r, 0, sizeof(*r));
+
+static VaultResult dispatch(Vault *v, const Principal *p, const TransferRequest *q,
+                            TransferReply *r) {
     switch (q->operation) {
     case TRANSFER_CHECK:
         return vault_board_check(v, p, q->category);
@@ -27,6 +26,18 @@ static VaultResult execute(void *context, const Principal *p, const TransferRequ
     }
     return VAULT_INVALID;
 }
+
+static VaultResult execute(void *context, const Principal *p, const TransferRequest *q,
+                           TransferReply *r) {
+    memset(r, 0, sizeof(*r));
+    VaultResult result = dispatch(context, p, q, r);
+    if (result != VAULT_OK) {
+        /* Reads and status queries can populate part of the reply before failing. */
+        memset(r, 0, sizeof(*r));
+    }
+    return result;
+}
+
 TransferBackend vault_transfer_backend(Vault *v) {
     TransferBackend b = {v, execute};
     return b;
