@@ -32,7 +32,7 @@ int mailbox_attachment_referenced(uint32_t id) {
 }
 
 int mailbox_attachment_readable(uint32_t id, uint32_t user) {
-    return id == 2 && user == 8;
+    return (id == 2 && user == 8) || (id == 3 && user == 7);
 }
 
 VaultResult vault_init(const char *directory) {
@@ -156,6 +156,8 @@ static void check_visibility(void) {
 
 static void check_pages(void) {
     MailFilePage page;
+    MailFileInfo shared;
+    assert(mail_files_info(7, 3, &shared) && !mail_files_owned(7, 3));
     assert(mail_files_page(7, 0, &page) && page.count == 8 && page.next == 11);
     assert(page.rows[0].id == 2 && !page.rows[0].active && !strcmp(page.rows[0].name, "note"));
     assert(page.rows[1].id == 4 && page.rows[1].active && !strcmp(page.rows[1].name, "-"));
