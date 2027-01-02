@@ -2,6 +2,7 @@
 #include "runtime_poll.h"
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 #ifndef _WIN32
 #include <signal.h>
 #endif
@@ -132,6 +133,24 @@ static void capacity(void) {
     assert(ready.remaining == 0 && ready.plain_ready && ready.ssh_ready);
 }
 
+static void endpoint_contract(void) {
+    assert(runtime_socket_startup());
+    struct sockaddr_in endpoint;
+    assert(runtime_socket_endpoint("127.0.0.1", 0, NULL));
+    assert(!runtime_socket_endpoint("localhost", 1, NULL));
+    assert(runtime_socket_endpoint("127.0.0.1", 65535, &endpoint));
+    assert(!runtime_socket_endpoint("127.0.0.256", 1, &endpoint));
+    assert(endpoint.sin_family == AF_INET && ntohs(endpoint.sin_port) == 65535);
+
+    char label[32];
+    runtime_socket_format_peer(&endpoint, label, sizeof(label));
+    assert(strcmp(label, "127.0.0.1:65535") == 0);
+    char short_label[] = ".....";
+    runtime_socket_format_peer(&endpoint, short_label, 4);
+    assert(strcmp(short_label, "127") == 0 && short_label[4] == '.');
+    assert(runtime_socket_cleanup());
+}
+
 /* Exercise the native wait as well as the injected event combinations. */
 static void listener_wait(void) {
     assert(runtime_socket_startup());
@@ -151,6 +170,9 @@ static void listener_wait(void) {
     RuntimeReady ready;
     assert(runtime_poll_wait(&batch, &ready) == RUNTIME_POLL_COMPLETE);
     assert(!ready.remaining && !ready.next);
+    struct sockaddr_in unused;
+    assert(runtime_socket_accept(listener, &unused) == RUNTIME_SOCKET_INVALID);
+    assert(runtime_socket_retryable());
 
     RuntimeSocket client = socket(AF_INET, SOCK_STREAM, 0);
     assert(client != RUNTIME_SOCKET_INVALID);
@@ -235,6 +257,7 @@ int main(void) {
     interleaved_listeners();
     shorter_pass();
     capacity();
+    endpoint_contract();
     listener_wait();
     paired_listeners();
     puts("PASS: poll wakeups, listener readiness, slot order and bounded descriptor reuse");

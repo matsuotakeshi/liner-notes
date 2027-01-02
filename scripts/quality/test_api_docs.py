@@ -69,6 +69,8 @@ class SourceInventoryTests(unittest.TestCase):
             "runtime_lifecycle.h",
             "runtime_watch.h",
             "runtime_deadlines.h",
+            "runtime_socket.h",
+            "runtime_poll.h",
         ):
             self.assertIn(name, headers)
         with self.assertRaisesRegex(ValueError, "INPUT"):
