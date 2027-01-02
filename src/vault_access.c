@@ -2,13 +2,21 @@
 
 #include <string.h>
 
+static int valid_subject(const Principal *p) {
+    return p && vault_text_valid(p->subject, VAULT_PUBLISHER_BYTES, 0);
+}
+
+static int has_capabilities(const Principal *p, unsigned required) {
+    return (p->capabilities & required) == required;
+}
+
 int vault_capable(const Principal *p, unsigned cap) {
-    return p && vault_text_valid(p->subject, VAULT_PUBLISHER_BYTES, 0) &&
-           (p->capabilities & cap) == cap;
+    return valid_subject(p) && has_capabilities(p, cap);
 }
 
 int vault_access_or_manager(const Principal *p, unsigned required) {
-    return vault_capable(p, required) || vault_capable(p, CAP_VAULT_MANAGE);
+    return valid_subject(p) &&
+           (has_capabilities(p, required) || has_capabilities(p, CAP_VAULT_MANAGE));
 }
 
 static int is_board_sigop(const VaultCatalogBoard *board, const Principal *p) {
@@ -18,10 +26,13 @@ static int is_board_sigop(const VaultCatalogBoard *board, const Principal *p) {
 /* For a resolved board only its own path can grant authority. Delegating a
  * SIGOP starts at the parent. With no parent (-1), only global managers qualify. */
 int vault_access_manage(const VaultCatalog *catalog, const Principal *p, int index) {
-    if (vault_capable(p, CAP_VAULT_MANAGE)) {
+    if (!valid_subject(p)) {
+        return 0;
+    }
+    if (has_capabilities(p, CAP_VAULT_MANAGE)) {
         return 1;
     }
-    if (!vault_capable(p, CAP_VAULT_READ)) {
+    if (!has_capabilities(p, CAP_VAULT_READ)) {
         return 0;
     }
     for (; index >= 0; index = vault_catalog_parent(catalog, (unsigned)index)) {
