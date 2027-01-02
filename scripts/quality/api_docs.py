@@ -138,6 +138,25 @@ def has_text(element):
     return element is not None and bool("".join(element.itertext()).strip())
 
 
+def documented_labels(group, name, kind):
+    """Validate each Doxygen item before combining parameter or return labels."""
+    items = group.findall("parameteritem")
+    if not items:
+        raise ValueError(f"{name}: empty {kind} list")
+    names = []
+    for item in items:
+        labels = item.findall("parameternamelist/parametername")
+        if not labels or not all(map(has_text, labels)):
+            if kind == "parameter":
+                raise ValueError(f"{name}: expected named parameters")
+            raise ValueError(f"{name}: unnamed {kind}")
+        descriptions = item.findall("parameterdescription")
+        if not descriptions or not all(map(has_text, descriptions)):
+            raise ValueError(f"{name}: missing {kind} description")
+        names.extend("".join(label.itertext()) for label in labels)
+    return names
+
+
 def check_parameters(function, name):
     """Match the declared names to documented inputs and outputs, preserving duplicates."""
     # A lone unnamed void marks an empty C parameter list.
@@ -147,26 +166,10 @@ def check_parameters(function, name):
         if param.findtext("type") != "void" or param.find("declname") is not None
     ]
     documented = []
-    for item in function.findall(".//parameterlist[@kind='param']/parameteritem"):
-        if not has_text(item.find("parameterdescription")):
-            raise ValueError(f"{name}: empty parameter description")
-        documented.extend(node.text for node in item.findall("parameternamelist/parametername"))
+    for group in function.findall(".//parameterlist[@kind='param']"):
+        documented.extend(documented_labels(group, name, "parameter"))
     if not all(parameters) or not all(documented) or sorted(parameters) != sorted(documented):
         raise ValueError(f"{name}: expected parameters {parameters}, documented {documented}")
-
-
-def check_return_codes(codes, name):
-    """Each listed code must carry a label and its own description."""
-    items = codes.findall("parameteritem")
-    if not items:
-        raise ValueError(f"{name}: empty return value list")
-    for item in items:
-        labels = item.findall("parameternamelist/parametername")
-        if not labels or not all(map(has_text, labels)):
-            raise ValueError(f"{name}: unnamed return value")
-        descriptions = item.findall("parameterdescription")
-        if not descriptions or not all(map(has_text, descriptions)):
-            raise ValueError(f"{name}: missing return value description")
 
 
 def check_returns(function, name):
@@ -178,7 +181,7 @@ def check_returns(function, name):
     if not (returns or codes) or not all(map(has_text, returns)):
         raise ValueError(f"{name}: missing return value")
     for group in codes:
-        check_return_codes(group, name)
+        documented_labels(group, name, "return value")
 
 
 def check_function(function):
