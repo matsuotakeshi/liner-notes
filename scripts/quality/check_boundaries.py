@@ -44,6 +44,17 @@ SPECIMENS = (
         "control_effects_do_not_parse_display_payload",
         'int probe(void) { return strcmp (\n completion -> text, "OK"); }',
     ),
+    (
+        "session_auth.c",
+        "adapters_only_restore_accepted_mail_preferences",
+        "if (completion->auth > 0) session_mail_notify(s, completion->mail_notify_user, "
+        "completion->mail_notify_deny, completion->mail_notify_revision);",
+    ),
+    (
+        "session_results.c",
+        "adapters_only_restore_accepted_mail_preferences",
+        "void probe(Session *s) { s->core.mail_notify_revision = 0; }",
+    ),
     ("session_core.c", "operation_boundary_is_ui_independent", '# include "session_internal.h"'),
     (
         "session.c",

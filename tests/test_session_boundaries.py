@@ -370,14 +370,34 @@ class SessionBoundaries(unittest.TestCase):
 
     def test_adapters_only_restore_accepted_mail_preferences(self):
         writers = {'session_core_mail_notify', 'session_mail_notify', 'session_mail_notify_result'}
+        # The archived runtime predates Core acceptance. Match both guarded
+        # deliveries exactly, even after formatting. Extra writers still fail.
+        archived = {}
+        if not (SRC / 'runtime_site.c').exists():
+            core = tokens((SRC / 'session_core.h').read_text(encoding='utf-8'))
+            self.assertNotIn('session_core_mail_notify', core)
+            delivery = (
+                'session_mail_notify ( s , completion -> mail_notify_user , '
+                'completion -> mail_notify_deny , completion -> mail_notify_revision ) ;'
+            )
+            archived = {
+                'session_auth.c': 'if ( completion -> auth > 0 ) ' + delivery,
+                'session_results.c': 'if ( completion -> mail_notify_user ) ' + delivery,
+            }
         for unit in session_units():
             if unit.name in {'session_core.c', 'session_ui.c'}:
                 continue
             body = code(unit.read_text(encoding='utf-8'))
+            if unit.name in archived:
+                expected = archived.pop(unit.name)
+                body = tokens(body)
+                self.assertEqual(body.count(expected), 1, unit.name)
+                body = body.replace(expected, '', 1)
             self.assertFalse(writers.intersection(re.findall(r'\b\w+\b', body)), unit.name)
             self.assertNotRegex(
                 body, r'->\s*core\s*\.\s*mail_notify_(?:deny|revision)\s*=(?!=)', unit.name
             )
+        self.assertFalse(archived, 'missing historical mail delivery unit')
 
     def test_ui_result_dispatch_is_after_core_receive(self):
         source = tokens((SRC / "session_ui.c").read_text(encoding="utf-8"))
