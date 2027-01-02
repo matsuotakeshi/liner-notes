@@ -57,19 +57,30 @@ int member_journal_write_row(int out, unsigned char *row, size_t size) {
     return member_record_seal(row, size) && journal_write_exact(out, row, size);
 }
 
-static int append_size(unsigned char *row, size_t size) {
-    if (broken || SEEK(fd, 0, SEEK_END) < 0) {
+static const unsigned char member_header[] = "RTMEMB01";
+enum { MEMBER_HEADER_BYTES = sizeof(member_header) - 1 };
+
+/* Return the starting position only after the complete record is synced. */
+static int append_size(unsigned char *row, size_t size, uint64_t *offset) {
+    if (broken) {
+        return 0;
+    }
+    int64_t start = SEEK(fd, 0, SEEK_END);
+    if (start < MEMBER_HEADER_BYTES) {
         return 0;
     }
     if (!member_journal_write_row(fd, row, size) || SYNC(fd)) {
         broken = 1;
         return 0;
     }
+    if (offset) {
+        *offset = (uint64_t)start;
+    }
     return 1;
 }
 
 static int append(unsigned char *row) {
-    return append_size(row, MEMBER_ROW_BYTES);
+    return append_size(row, MEMBER_ROW_BYTES, NULL);
 }
 
 static void reset_draft_index(DraftIndex *draft, uint32_t revision) {
@@ -77,22 +88,20 @@ static void reset_draft_index(DraftIndex *draft, uint32_t revision) {
     draft->revision = revision;
 }
 
-/** Index only a validated or successfully appended row. The descriptor must still
- * point just past the record. A replayed removal retains its offset, whereas a
- * live removal only needs reset_draft_index and does not seek.
- */
+/* Use the known row start. A failed cursor query after a successful sync
+ * cannot undo the saved revision and must not corrupt its body position. */
 static void index_draft(DraftIndex *draft, uint32_t revision, const MemberDraftRecord *value,
-                        size_t size) {
+                        uint64_t offset) {
     reset_draft_index(draft, revision);
     draft->board = value->board;
     draft->parent = value->parent;
     memcpy(draft->title, value->title, value->title_len);
     draft->length = (uint32_t)value->body_len;
-    draft->offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - size + MEMBER_DRAFT_BODY_OFFSET;
+    draft->offset = offset + MEMBER_DRAFT_BODY_OFFSET;
 }
 
 /** The first 128 bytes are already in row. Bound the continuation before reading it. */
-static int replay_draft(unsigned char *row) {
+static size_t replay_draft(unsigned char *row, uint64_t offset) {
     size_t size = member_record_draft_size(row);
     if (!size) {
         return 0;
@@ -111,8 +120,8 @@ static int replay_draft(unsigned char *row) {
         !member_record_read_draft(row, size, &value)) {
         return 0;
     }
-    index_draft(draft, revision, &value, size);
-    return 1;
+    index_draft(draft, revision, &value, offset);
+    return size;
 }
 
 /** Allocated IDs include pending and retired accounts. */
@@ -455,22 +464,29 @@ static int replay_member_journal(void) {
     unsigned char row[CONTENT_BODY + MEMBER_ROW_BYTES];
     /* Unlike draft continuations, headers and 128-byte prefixes require
      * a single complete transfer. Do not complete a short read here. */
-    int n = (int)READ(fd, row, 8);
+    uint64_t offset = MEMBER_HEADER_BYTES;
+    int n = (int)READ(fd, row, MEMBER_HEADER_BYTES);
     if (n == 0) {
-        if (WRITE(fd, "RTMEMB01", 8) != 8 || SYNC(fd)) {
+        if (WRITE(fd, member_header, MEMBER_HEADER_BYTES) != MEMBER_HEADER_BYTES || SYNC(fd)) {
             return 0;
         }
-    } else if (n != 8 || memcmp(row, "RTMEMB01", 8)) {
+    } else if (n != MEMBER_HEADER_BYTES || memcmp(row, member_header, MEMBER_HEADER_BYTES)) {
         return 0;
     }
     while ((n = (int)READ(fd, row, MEMBER_ROW_BYTES)) != 0) {
         if (n != MEMBER_ROW_BYTES) {
             return 0;
         }
-        int draft = row[0] == 'D' || row[0] == 'd';
-        if (!(draft ? replay_draft(row) : replay_fixed(row))) {
+        size_t size = MEMBER_ROW_BYTES;
+        if (row[0] == 'D' || row[0] == 'd') {
+            size = replay_draft(row, offset);
+            if (!size) {
+                return 0;
+            }
+        } else if (!replay_fixed(row)) {
             return 0;
         }
+        offset += size;
     }
     return 1;
 }
@@ -831,11 +847,12 @@ static int append_draft(uint32_t user, DraftIndex *current, const MemberDraftRec
     unsigned char row[CONTENT_BODY + MEMBER_ROW_BYTES];
     uint32_t next = current->revision + 1;
     size_t size = member_record_draft(row, user, next, value, MEMBER_DRAFT_LIVE);
-    int saved = append_size(row, size);
+    uint64_t offset;
+    int saved = append_size(row, size, &offset);
     if (saved) {
         *revision = next;
         if (value) {
-            index_draft(current, next, value, size);
+            index_draft(current, next, value, offset);
         } else {
             reset_draft_index(current, next);
         }
