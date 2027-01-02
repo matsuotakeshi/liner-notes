@@ -26,7 +26,10 @@ int board_index_open(const char *path, BoardJournal *journal, int moves_fd);
 /** Save a checkpoint on clean shutdown while all three sources are still open. */
 void board_index_checkpoint(const BoardJournal *journal, int moves_fd, int extras_fd);
 
-/** Release both indexes and derived thread state after the worker has stopped. */
+/** Roll back a failed startup, including moves queued before board_index_open. */
+void board_index_discard(void);
+
+/** Commit both indexes and release derived thread state after normal shutdown. */
 void board_index_close(void);
 
 /** Publish the next sequential, validated and durable record at its byte offset. No spans are retained. */

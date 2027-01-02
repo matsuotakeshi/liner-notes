@@ -20,8 +20,8 @@ void board_store_refresh_titles(void);
 /** Save the index before releasing the move and extra journals on clean shutdown. */
 void board_store_checkpoint(int moves_fd);
 
-/** Release the journal and per-author counters. The startup owner closes
- * the working index separately only on normal shutdown, since it commits. */
+/** Release the journal and per-author counters. The startup owner separately
+ * discards the working index on failure or commits it on orderly shutdown. */
 void board_store_close(void);
 
 /** Clear the job's read status. Journal failure stays sticky across requests. */
