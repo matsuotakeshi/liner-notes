@@ -67,6 +67,7 @@ EXTRA_HEADERS = (
     "editor_core.h",
     "session_core.h",
     "session_ui.h",
+    "session.h",
     "door_core.h",
     "door_config.h",
     "door_protocol.h",
