@@ -111,6 +111,8 @@
 /test-profile-store.exe
 /test-mailbox-journal
 /test-mailbox-journal.exe
+/test-member-draft-position
+/test-member-draft-position.exe
 /test-storage-relations
 /test-storage-relations.exe
 /test-storage-normalized

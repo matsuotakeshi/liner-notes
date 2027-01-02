@@ -236,10 +236,17 @@ test-posix-locks:
 	$(PYTHON) tests/test_posix_locks.py
 
 .PHONY: test-maintenance
-MEMBER_JOURNAL_SOURCES = src/members.c src/member_startup.c src/member_index.c src/member_record.c src/member_snapshot.c src/storage_sqlite.c
+MEMBER_JOURNAL_SUPPORT = src/member_startup.c src/member_index.c src/member_record.c src/member_snapshot.c src/storage_sqlite.c
+MEMBER_JOURNAL_SOURCES = src/members.c $(MEMBER_JOURNAL_SUPPORT)
 
 test-member-mutes: tests/test_member_mutes.c $(MEMBER_JOURNAL_SOURCES) $(MEMBER_JOURNAL_HEADERS)
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_mutes.c $(MEMBER_JOURNAL_SOURCES) -pthread -lcrypto $(SQLITE_LIBS) $(LDLIBS) -o test-member-mutes
+
+.PHONY: test-member-draft-position
+test-member-draft-position: tests/test_member_draft_position.c $(MEMBER_JOURNAL_SOURCES) $(MEMBER_JOURNAL_HEADERS)
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_draft_position.c $(MEMBER_JOURNAL_SUPPORT) -pthread -lcrypto $(SQLITE_LIBS) $(LDLIBS) -o test-member-draft-position
+	$(PYTHON) -c "import os, subprocess, tempfile; tmp = tempfile.TemporaryDirectory(); subprocess.run([os.path.abspath('test-member-draft-position'), '--temporary-directory'], cwd=tmp.name, check=True); tmp.cleanup()"
+check: test-member-draft-position
 
 test-member-accounts: tests/test_member_accounts.c $(MEMBER_JOURNAL_SOURCES) $(MEMBER_JOURNAL_HEADERS)
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_accounts.c $(MEMBER_JOURNAL_SOURCES) -pthread -lcrypto $(SQLITE_LIBS) $(LDLIBS) -o test-member-accounts
@@ -267,6 +274,7 @@ clean:
 	rm -f test-vault-publication test-vault-publication.exe
 	rm -f test-vault-scan test-vault-scan.exe
 	rm -f test-mailbox-journal test-mailbox-journal.exe
+	rm -f test-member-draft-position test-member-draft-position.exe
 	rm -f test-profile-store test-profile-store.exe
 	rm -f test-member-fields test-member-fields.exe test-member-mutes test-member-mutes.exe test-member-accounts test-member-accounts.exe
 	rm -f test-board-mail-pages test-board-mail-pages.exe
