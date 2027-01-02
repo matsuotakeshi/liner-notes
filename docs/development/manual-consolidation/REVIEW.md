@@ -22,7 +22,7 @@
 | ログアウト | LOGOUTはゲストへ戻る。主画面O/Qは確認して切断、QUITは確認なし | src/session.c |
 | 新着巡回 | CHECKMODE AUTO/MANUAL、範囲別チェックポイント、完了前の取消では更新しない | src/session.c |
 | トーク・チャット | /TALK OFF/ON、チャット退出は // または /LEAVE。/QUITは切断 | src/session.c、src/chat.c |
-| 上限 | 累計件数・物理容量・実行時縮小上限を区別。0の意味は設定ごとに異なる | src/runtime_limits.h、src/vault.h、設定サンプル |
+| 上限 | 累計件数・物理容量・実行時縮小上限を区別。0の意味は設定ごとに異なる | src/runtime_limit_config.c、src/runtime_limits.h、src/vault.h、設定サンプル |
 | 保存 | schema 3も全保存領域を単一テーブルへ正規化した構成ではない。ファイル実体等は外部 | src/storage_sqlite.c、管理スクリプト |
 | 転送 | 無通信タイムアウト・登録完了照合・バッチ個別完了・retained中断データを区別 | 転送スクリプト、src/runtime.c |
 | 閲覧ログ | 掲示板側の保持0は記録停止、保管庫履歴の0は無制限 | src/catalog.c、保管庫設定処理 |
