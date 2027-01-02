@@ -32,8 +32,8 @@ static inline int download_token_valid(const char *p) {
 /**
  * @brief Close the previous journal, then open and replay downloads.dat.
  * @param[in] directory Borrowed, non-null directory name.
- * @return Nonzero after a complete replay. On failure do not use partial
- * history. Close or reopen to discard any rows decoded before the failure.
+ * @return Nonzero after a complete replay. Failure closes the journal and
+ * discards all partially decoded rows and totals without truncating the file.
  */
 int download_repository_open(const char *directory);
 
