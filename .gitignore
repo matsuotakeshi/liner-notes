@@ -18,6 +18,10 @@
 /test-runtime-effects.exe
 /test-runtime-stream
 /test-runtime-stream.exe
+/test-runtime-display
+/test-runtime-display.exe
+/test-runtime-options
+/test-runtime-options.exe
 /test-runtime-door
 /test-runtime-door.exe
 /test-runtime-zmodem
