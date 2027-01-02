@@ -68,6 +68,24 @@ static void scan(const char *root, int read_error, int close_error) {
     }
 }
 
+static void path_limit(const char *tail, uint32_t id, VaultPayloadKind kind) {
+    char root[VAULT_PATH_CAPACITY], path[VAULT_PATH_CAPACITY];
+    size_t limit = sizeof(path) - strlen(tail) - 1;
+    memset(root, 'x', limit);
+    root[limit] = 0;
+    assert(id ? vault_payload_path(root, id, kind, path) : vault_index_path(root, path));
+    assert(!memcmp(path, root, limit) && !strcmp(path + limit, tail));
+
+    /* One more root byte must fail before publishing a partial path. */
+    root[limit] = 'x';
+    root[limit + 1] = 0;
+    memset(path, '?', sizeof(path));
+    assert(!(id ? vault_payload_path(root, id, kind, path) : vault_index_path(root, path)));
+    for (size_t i = 0; i < sizeof(path); i++) {
+        assert(path[i] == '?');
+    }
+}
+
 static void disk_names(void) {
     uint32_t id = 31;
     VaultPayloadKind kind = VAULT_PART;
@@ -92,6 +110,11 @@ static void disk_names(void) {
 int main(int argc, char **argv) {
     assert(argc == 2);
     disk_names();
+    path_limit("/index.dat", 0, VAULT_BIN);
+    path_limit("/00000001.bin", 1, VAULT_BIN);
+    path_limit("/99999999.part", 99999999, VAULT_PART);
+    path_limit("/100000000.bin", 100000000, VAULT_BIN);
+    path_limit("/4294967295.part", UINT32_MAX, VAULT_PART);
     char path[VAULT_PATH_CAPACITY];
     assert(vault_payload_path(argv[1], 8, VAULT_PART, path));
     int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
