@@ -707,7 +707,7 @@
   "src/vault_disk_usage.h": "361cf589a0c7745efea1d7adb6ca9fdae7f9d2a49d0990a54856c387f799ae8d",
   "src/journal_io.h": "ee42e2da16aa5bd0018fe4410416614fa0b499cc8c31f7e35427b0ec5eb299e3",
   "src/session_vs_telegram.c": "e3893b406c6422a617aace7bf79cdfd3d5a0ac5994b08b31d0d727018d99fb6e",
-  "src/runtime_display.c": "0eb77ed6a74013d726a9848a40f23852a86b66f41eb0152be06e669a96b7c047",
+  "src/runtime_display.c": "4d213ffce3d7e31dc50f81af4065463d90f7cf36aaa579150752e73de34e332e",
   "src/runtime_display.h": "f4f4052494d818106a09723da191f3c7132ceff6ff37ff9af0cebe7978651863",
   "src/session_mmm_extensions.c": "1cff95297c01b0baddc28d73b5b0e36c012979d1157a9f6cb7df15a5f64f9483",
   "src/session_wani_bbs_topic.c": "348c60dbab9e4c7bf84f07ad8371c8aa6ddf986892bae16d93981b2fc7c1ad6c",
