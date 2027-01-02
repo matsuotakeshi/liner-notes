@@ -178,6 +178,12 @@ test-vault-core: tests/test_vault_core.c $(VAULT_SOURCES) src/board_password.c s
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_vault_core.c $(VAULT_SOURCES) src/board_password.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o test-vault-core
 
 # Include the journal and payload stream together to inject I/O failures.
+.PHONY: test-vault-scan
+check: test-vault-scan
+test-vault-scan: tests/test_vault_scan.c src/vault_disk_usage.c src/vault_disk_usage.h src/vault_files.h src/vault_paths.h src/vault_policy.h src/vault_policy.c src/vault_types.h src/app_limits.h src/decimal_input.h src/content_limits.h src/group_bits.h src/utf8_plain.h src/principal.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_vault_scan.c src/vault_policy.c -o test-vault-scan
+	$(PYTHON) -c "import subprocess, tempfile; tmp = tempfile.TemporaryDirectory(); subprocess.run(['./test-vault-scan', tmp.name], check=True); tmp.cleanup()"
+
 .PHONY: test-vault-publication
 check: test-vault-publication
 test-vault-publication:
@@ -259,6 +265,7 @@ test-legacy-transfers: runtime vaultctl
 
 clean:
 	rm -f test-vault-publication test-vault-publication.exe
+	rm -f test-vault-scan test-vault-scan.exe
 	rm -f test-member-fields test-member-fields.exe test-member-mutes test-member-mutes.exe test-member-accounts test-member-accounts.exe
 	rm -f test-board-mail-pages test-board-mail-pages.exe
 	rm -f test-board-request test-board-request.exe

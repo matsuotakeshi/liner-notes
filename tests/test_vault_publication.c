@@ -1983,7 +1983,7 @@ static void upload_file_selection(const char *root) {
     assert(vault_payload_path(dir, 1, VAULT_BIN, bin));
     assert(vault_payload_path(dir, 1, VAULT_PART, part));
     VaultUploadSource source = {.fd = -1};
-    VaultUploadPart resume;
+    VaultUploadPart resume = {.fd = -1, .size = 17};
     uint64_t size;
     uint32_t offset = 9;
     assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_OK && offset == 0);
@@ -1995,7 +1995,9 @@ static void upload_file_selection(const char *root) {
     assert(vault_file_size(bin, &size) == PAYLOAD_ABSENT);
     FILE *out = fopen(part, "wb");
     assert(out && fputs("abc", out) >= 0 && !fclose(out));
+    assert(vault_upload_received(v->root, 1, 2, &offset) == VAULT_STORAGE && !offset);
     assert(vault_open_upload_part(v->root, 1, 2, &resume) == VAULT_STORAGE);
+    assert(resume.fd == -1 && resume.size == 17);
     assert(vault_open_upload_part(v->root, 1, 3, &resume) == VAULT_OK);
     assert(resume.size == 3 && !vault_close_fd(resume.fd));
     assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_OK && offset == 3);
@@ -2003,15 +2005,20 @@ static void upload_file_selection(const char *root) {
     out = fopen(bin, "wb");
     assert(out && fputs("ok", out) >= 0 && !fclose(out));
     assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_OK && offset == 2);
+    resume = (VaultUploadPart){.fd = -1, .size = 19};
     assert(vault_open_upload_part(v->root, 1, 8, &resume) == VAULT_INVALID);
+    assert(resume.fd == -1 && resume.size == 19);
     assert(vault_open_upload_finish(v->root, 1, 8, &source) == VAULT_OK);
     assert(source.staged && vault_file_size(bin, &size) == PAYLOAD_PRESENT && size == 2);
     assert(vault_check_payload_length(source.fd, 8) == VAULT_INVALID);
     assert(vault_check_payload_length(source.fd, 2) == VAULT_OK && !vault_close_fd(source.fd));
     assert(!remove(bin) && !TEST_MKDIR(bin));
     assert(vault_upload_received(v->root, 1, 8, &offset) == VAULT_STORAGE && offset == 2);
+    source = (VaultUploadSource){.fd = -1, .staged = 1};
     assert(vault_open_upload_part(v->root, 1, 8, &resume) == VAULT_STORAGE);
+    assert(resume.fd == -1 && resume.size == 19);
     assert(vault_open_upload_finish(v->root, 1, 8, &source) == VAULT_STORAGE);
+    assert(source.fd == -1 && source.staged);
     vault_close(v);
 }
 
