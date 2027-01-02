@@ -372,6 +372,61 @@ static int allow_until(void *context) {
     return 1;
 }
 
+/* Check the borrowed descriptor contract below upload and download accounting.
+ * The caller publishes progress only on success, even after a partial read. */
+static void payload_boundaries(const char *source) {
+    int fd = vault_open_regular(source, O_RDONLY);
+    assert(fd >= 0);
+    unsigned char data[8] = {0};
+    size_t count = 99;
+    assert(vault_payload_read(fd, 7, 8, data, 1, &count) == VAULT_INVALID);
+    assert(vault_payload_read(fd, 7, 0, data, VAULT_BLOCK + 1, &count) == VAULT_INVALID);
+    assert(count == 99);
+    assert(vault_payload_read(fd, 8, 0, data, sizeof(data), &count) == VAULT_STORAGE);
+    assert(count == 99 && !memcmp(data, "payload", 7));
+    assert(vault_payload_read(fd, 7, 3, data, sizeof(data), &count) == VAULT_OK);
+    assert(count == 4 && !memcmp(data, "load", 4));
+    unsigned remaining = 1;
+    VaultPayloadGuard guard = {allow_until, &remaining};
+    data[0] = 'X';
+    assert(vault_payload_resume(&guard, fd, 7, 3, data, count) == VAULT_INVALID && remaining == 1);
+    data[0] = 'l';
+    assert(vault_payload_resume(&guard, fd, 7, 3, data, count) == VAULT_OK && !remaining);
+    assert(vault_payload_resume(&guard, fd, 7, 3, data, count) == VAULT_DENIED);
+    assert(vault_payload_read(fd, 7, 7, data, sizeof(data), &count) == VAULT_OK && !count);
+    assert(!vault_close_fd(fd));
+}
+
+/* Restoration requires exact EOF. Upload verification relies on the prior
+ * length check and distinguishes changed bytes from unreadable storage. */
+static void payload_verification(const char *source) {
+    VaultEntry upload = {.size = 7};
+    unsigned length = 0;
+    assert(EVP_Digest("payload", 7, upload.sha256, &length, EVP_sha256(), NULL) && length == 32);
+    int fd = vault_open_regular(source, O_RDONLY);
+    assert(fd >= 0);
+    unsigned remaining = 0;
+    VaultPayloadGuard guard = {allow_until, &remaining};
+    assert(vault_payload_restore(&guard, fd, 7, upload.sha256) == VAULT_STORAGE);
+    remaining = 1;
+    assert(vault_payload_restore(&guard, fd, 7, upload.sha256) == VAULT_OK && !remaining);
+    assert(vault_payload_upload(fd, &upload) == VAULT_STORAGE);
+    assert(!vault_close_fd(fd));
+
+    fd = vault_open_regular(source, O_RDONLY);
+    assert(fd >= 0);
+    upload.sha256[0] ^= 1;
+    assert(vault_payload_upload(fd, &upload) == VAULT_INVALID);
+    assert(!vault_close_fd(fd));
+
+    fd = vault_open_regular(source, O_RDONLY);
+    assert(fd >= 0);
+    assert(EVP_Digest("payloa", 6, upload.sha256, &length, EVP_sha256(), NULL) && length == 32);
+    remaining = 1;
+    assert(vault_payload_restore(&guard, fd, 6, upload.sha256) == VAULT_STORAGE && !remaining);
+    assert(!vault_close_fd(fd));
+}
+
 /* A failed overlap read must stop before the guard. A short suffix or a
  * failed sync can leave bytes on disk but cannot acknowledge them. */
 static void fragmented_resume(const char *root, const char *source) {
@@ -2248,6 +2303,8 @@ int main(int argc, char **argv) {
         import_descriptors(argv[1], source, failure);
     }
     journal_boundaries(source);
+    payload_boundaries(source);
+    payload_verification(source);
     fragmented_resume(argv[1], source);
     guarded_blocks(argv[1]);
     fragmented_transfers(argv[1], source);

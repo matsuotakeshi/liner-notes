@@ -22,6 +22,13 @@ static size_t binary_read_size = SIZE_MAX;
 static unsigned logged;
 static unsigned closed;
 static unsigned download_closed;
+static unsigned receipt_opens;
+static int fail_store;
+static int *guard_context;
+
+static int job_live(void *context) {
+    return *(int *)context;
+}
 static int retention_failed;
 static VaultResult outcome;
 static VaultResult log_result;
@@ -53,6 +60,10 @@ static void check(Vault *v, const Principal *p) {
 
 VaultResult vault_open(const char *dir, Vault **out) {
     assert(!strcmp(dir, "test"));
+    if (fail_store) {
+        *out = NULL;
+        return VAULT_STORAGE;
+    }
     *out = &vault;
     return VAULT_OK;
 }
@@ -61,6 +72,7 @@ void vault_close(Vault *v) {
     closed++;
 }
 int downloads_open(const char *dir) {
+    receipt_opens++;
     assert(!strcmp(dir, "test"));
     return available;
 }
@@ -68,11 +80,13 @@ void downloads_close(void) {
     download_closed++;
 }
 void vault_set_guard(Vault *v, int (*guard)(void *), void *ctx) {
-    assert(v == &vault && guard == NULL && ctx == NULL);
+    assert(v == &vault && ctx == guard_context);
+    assert(guard_context ? guard == job_live : guard == NULL);
     event('V');
 }
 void downloads_guard(int (*guard)(void *), void *ctx) {
-    assert(guard == NULL && ctx == NULL);
+    assert(ctx == guard_context);
+    assert(guard_context ? guard == job_live : guard == NULL);
     event('G');
 }
 
@@ -379,6 +393,9 @@ static void failed(const char *text) {
     assert(!reply.feedback.file_unlocked && !reply.binary_size);
 }
 static void lifecycle(void) {
+    fail_store = 1;
+    assert(!vault_bridge_open("test") && !receipt_opens && !closed && !download_closed);
+    fail_store = 0;
     available = 0;
     assert(!vault_bridge_open("test") && closed == 1 && download_closed == 1);
     vault_bridge_execute(identity, 11, 8, VAULT_CMD_LIST, 7, "", &reply);
@@ -386,8 +403,13 @@ static void lifecycle(void) {
     assert(!resolutions && !operations);
     available = 1;
     assert(vault_bridge_open("test"));
-    vault_bridge_guard(NULL, NULL);
+    int live = 1;
+    guard_context = &live;
+    vault_bridge_guard(job_live, guard_context);
     assert(!strcmp(events, "VG"));
+    guard_context = NULL;
+    vault_bridge_guard(NULL, NULL);
+    assert(!strcmp(events, "VGVG") && receipt_opens == 2);
     available = 0;
     command(VAULT_CMD_DELETE, "", 1);
     failed("ERR login required\r\n");
