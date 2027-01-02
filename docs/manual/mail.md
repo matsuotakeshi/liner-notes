@@ -53,6 +53,10 @@ G / `MAIL GET 番号` による本文の取り込みだけでは既読になり�
 
 When you are signed in on multiple terminals with the same account, a change to mail notifications applies to your other sessions too. Each terminal may display the notice at a different time, for example while you edit a message. Turning notifications off clears notices waiting to appear. Turning them back on does not replay past notices. Check your inbox for unread messages.
 
+UIを切り替えても、同じ会員の新着通知設定が引き継がれます。
+
+Switching the terminal UI keeps the current member’s mail notification setting.
+
 ## 作成と下書き
 
 RTBBSでは `MAIL SEND` で宛先と題名を順に入力できます。宛先または題名を聞かれているときは `0` または `/CANCEL` で作成を中止できます。
