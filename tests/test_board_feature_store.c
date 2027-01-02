@@ -112,6 +112,11 @@ static void check_link_rejection(void) {
     assert(recovery_step == 1);
     assert(scalar("SELECT count(*) FROM storage_imports") == 0);
     close_settings();
+    /* An existing file in a parent component is ENOTDIR, not a missing sidecar. */
+    assert(!board_feature_store_open("local.features.sqlite/invalid"));
+    assert(recovery_step == 1);
+    assert(scalar("SELECT count(*) FROM storage_imports") == 0);
+    close_settings();
     puts("PASS: settings import rejects symbolic and multiple hard links");
 }
 #endif
@@ -147,6 +152,30 @@ static void check_import(void) {
     close_settings();
 }
 
+/* A late marker error must leave neither imported rows nor a pending transaction.
+ * Retry from a fresh connection after repairing the destination. */
+static void check_marker_failure(void) {
+    database = "marker.sqlite";
+    seed(database, "CREATE TABLE storage_imports(name TEXT PRIMARY KEY);"
+                   "CREATE TRIGGER stop_import BEFORE INSERT ON storage_imports "
+                   "BEGIN SELECT RAISE(ABORT,'marker unavailable'); END");
+    seed("marker.features.sqlite", "CREATE TABLE guest_boards(id,value);"
+                                   "INSERT INTO guest_boards VALUES(7,1)");
+    assert(!board_feature_store_open("marker") && recovery_step == 1);
+    assert(sqlite3_get_autocommit(schema_connection));
+    assert(!sqlite3_db_filename(schema_connection, "legacy"));
+    assert(scalar("SELECT count(*) FROM guest_boards") == 0);
+    assert(scalar("SELECT count(*) FROM storage_imports") == 0);
+    close_settings();
+
+    seed(database, "DROP TRIGGER stop_import");
+    expected_guests = 1;
+    assert(board_feature_store_open("marker") && recovery_step == 3);
+    assert(scalar("SELECT value FROM guest_boards WHERE id=7") == 1);
+    close_settings();
+    expected_guests = 0;
+}
+
 static void check_recovery(void) {
     database = "empty.sqlite";
     expected_guests = 0;
@@ -180,6 +209,7 @@ int main(int argc, char **argv) {
 #endif
     check_import();
     puts("PASS: settings import rolls back partial copies, retains conflicts and runs once");
+    check_marker_failure();
     check_recovery();
     assert(!board_settings_healthy());
     puts("PASS: settings recovery stops at schema, group or topology failure in order");
