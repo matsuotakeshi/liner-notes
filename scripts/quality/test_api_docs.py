@@ -387,6 +387,35 @@ class DocumentationTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 api_docs.check_function(ET.fromstring(CONTRACT.replace(text, "")))
 
+    def test_grouped_parameter_names_match_the_declaration_once_each(self):
+        function = ET.fromstring(CONTRACT)
+        second = ET.SubElement(function, "param")
+        ET.SubElement(second, "type").text = "int"
+        ET.SubElement(second, "declname").text = "size"
+        names = function.find(".//parameternamelist")
+        label = ET.SubElement(names, "parametername")
+        label.text = "size"
+        api_docs.check_function(function)
+        label.text = "fd"
+        with self.assertRaisesRegex(ValueError, "write_row: expected parameters"):
+            api_docs.check_function(function)
+
+    def test_incomplete_parameter_groups_cannot_borrow_a_valid_entry(self):
+        for case in ("empty list", "description only", "extra blank description"):
+            with self.subTest(case=case):
+                function = ET.fromstring(CONTRACT)
+                detail = function.find("detaileddescription")
+                if case == "extra blank description":
+                    item = detail.find("parameterlist/parameteritem")
+                    ET.SubElement(item, "parameterdescription").text = " "
+                else:
+                    group = ET.SubElement(detail, "parameterlist", kind="param")
+                    if case == "description only":
+                        item = ET.SubElement(group, "parameteritem")
+                        ET.SubElement(item, "parameterdescription").text = "No name."
+                with self.assertRaisesRegex(ValueError, "write_row: .*parameter"):
+                    api_docs.check_function(function)
+
     def test_void_placeholder_and_return_type_are_independent(self):
         function = ET.fromstring(
             '<memberdef kind="function"><name>flush</name><type>void</type>'
