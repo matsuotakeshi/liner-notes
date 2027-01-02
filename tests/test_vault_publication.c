@@ -137,7 +137,17 @@ static int test_root_sync(const char *root) {
 #undef _POSIX_C_SOURCE
 #include "../src/vault_payload.c"
 #include "../src/vault_staging.c"
+#include "journal_lock.h"
+
+static unsigned locks_left;
+
+static int test_index_lock(int fd) {
+    return !fail_now(&locks_left) && journal_try_lock(fd);
+}
+
+#define journal_try_lock test_index_lock
 #include "../src/vault_index.c"
+#undef journal_try_lock
 #include "../src/vault_snapshot.c"
 #include "../src/vault_browse.c"
 #include "../src/vault_upload.c"
@@ -1943,6 +1953,45 @@ static void index_initialization(const char *root) {
     assert(vault_init(dir) == VAULT_OK);
 }
 
+/* Losing the lock race leaves a reusable handle. Losing replay retires
+ * it. Neither failure may transfer the descriptor to the caller. */
+static void index_descriptors(const char *root) {
+    char dir[VAULT_ROOT_CAPACITY];
+    int n = snprintf(dir, sizeof(dir), "%s/index-fd", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+
+    int fd = -99;
+    locks_left = reads_left = 1;
+    trace.index_fd = -1;
+    trace.count = 0;
+    trace.enabled = 1;
+    assert(vault_index_begin(v, &fd) == VAULT_BUSY);
+    assert(!locks_left && reads_left == 1 && !v->broken && fd == -99);
+    assert(trace.index_fd >= 0 && trace.count == 1 && trace.operations[0] == 'C');
+    assert(trace.descriptors[0] == trace.index_fd);
+
+    reads_left = 0;
+    trace.index_fd = -1;
+    assert(vault_index_begin(v, &fd) == VAULT_OK);
+    assert(fd >= 0 && trace.index_fd == fd && trace.count == 1);
+    assert(!vault_close_fd(fd) && trace.count == 2 && trace.descriptors[1] == fd);
+
+    fd = -99;
+    reads_left = 1;
+    trace.index_fd = -1;
+    assert(vault_index_begin(v, &fd) == VAULT_STORAGE);
+    assert(!reads_left && v->broken && fd == -99);
+    assert(trace.index_fd >= 0 && trace.count == 3 && !strcmp(trace.operations, "CCC"));
+    assert(trace.descriptors[2] == trace.index_fd);
+    trace.index_fd = -1;
+    assert(vault_index_begin(v, &fd) == VAULT_STORAGE && fd == -99);
+    assert(trace.index_fd == -1 && trace.count == 3);
+    trace.enabled = 0;
+    vault_close(v);
+}
+
 /* A missing path has not changed the cache. Losing the guard in a guide
  * sequence leaves a prefix that neither this handle nor a new one can use. */
 static void index_recovery_boundary(const char *root) {
@@ -1960,6 +2009,8 @@ static void index_recovery_boundary(const char *root) {
 
     VaultBoard board;
     assert(!rename(path, saved));
+    int fd = -99;
+    assert(vault_index_begin(v, &fd) == VAULT_STORAGE && fd == -99 && !v->broken);
     assert(vault_board_get(v, &manager, "", &board) == VAULT_STORAGE);
     assert(!v->broken && v->event_count == 1);
     assert(!rename(saved, path));
@@ -2451,6 +2502,7 @@ int main(int argc, char **argv) {
     upload_after_change(argv[1], source);
     delegated_board_changes(argv[1], source);
     edits_after_delegation(argv[1], source);
+    index_descriptors(argv[1]);
     index_recovery_boundary(argv[1]);
     new_entry_order(argv[1], source);
     copy_budget(argv[1], source);
