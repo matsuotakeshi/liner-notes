@@ -89,9 +89,11 @@ For RAW clients, `ANNOUNCE SENT` confirms acceptance. Individual displays may be
 - DB・保管庫・添付・Web spool・転送spoolとバックアップ先の空き容量を確認する。
 - 起動・接続・権限・転送失敗のログを確認し、秘密入力や私信本文を診断ログへ追加しない。
 - 切断時に `disconnect preferences` のエラーが出た場合は、再接続後に個人設定が保存されたか確認する。
+  `disconnect preferences: preparation failed` の場合、保存要求を作成できず、キューへは渡していない。
   `userlog: disconnect write failed` は利用履歴の記録失敗で、サーバーは停止処理に入る。
   再起動前に履歴の保存先の空き容量と書き込み権限を確認する。
   If you see a `disconnect preferences` error, check the saved preferences after reconnecting.
+  `disconnect preferences: preparation failed` means the save request could not be prepared and was never queued.
   A `userlog: disconnect write failed` error triggers shutdown. Check free space and write permissions
   for the connection log before restarting.
 - 更新前に新しいパッケージを構築し、停止・バックアップ後に配置する。
