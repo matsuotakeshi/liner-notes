@@ -27,8 +27,7 @@ void board_reply_mail_list(const BoardRequest *q, BoardResult *r, const MailPage
     r->mail_next = page->next;
     snprintf(r->text + pos, sizeof(r->text) - pos,
              board_mail_text(q, MSG_MAIL_END, "MAIL END NEXT %u\r\n"), r->mail_next);
-    r->feedback.page_found = 1;
-    r->feedback.page_next = r->mail_next;
+    operation_record_page(&r->feedback, r->mail_next);
 }
 
 void board_reply_mail_files(const BoardRequest *q, BoardResult *r, const MailFilePage *page) {

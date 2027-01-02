@@ -30,8 +30,7 @@ static const char *history_page(BoardResult *result, uint64_t now) {
         OPERATION_PAGE(result, USERLOG, userlog, page);
         next = page.next;
     }
-    result->feedback.page_found = 1;
-    result->feedback.page_next = next;
+    operation_record_page(&result->feedback, next);
     return NULL;
 }
 
