@@ -99,6 +99,8 @@
 /test-scanlist-core.exe
 /test-worker-lifecycle
 /test-worker-lifecycle.exe
+/test-worker-start
+/test-worker-start.exe
 /test-storage-relations
 /test-storage-relations.exe
 /test-storage-normalized

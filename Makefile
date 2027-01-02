@@ -280,6 +280,7 @@ clean:
 	rm -f test-board-vault test-board-vault.exe
 	rm -f test-vault-queue test-vault-queue.exe
 	rm -f test-worker-lifecycle test-worker-lifecycle.exe
+	rm -f test-worker-start test-worker-start.exe
 	rm -f test-link-adapter test-link-adapter.exe
 	rm -f test-vault-bridge test-vault-bridge.exe
 	rm -f test-terminal-codec
@@ -669,6 +670,12 @@ test-worker-lifecycle: tests/test_worker_lifecycle.c src/board_worker.c src/vaul
 	./test-worker-lifecycle
 	./test-worker-lifecycle idle
 check: test-worker-lifecycle
+
+.PHONY: test-worker-start
+test-worker-start: tests/test_worker_start.c src/worker_thread.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -pthread -Isrc tests/test_worker_start.c -o test-worker-start
+	./test-worker-start
+check: test-worker-start
 
 .PHONY: test-board-topology-core test-board-deletions
 runtime test-adapters: src/board_topology_core.h src/board_topology_repository.h src/board_branch.h

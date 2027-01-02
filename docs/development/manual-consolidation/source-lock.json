@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "e365b8e5fe37adc93cdd578999a447d34938b8588c24e07f800571010adb208d",
+  "Makefile": "5db2da79a4bb3e798113aced106f6f8e39f9752adf7d13e9c8904ab3708565a2",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "207b3de274b765753b7572ac0cbff59325628442674c8c37ebce919544145542",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -622,6 +622,7 @@
   "tests/test_record_bytes.c": "a47a4c88595bdc598ab4c87a1ad20ec0243d37536a6673741938dd348334cac4",
   "src/decimal_input.h": "dc6d10c2a9c9c877eb1f3ef9c9a50a3bc7e0c1b4406e6c0c20c6e5522a41a2fa",
   "tests/test_scanlist_core.c": "3cba040584ddc1c9609cecf41973a70d8ea85f0407e30dd52f07f5e172029c98",
+  "tests/test_worker_start.c": "c3065549726e2285050e7e65a7c681b309fef5d1c6888f587d473360ff803b92",
   "tests/test_worker_lifecycle.c": "064e7d923df57c0fa611bbbd6dca89c6f54be08881a6855702048c3ce8586bd9",
   "src/worker_thread.h": "b8a74493b3f9b712de4e77ee6f93f856649f6e7104c97b99079beb8a2c20e43a",
   "src/command_word.h": "1e70c0868d3c87d4506fe40b30694ca1d2ec2955bf8ef32d95461e866a0f305f",
