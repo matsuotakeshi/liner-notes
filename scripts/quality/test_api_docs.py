@@ -98,6 +98,7 @@ class SourceInventoryTests(unittest.TestCase):
             "board_store.h",
             "board_journal.h",
             "board_record.h",
+            "db_index.h",
             "board_index.h",
             "board_access.h",
             "board_moves.h",
