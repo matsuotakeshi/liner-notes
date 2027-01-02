@@ -72,20 +72,31 @@ def prototype_identifier(item):
     return symbol if symbol and symbol.type == "identifier" else None
 
 
-def header_symbols(nodes):
-    for kind in ("typedef", "macro", "enum_value", "struct", "enum"):
-        for node in nodes.get(kind, []):
-            yield kind, node.start_point.row + 1, declared_name(node)
+def header_prototypes(nodes):
+    """Yield the identifier node for every header function, excluding callback data."""
     for decl in nodes.get("declaration", []):
         for item in decl.children_by_field_name("declarator"):
             symbol = prototype_identifier(item)
             if symbol:
-                yield "prototype", symbol.start_point.row + 1, declared_name(symbol)
+                yield symbol
+
+
+def header_symbols(nodes):
+    for kind in ("typedef", "macro", "enum_value", "struct", "enum"):
+        for node in nodes.get(kind, []):
+            yield kind, node.start_point.row + 1, declared_name(node)
+    for symbol in header_prototypes(nodes):
+        yield "prototype", symbol.start_point.row + 1, declared_name(symbol)
+
+
+def parse_symbols(parser, source):
+    """Share the unexpanded C tree and symbol query with API verification."""
+    root = parser.parse(source).root_node
+    return root, QueryCursor(SYMBOLS).captures(root)
 
 
 def measure(parser, source, header):
-    tree = parser.parse(source)
-    nodes = QueryCursor(SYMBOLS).captures(tree.root_node)
+    root, nodes = parse_symbols(parser, source)
     functions = []
     warnings = []
     for node in sorted(nodes.get("function", []), key=lambda n: n.start_byte):
@@ -99,7 +110,7 @@ def measure(parser, source, header):
         warnings.extend(("C-block", number) for number in missing)
     errors = sorted(n.start_point.row + 1 for n in nodes.get("parse_error", []))
     warnings.extend(("C-parse", number) for number in errors)
-    if tree.root_node.has_error and not errors:
+    if root.has_error and not errors:
         warnings.append(("C-incomplete", 1))
     declarations = sorted(header_symbols(nodes)) if header else []
     return functions, declarations, warnings

@@ -661,8 +661,8 @@ class DocumentationTests(unittest.TestCase):
             )
             parser = api_docs.c_metrics.new_parser()
             self.assertEqual(
-                api_docs.expected_functions(parser, header),
-                {"update", "names", "label", "ready"},
+                api_docs.declared_signatures(parser, header),
+                {"update": (), "names": (), "label": (), "ready": ("n",)},
             )
 
     def test_broken_header_must_not_publish_a_partial_inventory(self):
@@ -673,7 +673,7 @@ class DocumentationTests(unittest.TestCase):
                 with self.subTest(suffix=suffix):
                     header.write_bytes(b"int saved(void);\n" + suffix)
                     with self.assertRaisesRegex(ValueError, "cannot establish"):
-                        api_docs.expected_functions(parser, header)
+                        api_docs.declared_signatures(parser, header)
 
     def test_disappearing_prototype(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -686,18 +686,18 @@ class DocumentationTests(unittest.TestCase):
             document.append(function)
             ET.ElementTree(document).write(root / "xml/api.xml", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "HTML"):
-                api_docs.check_file(root, "api", {"write_row"}, set())
+                api_docs.check_file(root, "api", {"write_row": ("fd",)}, set())
             page = root / "html/api.html"
             page.write_text("<html></html>", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "HTML target for write_row"):
-                api_docs.check_file(root, "api", {"write_row"}, set())
+                api_docs.check_file(root, "api", {"write_row": ("fd",)}, set())
             page.write_text('<a id="write"></a>', encoding="utf-8")
-            api_docs.check_file(root, "api", {"write_row"}, set())
+            api_docs.check_file(root, "api", {"write_row": ("fd",)}, set())
             header = root / "api.h"
             header.write_text("int write_row(int fd);\nvoid close_file(void);\n", encoding="utf-8")
-            names = api_docs.expected_functions(api_docs.c_metrics.new_parser(), header)
+            signatures = api_docs.declared_signatures(api_docs.c_metrics.new_parser(), header)
             with self.assertRaisesRegex(ValueError, "close_file"):
-                api_docs.check_file(root, "api", names, set())
+                api_docs.check_file(root, "api", signatures, set())
 
     def test_html_destinations_use_the_matching_page_and_fragment(self):
         function = ET.fromstring(CONTRACT)

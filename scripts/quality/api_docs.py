@@ -228,7 +228,7 @@ def declared_type(node, name, kind):
     return "".join(element.itertext()).strip()
 
 
-def check_parameters(function, name):
+def check_parameters(function, name, source_names):
     """Match the declared names to documented inputs and outputs, preserving duplicates."""
     declarations = function.findall("param")
     parameters = []
@@ -238,6 +238,8 @@ def check_parameters(function, name):
         if len(declarations) == 1 and kind == "void" and param.find("declname") is None:
             continue
         parameters.append(param.findtext("declname"))
+    if source_names is not None and tuple(parameters) != source_names:
+        raise ValueError(f"{name}: C parameters {source_names}, XML parameters {parameters}")
     documented = []
     for group in function.findall(".//parameterlist[@kind='param']"):
         documented.extend(documented_labels(group, name, "parameter"))
@@ -262,24 +264,49 @@ def check_returns(function, name):
             seen.add(label)
 
 
-def check_function(function):
+def check_function(function, source_names=None):
     """Check documented parameter names, descriptions and return contracts in the XML."""
     name = function.findtext("name")
     if not has_text(function.find("briefdescription")):
         raise ValueError(f"{name}: missing brief")
-    check_parameters(function, name)
+    check_parameters(function, name, source_names)
     check_returns(function, name)
 
 
-def expected_functions(parser, path):
-    functions, declarations, warnings = c_metrics.measure(
-        parser, path.read_bytes(), path.suffix == ".h"
-    )
-    if any(kind != "C-block" for kind, _ in warnings):
+def parameter_names(symbol):
+    """Read only the outer declaration, including names of callbacks and arrays."""
+    name = c_metrics.declared_name(symbol)
+    arguments = symbol.parent.child_by_field_name("parameters")
+    params = [p for p in arguments.named_children if p.type != "comment"]
+    if len(params) == 1 and params[0].text == b"void":
+        return ()
+    names = tuple(c_metrics.declared_name(p) for p in params)
+    if "<unresolved>" in names:
+        raise ValueError(f"{name}: unnamed or unsupported C parameter")
+    return names
+
+
+def declared_signatures(parser, path):
+    """Index prototypes and definitions by name without selecting a platform branch."""
+    root, nodes = c_metrics.parse_symbols(parser, path.read_bytes())
+    if root.has_error or nodes.get("parse_error"):
         raise ValueError(f"{path}: cannot establish the declaration inventory")
-    return {name for kind, _, name in declarations if kind == "prototype"} | {
-        name for name, *_ in functions
-    }
+    symbols = []
+    if path.suffix == ".h":
+        symbols.extend(c_metrics.header_prototypes(nodes))
+    for definition in nodes.get("function", []):
+        symbol = c_metrics.prototype_identifier(definition.child_by_field_name("declarator"))
+        if symbol is None:
+            raise ValueError(f"{path}: cannot establish the declaration inventory")
+        symbols.append(symbol)
+
+    signatures = {}
+    for symbol in symbols:
+        name = c_metrics.declared_name(symbol)
+        params = parameter_names(symbol)
+        if signatures.setdefault(name, params) != params:
+            raise ValueError(f"{name}: conflicting C parameter lists in {path}")
+    return signatures
 
 
 def check_links(sections, targets):
@@ -315,19 +342,23 @@ def check_html_targets(page, refid, functions):
             raise ValueError(f"{refid}: missing HTML target for {function.findtext('name')}")
 
 
-def check_file(output, refid, expected, targets):
+def check_file(output, refid, signatures, targets, *, optional=()):
     """Require the generated file page as well as the functions it should document."""
     page = output / "html" / f"{refid}.html"
     if not page.is_file():
         raise ValueError(f"{refid}: missing HTML page")
     document = ET.parse(output / "xml" / f"{refid}.xml")
     functions = document.findall(".//memberdef[@kind='function']")
-    missing = expected - {function.findtext("name") for function in functions}
+    required = set(signatures).difference(optional)
+    missing = required - {function.findtext("name") for function in functions}
     if missing:
         raise ValueError(f"{refid}: missing functions {sorted(missing)}")
     check_links(document.findall(".//simplesect[@kind='see']"), targets)
     for function in functions:
-        check_function(function)
+        name = function.findtext("name")
+        if name not in signatures:
+            raise ValueError(f"{refid}: unexpected function in file XML: {name}")
+        check_function(function, signatures[name])
     check_html_targets(page, refid, functions)
     return functions
 
@@ -426,16 +457,16 @@ def verify_pages(output, sources):
     parser = c_metrics.new_parser()
     symbols = set()
     for name in sources:
-        expected = expected_functions(parser, ROOT / "src" / name)
+        signatures = declared_signatures(parser, ROOT / "src" / name)
         # Doxygen may coalesce the definition with its documented public declaration.
-        required = expected
+        optional = ()
         if name == "member_snapshot.c" and "members_compact" in symbols:
-            required = expected - {"members_compact"}
+            optional = ("members_compact",)
         page = files[name]
-        check_declared_names(page, pages[page], expected)
-        functions = check_file(output, page, required, targets)
+        check_declared_names(page, pages[page], signatures)
+        functions = check_file(output, page, signatures, targets, optional=optional)
         check_function_index(page, functions, pages[page])
-        symbols.update(expected)
+        symbols.update(signatures)
     return len(symbols)
 
 
