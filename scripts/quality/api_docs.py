@@ -156,6 +156,8 @@ EXTRA_HEADERS = (
     "vault_disk_usage.h",
     "board_feature_store.h",
     "profile_store.h",
+    "transfer.h",
+    "upload_status.h",
     "board_dispatch.h",
     "board_features.h",
     "board_conference.h",

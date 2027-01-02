@@ -6,8 +6,11 @@
 
 #include "vault_types.h"
 
-/** Stable label shared by line-v1, Web and vaultctl status output.
- * Preserve the legacy CANCELLED fallback without changing the stored state. */
+/** @brief Select the stable line-v1, Web and vaultctl upload label.
+ * @param[in] state Stored upload state, unchanged by this lookup.
+ * @return Static string ACTIVE or COMMITTED for the corresponding states,
+ *         otherwise CANCELLED, including for unknown values.
+ */
 static inline const char *upload_status_label(int state) {
     switch (state) {
     case VAULT_UPLOAD_ACTIVE:
