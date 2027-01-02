@@ -16,6 +16,7 @@
 typedef struct {
     char text[1024];
     unsigned prompts;
+    unsigned notifications;
 } ResultTrace;
 
 static int write_text(void *context, const char *text, size_t length) {
@@ -34,6 +35,55 @@ static void emit(Session *s, const char *text) {
 static void prompt(Session *s) {
     ResultTrace *trace = s->connection.io.context;
     trace->prompts++;
+}
+
+static void observe_mail(Session *s, uint32_t user, int deny, uint32_t revision) {
+    ResultTrace *trace = s->connection.io.context;
+    trace->notifications++;
+    assert(user == s->core.user && deny == s->core.mail_notify_deny);
+    assert(revision == s->core.mail_notify_revision);
+    session_rtbbs_mail_notify(s, user, deny, revision);
+}
+
+static void mail_preference_result(Session *s, OperationResult *r) {
+    ResultTrace trace = {0};
+    SessionUiAdapter adapter = *session_ui_rtbbs();
+    adapter.mail_notify = observe_mail;
+    SessionUiConfig config = session_ui_default();
+    config.adapters[0] = &adapter;
+    SessionIO io = {.context = &trace, .write = write_text};
+    assert(session_init_ui(s, io, 91, 2, 1, 1, 0, LANGUAGE_EN, &config));
+    s->core.user = 3;
+    NotificationState *state = &rtbbs(s)->conversation.notifications;
+    state->mail.arrivals = 2;
+    r->session = 91;
+    r->slot = 2;
+    r->mail_notify_user = 3;
+    r->mail_notify_revision = 8;
+    r->mail_notify_deny = 1;
+    session_result(s, r, 10);
+    assert(trace.notifications == 1 && state->mail.denied && !state->mail.arrivals);
+    assert(state->mail.revision == 8);
+    r->mail_notify_deny = 0;
+    r->mail_notify_revision = 7;
+    session_result(s, r, 11);
+    assert(trace.notifications == 1 && state->mail.denied);
+    r->mail_notify_revision = 9;
+    r->feedback.failed = 1;
+    session_result(s, r, 12);
+    assert(trace.notifications == 1 && state->mail.denied && s->core.mail_notify_revision == 8);
+
+    /* Login clears the old view, then restores the accepted account snapshot. */
+    r->feedback.failed = 0;
+    r->auth = 4;
+    r->mail_notify_user = 4;
+    r->mail_notify_revision = 1;
+    r->mail_notify_deny = 1;
+    session_result(s, r, 13);
+    assert(s->core.user == 4 && s->core.mail_notify_revision == 1);
+    assert(state->mail.revision == 1 && state->mail.denied);
+    session_dispose(s);
+    memset(r, 0, sizeof(*r));
 }
 
 static void early_results(Session *s, OperationResult *r) {
@@ -1341,6 +1391,7 @@ void session_results_test(void) {
         abort();
     }
     ResultTrace trace = {0};
+    mail_preference_result(s, r);
     s->ui_binding.state = state;
     s->ui_binding.active = &observer;
     s->connection.io.context = &trace;
