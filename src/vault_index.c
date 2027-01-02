@@ -178,6 +178,18 @@ static int reload_locked_index(Vault *v, int fd) {
     return !v->catalog.guide.board;
 }
 
+/* Borrow fd on every path. Only replay can leave partially updated cells. */
+static VaultResult lock_and_reload(Vault *v, int fd) {
+    if (!journal_try_lock(fd)) {
+        return VAULT_BUSY;
+    }
+    if (!reload_locked_index(v, fd)) {
+        v->broken = 1;
+        return VAULT_STORAGE;
+    }
+    return VAULT_OK;
+}
+
 /* Reload only committed additions under the same cross-process lock used by
  * local administration. No account-store lock is held inside this library. */
 VaultResult vault_index_begin(Vault *v, int *out) {
@@ -192,14 +204,10 @@ VaultResult vault_index_begin(Vault *v, int *out) {
     if (fd < 0) {
         return VAULT_STORAGE;
     }
-    if (!journal_try_lock(fd)) {
+    VaultResult result = lock_and_reload(v, fd);
+    if (result != VAULT_OK) {
         vault_close_fd(fd);
-        return VAULT_BUSY;
-    }
-    if (!reload_locked_index(v, fd)) {
-        v->broken = 1;
-        vault_close_fd(fd);
-        return VAULT_STORAGE;
+        return result;
     }
     *out = fd;
     return VAULT_OK;
