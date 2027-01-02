@@ -9,32 +9,48 @@
 #include <stdint.h>
 #include <sqlite3.h>
 
-/** Open settings for the borrowed board base path, import legacy settings once,
- * then recover group moves before board deletions. Return 1 on success.
- * Failure is fatal to startup. Do not admit jobs or retry in this process. */
+/** @brief Open settings, import once, then recover groups before board deletions.
+ * @param[in] base Borrowed board path used to locate the settings sidecar.
+ * @return One on success. On failure stop startup and close the store even if
+ * a connection was acquired. Recovery failure does not undo a committed import.
+ */
 int board_feature_store_open(const char *base);
 
-/** Close the settings connection after workers stop. Does not clear a failure. */
+/** @brief Close after workers stop and all owned statements are finalized.
+ * @note Closing does not clear a sticky failure.
+ */
 void board_feature_store_close(void);
 
-/** Return 1 only while the settings connection is open and healthy. */
+/** @brief Check whether repositories may use the worker connection.
+ * @return One only when open and healthy.
+ */
 int feature_ready(void);
 
-/** Mark the open settings store unhealthy after an uncertain durable update
- * or failed lookup. The worker must not accept further dependent requests. */
+/** @brief Record a sticky failure after an uncertain write or failed lookup.
+ * @note The worker must stop accepting dependent requests.
+ */
 void feature_fail(void);
 
-/** Execute trusted, static SQL on the open settings database. Return 1 on success. */
+/** @brief Execute fixed SQL on the open connection, including rollback during cleanup.
+ * @param[in] sql Trusted, borrowed SQL with no untrusted fragments.
+ * @return One on SQLite success, zero otherwise. Does not check store health.
+ */
 int feature_exec(const char *sql);
 
-/** Prepare trusted SQL on the same connection. Bind all input values separately.
- * Return NULL on failure. The caller must finalize each returned statement. */
+/** @brief Prepare SQL on the worker connection, including for recovery.
+ * @param[in] sql Trusted, borrowed SQL. Bind all input values separately.
+ * @return Owned statement or NULL on failure. Finalize before closing the store.
+ */
 sqlite3_stmt *feature_stmt(const char *sql);
 
-/** Execute a fixed write with signed int bindings on the worker connection.
- * Start each slot at NULL, reuse it for one trusted SQL string only, and
- * finalize it even on failure. Borrow values for this call and bind every
- * parameter again. Return 1 on completion, 0 to stop the pass on error. */
+/** @brief Execute a fixed write on a reusable worker statement.
+ * @param[in,out] slot Start at NULL. Use the same SQL on reuse. The caller
+ * must finalize any prepared statement even on failure.
+ * @param[in] sql Trusted SQL with one parameter per value.
+ * @param[in] values Borrowed signed integers. Rebind every parameter on each call.
+ * @param[in] count Number of values and statement parameters.
+ * @return One on successful execution and reset. Zero to stop the pass on error.
+ */
 static inline int feature_write_ints(sqlite3_stmt **slot, const char *sql, const int *values,
                                      int count) {
     if (!*slot) {
@@ -53,16 +69,19 @@ static inline int feature_write_ints(sqlite3_stmt **slot, const char *sql, const
     return sqlite3_reset(s) == SQLITE_OK && rc == SQLITE_DONE;
 }
 
-/** Prepare a member preference query only on a healthy connection.
- * Recovery code may still need feature_stmt() while the store is unhealthy. */
+/** @brief Prepare a member preference query on a healthy store.
+ * @param[in] sql Trusted SQL with placeholders for all input values.
+ * @return Owned statement to finalize, or NULL on failure or unavailability.
+ */
 static inline sqlite3_stmt *feature_ready_stmt(const char *sql) {
     return feature_ready() ? feature_stmt(sql) : NULL;
 }
 
-/** Bind the first numeric key on the worker connection without narrowing it.
- * Like feature_stmt(), this does not check store health. The repository
- * validates the key and finalizes the returned statement. Return NULL on
- * preparation or binding failure. */
+/** @brief Prepare and bind the first numeric key without narrowing it.
+ * @param[in] sql Trusted SQL on the open connection. No health check is performed.
+ * @param[in] key Repository-validated key for the first parameter.
+ * @return Owned statement to finalize, or NULL on preparation or binding failure.
+ */
 static inline sqlite3_stmt *feature_key_stmt(const char *sql, uint32_t key) {
     sqlite3_stmt *s = feature_stmt(sql);
     if (s && sqlite3_bind_int64(s, 1, key) != SQLITE_OK) {
@@ -72,19 +91,28 @@ static inline sqlite3_stmt *feature_key_stmt(const char *sql, uint32_t key) {
     return s;
 }
 
-/** As feature_key_stmt(), but refuse to prepare on an unhealthy connection. */
+/** @brief Bind a numeric key only on an open and healthy store.
+ * @param[in] sql Trusted SQL with a first numeric parameter.
+ * @param[in] key Repository-validated numeric key.
+ * @return Owned statement to finalize, or NULL on failure or unavailability.
+ */
 static inline sqlite3_stmt *feature_ready_key_stmt(const char *sql, uint32_t key) {
     return feature_ready() ? feature_key_stmt(sql, key) : NULL;
 }
 
-/** Prepare a series of member checkpoint lookups for one user and kind.
- * Return NULL on failure. The caller must finalize the reader on all paths
- * before publishing results or ending the worker operation. */
+/** @brief Prepare repeated checkpoint lookups for one member and kind.
+ * @param[in] user Nonzero member ID.
+ * @param[in] kind Checkpoint type supporting scoped keys.
+ * @return Owned reader or NULL on failure. Finalize on all paths before publishing results.
+ */
 sqlite3_stmt *feature_scoped_reader(uint32_t user, unsigned kind);
 
-/** Read one nonempty, borrowed scope on a feature_scoped_reader handle.
- * Return 1 with a nonnegative stamp (zero when absent). On failure return
- * 0, discard the output and finalize the reader. Never retain a row cursor. */
+/** @brief Look up one checkpoint and reset the cursor for reuse.
+ * @param[in] reader Borrowed scoped reader. The caller retains finalization responsibility.
+ * @param[in] scope Borrowed, nonempty key validated by the repository.
+ * @param[out] stamp Nonnegative checkpoint, zero for a missing row. Discard on failure.
+ * @return One on a successful read and reset. Zero on failure. Stop and finalize on failure.
+ */
 int feature_read_scope(sqlite3_stmt *reader, const char *scope, uint64_t *stamp);
 
 #endif
