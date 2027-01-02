@@ -132,6 +132,7 @@ EXTRA_HEADERS = (
     "runtime_display.h",
     "runtime_options.h",
     "runtime_presentation.h",
+    "runtime_site.h",
     "vault_policy.h",
     "vault_record.h",
 )

@@ -755,7 +755,7 @@
   "tests/test_catalog_core.c": "5f9101b84763db28202af9746283f7487e1c0ffc85458a240d5d65a3b79943d6",
   "tests/test_catalog_policy_core.c": "447e0a9744bf82a965c6425bbbdc48c854456f1c3f829956f4f4b8bb00d81607",
   "src/runtime_site.c": "79e43496450f567e82a693f988ed5ded42965e3eb59116bae1df8095353c6c9c",
-  "src/runtime_site.h": "d6102b6cf16aa1a5d9cfeb26ff75faadf3ca6ac3011e76fd3912c7e6aff4aafd",
+  "src/runtime_site.h": "afb498dedcbf2ecdcc0d3aa4209f5a819a322085279a49192a594687e2a69d3e",
   "src/runtime_poll.c": "40ba50689bc905e01292c1bd9be0421f8bf55935a2d9616661d9411bcaa75547",
   "src/runtime_poll.h": "7c9e506d21c74f43cf281c03192239a2b98dc1b36d87a04db0d8b8ea6fef76bc",
   "tests/test_runtime_poll.c": "d27b673854e4e666e3c09f6933bcd299b2cf235b635f5d20c952ed3cce2e5488",
