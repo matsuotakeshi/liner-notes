@@ -808,7 +808,7 @@ test-runtime-poll: tests/test_runtime_poll.c src/runtime_poll.c src/runtime_poll
 check: test-runtime-poll
 
 .PHONY: test-runtime-transfer
-test-runtime-transfer: tests/test_runtime_transfer.c src/runtime_transfer.c src/runtime_transfer.h src/connection_core.c src/connection_core.h src/session.h src/terminal.h src/zmodem_host.h
+test-runtime-transfer: tests/test_runtime_transfer.c src/transfer_mode.h src/runtime_transfer.c src/runtime_transfer.h src/connection_core.c src/connection_core.h src/session.h src/terminal.h src/zmodem_host.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_runtime_transfer.c src/runtime_transfer.c src/connection_core.c -o test-runtime-transfer
 	./test-runtime-transfer
 check: test-runtime-transfer

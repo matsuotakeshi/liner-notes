@@ -76,9 +76,13 @@ static void upload_acknowledgements(const Principal *actor) {
     static const struct {
         const char *command;
         const char *line;
-    } cases[] = {{"FILEPUT 7 0 /wA=", "RECEIVED 7 2\r\n"},
-                 {"FILEPUTBLOCK 7 0 /wA=", "RECEIVED 7 2\r\n"},
-                 {"FILECANCEL 7", "UPLOAD CANCELLED 7\r\n"}};
+        uint32_t started;
+    } cases[] = {
+        {"FILESTART 2 " EXAMPLE_HASH " eA== -", "UPLOAD 7\r\n", 7},
+        {"FILEPUT 7 0 /wA=", "RECEIVED 7 2\r\n", 0},
+        {"FILEPUTBLOCK 7 0 /wA=", "RECEIVED 7 2\r\n", 0},
+        {"FILECANCEL 7", "UPLOAD CANCELLED 7\r\n", 0},
+    };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         int calls = 0;
         TransferBackend backend = {&calls, fake};
@@ -89,7 +93,7 @@ static void upload_acknowledgements(const Principal *actor) {
             uint32_t started = 42;
             assert(transfer_line_result(backend, actor, cases[i].command, line, cap, &started) ==
                    VAULT_OK);
-            assert(!started && line[cap] == '!');
+            assert(started == cases[i].started && line[cap] == '!');
             if (cap) {
                 assert(!memcmp(line, cases[i].line, cap - 1) && !line[cap - 1]);
             }
