@@ -64,6 +64,7 @@ EXTRA_HEADERS = (
     "download_core.h",
     "mail_core.h",
     "chat_core.h",
+    "chat.h",
     "editor_core.h",
     "session_core.h",
     "session_ui.h",
