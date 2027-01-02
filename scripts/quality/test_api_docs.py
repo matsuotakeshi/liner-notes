@@ -75,6 +75,7 @@ class SourceInventoryTests(unittest.TestCase):
             "transfer_mode.h",
             "transfer_line.h",
             "transfer_payload.h",
+            "session.h",
             "session_io.h",
             "runtime_records.h",
             "runtime_userlog.h",

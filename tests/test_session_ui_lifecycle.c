@@ -1163,6 +1163,52 @@ static void check_profile_restoration(Session *s, SessionIO io, SessionUiConfig 
     }
 }
 
+static void termination_contracts(Session *s, SessionIO io) {
+    unsigned before = cleaned;
+    assert(!session_init_ui(s, (SessionIO){0}, 77, 2, 1, 1, 1, LANGUAGE_EN, NULL));
+    assert(!s->core.active && !s->ui_binding.state);
+    session_dispose(s);
+    assert(cleaned == before);
+
+    session_init(s, io, 77, 2, 1, 1, 1, LANGUAGE_EN);
+    s->core.user = 12;
+    s->core.pending = 1;
+    assert(!session_logout(s) && s->core.user == 12 && s->core.pending);
+    assert(!session_line(s, "a\0b", 3, 100) && session_core_live(&s->core));
+    s->core.pending = 0;
+    assert(!session_line(s, "a\0b", 3, 101));
+    /* A transport abort retains the identity for disconnect bookkeeping. */
+    assert(!s->core.active && s->core.closing && s->core.user == 12);
+    session_dispose(s);
+    assert(!s->core.user && !s->ui_binding.state && cleaned == before + 1);
+    session_dispose(s);
+    assert(cleaned == before + 1);
+
+    session_init(s, io, 77, 2, 1, 1, 1, LANGUAGE_EN);
+    char oversized[INPUT_LINE_MAX + 1];
+    memset(oversized, 'x', sizeof(oversized));
+    assert(!session_line(s, oversized, sizeof(oversized), 102) && !s->core.active);
+    session_dispose(s);
+
+    for (unsigned mode = 0; mode < 4; mode++) {
+        session_init(s, io, 77, 2, 1, 1, 1, LANGUAGE_EN);
+        s->core.user = 12;
+        s->core.user_epoch = 3;
+        s->core.pending = 1;
+        s->core.wake = 123;
+        s->connection.zmodem_start = mode == 0;
+        s->connection.binary = mode == 1;
+        s->connection.zmodem = mode == 2;
+        s->connection.door = mode == 3;
+        assert(session_transfer_active(s) == (mode == 1 || mode == 2));
+        assert(session_binary_output(s) == (mode != 0));
+        session_revoke(s);
+        assert(!s->core.user && !s->core.user_epoch && !s->core.pending && !s->core.wake);
+        assert(s->core.closing && s->core.active == (mode == 0) && !session_ready(s));
+        session_dispose(s);
+    }
+}
+
 int main(int argc, char **argv) {
     chat_removal_targets();
     assert(argc > 0);
@@ -1214,6 +1260,7 @@ int main(int argc, char **argv) {
     charset_preferences(io);
     startup_languages();
     owned_submissions();
+    termination_contracts(&s, io);
     free(q);
     free(r);
     puts(
