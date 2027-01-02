@@ -60,6 +60,10 @@ Webの `[bbs] transfer_timeout` は最終照合待ち（既定120秒、30〜600�
 
 Vault files and mail attachments have separate access checks. Use the mail transfer commands for attachments, even if a vault file has the same number.
 
+保管庫の読み出しやアップロード状況の照会が失敗したときは、途中まで受け取ったデータや以前の受信済みバイト数を再開位置の根拠にしないでください。書き込み済みのデータが残る場合があります。再開前に、同じファイルの状態を改めて確認してください。
+
+If a vault read or upload status check fails, discard that partial reply. Previously written data may remain. Check the same upload again before choosing a resume offset.
+
 line-v1・binary-v1とWeb向けCONNECTORはBBS権限・サイズ・SHA-256・完了照合を共有します。一般利用者は専用画面または端末転送を使います。独自クライアント実装は[通信仕様](protocol.md)を参照してください。
 
 ## 専用helperの生成
