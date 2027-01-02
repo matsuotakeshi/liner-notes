@@ -37,24 +37,34 @@ static Extra *extra_at(uint32_t id) {
     return db_at(&extra_db, id);
 }
 static size_t extra_capacity;
+
+static const char field_keys[] = "ROIWK";
+enum { LEGACY_FIELD_COUNT = sizeof(field_keys) - 1 };
 typedef struct {
-    char handle[81], bio[EXTRA_TEXT_MAX + 1], fields[5][EXTRA_TEXT_MAX + 1];
+    char handle[81], bio[EXTRA_TEXT_MAX + 1], fields[LEGACY_FIELD_COUNT][EXTRA_TEXT_MAX + 1];
 } LegacyProfile;
 static DbIndex legacy_db;
 static LegacyProfile *legacy(uint32_t u) {
     return db_at(&legacy_db, u);
 }
-static const char field_keys[] = "ROIWK";
+
+/* The terminator is not a field code. Keep replay and live validation in sync. */
+static const char *profile_key(char kind) {
+    return kind ? strchr(field_keys, kind) : NULL;
+}
 
 static int article_event(char kind) {
     return kind == 'D' || kind == 'T' || kind == 'A';
 }
 
 const char *extras_field(uint32_t user, unsigned field) {
-    return user && user <= MEMBER_MAX && field < 5 ? legacy(user)->fields[field] : "";
+    if (!user || user > MEMBER_MAX || field >= LEGACY_FIELD_COUNT) {
+        return "";
+    }
+    return legacy(user)->fields[field];
 }
 int extras_profile_match(uint32_t user, const char *query) {
-    for (unsigned i = 0; i < 5; i++) {
+    for (unsigned i = 0; i < LEGACY_FIELD_COUNT; i++) {
         if (strstr(extras_field(user, i), query)) {
             return 1;
         }
@@ -113,13 +123,14 @@ static int valid(char kind, uint32_t id, uint32_t actor, const char *text, uint3
         return id && id <= limit &&
                (kind == 'D' ? n == 0 : (n > 0 && n <= 80 && !extras_removed(id)));
     }
-    if (kind && strchr(field_keys, kind) && id == actor && members_name(id)) {
-        return n <= EXTRA_TEXT_MAX;
+    /* The actor was resolved above. Only that same member can change a legacy profile. */
+    if (id != actor) {
+        return 0;
     }
-    if ((kind == 'H' || kind == 'B') && id == actor && members_name(id)) {
-        return n <= (kind == 'H' ? 80 : EXTRA_TEXT_MAX);
+    if (kind == 'H') {
+        return n <= 80;
     }
-    return 0;
+    return (kind == 'B' || profile_key(kind)) && n <= EXTRA_TEXT_MAX;
 }
 static void apply(char kind, uint32_t id, const char *text) {
     if (kind == 'D') {
@@ -133,7 +144,7 @@ static void apply(char kind, uint32_t id, const char *text) {
     } else if (kind == 'B') {
         strcpy(legacy(id)->bio, text);
     } else {
-        const char *key = strchr(field_keys, kind);
+        const char *key = profile_key(kind);
         if (key) {
             strcpy(legacy(id)->fields[key - field_keys], text);
         }
