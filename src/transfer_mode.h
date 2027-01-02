@@ -1,7 +1,11 @@
 #ifndef LINER_TRANSFER_MODE_H
 #define LINER_TRANSFER_MODE_H
 
-/* Keep the mode numbers consumed by the runtime and transfer completion handlers. */
+/** @file
+ * @brief Stable helper modes shared by launch and completion handlers.
+ */
+
+/** @brief Transfer direction is relative to the host. */
 typedef enum {
     VAULT_DOWNLOAD = 0,
     VAULT_UPLOAD = 1,
@@ -21,10 +25,18 @@ typedef enum {
     ZHOST_SEND_BINARY = 15
 } TransferMode;
 
+/** @brief Identify a receive into personal storage.
+ * @param[in] mode Helper mode number.
+ * @return Nonzero for personal text or binary reception only.
+ */
 static inline int zhost_personal_receive(int mode) {
     return mode == ZHOST_RECEIVE_PERSONAL || mode == ZHOST_RECEIVE_BINARY;
 }
 
+/** @brief Identify transfers using personal data instead of mail or vault storage.
+ * @param[in] mode Helper mode number.
+ * @return Nonzero for either personal receive mode or personal binary send.
+ */
 static inline int zhost_personal_transfer(int mode) {
     return zhost_personal_receive(mode) || mode == ZHOST_SEND_BINARY;
 }
