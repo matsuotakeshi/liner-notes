@@ -18,6 +18,10 @@
 
 本文全体を常駐させず、SQLの索引・全文検索と必要時の読み出しを使います。一方、件数に比例する索引・既読情報、起動検査・保守・一部集計や巡回処理は残ります。SQLiteを使うことだけで最大会員数・同時転送数の処理時間を保証しません。
 
+メールの索引を再構築するときは、読み出した記録の長さと実際の読み取り位置を照合します。位置を取得できない場合や両者が一致しない場合は起動を中止します。メールの原本を削除せず、保存媒体のエラーとバックアップの状態を確認してください。
+
+When rebuilding mail indexes, the BBS checks the journal position against the sizes of the records it has read. If the position is unavailable or inconsistent, startup stops. Preserve the mail journal and check storage errors and backups.
+
 `*.features.sqlite` は設定の原本を含むため、単なる再構築可能キャッシュと考えて削除しません。BBS本体、Webの再開記録、リンクDBと秘密鍵、ゲームDBは別の保存領域です。
 
 ### 旧設定を引き継ぐとき
