@@ -155,15 +155,19 @@ static int apply(void *unused, const DurableRow *row) {
     return 1;
 }
 
-void profile_store_close(void) {
+static void finish_profile_store(void (*finish)(DbIndex *)) {
     dj_close(&journal);
     db_statements_finalize(&profiles_db, profile_statements, PROFILE_STATEMENTS);
-    db_close(&profiles_db);
+    finish(&profiles_db);
     for (unsigned i = 0; i < PROFILE_TEXT_SLOTS; i++) {
         sqlite3_free(profile_texts[i]);
         profile_texts[i] = NULL;
     }
     pending.target = 0;
+}
+
+void profile_store_close(void) {
+    finish_profile_store(db_close);
 }
 
 int profile_store_open(const char *base) {
@@ -186,8 +190,12 @@ int profile_store_open(const char *base) {
     db_exec(
         &profiles_db,
         "DROP TABLE IF EXISTS fields;CREATE TABLE fields(u INTEGER,f INTEGER,value TEXT,mode INTEGER,PRIMARY KEY(u,f)) WITHOUT ROWID;");
-    return dj_open(&journal, path, "LNPROF01", apply, NULL) && !pending.target &&
-           (!members_profile_marker(0) || journal.sequence);
+    if (!dj_open(&journal, path, "LNPROF01", apply, NULL) || pending.target ||
+        (members_profile_marker(0) && !journal.sequence)) {
+        finish_profile_store(db_discard);
+        return 0;
+    }
+    return 1;
 }
 int profile_store_broken(void) {
     return journal.broken;
