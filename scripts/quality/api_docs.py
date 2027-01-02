@@ -142,6 +142,7 @@ EXTRA_HEADERS = (
     "runtime_limit_config.h",
     "board.h",
     "board_worker.h",
+    "worker_thread.h",
     "board_store.h",
     "board_journal.h",
     "board_record.h",
